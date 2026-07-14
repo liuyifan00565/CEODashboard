@@ -1,3 +1,6 @@
+/* 更新时间: 2026-07-14 22:20:00 CST  更新内容: 新增 .sb-brand-account（纵向 flex，用户名在上、退出登录按钮
+   在下）替代原来只有按钮的 .sb-brand-logout 单独一项；用户名从 .sb-brand-copy 的月份行里搬出来，
+   logo 所在的 .sb-brand-top 现在只需要按标题+月份两行文字的高度居中，不再受用户名长短影响。 */
 /* 更新时间: 2026-07-14 22:05:00 CST  更新内容: 新增 .sb-brand-top 把 logo 和文字单独分到一行，logo 只按标题
    +月份+用户名三行文字高度居中，不再被下面的退出登录按钮拉低；.sb-brand 改纵向 flex 用 gap 隔开文字行和按钮；
    .sb-brand-copy 行间距 5px→7px，.sb-brand-copy small 补 gap:3px，让月份和用户名两行不再贴在一起。 */
@@ -104,6 +107,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sb-brand-account {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sb-brand-account__name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(247,248,252,.54);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.1;
 }
 
 .sb-brand-logout {

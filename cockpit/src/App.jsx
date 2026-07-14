@@ -1,4 +1,9 @@
 /*
+ 更新时间: 2026-07-14 22:20:00 CST
+ 更新内容: sidebarBrandMeta 改回只放月份，用户名拆到新的 sidebarAccountLabel 变量，
+          通过 Sidebar 的 accountLabel prop 传下去，和退出登录按钮一起纵向堆叠展示。
+*/
+/*
  更新时间: 2026-07-14 21:45:00 CST
  更新内容: 退出登录从 Sidebar 外部单独一行移进 Sidebar 组件的品牌头区（改为 onLogout prop），
           不再需要 App.jsx 里的 .dash-sidebar-account 容器。
@@ -326,7 +331,8 @@ export default function App() {
   const isComputePage = activeMenu === 'compute';
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
-  const sidebarBrandMeta = `${META.monthLabel}\n${authState.user?.displayName || authState.user?.username || ''}`;
+  const sidebarBrandMeta = META.monthLabel;
+  const sidebarAccountLabel = authState.user?.displayName || authState.user?.username || '';
   const sidebarItems = maintenanceMode ? MAINTENANCE_SIDEBAR_ITEMS : DASHBOARD_SIDEBAR_ITEMS;
   const sidebarActive = maintenanceMode ? activeMaintenanceMenu : activeMenu;
   const sidebarTransitionKey = maintenanceMode ? 'maintenance' : 'dashboard';
@@ -635,6 +641,7 @@ export default function App() {
             transitionKey={sidebarTransitionKey}
             brandTitle="福客经营驾驶舱"
             brandMeta={sidebarBrandMeta}
+            accountLabel={sidebarAccountLabel}
             onLogout={handleLogout}
           />
           <div className="dash-sidebar-search">

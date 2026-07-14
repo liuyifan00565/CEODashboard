@@ -1,3 +1,5 @@
+/* 更新时间: 2026-07-14 22:20:00 CST  更新内容: sidebarBrandMeta 断言改回只匹配月份，新增 sidebarAccountLabel
+   变量和 accountLabel prop 断言，用户名不再拼进 brandMeta 字符串。 */
 /* 更新时间: 2026-07-14 16:35:43 CST  更新内容: 回归锁定交付渠道行选择联动右侧渠道人员完成情况及初始选择提示。 */
 /* 更新时间: 2026-07-14 16:52:12 CST  更新内容: 回归锁定回款结构半环有值渠道标签完整显示且引导折线保持短线段。 */
 /* 更新时间: 2026-07-14 16:49:06 CST  更新内容: 回归锁定回款结构半环所有有值真实渠道均显示外部标签，避免“其他”等小扇区漏显。 */
@@ -783,13 +785,15 @@ test('places the FuKe brand month and account name on separate left-aligned line
   assert.doesNotMatch(mockSource, /monthLabel: '2026年6月'/);
   assert.match(appSource, /const LOGIN_DISABLED_USER = \{[\s\S]*?displayName: '免登录模式',[\s\S]*?\};/);
   assert.match(appSource, /const \[authState, setAuthState\] = useState\(\{ status: 'authenticated', user: LOGIN_DISABLED_USER \}\);/);
-  assert.match(appSource, /const sidebarBrandMeta = `\$\{META\.monthLabel\}\\n\$\{authState\.user\?\.displayName \|\| authState\.user\?\.username \|\| ''\}`;/);
+  assert.match(appSource, /const sidebarBrandMeta = META\.monthLabel;/);
+  assert.match(appSource, /const sidebarAccountLabel = authState\.user\?\.displayName \|\| authState\.user\?\.username \|\| '';/);
   assert.doesNotMatch(appSource, /import LoginPage from '\.\/components\/LoginPage';/);
   assert.doesNotMatch(appSource, /fetchCurrentUser\(\)/);
   assert.doesNotMatch(appSource, /await logout\(\)/);
   assert.doesNotMatch(appSource, /const sidebarBrandMeta = `\$\{META\.monthLabel\} · \$\{activeContextLabel\}`;/);
   assert.match(appSource, /brandTitle="福客经营驾驶舱"/);
   assert.match(appSource, /brandMeta=\{sidebarBrandMeta\}/);
+  assert.match(appSource, /accountLabel=\{sidebarAccountLabel\}/);
   assert.match(sidebarSource, /import MetallicPaint from '\.\/MetallicPaint\/MetallicPaint';/);
   assert.match(sidebarSource, /brandTitle = '福客经营驾驶舱'/);
   assert.match(sidebarSource, /brandMeta = ''/);

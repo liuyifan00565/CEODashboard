@@ -1,3 +1,6 @@
+/* 更新时间: 2026-07-14 22:20:00 CST  更新内容: brandMeta 现在只放月份（logo 只需按标题+月份两行文字居中，
+   不再受用户名长短影响）；用户名从 brandMeta 里拆出来，改用新增的 accountLabel prop 和退出登录按钮
+   一起放进 .sb-brand-account（纵向堆叠：用户名在上、按钮在下），作为独立于品牌区的账号信息组。 */
 /* 更新时间: 2026-07-14 22:05:00 CST  更新内容: logo+文字拆到 .sb-brand-top 子行，退出登录按钮挪到 .sb-brand-top
    外面、.sb-brand 下面，让 logo 只按标题+月份+用户名三行文字的高度居中，不再被按钮拉低。 */
 /* 更新时间: 2026-07-14 21:45:00 CST  更新内容: 新增可选 onLogout prop，在品牌头区（标题+月份+用户名下方）
@@ -37,6 +40,7 @@ export default function Sidebar({
   transitionKey = 'default',
   brandTitle = '福客经营驾驶舱',
   brandMeta = '',
+  accountLabel = '',
   onLogout,
 }) {
   const [transitionState, setTransitionState] = useState(() => ({
@@ -140,8 +144,13 @@ export default function Sidebar({
               )}
             </span>
           </div>
-          {onLogout && (
-            <button type="button" className="sb-brand-logout" onClick={onLogout}>退出登录</button>
+          {(accountLabel || onLogout) && (
+            <div className="sb-brand-account">
+              {accountLabel && <span className="sb-brand-account__name">{accountLabel}</span>}
+              {onLogout && (
+                <button type="button" className="sb-brand-logout" onClick={onLogout}>退出登录</button>
+              )}
+            </div>
           )}
         </div>
         {sections.map((section) => (
