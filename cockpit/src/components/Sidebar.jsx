@@ -1,3 +1,5 @@
+/* 更新时间: 2026-07-14 22:05:00 CST  更新内容: logo+文字拆到 .sb-brand-top 子行，退出登录按钮挪到 .sb-brand-top
+   外面、.sb-brand 下面，让 logo 只按标题+月份+用户名三行文字的高度居中，不再被按钮拉低。 */
 /* 更新时间: 2026-07-14 21:45:00 CST  更新内容: 新增可选 onLogout prop，在品牌头区（标题+月份+用户名下方）
    加一个小的退出登录按钮，不再由 App.jsx 在 Sidebar 外部单独渲染一行。 */
 /* 更新时间: 2026-07-13 14:25:00 CST  更新内容: 侧栏品牌副标题拆分为独立行，支持月份左对齐、当前视角右对齐。 */
@@ -107,38 +109,40 @@ export default function Sidebar({
     >
       <nav className={`sb-root sb-root--${visiblePhase}`} aria-label="主导航" data-transition-key={transitionKey}>
         <div className="sb-brand" aria-label={`${brandTitle}${brandMeta ? ` ${brandMeta}` : ''}`}>
-          <span className="sb-brand-logo" aria-hidden="true">
-            <MetallicPaint
-              imageSrc="/logo-black.png"
-              seed={64}
-              scale={3.4}
-              refraction={0.018}
-              blur={0.014}
-              liquid={0.68}
-              speed={0.28}
-              brightness={1.72}
-              contrast={0.82}
-              lightColor="#ffffff"
-              darkColor="#050505"
-              tintColor="#f0d99a"
-              chromaticSpread={1.8}
-              distortion={0.72}
-              contour={0.28}
-            />
-          </span>
-          <span className="sb-brand-copy">
-            <b>{brandTitle}</b>
-            {brandMeta && (
-              <small>
-                {brandMeta.split('\n').map((line, index) => (
-                  <span key={`${line}-${index}`}>{line}</span>
-                ))}
-              </small>
-            )}
-            {onLogout && (
-              <button type="button" className="sb-brand-logout" onClick={onLogout}>退出登录</button>
-            )}
-          </span>
+          <div className="sb-brand-top">
+            <span className="sb-brand-logo" aria-hidden="true">
+              <MetallicPaint
+                imageSrc="/logo-black.png"
+                seed={64}
+                scale={3.4}
+                refraction={0.018}
+                blur={0.014}
+                liquid={0.68}
+                speed={0.28}
+                brightness={1.72}
+                contrast={0.82}
+                lightColor="#ffffff"
+                darkColor="#050505"
+                tintColor="#f0d99a"
+                chromaticSpread={1.8}
+                distortion={0.72}
+                contour={0.28}
+              />
+            </span>
+            <span className="sb-brand-copy">
+              <b>{brandTitle}</b>
+              {brandMeta && (
+                <small>
+                  {brandMeta.split('\n').map((line, index) => (
+                    <span key={`${line}-${index}`}>{line}</span>
+                  ))}
+                </small>
+              )}
+            </span>
+          </div>
+          {onLogout && (
+            <button type="button" className="sb-brand-logout" onClick={onLogout}>退出登录</button>
+          )}
         </div>
         {sections.map((section) => (
           <section className="sb-section" key={section.title}>

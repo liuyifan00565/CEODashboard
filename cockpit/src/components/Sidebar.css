@@ -1,3 +1,6 @@
+/* 更新时间: 2026-07-14 22:05:00 CST  更新内容: 新增 .sb-brand-top 把 logo 和文字单独分到一行，logo 只按标题
+   +月份+用户名三行文字高度居中，不再被下面的退出登录按钮拉低；.sb-brand 改纵向 flex 用 gap 隔开文字行和按钮；
+   .sb-brand-copy 行间距 5px→7px，.sb-brand-copy small 补 gap:3px，让月份和用户名两行不再贴在一起。 */
 /* 更新时间: 2026-07-14 21:45:00 CST  更新内容: 品牌头区新增 .sb-brand-logout 小按钮样式，退出登录从 Sidebar
    外部搬进品牌区；用 margin-top 在文字行和按钮之间加出比行间距更大的留白，避免贴在一起。 */
 /* 更新时间: 2026-07-14 11:35:00 CST  更新内容: 品牌区第二行内容改为登录用户名后，去掉右对齐，和月份一样左对齐。 */
@@ -35,11 +38,18 @@
   min-width: 0;
   min-height: 58px;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 10px;
   margin: 0 2px 14px;
   padding: 2px 4px 14px;
   border-bottom: 1px solid rgba(255,255,255,.055);
+}
+
+.sb-brand-top {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .sb-brand-logo {
@@ -61,7 +71,7 @@
   max-width: calc(100% - 42px);
   min-width: 0;
   display: grid;
-  gap: 5px;
+  gap: 7px;
 }
 
 .sb-brand-copy b {
@@ -80,6 +90,7 @@
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0,1fr);
+  gap: 3px;
   color: rgba(247,248,252,.54);
   font-size: 12px;
   font-weight: 650;
@@ -96,8 +107,7 @@
 }
 
 .sb-brand-logout {
-  justify-self: start;
-  margin-top: 7px;
+  align-self: flex-start;
   min-height: 24px;
   display: inline-flex;
   align-items: center;
