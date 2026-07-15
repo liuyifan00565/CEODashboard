@@ -1,3 +1,7 @@
+/* 更新时间: 2026-07-14 22:35:00 CST  更新内容: .sb-brand-account 之前贴左边缘(和 logo 同一起点)，
+   和上面缩进到 logo 右侧的标题/月份文字对不齐显得很乱；改为 margin-left:42px 对齐文字列，
+   并加一条 border-top 分隔线+10px 顶部内边距，让"品牌信息"和"账号信息"读起来是两个分组而不是
+   一坨乱文字。 */
 /* 更新时间: 2026-07-14 22:20:00 CST  更新内容: 新增 .sb-brand-account（纵向 flex，用户名在上、退出登录按钮
    在下）替代原来只有按钮的 .sb-brand-logout 单独一项；用户名从 .sb-brand-copy 的月份行里搬出来，
    logo 所在的 .sb-brand-top 现在只需要按标题+月份两行文字的高度居中，不再受用户名长短影响。 */
@@ -42,7 +46,7 @@
   min-height: 58px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   margin: 0 2px 14px;
   padding: 2px 4px 14px;
   border-bottom: 1px solid rgba(255,255,255,.055);
@@ -111,6 +115,9 @@
 
 .sb-brand-account {
   min-width: 0;
+  margin-left: 42px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,.055);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
