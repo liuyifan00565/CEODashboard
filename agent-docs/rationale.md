@@ -1,0 +1,100 @@
+# Rationale
+
+The why behind the rules in `instructions.md`, `docker-rules.md`, and `ui-rules.md` — kept separate so the operative files stay short. Read this when a rule choice isn't obvious, or before changing one.
+
+## File header comment convention
+
+Pre-existing project convention (predates this doc). Every file in the codebase already carries an update-time/content comment at the top, so it was clearly still load-bearing when it briefly went missing: it got dropped when the docs were first translated from a stale copy of `main`'s `CLAUDE.md`, then restored after a check confirmed every real file in the repo still followed it.
+
+*Prompt:* "ok, can you add the docker and packaging rules in as well as the UI rules? Don't add the dual remote git push rules. Also, can you verify that everything on the new .md is good practice?"
+
+## Read More When Relevant / file split
+
+Modeled on the user's Obsidian vault `CLAUDE.md`, which keeps a short always-read file plus pointers to smaller files read only when relevant — so the agent isn't parsing Docker packaging minutiae during a pure UI tweak, or UI glass-system rules during a backend fix.
+
+*Prompt:* "In this project, we decided to have a top level .md file that was more of a directory that pointed to a couple smaller .md files for different purposes. That way the agent wouldn't have to read every single command even if it was completely unrelated to the current task. Do you think that's a good structural change? Does it apply to our project?" → recommended splitting out Docker Packaging Rules and UI Rules as the clearest narrow/conditional candidates → "yes."
+
+## Commit messages: no verbatim prompt
+
+The original rule (inherited from the project's pre-existing `CLAUDE.md`/`AGENTS.md`) required every commit message to include the user's original prompt verbatim, for traceability. The user asked to drop this going forward; when flagged that it conflicted with the documented rule, the user paused to work out the doc structure first, then confirmed directly.
+
+*Prompts:* "ok, in the future, when you commit, don't add the coauthored by AI stuff. Keep it concise and simple. Don't add my prompt. Just list the features implemented." Later: "ok, don't add the exact prompt and keep the commits simple. The actual change information is stored in docs anyway right?" — the per-file header comment and doc-sync updates already capture the "why" for logic/schema changes, so the prompt in the commit message was redundant.
+
+## One commit per feature, amend during iteration
+
+Observed pattern: many small sequential commits during back-and-forth refinement of the same piece of work (e.g. separate commits for moving a button, adding spacing, fixing alignment — all really one "sidebar visual polish" feature). Amending is safe here specifically because nothing gets pushed until asked.
+
+*Prompt:* "Also, for the github rules, what if I wanted a single commit per feature implemented rather than a bunch of tiny commits of code going back and forth" — demonstrated immediately by retroactively squashing three interim doc-reorg commits into one.
+
+## Concurrency-awareness rule (diff against HEAD before staging)
+
+This repo has had real, repeated damage-risk from concurrent agent sessions (Claude Code and/or Codex) editing it at the same time:
+- `dashboard.css` was edited by a concurrent session mid-task multiple times; staging required manual git-plumbing (`hash-object` + `update-index`) to commit only the current session's hunks without sweeping up the other session's in-progress work.
+- A branch named `account-visual-changes` (created for this doc-reorg work) turned out to already have a commit (`a1d55a6`, "Refine sidebar account controls") from a separate session independently reworking the exact same sidebar UI area — landing in the middle of this session's own commit sequence.
+- `origin/main` was force-pushed at one point with both `CLAUDE.md` and `AGENTS.md` deleted entirely by an unknown session.
+
+Blindly staging everything (`git add -A`/`git add .`) in this environment risks committing someone else's incomplete work or losing track of whose changes are whose.
+
+*Origin:* not a direct request — flagged as a recommendation ("A few things stand out as genuinely missing...") after being asked "anything else you think can be added or optimized?", approved with "do all 3."
+
+## Worktrees for concurrent sessions
+
+The same incidents above (interleaved `dashboard.css` edits, the `account-visual-changes` branch collision) are exactly what `git worktree` prevents structurally: each session gets its own working directory and branch off the same `.git`, so there's no shared working-tree state to interleave or collide over. Doesn't prevent *logical* duplication (two sessions independently solving the same task) — that still needs task-level coordination — but removes the file/branch-level interference entirely.
+
+*Prompt:* "what's a good practice for running concurrent agents so that they don't interfere with each other?" → recommended worktrees as the top practice → "I want you to add the worktrees recommendation as a rule."
+
+## Push on feature completion, not never / not every commit
+
+The original rule mandated pushing to two remotes after every commit; that was dropped, leaving the docs silent on pushing at all (risk: defaulting back to pushing automatically). The first replacement was "don't push unless explicitly asked" — safe, but doesn't scale: never pushing means concurrent sessions can't see each other's work at all, which is exactly what let the `a1d55a6` duplicate-effort collision happen unnoticed.
+
+The alternative considered was "always push, pull first" — rejected because it conflicts with "one commit per feature, amend while iterating": amending an already-pushed commit means every subsequent push mid-iteration needs a force-push, and force-pushing is what caused the worst incident this session (`main` force-pushed with `CLAUDE.md`/`AGENTS.md` deleted).
+
+Landed on: push once a feature is complete (explicit confirmation, or moving on to unrelated work with no outstanding correction), not after every intermediate amend. Always pull first. Force-pushing your *own* isolated worktree branch after an amend is fine — nobody else should be building on it — but never force-push `main` or any shared branch. When it's ambiguous whether a feature is done, default to not pushing yet; a conversational pause isn't the same as "done."
+
+*Prompts:* "no, don't push it. We're still in development phase so it'll be annoying to login every time" (original no-push signal) → "ok, explain if it's better to push or not. What if I always push but pull before every push?" → "do the feature complete push. But how do you know if a feature is complete?"
+
+## Docker Service Restart Rules — rewritten, not just translated
+
+The inherited version referenced services (`weilin-dashboard-api`, `weilin-dashboard-web`, `weilin-sync-worker`, `weilin-backend`) and a file (`view/app.py`) that don't exist anywhere in this codebase — confirmed via `grep -rl weilin` (zero hits) and no `view/app.py` file. Almost certainly copied from a different project's template and never adapted. Verified the actual services via `docker ps` and `docker-compose.yml`: `ceodashboard-cockpit` (one Node/Express + Vite service, API + frontend) and `ceodashboard-db` (MySQL). Rewrote the rule around the real names and the real mechanism — the Vite dev server's backend middleware is only evaluated at container startup, so backend edits need a restart while frontend edits hot-reload via Vite's file-watcher.
+
+*Prompt:* same "verify everything is good practice" request above.
+
+## Docker Packaging Rules — verified, unchanged
+
+Checked `scripts/package_aliyun_amd64.sh`, `install.sh`/`update.sh` generation, and `DEPLOY_ALIYUN_AMD64.md`/`README.md` all exist as described. No factual corrections needed, only wording trimmed later.
+
+## UI Rules — verified, one wording softened
+
+Checked `GlassSurface` and all referenced CSS variables exist in `cockpit/src/index.css`. Softened "four maintenance pages" to just "maintenance pages" since only two (target, cost) are currently visible in the sidebar — org/channel maintenance are hidden per a separate, unrelated commit, though the underlying code/API still exists. Hardcoding "four" would go stale as visibility changes.
+
+## Dual-remote push rule — deliberately excluded
+
+The original rule required pushing every commit to both `origin` (`liuyifan00565/CEODashboard`) and `ttoswar` (`ttoswar/CEODashboard`). `git remote -v` on this machine shows only `origin → ttoswar/CEODashboard` — `liuyifan00565` isn't configured as a remote here at all, so the rule was already unenforceable as written regardless of whether it's wanted in principle.
+
+*Prompt:* "Don't add the dual remote git push rules."
+
+## agent-docs/ folder + root symlinks
+
+`CLAUDE.md` and `AGENTS.md` both have to exist at the project root because Claude Code and Codex each hardcode their own filename to look for — there's no single filename that serves both. To avoid duplicating content across two tracked files, and to stop this from being shared/committed at all, the real content lives in one file inside `agent-docs/`, and the two root files are symlinks into it.
+
+The real file was originally also named `agent-docs/AGENTS.md` — same basename as the root symlink — which looked like two copies of the same file. That was a naming mistake, not intentional duplication; renamed to `agent-docs/instructions.md` to remove the confusion.
+
+*Prompts:* "can you just place all the new md files into a folder and then gitignore that folder? That way it'll be better organized and also more easily scalable." Separately: "do we need an Agents and claude md file because one is for codex and one is for claude? Also, why are there 2 copies of Agents.md"
+
+## Gitignored, not tracked in git; purged from branch history
+
+`origin/main` had both `CLAUDE.md` and `AGENTS.md` deleted entirely via a force-push by an unknown session before this work started — whatever was there wasn't being kept safe in shared git history anyway. Combined with the goal of making this "more specific to me" (personalized, not team-shared policy), the decision was to keep the combined file local-only and gitignored. Since the three commits that had tracked it were never pushed anywhere, a plain `git reset --hard` back to the branch's starting point removed them from history with no data-loss risk.
+
+*Prompt:* "add the combined version to gitignore and delete the original version. Delete the combined version from previous commits as well."
+
+## Development Specifications — trimmed, demoted from stray heading
+
+This section was a downloaded generic template (not project-specific), originally its own file with its own `# CLAUDE.md` title; once merged into one file, that read as a stray second top-level heading mid-document. Trimmed the restated sub-headers, rhetorical framing ("Ask yourself: would a senior engineer..."), and retrospective meta-commentary ("These guidelines are working if...") — none of that changes what to actually do; it's context useful to a human reader, not an agent.
+
+*Origin:* part of the "anything else to add or optimize" recommendation, approved with "do all 3."
+
+## "Push back if you know a better method" — broadened, not new
+
+"Think Before Coding" already had "push back if a simpler approach exists," which is narrower than what was asked for: pushing back on a *better* remembered approach isn't only about simplicity (could be about robustness, avoiding a known pitfall, or a more idiomatic tool), so the line was broadened rather than left as a near-duplicate addition.
+
+*Prompt:* "can you add the line that I want you to push back if there's a better method from your memory into the docs (unless it already has that meaning built in)."
