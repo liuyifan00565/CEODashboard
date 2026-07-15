@@ -1,3 +1,16 @@
+/* 更新时间: 2026-07-15 11:34:33 CST  更新内容: 回归同步 AI 小人气泡稍微上移后的桌面与移动端位置。 */
+/* 更新时间: 2026-07-15 11:31:55 CST  更新内容: 回归同步 AI 小人气泡继续下移后的桌面与移动端位置。 */
+/* 更新时间: 2026-07-15 11:31:22 CST  更新内容: 回归锁定 AI 小人气泡在桌面和移动端同步下移。 */
+/* 更新时间: 2026-07-15 11:29:17 CST  更新内容: 回归锁定月度与年度回款半环图本体整体再向左移动。 */
+/* 更新时间: 2026-07-15 11:27:59 CST  更新内容: 回归锁定经营情况标题行整体上移并保留列表扫描间距。 */
+/* 更新时间: 2026-07-15 11:24:30 CST  更新内容: 回归锁定回款半环标签引线改为官方半环示例的自然外部引线方式。 */
+/* 更新时间: 2026-07-15 11:21:36 CST  更新内容: 回归锁定月度与年度回款卡左侧数字信息组整体右移并保留下移。 */
+/* 更新时间: 2026-07-15 11:19:46 CST  更新内容: 回归锁定月度与年度回款卡左侧数字信息组整体下移。 */
+/* 更新时间: 2026-07-15 11:18:39 CST  更新内容: 回归同步回款卡退款和目标说明行更明确的右移和下移距离。 */
+/* 更新时间: 2026-07-15 11:18:00 CST  更新内容: 回归锁定回款卡退款和目标说明行向下、向右微调。 */
+/* 更新时间: 2026-07-15 11:14:29 CST  更新内容: 回归锁定回款卡退款和目标同排展示，并让完成率胶囊下移。 */
+/* 更新时间: 2026-07-15 11:06:32 CST  更新内容: 回归锁定经营情况说明小字放到标题右侧同行展示。 */
+/* 更新时间: 2026-07-15 11:06:32 CST  更新内容: 回归锁定月度经营卡标题改为“本月回款总览”，并移除半环上方旧标题。 */
 /* 更新时间: 2026-07-14 18:59:27 CST  更新内容: 二次合并回归同时保留交付月度坡度图、侧栏入口与回款结构标签断言。 */
 /* 更新时间: 2026-07-14 18:03:05 CST  更新内容: 合并回归锁定交付月度微型方向坡度图，以及渠道行选择联动右侧配置人员完成情况。 */
 /* 更新时间: 2026-07-14 16:35:43 CST  更新内容: 回归锁定交付渠道行选择联动右侧渠道人员完成情况及初始选择提示。 */
@@ -1582,6 +1595,7 @@ test('AI insight navigation locates overview sections and switches to the comput
 
 test('centers the AI mascot launcher without assistant copy or a sidebar status card', () => {
   const aiWidgetBlock = cssRuleBody(aiAnalysisWidgetCss, '.ai-widget');
+  const aiBubbleBlock = cssRuleBody(aiAnalysisWidgetCss, '.ai-bubble');
 
   assert.doesNotMatch(aiAnalysisWidgetSource, /ai-status-copy/);
   assert.doesNotMatch(aiAnalysisWidgetSource, /<span>AI 助手<\/span>/);
@@ -1592,13 +1606,16 @@ test('centers the AI mascot launcher without assistant copy or a sidebar status 
   assert.match(aiWidgetBlock, /box-shadow:\s*none;/);
   assert.match(aiWidgetBlock, /justify-content:\s*center;/);
   assert.doesNotMatch(aiAnalysisWidgetCss, /\.ai-status-copy/);
+  assert.match(aiBubbleBlock, /bottom:\s*152px;/);
+  assert.match(aiAnalysisWidgetCss, /@media \(max-width: 760px\) \{[\s\S]*?\.ai-bubble\s*\{[\s\S]*?bottom:\s*168px;/);
   assert.match(aiAnalysisWidgetCss, /\.ai-card-wrap\s*\{[\s\S]*?left:\s*244px;/);
 });
 
 test('uses one fused operating story instead of duplicated monthly and yearly recovery cards', () => {
-  assert.match(operatingOverviewSource, /const progressTitle = `\$\{META\.monthLabel\}经营进度`;/);
-  assert.match(operatingOverviewSource, /<h1>\{progressTitle\}<\/h1>/);
+  assert.match(operatingOverviewSource, /const progressTitle = '本月回款总览';/);
+  assert.match(operatingOverviewSource, /<h2>\{progressTitle\}<\/h2>/);
   assert.doesNotMatch(operatingOverviewSource, /<h1>2026年6月经营进度<\/h1>/);
+  assert.doesNotMatch(operatingOverviewSource, /\$\{META\.monthLabel\}经营进度/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-eyebrow">经营进度总览<\/span>/);
   assert.match(operatingOverviewSource, /本月回款/);
   assert.match(operatingOverviewSource, /className="op-summary-sub op-month-refund-note"/);
@@ -1618,11 +1635,14 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /const MONTH_STRUCTURE_META = \{[\s\S]*?seriesName: '回款结构'/);
   assert.doesNotMatch(operatingOverviewSource, /<h2>\{periodMeta\.(?:chartName|seriesName)\}<\/h2>/);
   assert.doesNotMatch(operatingOverviewSource, /<span>单位：万元<\/span>/);
-  assert.match(operatingOverviewSource, /title="本月回款结构"/);
+  assert.doesNotMatch(operatingOverviewSource, /title="本月回款结构"/);
   assert.match(operatingOverviewSource, /\{title && <h2 className="op-structure-title">\{title\}<\/h2>\}/);
   assert.match(operatingOverviewCss, /\.op-structure-title\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?top:\s*6px;[\s\S]*?font-size:\s*16px;/);
   assert.match(operatingOverviewSource, /<h2>经营情况<\/h2>/);
   assert.match(operatingOverviewSource, /实际回款 \/ 目标回款/);
+  assert.match(operatingOverviewCss, /\.op-operating-head\s*\{[\s\S]*?transform:\s*translateY\(-6px\);/);
+  assert.match(operatingOverviewCss, /\.op-operating-head > div\s*\{[\s\S]*?display:\s*flex;[\s\S]*?align-items:\s*baseline;[\s\S]*?gap:\s*6px;/);
+  assert.match(operatingOverviewCss, /\.op-operating-head span\s*\{[\s\S]*?display:\s*inline;[\s\S]*?margin-top:\s*0;[\s\S]*?white-space:\s*nowrap;/);
   assert.match(operatingOverviewSource, /实际 \{formatWan\(row\.recovered\)\}万 \/ 目标 \{formatWan\(row\.target\)\}万/);
   assert.match(operatingOverviewSource, /row\.gap > 0 && <span>缺口 \{formatWan\(row\.gap\)\}万<\/span>/);
   assert.doesNotMatch(operatingOverviewSource, /className="op-channel-center"/);
@@ -1657,8 +1677,8 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /const ANNUAL_STRUCTURE_META = \{[\s\S]*?seriesName: '回款结构'/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-summary-label">年度累计回款<\/span>/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-summary-label">本月回款<\/span>/);
-  assert.match(operatingOverviewSource, /<div className="op-month-primary-value-row op-annual-primary-value-row">[\s\S]*?<b>\{formatWan\(KPI\.yearRecovered\)\}万<\/b>[\s\S]*?退款\{formatWan\(KPI\.yearRefund \?\? 0\)\}万/);
-  assert.match(operatingOverviewSource, /年度目标/);
+  assert.match(operatingOverviewSource, /<div className="op-month-primary-value-row op-annual-primary-value-row">[\s\S]*?<b>\{formatWan\(KPI\.yearRecovered\)\}万<\/b>[\s\S]*?<\/div>[\s\S]*?<div className="op-month-primary-meta-row">[\s\S]*?退款\{formatWan\(KPI\.yearRefund \?\? 0\)\}万[\s\S]*?年度目标 \{formatWan\(KPI\.yearTarget\)\}万/);
+  assert.match(operatingOverviewSource, /<div className="op-month-primary-value-row">[\s\S]*?<b>\{formatWan\(KPI\.monthRecovered\)\}万<\/b>[\s\S]*?<\/div>[\s\S]*?<div className="op-month-primary-meta-row">[\s\S]*?退款\{formatWan\(KPI\.monthRefund \?\? 0\)\}万[\s\S]*?月度目标 \{formatWan\(KPI\.monthTarget\)\}万/);
   assert.match(operatingOverviewSource, /年度完成率/);
   assert.doesNotMatch(operatingOverviewSource, /年度缺口/);
   assert.match(operatingOverviewSource, /className="op-annual-grid"[\s\S]*?op-annual-primary[\s\S]*?<AnnualRecoveryStructure[\s\S]*?<OperatingSituation/);
@@ -1699,15 +1719,15 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /style="--op-channel-tooltip-accent: \$\{swatch\};"/);
   assert.match(operatingOverviewSource, /class="op-channel-tooltip__marker"/);
   assert.match(operatingOverviewSource, /const isIncompleteLabel = item\.isIncomplete && Number\(item\.value\) > 0;/);
-  assert.match(operatingOverviewSource, /const CHANNEL_LABEL_EDGE_DISTANCE = '20%';/);
-  assert.match(operatingOverviewSource, /const MINOR_LABEL_EDGE_DISTANCE = '18%';/);
-  assert.match(operatingOverviewSource, /const INCOMPLETE_LABEL_EDGE_DISTANCE = '24%';/);
-  assert.match(operatingOverviewSource, /length2:\s*8,/);
+  assert.doesNotMatch(operatingOverviewSource, /alignTo:\s*'edge'/);
+  assert.doesNotMatch(operatingOverviewSource, /edgeDistance/);
+  assert.doesNotMatch(operatingOverviewSource, /labelLayout:/);
+  assert.match(operatingOverviewSource, /distanceToLabelLine:\s*5,/);
+  assert.match(operatingOverviewSource, /smooth:\s*false,/);
+  assert.match(operatingOverviewSource, /length:\s*15,/);
+  assert.match(operatingOverviewSource, /length2:\s*15,/);
   assert.match(operatingOverviewSource, /const isChannelLabel = !item\.isIncomplete && !item\.isEmpty && Number\(item\.value\) > 0;/);
-  assert.match(operatingOverviewSource, /const isMinorLabel = isChannelLabel && index >= 2;/);
   assert.match(operatingOverviewSource, /show: isChannelLabel \|\| isIncompleteLabel,/);
-  assert.match(operatingOverviewSource, /\.\.\.\(isChannelLabel \? \{ edgeDistance: isMinorLabel \? MINOR_LABEL_EDGE_DISTANCE : CHANNEL_LABEL_EDGE_DISTANCE \} : \{\}\),/);
-  assert.match(operatingOverviewSource, /\.\.\.\(isIncompleteLabel \? \{ edgeDistance: INCOMPLETE_LABEL_EDGE_DISTANCE \} : \{\}\),/);
   assert.match(operatingOverviewSource, /图上占比 <strong>\$\{share\}%<\/strong> · 目标 \$\{formatWan\(target\)\} 万 · 完成率 \$\{formatPct\(completion\)\}/);
   assert.match(operatingOverviewSource, /const riskBaseline = Math\.min\(100, completion\);/);
   assert.match(operatingOverviewSource, /risk: row\.warn \|\| rowCompletion < riskBaseline,/);
@@ -1761,7 +1781,7 @@ test('polishes the operating progress hierarchy with whitespace-first grouping',
   const progressPanelBlock = cssRuleBody(operatingOverviewCss, '.op-panel--progress');
   const progressPanelSurfaceBlock = cssRuleBody(operatingOverviewCss, '.op-panel--progress::before');
   const monthGridBlock = cssRuleBody(operatingOverviewCss, '.op-month-grid');
-  const progressTitleBlock = cssRuleBody(operatingOverviewCss, '.op-progress-head h1');
+  const progressTitleBlock = cssRuleBody(operatingOverviewCss, '.op-progress-head h2');
   const primaryValueBlock = cssRuleBody(operatingOverviewCss, '.op-month-primary b');
 
   assert.match(progressPanelBlock, /padding-block:\s*clamp\(10px, \.75vw, 12px\) clamp\(7px, \.55vw, 9px\);/);
@@ -1773,21 +1793,24 @@ test('polishes the operating progress hierarchy with whitespace-first grouping',
   assert.match(progressPanelSurfaceBlock, /backdrop-filter:\s*var\(--dashboard-card-blur\);/);
   assert.match(progressPanelSurfaceBlock, /box-shadow:\s*var\(--dashboard-card-shadow\);/);
   assert.match(operatingOverviewCss, /\.op-panel--progress > \*\s*\{[\s\S]*?position:\s*relative;[\s\S]*?z-index:\s*1;/);
-  assert.match(progressTitleBlock, /font-size:\s*clamp\(19px, 1\.65vw, 23px\);/);
-  assert.match(progressTitleBlock, /font-weight:\s*700;/);
+  assert.match(progressTitleBlock, /font-size:\s*16px;/);
+  assert.match(progressTitleBlock, /font-weight:\s*720;/);
+  assert.match(progressTitleBlock, /line-height:\s*1\.18;/);
   assert.match(progressTitleBlock, /transform:\s*translateY\(18px\);/);
   assert.match(primaryValueBlock, /font-size:\s*clamp\(44px, 4\.9vw, 66px\);/);
   assert.match(primaryValueBlock, /font-weight:\s*840;/);
   assert.match(monthGridBlock, /border-top:\s*1px solid rgba\(255,255,255,\.035\);/);
   assert.match(monthGridBlock, /border-bottom:\s*1px solid rgba\(255,255,255,\.035\);/);
   assert.match(operatingOverviewCss, /\.op-month-primary-value-row\s*\{[\s\S]*?align-items:\s*flex-end;/);
-  assert.match(operatingOverviewCss, /\.op-month-refund-note\s*\{[\s\S]*?margin-bottom:\s*clamp\(3px, \.4vw, 6px\);/);
+  assert.match(operatingOverviewCss, /\.op-month-primary,\s*[\s\S]*?\.op-annual-primary\s*\{[\s\S]*?transform:\s*translate\(14px,\s*10px\);/);
+  assert.match(operatingOverviewCss, /\.op-month-primary-meta-row\s*\{[\s\S]*?display:\s*flex;[\s\S]*?align-items:\s*baseline;[\s\S]*?gap:\s*6px 12px;[\s\S]*?margin-top:\s*7px;[\s\S]*?margin-left:\s*8px;/);
+  assert.match(operatingOverviewCss, /\.op-month-primary-facts\s*\{[\s\S]*?margin-top:\s*10px;/);
   assert.match(operatingOverviewCss, /\.op-recovery-structure\s*\{[\s\S]*?grid-template-rows:\s*200px;[\s\S]*?align-content:\s*start;/);
   assert.match(operatingOverviewCss, /\.op-recovery-structure\s*\{[\s\S]*?margin-left:\s*-16px;[\s\S]*?margin-right:\s*8px;/);
   assert.match(operatingOverviewCss, /\.op-channel-chart-wrap\s*\{[\s\S]*?width:\s*clamp\(380px, 29vw, 480px\);[\s\S]*?height:\s*200px;[\s\S]*?min-height:\s*200px;/);
   assert.match(operatingOverviewCss, /\.op-channel-chart\s*\{[\s\S]*?min-height:\s*200px;/);
-  assert.match(operatingOverviewCss, /\.op-month-grid \.op-channel-chart\s*\{[\s\S]*?clamp\(30px, 2\.1vw, 36px\)[\s\S]*?scale\(1\.3\);[\s\S]*?transform-origin:\s*50% 50%;/);
-  assert.match(operatingOverviewCss, /\.op-annual-grid \.op-channel-chart\s*\{[\s\S]*?clamp\(30px, 2\.1vw, 36px\)[\s\S]*?scale\(1\.3\);[\s\S]*?transform-origin:\s*50% 50%;/);
+  assert.match(operatingOverviewCss, /\.op-month-grid \.op-channel-chart\s*\{[\s\S]*?translate\(clamp\(-28px, -1\.7vw, -22px\), clamp\(30px, 2\.1vw, 36px\)\) scale\(1\.3\);[\s\S]*?transform-origin:\s*50% 50%;/);
+  assert.match(operatingOverviewCss, /\.op-annual-grid \.op-channel-chart\s*\{[\s\S]*?translate\(clamp\(-28px, -1\.7vw, -22px\), clamp\(30px, 2\.1vw, 36px\)\) scale\(1\.3\);[\s\S]*?transform-origin:\s*50% 50%;/);
   assert.match(operatingOverviewCss, /\.op-channel-list\s*\{[\s\S]*?gap:\s*18px;/);
   assert.match(operatingOverviewCss, /@media \(min-width: 1181px\) and \(max-height: 1071px\) \{[\s\S]*?\.op-panel--progress\s*\{[\s\S]*?padding-block:\s*10px 7px;[\s\S]*?\.op-channel-list\s*\{[\s\S]*?gap:\s*15px;/);
   assert.match(operatingOverviewCss, /\.op-channel-item\s*\{[\s\S]*?min-height:\s*30px;/);

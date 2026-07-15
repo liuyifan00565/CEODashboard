@@ -1,3 +1,12 @@
+/* 更新时间: 2026-07-15 11:29:17 CST  更新内容: 月度与年度回款半环图本体整体再向左移动约 12px，保持标签引线和两行文字不变。 */
+/* 更新时间: 2026-07-15 11:27:59 CST  更新内容: 经营情况标题行整体上移 6px，并微调渠道列表间距保持扫描舒适。 */
+/* 更新时间: 2026-07-15 11:21:36 CST  更新内容: 月度与年度回款卡左侧数字信息组整体右移 14px，同时保留下移 10px。 */
+/* 更新时间: 2026-07-15 11:19:46 CST  更新内容: 月度与年度回款卡左侧数字信息组整体下移 10px，拉开和卡片标题的距离。 */
+/* 更新时间: 2026-07-15 11:18:39 CST  更新内容: 回款卡退款和目标说明行继续右移到 8px、下移到 7px，和主数字拉开距离。 */
+/* 更新时间: 2026-07-15 11:18:00 CST  更新内容: 回款卡退款和目标说明行向下、向右微调，避免贴近主回款数字。 */
+/* 更新时间: 2026-07-15 11:14:29 CST  更新内容: 月度与年度回款卡退款和目标改为同一行，完成率状态行下移。 */
+/* 更新时间: 2026-07-15 11:06:32 CST  更新内容: 经营情况右侧说明改为与标题同排显示，放到“经营情况”右侧。 */
+/* 更新时间: 2026-07-15 11:06:32 CST  更新内容: 月度经营卡标题字号改为与年度回款总览一致，并保留原标题位置。 */
 /* 更新时间: 2026-07-14 17:22:41 CST  更新内容: 去掉经营进度三栏内容区顶部内部分隔线，避免标题右侧出现多余横线。 */
 /* 更新时间: 2026-07-14 15:20:00 CST  更新内容: 月度半环恢复绝对定位结构标题，保持当前图表位置和主卡高度不变。 */
 /* 更新时间: 2026-07-14 15:03:00 CST  更新内容: 考虑主卡顶部标题行占位，将月度和年度半环在内容区内再下移约 20px，卡片高度保持不变。 */
@@ -223,7 +232,7 @@
   line-height: 1.25;
 }
 
-.op-progress-head h1,
+.op-progress-head h2,
 .op-annual-summary h2,
 .op-operating-head h2 {
   margin: 0;
@@ -231,10 +240,10 @@
   letter-spacing: 0;
 }
 
-.op-progress-head h1 {
-  font-size: clamp(19px, 1.65vw, 23px);
-  font-weight: 700;
-  line-height: 1.1;
+.op-progress-head h2 {
+  font-size: 16px;
+  font-weight: 720;
+  line-height: 1.18;
   transform: translateY(18px);
 }
 
@@ -359,6 +368,7 @@
   display: grid;
   align-content: center;
   gap: 6px;
+  transform: translate(14px, 10px);
 }
 
 .op-month-primary-value-row {
@@ -393,9 +403,18 @@
   color: rgba(247,248,252,.54);
 }
 
+.op-month-primary-meta-row {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 7px;
+  margin-left: 8px;
+}
+
 .op-month-refund-note {
   flex: 0 0 auto;
-  margin-bottom: clamp(3px, .4vw, 6px);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -404,7 +423,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 1px;
+  margin-top: 10px;
 }
 
 .op-month-primary-facts span {
@@ -472,11 +491,21 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  transform: translateY(-6px);
+}
+
+.op-operating-head > div {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .op-operating-head span {
-  display: block;
-  margin-top: 5px;
+  display: inline;
+  margin-top: 0;
+  white-space: nowrap;
 }
 
 .op-channel-chart-wrap {
@@ -514,6 +543,7 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+  margin-top: 2px;
 }
 
 .op-channel-item {
@@ -625,7 +655,7 @@
 }
 
 .op-month-grid .op-channel-chart {
-  transform: translate(clamp(-16px, -1vw, -10px), clamp(30px, 2.1vw, 36px)) scale(1.3);
+  transform: translate(clamp(-28px, -1.7vw, -22px), clamp(30px, 2.1vw, 36px)) scale(1.3);
   transform-origin: 50% 50%;
 }
 
@@ -642,7 +672,7 @@
 }
 
 .op-annual-grid .op-channel-chart {
-  transform: translate(clamp(-16px, -1vw, -10px), clamp(30px, 2.1vw, 36px)) scale(1.3);
+  transform: translate(clamp(-28px, -1.7vw, -22px), clamp(30px, 2.1vw, 36px)) scale(1.3);
   transform-origin: 50% 50%;
 }
 
