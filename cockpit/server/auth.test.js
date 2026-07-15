@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 15:18:00 CST
+ 更新内容: 回归覆盖默认有权限账号自动登录，以及退出登录后临时跳过自动登录以便测试其它账号。
+*/
+/*
  更新时间: 2026-07-15 12:08:00 CST
  更新内容: 回归覆盖角色表权限：登录用户会带回 canAccessMaintenance，lyf 角色可关闭数据维护入口。
 */
@@ -10,7 +14,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { hashPassword, verifyPassword, parseCookies, createSession, getSessionUser, deleteSession, hasMaintenanceAccess } from './auth.js';
+import {
+  hashPassword,
+  verifyPassword,
+  parseCookies,
+  createSession,
+  getSessionUser,
+  deleteSession,
+  hasMaintenanceAccess,
+  getAutoLoginProfile,
+  shouldSkipAutoLogin,
+  ensureAutoLoginUser,
+} from './auth.js';
 
 function makeConn({ userRow, sessionExpired = false } = {}) {
   const execs = [];
@@ -105,6 +120,69 @@ test('hasMaintenanceAccess defaults legacy users to allowed', () => {
   assert.equal(hasMaintenanceAccess({ role: 'admin' }), true);
   assert.equal(hasMaintenanceAccess({ permissions: { canAccessMaintenance: true } }), true);
   assert.equal(hasMaintenanceAccess({ permissions: { canAccessMaintenance: false } }), false);
+});
+
+test('default auto login profile is a maintenance-enabled admin account', () => {
+  assert.deepEqual(getAutoLoginProfile({}), {
+    username: 'admin',
+    password: '12345678',
+    displayName: '管理员',
+    role: 'admin',
+  });
+});
+
+test('shouldSkipAutoLogin is controlled by the logout skip cookie', () => {
+  assert.equal(shouldSkipAutoLogin({ headers: { cookie: 'ceo_skip_auto_login=1' } }), true);
+  assert.equal(shouldSkipAutoLogin({ headers: { cookie: 'ceo_skip_auto_login=0' } }), false);
+  assert.equal(shouldSkipAutoLogin({ headers: {} }), false);
+});
+
+test('ensureAutoLoginUser creates the default admin account when it is missing', async () => {
+  const execs = [];
+  let selectCount = 0;
+  const conn = {
+    async execute(sql, params = []) {
+      const normalized = String(sql).trim();
+      if (/^SELECT[\s\S]*FROM dim_user/i.test(normalized)) {
+        selectCount += 1;
+        if (selectCount === 1) return [[]];
+        return [[{
+          user_id: 7,
+          username: 'admin',
+          display_name: '管理员',
+          role: 'admin',
+          is_enabled: 1,
+          can_access_maintenance: 1,
+        }]];
+      }
+      if (/^INSERT INTO dim_user/i.test(normalized)) {
+        execs.push({ sql: normalized, params });
+        return [{ insertId: 7 }];
+      }
+      return [[]];
+    },
+  };
+
+  const user = await ensureAutoLoginUser(conn, {
+    username: 'admin',
+    password: '12345678',
+    displayName: '管理员',
+    role: 'admin',
+  });
+
+  assert.equal(selectCount, 2);
+  assert.equal(execs.length, 1);
+  assert.match(execs[0].sql, /INSERT INTO dim_user/);
+  assert.equal(execs[0].params[0], 'admin');
+  assert.equal(execs[0].params[2], '管理员');
+  assert.equal(execs[0].params[3], 'admin');
+  assert.deepEqual(user, {
+    id: 7,
+    username: 'admin',
+    displayName: '管理员',
+    role: 'admin',
+    permissions: { canAccessMaintenance: true },
+  });
 });
 
 test('getSessionUser returns null for a missing or expired session', async () => {

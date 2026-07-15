@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 15:18:00 CST
+ 更新内容: /api/auth/me 无会话时自动登录默认有权限账号，退出登录后用跳过 Cookie 方便测试其它账号。
+*/
+/*
  更新时间: 2026-07-15 12:08:00 CST
  更新内容: 登录返回角色权限 permissions.canAccessMaintenance，并新增数据维护接口权限拦截器。
 */
@@ -19,6 +23,8 @@ const scrypt = promisify(scryptCallback);
 
 const SESSION_COOKIE = 'ceo_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 天
+const SKIP_AUTO_LOGIN_COOKIE = 'ceo_skip_auto_login';
+const SKIP_AUTO_LOGIN_TTL_SECONDS = 60 * 60; // 退出后 1 小时内停用自动登录，方便测试其它账号
 const SCRYPT_KEYLEN = 64;
 
 export async function hashPassword(password) {
@@ -54,6 +60,16 @@ function isHttps(req) {
   return req.headers?.['x-forwarded-proto'] === 'https';
 }
 
+function appendSetCookie(res, cookieValue) {
+  const existing = res.getHeader?.('Set-Cookie');
+  if (!existing) {
+    res.setHeader('Set-Cookie', cookieValue);
+    return;
+  }
+  const cookies = Array.isArray(existing) ? existing : [existing];
+  res.setHeader('Set-Cookie', [...cookies, cookieValue]);
+}
+
 function setSessionCookie(req, res, token, maxAgeSeconds) {
   const attrs = [
     `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
@@ -63,13 +79,31 @@ function setSessionCookie(req, res, token, maxAgeSeconds) {
     `Max-Age=${maxAgeSeconds}`,
   ];
   if (isHttps(req)) attrs.push('Secure');
-  res.setHeader('Set-Cookie', attrs.join('; '));
+  appendSetCookie(res, attrs.join('; '));
 }
 
 function clearSessionCookie(req, res) {
   const attrs = [`${SESSION_COOKIE}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
   if (isHttps(req)) attrs.push('Secure');
-  res.setHeader('Set-Cookie', attrs.join('; '));
+  appendSetCookie(res, attrs.join('; '));
+}
+
+function setSkipAutoLoginCookie(req, res) {
+  const attrs = [
+    `${SKIP_AUTO_LOGIN_COOKIE}=1`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${SKIP_AUTO_LOGIN_TTL_SECONDS}`,
+  ];
+  if (isHttps(req)) attrs.push('Secure');
+  appendSetCookie(res, attrs.join('; '));
+}
+
+function clearSkipAutoLoginCookie(req, res) {
+  const attrs = [`${SKIP_AUTO_LOGIN_COOKIE}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  if (isHttps(req)) attrs.push('Secure');
+  appendSetCookie(res, attrs.join('; '));
 }
 
 function sendJson(res, status, payload) {
@@ -120,6 +154,48 @@ function toUserPayload(row) {
 
 export function hasMaintenanceAccess(user) {
   return user?.permissions?.canAccessMaintenance !== false;
+}
+
+export function getAutoLoginProfile(env = process.env) {
+  return {
+    username: env.DEFAULT_AUTO_LOGIN_USERNAME || 'admin',
+    password: env.DEFAULT_AUTO_LOGIN_PASSWORD || '12345678',
+    displayName: env.DEFAULT_AUTO_LOGIN_DISPLAY_NAME || '管理员',
+    role: env.DEFAULT_AUTO_LOGIN_ROLE || 'admin',
+  };
+}
+
+export function shouldSkipAutoLogin(req) {
+  return parseCookies(req).get(SKIP_AUTO_LOGIN_COOKIE) === '1';
+}
+
+async function findUserByUsername(connection, username) {
+  const rows = await queryRows(
+    connection,
+    `SELECT u.user_id, u.username, u.password_hash, u.display_name, u.role, u.is_enabled,
+            COALESCE(r.can_access_maintenance, 1) AS can_access_maintenance
+     FROM dim_user u
+     LEFT JOIN dim_role r ON r.role_key = u.role
+     WHERE u.username = ?
+     LIMIT 1`,
+    [username],
+  );
+  return rows[0] || null;
+}
+
+export async function ensureAutoLoginUser(connection, profile = getAutoLoginProfile()) {
+  let user = await findUserByUsername(connection, profile.username);
+  if (!user) {
+    const passwordHash = await hashPassword(profile.password);
+    await connection.execute(
+      `INSERT INTO dim_user (username, password_hash, display_name, role, is_enabled)
+       VALUES (?, ?, ?, ?, 1)`,
+      [profile.username, passwordHash, profile.displayName, profile.role],
+    );
+    user = await findUserByUsername(connection, profile.username);
+  }
+  if (!user || Number(user.is_enabled) !== 1) return null;
+  return toUserPayload(user);
 }
 
 export async function createSession(connection, userId) {
@@ -175,17 +251,7 @@ export async function handleAuthLoginRequest(req, res) {
   const connection = await createDbConnection();
   try {
     await ensureAuthSchema(connection);
-    const rows = await queryRows(
-      connection,
-      `SELECT u.user_id, u.username, u.password_hash, u.display_name, u.role, u.is_enabled,
-              COALESCE(r.can_access_maintenance, 1) AS can_access_maintenance
-       FROM dim_user u
-       LEFT JOIN dim_role r ON r.role_key = u.role
-       WHERE u.username = ?
-       LIMIT 1`,
-      [username],
-    );
-    const user = rows[0];
+    const user = await findUserByUsername(connection, username);
     if (!user || Number(user.is_enabled) !== 1) {
       sendJson(res, 401, { error: '账号或密码错误' });
       return;
@@ -197,6 +263,7 @@ export async function handleAuthLoginRequest(req, res) {
     }
     const token = await createSession(connection, user.user_id);
     setSessionCookie(req, res, token, SESSION_TTL_MS / 1000);
+    clearSkipAutoLoginCookie(req, res);
     sendJson(res, 200, { user: toUserPayload(user) });
   } finally {
     await connection.end();
@@ -214,6 +281,7 @@ export async function handleAuthLogoutRequest(req, res) {
     await connection.end();
   }
   clearSessionCookie(req, res);
+  setSkipAutoLoginCookie(req, res);
   sendJson(res, 200, { ok: true });
 }
 
@@ -224,11 +292,23 @@ export async function handleAuthMeRequest(req, res) {
   try {
     await ensureAuthSchema(connection);
     const user = await getSessionUser(connection, token);
-    if (!user) {
+    if (user) {
+      sendJson(res, 200, { user });
+      return;
+    }
+    if (shouldSkipAutoLogin(req)) {
       sendJson(res, 401, { user: null });
       return;
     }
-    sendJson(res, 200, { user });
+    const autoUser = await ensureAutoLoginUser(connection);
+    if (!autoUser) {
+      sendJson(res, 401, { user: null });
+      return;
+    }
+    const autoToken = await createSession(connection, autoUser.id);
+    setSessionCookie(req, res, autoToken, SESSION_TTL_MS / 1000);
+    clearSkipAutoLoginCookie(req, res);
+    sendJson(res, 200, { user: autoUser });
   } finally {
     await connection.end();
   }

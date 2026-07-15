@@ -1,5 +1,8 @@
 # 数据库完整性与统一回款聚合
 
+更新时间: 2026-07-15 15:18:00 CST
+更新内容: 登录无会话时默认自动进入有权限的 `admin` 账号；退出登录后临时跳过自动登录，方便手动测试 `lyf` 等其它账号。
+
 更新时间: 2026-07-15 12:08:00 CST
 更新内容: 登录权限新增 `dim_role` 角色表，`admin` 可访问数据维护，`lyf` 不可访问数据维护；登录返回权限用于隐藏入口并保护维护接口。
 
@@ -73,6 +76,8 @@
 - `lyf`：`can_access_maintenance = 0`
 
 账号仍存放在 `dim_user`，通过 `dim_user.role = dim_role.role_key` 读取权限。`server/seedAuthUser.js` 可创建或更新账号与角色权限，例如 `node server/seedAuthUser.js lyf 12345678 lyf lyf false`。
+
+前端启动调用 `/api/auth/me` 时，如果没有有效会话，后端会自动创建并登录默认有权限账号 `admin / 12345678`（可用环境变量 `DEFAULT_AUTO_LOGIN_USERNAME`、`DEFAULT_AUTO_LOGIN_PASSWORD`、`DEFAULT_AUTO_LOGIN_DISPLAY_NAME`、`DEFAULT_AUTO_LOGIN_ROLE` 覆盖）。点击退出登录后会写入 1 小时跳过自动登录的 Cookie，此时会停在登录页，便于手动输入 `lyf / 12345678` 等其它账号进行权限测试；手动登录成功后该跳过标记会被清除。
 
 ## 主键与唯一键
 
