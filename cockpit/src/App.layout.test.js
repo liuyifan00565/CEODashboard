@@ -1,3 +1,4 @@
+/* 更新时间: 2026-07-15 11:34:33 CST  更新内容: 回归同步 AI 小人气泡稍微上移后的桌面与移动端位置。 */
 /* 更新时间: 2026-07-15 11:31:55 CST  更新内容: 回归同步 AI 小人气泡继续下移后的桌面与移动端位置。 */
 /* 更新时间: 2026-07-15 11:31:22 CST  更新内容: 回归锁定 AI 小人气泡在桌面和移动端同步下移。 */
 /* 更新时间: 2026-07-15 11:29:17 CST  更新内容: 回归锁定月度与年度回款半环图本体整体再向左移动。 */
@@ -1605,8 +1606,8 @@ test('centers the AI mascot launcher without assistant copy or a sidebar status 
   assert.match(aiWidgetBlock, /box-shadow:\s*none;/);
   assert.match(aiWidgetBlock, /justify-content:\s*center;/);
   assert.doesNotMatch(aiAnalysisWidgetCss, /\.ai-status-copy/);
-  assert.match(aiBubbleBlock, /bottom:\s*140px;/);
-  assert.match(aiAnalysisWidgetCss, /@media \(max-width: 760px\) \{[\s\S]*?\.ai-bubble\s*\{[\s\S]*?bottom:\s*156px;/);
+  assert.match(aiBubbleBlock, /bottom:\s*152px;/);
+  assert.match(aiAnalysisWidgetCss, /@media \(max-width: 760px\) \{[\s\S]*?\.ai-bubble\s*\{[\s\S]*?bottom:\s*168px;/);
   assert.match(aiAnalysisWidgetCss, /\.ai-card-wrap\s*\{[\s\S]*?left:\s*244px;/);
 });
 

@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 11:34:33 CST
+ 更新内容: AI 小人气泡从上一版位置稍微上移 12px，保持比最初位置更低。
+*/
+/*
  更新时间: 2026-07-15 11:31:55 CST
  更新内容: AI 小人气泡在上一版基础上继续下移 16px，进一步靠近小人。
 */
@@ -139,7 +143,7 @@
 .ai-bubble {
   position: absolute;
   left: 50%;
-  bottom: 140px;
+  bottom: 152px;
   z-index: 4;
   display: grid;
   gap: 4px;
@@ -484,7 +488,7 @@
   .ai-bubble {
     right: 10px;
     left: auto;
-    bottom: 156px;
+    bottom: 168px;
     transform: translateY(10px) scale(.96);
   }
 
