@@ -1,6 +1,6 @@
 /*
- Update time: 2026-07-15 15:10 CST
- Update content: Removed assertions and fixture reads for the retired standalone KPI card component.
+ Update time: 2026-07-15 16:42 CST
+ Update content: Updated page-registration assertions for lazy-loaded dashboard routes.
 */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -56,7 +56,7 @@ test('keeps the overview on a fixed operating story layout', () => {
 });
 
 test('renders compute usage analysis as an independent dashboard page', () => {
-  assert.match(appSource, /import ComputeUsagePage from '\.\/components\/ComputeUsagePage';/);
+  assert.match(appSource, /const ComputeUsagePage = lazy\(\(\) => import\('\.\/components\/ComputeUsagePage'\)\);/);
   assert.match(appSource, /const isComputePage = activeMenu === 'compute';/);
   assert.match(appSource, /isComputePage \? \(/);
   assert.match(appSource, /<ComputeUsagePage[\s\S]*?searchTerm=\{searchTerm\}[\s\S]*?dim="day"[\s\S]*?dateRange=\{\[\]\}[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
@@ -296,7 +296,7 @@ test('smooths the sidebar swap between dashboard and data maintenance modes', ()
 });
 
 test('renders data maintenance as four independent pages instead of the dashboard grid', () => {
-  assert.match(appSource, /import MaintenancePage from '\.\/components\/MaintenancePage';/);
+  assert.match(appSource, /const MaintenancePage = lazy\(\(\) => import\('\.\/components\/MaintenancePage'\)\);/);
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
   assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\('overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
   assert.match(appSource, /const \[dashboardDataVersion, setDashboardDataVersion\] = useState\(0\);/);

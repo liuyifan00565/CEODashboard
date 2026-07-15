@@ -1,13 +1,6 @@
-/* 更新时间: 2026-07-14 13:32:06 CST  更新内容: 自营收入下钻表改为 40 条分页渲染，保留全部真实明细并降低弹窗卡顿。 */
-/* 更新时间: 2026-07-14 13:18:00 CST  更新内容: 自营收入下钻表展示 Excel 全字段，并区分销售业绩、退款与净回款。 */
-/* 更新时间: 2026-07-13 16:48:56 CST  更新内容: 总投入构成文案改为运营成本 / 人力成本。 */
-/* 更新时间: 2026-07-08 18:22:00 CST  更新内容: 总投入费比二级弹窗改为投入趋势与环比，补齐当前筛选、主结论和全渠道广告/人力构成口径。 */
-/* 更新时间: 2026-07-06 10:48:16 CST  更新内容: KPI 二级弹窗柱形高亮改为银紫玫瑰，未选中柱回退为低透明银紫。 */
-/* 更新时间: 2026-07-06 10:00:00 CST  更新内容: KPI 二级弹窗升级为高级果味玻璃明细页母版，补充副标题、主指标、图表 tooltip 和摘要条。 */
-/* 更新时间: 2026-07-05 19:10:30 CST  更新内容: KPI 二级弹窗按本月/年度入口默认切换维度，并将回款弹窗标题改为月度/年度明细。 */
-/* 更新时间: 2026-07-02 16:52:00 CST  更新内容: KPI 二级弹窗关闭按钮改用统一 AppIcon 线性图标。 */
+/* Update time: 2026-07-15 17:02 CST  Update content: Switched KPI charts to the shared modular ECharts runtime. */
 import { useEffect, useRef, useState, useMemo } from 'react';
-import * as echarts from 'echarts';
+import echarts from '../lib/echarts';
 import gsap from 'gsap';
 import AppIcon from './AppIcon';
 import MultiSegmented from './MultiSegmented';
