@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 10:02:40 CST
+ 更新内容: 回归锁定人员下钻不得用部门目标生成“线上销售部”伪人员行。
+*/
+/*
  更新时间: 2026-07-14 17:50:49 CST
  更新内容: 回归锁定特殊渠道仅进入半环结构数据，不进入普通经营渠道。
 */
@@ -323,7 +327,7 @@ test('deducts monthly channel refunds when falling back to sales member recovere
   );
 });
 
-test('includes maintained target departments in channel member details without sales monthly facts', () => {
+test('does not expose maintained departments as people without staff-level facts', () => {
   const snapshot = mapDashboardRowsToSnapshot({
     latestMonth: '2026-07',
     channels: [
@@ -353,13 +357,7 @@ test('includes maintained target departments in channel member details without s
     ],
   });
 
-  const zhaoyang = snapshot.salesMemberRows.find((row) => row.name === '照样组');
-  assert.ok(zhaoyang);
-  assert.equal(zhaoyang.group, 'online');
-  assert.equal(zhaoyang.target, 100);
-  assert.equal(zhaoyang.recovered, 0);
-  assert.equal(zhaoyang.yearTarget, 180);
-  assert.equal(zhaoyang.yearRecovered, 12);
+  assert.deepEqual(snapshot.salesMemberRows, []);
 });
 
 test('keeps person-level revenue tracking when sales monthly rows contain real staff revenue', () => {

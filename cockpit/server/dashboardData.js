@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 10:02:40 CST
+ 更新内容: 渠道人员下钻仅返回真实人员业绩行，无人员事实时不再用部门目标生成“线上销售部”等伪人员行。
+*/
+/*
  更新时间: 2026-07-14 17:55:47 CST
  更新内容: 新增 makeChannelExpenseRatio，按渠道分别计算费比——线上渠道成本 = 投流(operations)+人力(labor)，
           线下三个渠道（华南/华东/代理）成本只算人力，不计入投流，因为线下不做付费投流；
@@ -544,24 +548,6 @@ function makeCostTrend({ channelCosts = [], laborCosts = [], latestMonth }) {
     });
 }
 
-function addMemberMetric(map, row, field) {
-  const deptId = row.department_id;
-  const channelKey = row.channel_key;
-  if (deptId == null || !channelKey) return;
-  const key = `${channelKey}:${deptId}`;
-  const current = map.get(key) ?? {
-    key: `dept-${deptId}`,
-    group: channelKey,
-    name: row.department_name,
-    monthTarget: 0,
-    monthRecovered: 0,
-    yearTarget: 0,
-    yearRecovered: 0,
-  };
-  current[field] += num(row.value_wan);
-  map.set(key, current);
-}
-
 function makeStaffSalesMemberRows(salesRows, latestMonth, latestYear) {
   const memberMap = new Map();
 
@@ -605,61 +591,10 @@ function makeStaffSalesMemberRows(salesRows, latestMonth, latestYear) {
 
 function makeSalesMemberRows({
   salesRows,
-  targetRows = [],
-  recoveredRows = [],
   latestMonth,
   latestYear,
-  useRevenueDaily,
 }) {
-  if (salesRows.length) {
-    return makeStaffSalesMemberRows(salesRows, latestMonth, latestYear);
-  }
-
-  if (!targetRows.length && !recoveredRows.length) {
-    return salesRows.map((row) => completionRow({
-      key: `staff-${row.staff_id}`,
-      group: row.channel_key,
-      name: row.staff_name,
-      target: round0(row.target_wan),
-      recovered: round0(row.recovered_wan),
-      monthTarget: round0(row.target_wan),
-      monthRecovered: round0(row.recovered_wan),
-      yearTarget: round0(row.target_wan),
-      yearRecovered: round0(row.recovered_wan),
-    }));
-  }
-
-  const memberMap = new Map();
-  const recoverySourceRows = useRevenueDaily ? recoveredRows : salesRows;
-  const normalizeTarget = (row) => ({ ...row, value_wan: row.target_wan });
-  const normalizeRecovered = (row) => ({ ...row, value_wan: row.recovered_wan });
-
-  targetRows
-    .filter((row) => row.year_month === latestMonth)
-    .map(normalizeTarget)
-    .forEach((row) => addMemberMetric(memberMap, row, 'monthTarget'));
-  targetRows
-    .filter((row) => String(row.year_month).startsWith(latestYear))
-    .map(normalizeTarget)
-    .forEach((row) => addMemberMetric(memberMap, row, 'yearTarget'));
-  recoverySourceRows
-    .filter((row) => row.year_month === latestMonth)
-    .map(normalizeRecovered)
-    .forEach((row) => addMemberMetric(memberMap, row, 'monthRecovered'));
-  recoverySourceRows
-    .filter((row) => String(row.year_month).startsWith(latestYear) && String(row.year_month) <= latestMonth)
-    .map(normalizeRecovered)
-    .forEach((row) => addMemberMetric(memberMap, row, 'yearRecovered'));
-
-  return [...memberMap.values()].map((row) => completionRow({
-    ...row,
-    target: round0(row.monthTarget),
-    recovered: round0(row.monthRecovered),
-    monthTarget: round0(row.monthTarget),
-    monthRecovered: round0(row.monthRecovered),
-    yearTarget: round0(row.yearTarget),
-    yearRecovered: round0(row.yearRecovered),
-  }));
+  return makeStaffSalesMemberRows(salesRows, latestMonth, latestYear);
 }
 
 function makeVersionRows(rows) {
@@ -900,11 +835,8 @@ export function mapDashboardRowsToSnapshot(rows) {
     costTrend,
     salesMemberRows: makeSalesMemberRows({
       salesRows: yearSalesRows,
-      targetRows: rows.memberTargets ?? [],
-      recoveredRows: applyRefundsToRecoveredRows(rows.memberRecovered ?? [], recoveredRefundRows),
       latestMonth,
       latestYear,
-      useRevenueDaily,
     }),
     versions: makeVersionRows(rows.versionSales ?? []),
     renewalRows: makeRenewalRows(rows.renewalRows ?? []),
