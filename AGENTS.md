@@ -1,111 +1,82 @@
 # AGENTS.md
 
-更新时间: 2026-07-07 11:10:04
-更新内容: 合并下载版 AGENTS.md 的文档同步规则与 Development Specifications，保留项目原有 Git、Docker、UI 与双远端同步规则
+更新时间: 2026-07-15 14:50:51 CST
+更新内容: 按当前 cockpit 单应用、MySQL、双 Docker 环境和双远端协作现状重构执行规则；移除源码逐文件堆叠更新时间、过时容器名及无条件拉取重启等要求。
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+This file provides guidance to Codex when working in this repository.
 
-所有代码更新后需要在代码顶部说明本次更新的内容和时间，方便我查看代码变化
+## 适用范围与当前项目基线
+
+- 本文件适用于整个仓库；如果子目录以后出现更具体的 `AGENTS.md`，则子目录规则只覆盖其作用范围内的差异。
+- 当前主应用位于 `cockpit/`：React + Vite 前端、`vite.config.js` 中的本地 API 中间件、`server.js` 与 `server/` 中的生产 Node API 共用一套业务模块。
+- 本地联调以根目录 `docker-compose.yml` 为准，服务名为 `db` 和 `cockpit`，容器名为 `ceodashboard-db` 和 `ceodashboard-cockpit`，默认访问地址为 `http://127.0.0.1:5174`。
+- 阿里云交付以 `docker-compose.aliyun.yml`、`cockpit/Dockerfile.prod`、`scripts/package_aliyun_amd64.sh` 和 `DEPLOY_ALIYUN_AMD64.md` 为准。
+- 仓库当前同时存在 `doc/` 与 `docs/`。不要在普通功能任务中批量搬迁或合并目录；修改已有功能时更新最相关的现有文档，新增长期维护的业务/数据口径文档默认放入 `doc/`，设计方案与实施计划沿用对应功能已经采用的目录。
+- 不再使用旧架构中的 `view/app.py`、`weilin-dashboard-api`、`weilin-dashboard-web`、`weilin-sync-worker` 或 `weilin-backend` 作为当前路径或容器名，除非仓库后续重新引入并有实际文件或 Compose 配置佐证。
+
+## 工作方式
+
+- 回答、解释、审查和诊断任务默认只读；除非用户同时要求修改，否则不要改文件、提交、推送或重启服务。
+- 修改或构建任务先给出简短的成功标准与验证方式，然后在授权范围内完成实现、验证和交付，不把正常且低风险的实现细节反复交给用户决定。
+- 可逆且不改变需求方向的小歧义，可以说明假设后继续；会改变业务口径、数据、接口契约、UI 方向、远端历史或生产状态的歧义，必须先说明并询问。
+- 只修改完成当前需求所必需的内容。不要顺手重构、格式化、删除旧代码或修复无关问题；发现无关问题时只在交付说明中指出。
+- 优先使用现有组件、函数、主题变量和目录结构。单次使用的逻辑不要提前抽象成框架，也不要增加未被需求或输入契约证明需要的配置项。
+- 对外部输入、数据库、网络、文件和进程边界保留必要的错误处理；不要以“理论上不可能”为理由忽略真实 I/O 失败，也不要添加没有行为依据的猜测性分支。
+- 修复缺陷时，能稳定复现就先添加或定位回归测试；纯文案、文档或无法独立自动化的视觉调整可采用针对性构建与页面验证。
+
+## 变更说明与文件头
+
+- Git 提交和差异是代码变更历史的权威来源。源码、测试、样式、JSON、SQL 和配置文件不再要求每次修改都在文件顶部新增“更新时间/更新内容”。
+- 已有文件头属于历史内容，普通任务不要批量删除。后续只有当文件本身是面向读者的说明或交付入口（如 `AGENTS.md`、`README.md`、`DEPLOY_ALIYUN_AMD64.md` 及业务口径文档）且本次内容发生实质变化时，才更新最顶部的最新说明；从现在起不要继续为每次小改动堆叠重复时间块。
+- 文件需要保留 shebang、编码声明、`"use strict"`、模块文档字符串或框架指令在首行时，任何说明都不能插到它们之前。
+- 代码注释解释长期存在的设计原因、业务约束或非显然行为，不记录只对一次提交有效的流水账。
 
 ## Git 工作规则
 
-- 每次修改项目文件后都需要使用 Git 记录，方便随时回滚。
-- 修改前后需要查看 `git status`，避免误提交无关文件。
-- 每次提交应尽量保持单一目的，只包含本次任务相关文件。
-- Git 提交说明中必须包含用户本次发出的原始提示词，方便回看当时执行的命令和需求。
-- 如果工作区已有未提交改动，提交前必须区分本次修改和既有改动，不要把无关内容混入同一个提交。
-- 每次修改项目文件后，在推送到分支前必须先从当前分支对应远端自动拉取最新更新并处理冲突，确认本地分支基于最新远端提交后再推送。
-- 每次修改项目文件后，完成校验并提交后必须同时推送到 `origin`（`liuyifan00565/CEODashboard`）和 `ttoswar`（`ttoswar/CEODashboard`）两个 GitHub 远端；推送前后都要确认两个远端分支状态，避免漏推或覆盖他人提交。
-- 每次完成双远端推送后，必须再次从 `origin` 和 `ttoswar` 当前分支拉取/确认更新，确保本地分支、`origin` 分支和 `ttoswar` 分支三方提交一致后再结束任务。
+- 修改前执行 `git status --short --branch`，修改后再次检查 `git status` 和 `git diff`。工作区已有改动时，先区分本次任务与既有改动，禁止覆盖、回滚或混入无关内容。
+- 只在本次任务形成完整、可验证结果后提交；不要提交失败实验、中间状态、构建产物、日志、密钥或用户已有的无关改动。只读任务和没有文件变化的任务不创建空提交。
+- 每个提交保持单一目的。提交标题简洁描述结果；如需保留需求上下文，在提交正文使用 `Request: <简短需求摘要>`，不要原样粘贴很长的提示词、对话、凭据或敏感信息。
+- `origin` 与 `ttoswar` 仍是项目的两个交付远端。推送目标应使用当前分支实际跟踪的远端分支名；本地分支是别名时，不要擅自把本地别名创建为新的远端分支。
+- 推送前分别 `fetch` 两个远端，并确认目标分支关系。工作区干净且当前上游仅有快进更新时可使用 `pull --ff-only`；出现分叉或冲突时不得自动猜测解决方案，应保留现场并向用户说明。
+- 禁止 force push。完成验证和提交后，将同一个 `HEAD` 推送到两个远端的同名目标分支；某个远端不存在、无权限或暂时不可用时，保留本地提交和已成功的远端状态，明确报告失败原因，不伪造“双端已同步”。
+- 推送后使用远端引用或 `ls-remote` 比较提交 SHA；SHA 一致即可，不需要为了“确认”再次执行可能制造合并提交的双重 `pull`。
 
-## Docker 服务重启规则
+## 验证规则
 
-- 每次修改会影响运行服务的项目代码或配置后，必须重启对应 Docker 服务，并用实际接口或页面验证运行中的服务已经加载新代码。
-- 修改 `view/app.py` 或 BI API 聚合逻辑后，必须执行 `docker restart weilin-dashboard-api`，因为容器内 Python 进程只在启动时加载代码，文件改了但服务不重启不会生效。
-- 修改前端静态文件后，如果通过 Nginx 挂载到 `weilin-dashboard-web`，通常刷新页面即可；如果修改了 Nginx 配置、Docker 配置或服务启动参数，必须重启对应容器后再验证。
-- 修改同步脚本或后台接口后，应根据实际运行容器重启 `weilin-sync-worker`、`weilin-backend` 或其它受影响服务，避免只改文件但线上运行逻辑仍是旧代码。
+- 验证强度与风险相匹配，并优先运行与改动直接相关的最小测试集。所有未运行、失败或受环境限制的检查都要在最终说明中列出。
+- `npm`、`node --test` 等应用命令默认在 `cockpit/` 目录执行；`docker compose` 与交付脚本默认从仓库根目录执行，避免因工作目录错误得到误导性结果。
+- 仅修改 Markdown 或协作说明：检查 `git diff --check`、文档结构、命令与路径是否真实；不需要构建前端或重启 Docker。
+- 修改 `cockpit/src/` 前端逻辑或样式：运行相关的 `node --test <相关测试文件>`；影响打包或跨组件行为时再运行 `npm run build`。涉及视觉结果时，还应在实际页面尺寸下检查目标页面和关键交互。
+- 修改 `cockpit/vite.config.js`、`cockpit/server.js`、`cockpit/server/` 或 API 聚合逻辑：运行相关服务端测试与 `npm run build`，并在对应运行环境确实存在时重载 `cockpit` 服务，验证 `/api/health` 和受影响接口。
+- 修改依赖、Dockerfile 或 Compose：至少运行 `docker compose config`；需要验证镜像内容或启动命令时使用 `docker compose up -d --build` 重建受影响服务，并检查服务状态和健康接口。
+- 修改 SQL、表结构、迁移或数据完整性逻辑：校验脚本及相关测试并同步口径文档。除非用户明确授权，禁止删除 Docker volume、清空数据库、重置真实数据或执行不可逆迁移。
+- `npm run lint` 可作为广泛代码调整的补充检查；如果仓库已有无关 lint 问题，应区分新增问题与既有问题，不为让全量检查变绿而扩大修改范围。
 
-## Docker 打包交付规则
+## Docker 服务与交付包
 
-- 后续给运维的阿里云 Docker 交付包必须统一使用 `scripts/package_aliyun_amd64.sh` 生成，不要手工临时拼文件或只发单个 `docker-compose.yml`。
-- 交付包必须同时包含 `install.sh` 和 `update.sh`：首次部署或重装使用 `install.sh`，后续升级优先使用 `update.sh`。
-- 每次调整 Docker 打包、部署、更新脚本或交付包结构后，必须同步更新 `DEPLOY_ALIYUN_AMD64.md` 和 `README.md` 中的部署说明。
+- 重启前先用 `docker compose ps` 或 `docker ps` 确认本机实际运行的服务。文档、测试或未被运行环境加载的文件变化不触发无意义重启。
+- 本地 `cockpit/` 通过卷挂载运行 Vite：普通前端源码通常由 HMR 加载；修改 Vite 配置、API 中间件、启动参数或依赖时才需要重启或重建 `cockpit`。
+- 生产 `server.js` 由 Node 启动时加载；在生产镜像或等价容器中验证此类变更时，需要重启对应的 `cockpit` 容器并验证实际接口。不要把本地重启权限理解为可以直接操作生产环境。
+- 给运维的阿里云 AMD64 交付包必须使用 `scripts/package_aliyun_amd64.sh` 生成，包内同时保留 `install.sh` 和 `update.sh`。不要手工拼包或只交付一个 Compose 文件。
+- 调整打包、部署、更新脚本、生产 Dockerfile 或交付目录结构时，同步更新 `DEPLOY_ALIYUN_AMD64.md` 与 `README.md`，并按文档验证包结构；普通业务代码任务不必每次生成离线交付包。
 
 ## 文档同步规则
 
-- 项目的功能逻辑说明文档都存放在 `/doc` 目录下，并且文档格式统一使用 `Markdown`。
-- 每次修改统计口径、同步逻辑、字段映射、表结构、API 取数字段、看板指标计算方式后，必须同步更新对应说明文档。
-- 文档更新要和代码修改放在同一个任务链路中完成；若用户只要求补文档，则单独提交文档变更。
-- 文档顶部也要维护更新时间和更新内容，方便回看本次口径调整。
+- 修改统计口径、数据来源、同步逻辑、字段映射、表结构、API 请求/响应字段、看板指标计算方式或维护页写入行为时，必须在同一任务中更新最相关的 Markdown 说明。
+- 仅样式微调、无行为变化的重构或测试内部调整，不强制修改业务口径文档；如果用户只要求补文档，则单独提交文档变化。
+- 文档应写清数据来源、边界条件、空值/退款/时间范围处理以及代码落点，避免只记录“已修改”。顶部最新说明遵循本文件的单条维护规则，详细历史交给 Git。
+- 同一功能的代码与文档通常放在同一个任务提交中；独立设计稿或实施计划可以单独提交，但不得把无关历史文档顺手重排。
 
-## Development Specifications
+## 当前 UI 约束
 
-Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+- 所有卡片和按钮优先复用既有玻璃体系与主题变量，例如 `GlassSurface`、`var(--line-2)`、`var(--glass-blur)`、`var(--glass-shadow)` 和现有透明面板背景；确需新变体时先做共享样式或主题变量，避免页面级临时实色底、边框和阴影。
+- 四个维护页（目标、成本、组织、渠道）的顶部工具栏、内容卡片和表格外壳继续沿用算力用量分析页的透明玻璃语言：外层保持 `background: transparent`、`border: 1px solid var(--line-2)`、`backdrop-filter: var(--glass-blur)`、`box-shadow: var(--glass-shadow)` 和统一圆角，不引入深色实底、紫色渐变、额外径向光斑、流光边框或页面专用的 `--glass-panel-bg`。
+- 维护页顶部工具栏保持紧凑，只包裹实际内容高度。表格滚动外壳保持透明；表头可使用 `rgba(0,0,0,.16)` 配合 `blur(14px)`，固定首列可使用 `rgba(0,0,0,.14)` 配合 `blur(14px)`；汇总行避免深色实底和高饱和色，悬浮态使用 `var(--glass-cell-hover)`。
+- 半环图扇区悬浮迷你提示卡沿用 KPI 二级弹窗的玻璃边框、模糊和阴影，底色保持足够深以保证可读性，不按占比切换紫色、荧光绿等高饱和背景，也不连带修改其它二级卡片。
+- UI 验收以现有组件、主题变量、相关回归测试和实际页面表现共同为准；“沿用原样”不能只凭记忆，应在代码中找到稳定参照后再实现。
 
-**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+## 安全与数据边界
 
-### 1. Think Before Coding
-
-**Don't assume. Don't hide confusion. Surface tradeoffs.**
-
-Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them - don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
-
-### 2. Simplicity First
-
-**Minimum code that solves the problem. Nothing speculative.**
-
-- No features beyond what was asked.
-- No abstractions for single-use code.
-- No "flexibility" or "configurability" that wasn't requested.
-- No error handling for impossible scenarios.
-- If you write 200 lines and it could be 50, rewrite it.
-
-Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
-
-### 3. Surgical Changes
-
-**Touch only what you must. Clean up only your own mess.**
-
-When editing existing code:
-- Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
-- Match existing style, even if you'd do it differently.
-- If you notice unrelated dead code, mention it - don't delete it.
-
-When your changes create orphans:
-- Remove imports/variables/functions that YOUR changes made unused.
-- Don't remove pre-existing dead code unless asked.
-
-The test: Every changed line should trace directly to the user's request.
-
-### 4. Goal-Driven Execution
-
-**Define success criteria. Loop until verified.**
-
-Transform tasks into verifiable goals:
-- "Add validation" -> "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" -> "Write a test that reproduces it, then make it pass"
-- "Refactor X" -> "Ensure tests pass before and after"
-
-For multi-step tasks, state a brief plan:
-```text
-1. [Step] -> verify: [check]
-2. [Step] -> verify: [check]
-3. [Step] -> verify: [check]
-```
-
-Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
-
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
-
-## UI 规则
-
-- 所有卡片和按钮的背景、边框、模糊、阴影与圆角必须优先复用项目既有统一玻璃体系（如 `GlassSurface`、`var(--line-2)`、`var(--glass-blur)`、`var(--glass-shadow)`、透明面板背景等），不要为单个卡片或按钮临时新增不一致的实色底、边框或阴影；确需新增变体时，应先抽象为共享样式或主题变量，保证后续新界面格式风格统一。
-- 四个维护页（目标维护、成本维护、组织维护、渠道维护）的顶部工具栏、内容卡片和表格外壳必须沿用算力用量分析页面原来的透明玻璃卡片 CSS：面板外层使用 `background: transparent`、`border: 1px solid var(--line-2)`、`backdrop-filter: var(--glass-blur)`、`box-shadow: var(--glass-shadow)` 和统一圆角；不要再改成深色实底、紫色渐变、额外径向光斑、流光边框或单独新增的 `--glass-panel-bg` 变体。
-- 维护页顶部工具栏需要保持原来的紧凑高度，工具栏玻璃背景只包裹实际内容高度，不要为了背景效果把标题栏拉高。
-- 维护页表格也必须跟随上述透明玻璃体系：表格滚动外壳保持透明，表头只使用低透明黑色玻璃底（如 `rgba(0,0,0,.16)`）并加 `blur(14px)`，首列固定列使用更轻的透明黑色玻璃底（如 `rgba(0,0,0,.14)`）并加 `blur(14px)`；汇总行不要使用深色实底或高饱和色，行悬浮态统一使用 `var(--glass-cell-hover)`。
-- 半环图扇区鼠标悬浮时显示的迷你提示卡片，必须沿用原 KPI 二级弹窗卡片的玻璃边框、模糊和阴影体系，但底色要足够深以保证文字可读；不要按占比切换紫色、荧光绿或其它高饱和底色，也不要因此修改其它二级卡片。
+- 不读取、提交或输出 `.env`、密钥、令牌、生产凭据和不必要的真实业务数据。诊断日志只保留解决问题所需的最小片段。
+- 不提交 `node_modules/`、`dist/`、日志、离线镜像、`deploy_artifacts/` 或被 `.gitignore` 排除的数据库种子数据。
+- 生产部署、真实数据写入、远端历史改写、删除资源及其它不可逆外部操作必须有明确授权；“完成代码任务”不自动扩大到这些动作。
