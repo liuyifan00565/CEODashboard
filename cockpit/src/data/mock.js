@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 17:31:00 CST
+ 更新内容: 新增仅返回真实交付行的读取函数，避免交付页在演示关闭时回退旧假数据。
+*/
+/*
  更新时间: 2026-07-14 17:57:29 CST
  更新内容: 新增 CHANNEL_EXPENSE_RATIO（渠道费比）——线上渠道成本 = 投流费用 + 工资支出，对比回款算整体盘子
           投入产出比；线下三个渠道（华南/华东/代理）不做付费投流，成本只算人力，直接对比业绩回款，逻辑更简单。
@@ -1166,6 +1170,11 @@ export function getDeliveryRows() {
       warn: completion < 80,
     };
   }).sort((a, b) => b.completion - a.completion);
+}
+
+export function getLiveDeliveryRows() {
+  if (!Array.isArray(LIVE_DELIVERY_ROWS)) return [];
+  return getDeliveryRows();
 }
 
 export function getDeliverySummary() {
