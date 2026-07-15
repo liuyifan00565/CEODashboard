@@ -1,4 +1,5 @@
 {
+  "_updateComment": "2026-07-15 14:55 CST - Added standard test and full verification commands for repository cleanup work.",
   "name": "cockpit",
   "private": true,
   "version": "0.0.0",
@@ -7,6 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
+    "test": "node --test server/*.test.js src/*.test.js src/lib/*.test.js",
+    "verify": "npm run lint && npm test && npm run build",
     "preview": "vite preview",
     "start": "node server.js",
     "serve": "npm run build && node server.js",

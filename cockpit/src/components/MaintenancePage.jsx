@@ -1,160 +1,6 @@
 /*
- 更新时间: 2026-07-14 13:49:44 CST
- 更新内容: 维护数据保存或导入成功后通知 App 刷新经营快照，避免首页继续显示旧目标。
-*/
-/*
- 更新时间: 2026-07-14 11:40:00 CST
- 更新内容: 数据维护新增只读数据更新看板，支持小时级自动刷新、顶部多选状态筛选和数据拉取时效展示。
-*/
-/*
- Update time: 2026-07-13 18:53:01 CST
- Update content: Cost maintenance restores a readonly sales-labor rollup and an independently editable marketing-labor matrix.
-*/
-/*
- Update time: 2026-07-13 16:48:56 CST
- Update content: 每个渠道月份可分别填写运营成本与人力成本，移除无渠道归属的独立人力成本表。
-*/
-/*
- Update time: 2026-07-13 10:07:26 CST
- Update content: 成本维护移除赢单金额展示，仅保留成本、成交、退款和 ROI。
-*/
-/*
- Update time: 2026-07-13 00:00:00 CST
- Update content: Switch target summary readonly values back to compact text rows.
-*/
-/*
- Update time: 2026-07-13 00:00:00 CST
- Update content: Split readonly target values into number and unit pieces to match editable input formatting.
-*/
-/*
- Update time: 2026-07-13 00:00:00 CST
- Update content: Wrap target maintenance progress lines so progress bars align at the bottom of month cells.
-*/
-/*
- Update time: 2026-07-13 00:00:00 CST
- Update content: Target maintenance month cells show editable target and actual completion amount fields.
- */
-/*
- Update time: 2026-07-10 18:19:58 CST
- Update content: Snap target maintenance current-month auto alignment to full period columns so the table does not open on a clipped half column.
-*/
-/*
- Update time: 2026-07-09 16:47:39 CST
- Update content: 成本维护的成本与退款输入框增加“万”单位提示，保持页面录入单位清晰。
-*/
-/*
- Update time: 2026-07-09 14:51:22 CST
- Update content: 目标维护改为部门级:右侧表格只显示部门行(隐藏人员明细行),部门行(除"所有组织"合计行外)
-   变为可编辑目标,draft 键改用 summary-<deptId>;左侧组织架构人数改为部门计数。配合后端 saveTarget/
-   readTarget 与首页口径一并改为部门级(staff_id IS NULL)。
-*/
-/*
- Update time: 2026-07-09 14:29:12 CST
- Update content: 修复成本/组织/渠道维护页"下载模板"按钮点击无响应。工具栏按钮以 onDownloadTemplate
-   直接作 onClick 时,React 会把事件对象当第一个参数传入,覆盖了 handleDownloadTemplate 的默认参数
-   pageKey=activePage,导致 getImportConfig 拿事件对象当 key 查不到配置、静默跳过不下载。
-   handler 改为显式判断:仅当传入字符串 pageKey 时才采用,否则回退 activePage,三个维护页一并修复。
-*/
-/*
- Update time: 2026-07-09 16:20:00 CST
- Update content: Cost maintenance table adds editable refund amount for each channel and month.
-*/
-/*
- 更新时间: 2026-07-08 19:12:00 CST
- 更新内容: 成本维护与渠道维护删除按钮统一改为二级确认；渠道维护渠道大类支持删除并提交软删除。
-*/
-/*
- 更新时间: 2026-07-08 18:58:00 CST
- 更新内容: 成本维护渠道树新增删除按钮，未保存渠道直接移除，已落库渠道保存时提交删除列表。
-*/
-/*
- 更新时间: 2026-07-08 18:45:00 CST
- 更新内容: 成本维护左侧渠道树与顶部工具栏新增“新增渠道”入口，新增渠道可编辑名称并随成本保存落库。
-*/
-/*
- 更新时间: 2026-07-08 14:11:07 CST
- 更新内容: 维护页保存按钮改为仅有未保存修改时启用，移除页内返回入口和无实际变更按钮；
-          渠道新增大类支持保存前改名，新增来源默认归入当前选中大类。
-*/
-/*
- 更新时间: 2026-07-08 12:09:25 CST
- 更新内容: 让目标维护页左侧组织架构点击后同步过滤右侧年度目标表，避免只切换选中态但数据范围不变。
-*/
-/*
- 更新时间: 2026-07-08 11:45:00 CST
- 更新内容: 维护页保存 payload 补齐 departments/groups；新增组织/渠道大类可落库并映射给人员/来源；
-          渠道来源“启用/排除”改为互斥状态，保存时真实写入 is_excluded。
-*/
-/*
- 更新时间: 2026-07-08 11:28:12 CST
- 更新内容: 将组织维护、渠道维护表格内的原生下拉统一替换为 GlassSelect，并让组织归属选择改为受控本地状态。
-*/
-/*
- 更新时间: 2026-07-07 14:30:00 CST
- 更新内容: 四个维护子页改为 forwardRef + useImperativeHandle 暴露 collect()，用 draftRef/受控 state
-          收集页内编辑；父 MaintenancePage 的"保存"按钮改为 POST /api/maintenance/save 写库后回拉，
-          删除静态"页内未接库"提示，saving 期间遮罩禁编辑。页内编辑与 Excel 导入同样反映到数据库。
-*/
-/*
- 更新时间: 2026-07-07 11:00:00 CST
- 更新内容: 四个维护子页改为从真实 MySQL（GET /api/maintenance/data）读取数据替换 mock；
-          year 状态上提、按 dataVersion 重挂载、导入写库后重拉；保存按钮诚实标注"页内未接库"。
-*/
-/*
- 更新时间: 2026-07-07 10:00:00 CST
- 更新内容: 数据维护四个子页接入 Excel 导入与下载模板按钮，弹出配置驱动的导入弹窗（解析/列映射/预览/空跑校验）。
-*/
-/*
- 更新时间: 2026-07-03 17:20:28 CST
- 更新内容: 强化目标维护可填单元格状态标记，方便区分可填写目标和只读汇总目标。
-*/
-/*
- 更新时间: 2026-07-03 17:05:00 CST
- 更新内容: 目标维护选中行新增左右横向滚动按钮，便于不用底部滚动条即可移动月份表格。
-*/
-/*
- Update time: 2026-07-03 11:24:05 CST
- Update content: Freeze target maintenance department/person names outside the horizontal period scroller to prevent glass bleed-through.
-*/
-/*
- Update time: 2026-07-03 11:19:40 CST
- Update content: Unify all data maintenance side navigation with the organization tree style.
-*/
-/*
- Update time: 2026-07-03 11:12:08 CST
- Update content: Separate editable target maintenance inputs from readonly target summary values.
-*/
-/*
- Update time: 2026-07-03 11:11:56 CST
- Update content: Add selectable maintenance table rows with persistent purple clicked-row highlights.
-*/
-/*
- Update time: 2026-07-03 11:02:59 CST
- Update content: Collapse target maintenance completed amount and completion percent into one compact progress line.
-*/
-/*
- Update time: 2026-07-03 10:54:19 CST
- Update content: Use one wide scrolling target maintenance table and remove pinned annual/current-quarter columns.
-*/
-/*
- Update time: 2026-07-03 10:29:25 CST
- Update content: Correct target maintenance current-month alignment to use the scroll pane coordinate system.
-*/
-/*
- Update time: 2026-07-03 10:22:28 CST
- Update content: Split target maintenance fixed annual/current-quarter summary columns from the horizontal month scroll pane and align the pane to the current month by default.
-*/
-/*
- 更新时间: 2026-07-03 10:04:51 CST
- 更新内容: 为维护页年度下拉框增加紧凑宽度专属类。
-*/
-/*
- Update time: 2026-07-03 10:31:00 CST
- Update content: Pin target maintenance annual and current-quarter columns based on the dashboard business month.
-*/
-/*
- 更新时间: 2026-07-02 19:13:36 CST
- 更新内容: 去除内容区分隔点，标题分隔点保持原样，并将维护页进度百分比单独换行展示。
+ Update time: 2026-07-15 14:45 CST
+ Update content: Removed stale header history and refreshed imperative page handles each render to avoid stale actions.
 */
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -987,7 +833,7 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
       return { rows: r.rows, laborRows: r.laborRows, groups: buildChannelGroupSaveRows(channels), deletions: deletedChannelIdsRef.current };
     },
     addCostChannel,
-  }), [allRows, channels, departmentLaborRows, selectedChannel, year]);
+  }));
 
   function handleCostFieldEdit(rowId, monthKey, field, value) {
     const key = `${rowId}|${monthKey}|${field}`;
@@ -1295,7 +1141,7 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
   useImperativeHandle(ref, () => ({
     collect: () => ({ rows: buildOrgSaveRows(users, draftRef.current), departments: buildDepartmentSaveRows(departments), laborRows: [], deletions: [] }),
     addDepartment,
-  }), [departments, users]);
+  }));
 
   function editField(userId, field, value) {
     draftRef.current[`${userId}|${field}`] = value;
@@ -1422,7 +1268,7 @@ const ChannelMaintenancePage = forwardRef(function ChannelMaintenancePage({ mark
     },
     addChannelGroup: () => addGroup(selectedGroup === 'all' ? '' : selectedGroup),
     addSource,
-  }), [groups, selectedGroup, sources]);
+  }));
 
   function updateGroup(groupId, patch) {
     setGroups((currentGroups) => currentGroups.map((group) => (

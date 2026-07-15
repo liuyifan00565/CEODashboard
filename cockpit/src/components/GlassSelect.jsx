@@ -1,12 +1,8 @@
 /*
- 更新时间: 2026-07-07 16:30:00 CST
- 更新内容: 新增可复用 GlassSelect 组件——深色玻璃 + 银紫微光的下拉选择器，
-          替代原生 select 白底下拉穿帮；面板走 createPortal 避免被工具栏 overflow 裁切，
-          支持键盘上下/回车/Esc、外击关闭、选中银紫高亮 + ✓。
-          API 与原生 select 对齐：value / onChange(value) / options / aria-label / className，
-          可复用到任意需要下拉/悬浮面板的场景。
+ Update time: 2026-07-15 14:42 CST
+ Update content: Stabilized popup placement callbacks so select effects have complete dependencies.
 */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './GlassSelect.css';
 
@@ -64,7 +60,7 @@ export default function GlassSelect({
 
   const selected = opts.find((option) => option.value === value) ?? null;
 
-  function placePanel() {
+  const placePanel = useCallback(() => {
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
@@ -75,13 +71,13 @@ export default function GlassSelect({
     const top = dropUp ? Math.max(8, rect.top - panelHeight - 8) : rect.bottom + 8;
     const left = align === 'end' ? Math.max(8, rect.right - Math.max(rect.width, 160)) : rect.left;
     setCoords({ top, left, minWidth: rect.width });
-  }
+  }, [align, opts.length]);
 
   useLayoutEffect(() => {
     if (!open) return undefined;
     placePanel();
     return undefined;
-  }, [open]);
+  }, [open, placePanel]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -108,7 +104,7 @@ export default function GlassSelect({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [open]);
+  }, [open, placePanel]);
 
   // keep active index synced with value while closed so first open lands on the current item
   useEffect(() => {
