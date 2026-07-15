@@ -1,8 +1,3 @@
--- 更新时间: 2026-07-15 17:45 CST
--- 更新内容: 合并 main 新增的 dim_role 角色权限表（含 admin/lyf 预置角色），随迁移一起显式建表，不再依赖运行时 ensureAuthSchema。
--- 更新时间: 2026-07-15 16:05 CST
--- 更新内容: 将保留的登录表与订单导入兼容列纳入显式迁移，替代请求和导入过程中的运行时 DDL。
-
 CREATE TABLE IF NOT EXISTS dim_role (
   role_key VARCHAR(32) NOT NULL,
   role_name VARCHAR(64) NOT NULL,

@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 14:42 CST
- Update content: Removed an unused department traversal helper; maintenance snapshot behavior is unchanged.
-*/
 const QUARTER_MONTHS = { q1: ['m01', 'm02', 'm03'], q2: ['m04', 'm05', 'm06'], q3: ['m07', 'm08', 'm09'], q4: ['m10', 'm11', 'm12'] };
 const ALL_MONTH_KEYS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'];
 

@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-01 14:11:25 CST
- 更新内容: 删除悬浮气泡本地即时话术，气泡内容仅在鼠标停留可读文字后由接口返回。
-*/
 export const MAX_HOVER_CUE_TEXT_LENGTH = 160;
 export const MIN_HOVER_CUE_TEXT_LENGTH = 2;
 

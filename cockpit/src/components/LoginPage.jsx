@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-14 11:00:00 CST
- 更新内容: 新增登录页：账号密码表单，复用经营驾驶舱玻璃卡片视觉，提交态禁用按钮并展示中文错误提示。
-*/
 import { useState } from 'react';
 import { login } from '../lib/auth';
 import './LoginPage.css';

@@ -1,6 +1,3 @@
--- 更新时间: 2026-07-13 16:48:56 CST
--- 更新内容: 将每个渠道月成本拆为运营成本与人力成本，并补业务唯一键和自增主键。
-
 DROP PROCEDURE IF EXISTS migrate_cost_components;
 DELIMITER $$
 

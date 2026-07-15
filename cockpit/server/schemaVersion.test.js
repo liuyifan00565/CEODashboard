@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:05 CST
- Update content: Added coverage for complete, missing, and unavailable migration-version checks.
-*/
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

@@ -1,7 +1,3 @@
-/*
- * 更新时间: 2026-07-10 15:15:00 CST
- * 更新内容: 覆盖 Qwen 事实来源、因果与缺数边界、日月报口径、提示注入隔离及无阈值续费观察。
- */
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';

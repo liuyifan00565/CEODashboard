@@ -1,19 +1,3 @@
-/*
- 更新时间: 2026-07-10 12:34:00 CST
- 更新内容: 本地福小客 rig 同步 Sprite 的自然微动周期，并保持单层 translate-only 渲染。
-*/
-/*
- 更新时间: 2026-07-09 13:18:11 CST
- 更新内容: 移除本地福小客 rig 的 ghost crossfade 样式，动作衔接交给组件内离散帧 motion bridge。
-*/
-/*
- 更新时间: 2026-07-09 11:53:13 CST
- 更新内容: 增加本地福小客 rig 渲染层样式，让完整动作资源包可在缺少 Cubism 二进制导出时直接显示。
-*/
-/*
- Update time: 2026-07-08 15:24:00 CST
- Update content: Add transparent, click-through Live2D canvas styling for the sidebar Fu Xiaoke mascot renderer.
-*/
 .mascot-live2d-stage {
   position: absolute;
   inset: var(--mascot-stage-guard);

@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:18 CST
- Update content: Replaced order-table ALTER statements with query-only schema validation.
-*/
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
 

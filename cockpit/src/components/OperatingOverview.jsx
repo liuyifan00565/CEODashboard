@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 17:55 CST
- Update content: Extracted the person-level channel drilldown import from the retired standalone channel panel.
-*/
 import { useMemo, useState } from 'react';
 import SearchResultBorder from './SearchResultBorder';
 import EChart from './EChart';

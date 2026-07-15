@@ -1,16 +1,3 @@
-/*
- 更新时间: 2026-07-15 15:18:00 CST
- 更新内容: 回归覆盖默认有权限账号自动登录，以及退出登录后临时跳过自动登录以便测试其它账号。
-*/
-/*
- 更新时间: 2026-07-15 12:08:00 CST
- 更新内容: 回归覆盖角色表权限：登录用户会带回 canAccessMaintenance，lyf 角色可关闭数据维护入口。
-*/
-/*
- 更新时间: 2026-07-14 11:00:00 CST
- 更新内容: 新增登录功能单测：口令哈希/校验、Cookie 解析、会话创建/查询/失效，均用假 connection 驱动真实函数，
-          不连真实数据库（与 maintenanceSave.test.js 的假 connection 用法一致）。
-*/
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

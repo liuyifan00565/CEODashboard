@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-01 14:11:25 CST
- 更新内容: 删除悬浮气泡本地即时话术测试，约束截图中的目标信号句不再出现。
-*/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

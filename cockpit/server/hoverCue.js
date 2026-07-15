@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-01 11:19:49 CST
- 更新内容: 新增 AI 文字悬浮气泡接口，通过 DashScope 千问为福小客生成一句话经营提示。
-*/
 import {
   normalizeHoverCueText,
   shouldRequestHoverCue,

@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 14:45 CST
- Update content: Removed a stale implementation-detail assertion while retaining live-data contract coverage.
-*/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

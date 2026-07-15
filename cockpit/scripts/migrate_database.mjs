@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:05 CST
- Update content: Added the single ordered migration runner for existing CEODashboard databases.
-*/
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

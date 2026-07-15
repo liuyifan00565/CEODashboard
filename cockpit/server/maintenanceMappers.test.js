@@ -1,35 +1,3 @@
-/*
- Update time: 2026-07-14 18:32:40 CST
- Update content: Cover historical facts owned by disabled staff or channels in maintenance grand totals without exposing hidden detail rows.
-*/
-/*
- Update time: 2026-07-14 18:20:00 CST
- Update content: Cover unassigned gross revenue and refunds in the all-channel summary without a synthetic channel row.
-*/
-/*
- Update time: 2026-07-14 18:12:08 CST
- Update content: Cover unassigned recovered revenue in the all-organization summary and refund-only channel months with unconfigured labor.
-*/
-/*
- Update time: 2026-07-14 17:09:11 CST
- Update content: Cover gross recovered minus refund as cost snapshot net recovered and ROI numerator.
-*/
-/*
- Update time: 2026-07-13 18:53:01 CST
- Update content: Cover derived sales-department labor and independently maintained marketing-department labor in cost snapshots.
-*/
-/*
- Update time: 2026-07-13 16:48:56 CST
- Update content: Cover operations-cost mapping separately from editable labor cost, while retaining refund and ROI rollups.
-*/
-/*
- Update time: 2026-07-10 17:09:42 CST
- Update content: Align target maintenance mapper tests with department-level rows; staff facts now roll up into summary department rows instead of rendering user rows.
-*/
-/*
- Update time: 2026-07-09 16:20:00 CST
- Update content: Cover cost maintenance refund amount mapping and rollup.
-*/
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

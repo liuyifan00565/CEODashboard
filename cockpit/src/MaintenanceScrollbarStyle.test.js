@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-03 11:10:18 CST
- Update content: Add regression coverage for narrower maintenance page scrollbars.
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

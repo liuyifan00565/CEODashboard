@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 17:55 CST
- Update content: Removed palette assertions for the retired standalone channel panel.
-*/
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

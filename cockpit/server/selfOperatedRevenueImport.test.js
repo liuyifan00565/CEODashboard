@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:22 CST
- Update content: Updated the import fixture for query-only schema validation and asserted that imports issue no DDL.
-*/
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';

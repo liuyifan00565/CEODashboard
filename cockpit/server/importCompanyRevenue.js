@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-14 15:35:00 CST
- 更新内容: 新增公司级月度业绩 Excel 导入命令，幂等替换同名工作簿事实并同步年度/月度目标。
-*/
 import fs from 'node:fs/promises';
 import path from 'node:path';
 

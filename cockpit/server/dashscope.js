@@ -1,12 +1,3 @@
-/*
- 更新时间: 2026-07-10 15:08:00 CST
- 更新内容: 收紧 Qwen 经营分析事实边界，隔离不可信快照指令，并禁止无规则依据的风险阈值判断。
-*/
-/*
- 更新时间: 2026-06-24 23:03:00
- 更新内容: 通义流式分析默认关闭思考模式，缩短驾驶舱交互等待时间；
-          保留环境变量开关以便后续需要深度分析时启用，并禁止 Markdown 标记进入卡片。
-*/
 const DEFAULT_MODEL = 'qwen3.7-max-2026-05-20';
 const DEFAULT_BASE_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
 const MAX_QUESTION_LENGTH = 1200;

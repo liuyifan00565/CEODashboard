@@ -1,11 +1,3 @@
-/*
- Update time: 2026-07-10 14:48:00 CST
- Update content: Cover bridge retargets that return to the currently visible action without a frame-zero jump.
-*/
-/*
- 更新时间: 2026-07-10 13:01:00 CST
- 更新内容: 增加 bridge 墙钟计时与快速重定向测试，防止一次性动作被截断或跨动作直跳。
-*/
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

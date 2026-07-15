@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 15:25 CST
- Update content: Write dormant 3D mascot conversion output to the authoring asset directory.
-*/
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';

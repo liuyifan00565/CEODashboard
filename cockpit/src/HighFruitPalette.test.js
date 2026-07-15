@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 15:10 CST
- Update content: Removed the retired standalone KPI card fixture while retaining active palette contracts.
-*/
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

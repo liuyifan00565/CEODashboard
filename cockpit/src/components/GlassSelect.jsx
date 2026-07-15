@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 14:42 CST
- Update content: Stabilized popup placement callbacks so select effects have complete dependencies.
-*/
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './GlassSelect.css';

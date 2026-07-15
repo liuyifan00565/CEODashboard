@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:05 CST
- Update content: Added query-only database version verification for production and development startup.
-*/
 import { createDbConnection, queryRows } from './db.js';
 
 export const REQUIRED_SCHEMA_VERSIONS = Object.freeze([

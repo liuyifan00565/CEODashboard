@@ -1,15 +1,3 @@
-/*
- 更新时间: 2026-07-14 18:12:08 CST
- 更新内容: 回归锁定成本维护以全键合并成本表与统一退款视图，并保留人力成本 NULL 的未配置语义。
-*/
-/*
- 更新时间: 2026-07-14 17:09:11 CST
- 更新内容: 回归锁定目标与成本维护只读取统一回款视图，不再由销售月表覆盖日报事实。
-*/
-/*
- Update time: 2026-07-10 17:09:42 CST
- Update content: 增加目标维护读接口旧库兼容回归，防止 fact_revenue_daily 缺列时维护页接口 500。
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

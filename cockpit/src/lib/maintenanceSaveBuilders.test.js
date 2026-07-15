@@ -1,36 +1,3 @@
-/*
- Update time: 2026-07-13 18:53:01 CST
- Update content: Cover marketing labor saves while excluding derived sales-department labor from the payload.
-*/
-/*
- Update time: 2026-07-13 16:48:56 CST
- Update content: Cover separate operations-cost and labor-cost save payloads for cost maintenance.
-*/
-/*
- Update time: 2026-07-13 00:00:00 CST
- Update content: Cover target maintenance save rows carrying both target and actual amount edits.
-*/
-/*
- Update time: 2026-07-10 17:09:42 CST
- Update content: Align target save builder tests with department-level target maintenance rows.
-*/
-/*
- Update time: 2026-07-09 16:20:00 CST
- Update content: Cover cost maintenance refund amount save rows.
-*/
-/*
- 更新时间: 2026-07-08 18:45:00 CST
- 更新内容: 单测覆盖成本维护新增渠道时保留临时渠道 ID，确保保存接口可映射后写入成本。
-*/
-/*
- 更新时间: 2026-07-08 11:45:00 CST
- 更新内容: 覆盖新增组织/渠道大类保存 payload，以及来源启用=false 转 is_excluded=1 的映射。
-*/
-/*
- 更新时间: 2026-07-07 14:30:00 CST
- 更新内容: 新增 maintenanceSaveBuilders 纯函数单测：只发已编辑格、过滤 summary、解析 id 前缀、
-          channel deletions 透传、draft 空时产 0 行、单位为万。
-*/
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

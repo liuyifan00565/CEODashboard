@@ -1,4 +1,3 @@
-/* 更新时间: 2026-06-29 10:45:53  更新内容: 新增多选分段控件，用于 KPI 二级弹窗销售维度多选筛选。 */
 import GlassSurface from './GlassSurface/GlassSurface';
 import './MultiSegmented.css';
 

@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:08 CST
- Update content: Added a command-line database schema-version check for deployment verification.
-*/
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 

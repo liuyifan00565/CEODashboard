@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-08 12:09:25 CST
- 更新内容: 增加目标维护页组织架构点击后过滤年度目标行的专项回归测试。
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

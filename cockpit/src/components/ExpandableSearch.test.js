@@ -1,15 +1,3 @@
-/*
- 更新时间: 2026-07-10 10:51:28 CST
- 更新内容: 新增侧栏搜索形态回归，锁定紧凑高度、完整宽度和折叠态“搜索”标签。
-*/
-/*
- Update time: 2026-07-02 17:18:50 CST
- Update content: Add Word-style search counter and Enter-next navigation regression tests.
-*/
-/*
- 更新时间: 2026-06-25 18:45:25
- 更新内容: 新增展开式搜索框快捷键提示和输入占位文案回归测试。
-*/
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

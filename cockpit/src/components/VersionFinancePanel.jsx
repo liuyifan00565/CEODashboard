@@ -1,4 +1,3 @@
-/* Update time: 2026-07-15 17:02 CST  Update content: Switched version charts to the shared modular ECharts runtime. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import echarts from '../lib/echarts';

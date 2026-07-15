@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-06-24 22:42:00
- 更新内容: 新增 ReactBits ShinyText 组件，用于 AI 分析等待时的闪光加载文字。
-*/
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { motion, useMotionValue, useAnimationFrame, useTransform } from 'motion/react';
 import './ShinyText.css';

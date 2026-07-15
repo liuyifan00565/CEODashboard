@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-07 10:00:00 CST
- 更新内容: 新增 excelImport 纯函数单测，覆盖列别名匹配/类型转换/必填/范围/去重/模板生成。
-*/
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as XLSX from 'xlsx';

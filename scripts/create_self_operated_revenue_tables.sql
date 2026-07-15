@@ -1,6 +1,3 @@
--- 更新时间: 2026-07-14 13:18:00 CST
--- 更新内容: 自营收入明细补充线索来源、其他说明、净回款和幂等行哈希；允许保留 Excel 中缺少日期的不完整原始行。
-
 CREATE TABLE IF NOT EXISTS fact_revenue_order (
   order_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '订单收入明细ID',
   stat_date DATE NULL COMMENT '收入/退款发生日期；来自 Excel 日期，原表缺失时保留为空',

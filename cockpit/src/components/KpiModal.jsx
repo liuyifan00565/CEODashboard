@@ -1,4 +1,3 @@
-/* Update time: 2026-07-15 17:02 CST  Update content: Switched KPI charts to the shared modular ECharts runtime. */
 import { useEffect, useRef, useState, useMemo } from 'react';
 import echarts from '../lib/echarts';
 import gsap from 'gsap';

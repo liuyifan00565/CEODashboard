@@ -1,19 +1,3 @@
-/*
- Update time: 2026-07-10 18:16:45 CST
- Update content: Ensure the target maintenance period table width no longer includes the separated frozen name column.
-*/
-/*
- 更新时间: 2026-07-08 14:47:03 CST
- 更新内容: 固定部门/人员列边缘测试改为要求银紫玫瑰轻渐隐和低存在感右边线，弱化与年月列之间的硬边界。
-*/
-/*
- Update time: 2026-07-03 11:49:32 CST
- Update content: Require a soft glass gradient at the target maintenance frozen-name edge.
-*/
-/*
- Update time: 2026-07-03 11:22:11 CST
- Update content: Add regression coverage preventing target maintenance department/person column bleed-through.
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

@@ -1,17 +1,3 @@
-/*
- 更新时间: 2026-07-14 18:03:05 CST
- 更新内容: 合并月度坡度图原始值，并按渠道分组配置人员、未配置人数和负载派生数据。
-*/
-/*
- 更新时间: 2026-07-14 14:30:00 CST
- 更新内容: 新增售前试用交付看板集中演示数据、月份加载器、环比计算、渠道筛选与人员负载口径。
-*/
-
-/*
- 更新时间: 2026-07-14 20:05:00 CST
- 更新内容: 本月与上月交付对比行保留原始数值，支持前端同时展示本月和上月精确值。
-*/
-
 /** @typedef {'good' | 'risk' | 'neutral'} ComparisonTone */
 /** @typedef {'good' | 'warn' | 'risk'} BusinessStatusTone */
 /** @typedef {'neutral' | 'info' | 'primary' | 'warn' | 'risk'} StageTone */

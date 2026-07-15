@@ -1,25 +1,3 @@
-/*
- 更新时间: 2026-07-13 21:30:00 CST
- 更新内容: sparkline 从固定 96px 贴右下角改为撑满卡片整行——此前卡片补上 width:100% 后变宽，
-          但 sparkline 仍卡在 grid-template-columns 的 auto 窄列里，看起来又小又偏右下；viewBox 同步
-          从 96 拓宽到 200 并加 preserveAspectRatio="none"，撑满时不再需要大幅非等比拉伸。
-*/
-/*
- 更新时间: 2026-07-03 23:48:36 CST
- 更新内容: 本月开户数与今日开户数卡片增加复用现有日维度数据的近 7 日 sparkline。
-*/
-/*
- 更新时间: 2026-07-03 18:19:59 CST
- 更新内容: 开户数趋势接入共享涨跌格式，下降时自动显示向下箭头和风险色。
-*/
-/*
- 更新时间: 2026-07-03 10:59:56 CST
- 更新内容: 开户数卡片接入顶部搜索命中定位，复用原搜索边框效果。
-*/
-/*
- 更新时间: 2026-07-01 18:32:30 CST
- 更新内容: 首页开户数小卡片点击时传入自身指标，打开对应开户数二级数据。
-*/
 import { getKpiSeries, OPENING_ACCOUNT_METRICS } from '../data/mock';
 import { deltaColor, fmtDelta } from '../lib/format';
 import { matchesSearchTerm } from '../lib/searchMatch';

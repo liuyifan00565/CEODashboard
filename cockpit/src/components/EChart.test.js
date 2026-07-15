@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-14 12:35:00 CST
- 更新内容: 增加 EChart 可选 onEvents 绑定与同名处理函数解绑的回归测试，防止售前试用环图重复监听。
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 14:49 CST
- Update content: Removed the unused static chart renderer and imports; active ECharts rendering is unchanged.
-*/
 import { useMemo, useState } from 'react';
 
 import AppIcon from './AppIcon';

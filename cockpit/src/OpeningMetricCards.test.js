@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 14:49 CST
- Update content: Removed a superseded placement assertion and its unused App source fixture.
-*/
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

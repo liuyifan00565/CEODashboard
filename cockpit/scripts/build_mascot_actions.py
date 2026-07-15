@@ -1,8 +1,3 @@
-"""
-Update time: 2026-07-15 15:25 CST
-Update content: Read authoring references outside public and emit only sprite sheets used at runtime.
-"""
-
 from __future__ import annotations
 
 import json

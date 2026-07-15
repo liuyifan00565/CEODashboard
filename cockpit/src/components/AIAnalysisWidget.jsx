@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 14:45 CST
- Update content: Removed stale header history and stabilized companion-cue effects through the existing callback ref.
-*/
 import { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 
