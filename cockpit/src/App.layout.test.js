@@ -1,3 +1,4 @@
+/* 更新时间: 2026-07-15 12:08:00 CST  更新内容: 回归恢复登录门禁，并锁定无数据维护权限用户不显示维护入口。 */
 /* 更新时间: 2026-07-15 11:34:33 CST  更新内容: 回归同步 AI 小人气泡稍微上移后的桌面与移动端位置。 */
 /* 更新时间: 2026-07-15 11:31:55 CST  更新内容: 回归同步 AI 小人气泡继续下移后的桌面与移动端位置。 */
 /* 更新时间: 2026-07-15 11:31:22 CST  更新内容: 回归锁定 AI 小人气泡在桌面和移动端同步下移。 */
@@ -647,7 +648,7 @@ function cssRuleBody(source, selector) {
   return source.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`))?.groups.body ?? '';
 }
 
-const sidebarInvocationPattern = /<Sidebar[\s\S]*?items=\{sidebarItems\}[\s\S]*?active=\{sidebarActive\}[\s\S]*?onChange=\{handleSidebarChange\}[\s\S]*?transitionKey=\{sidebarTransitionKey\}[\s\S]*?brandTitle="福客经营驾驶舱"[\s\S]*?brandMeta=\{sidebarBrandMeta\}[\s\S]*?\/>/;
+const sidebarInvocationPattern = /<Sidebar[\s\S]*?items=\{sidebarItems\}[\s\S]*?active=\{sidebarActive\}[\s\S]*?onChange=\{handleSidebarChange\}[\s\S]*?transitionKey=\{sidebarTransitionKey\}[\s\S]*?brandTitle="福客经营驾驶舱"[\s\S]*?brandMeta=\{sidebarBrandMeta\}[\s\S]*?onLogout=\{handleLogout\}[\s\S]*?\/>/;
 
 test('keeps the overview on a fixed operating story layout', () => {
   assert.doesNotMatch(appSource, /DraggableKpiLayer/);
@@ -796,12 +797,13 @@ test('places the FuKe brand month and account name on separate left-aligned line
 
   assert.match(mockSource, /monthLabel: currentMonthLabel\(\)/);
   assert.doesNotMatch(mockSource, /monthLabel: '2026年6月'/);
-  assert.match(appSource, /const LOGIN_DISABLED_USER = \{[\s\S]*?displayName: '免登录模式',[\s\S]*?\};/);
-  assert.match(appSource, /const \[authState, setAuthState\] = useState\(\{ status: 'authenticated', user: LOGIN_DISABLED_USER \}\);/);
+  assert.match(appSource, /import LoginPage from '\.\/components\/LoginPage';/);
+  assert.match(appSource, /import \{ fetchCurrentUser, logout \} from '\.\/lib\/auth';/);
+  assert.doesNotMatch(appSource, /const LOGIN_DISABLED_USER/);
+  assert.match(appSource, /const \[authState, setAuthState\] = useState\(\{ status: 'loading', user: null \}\);/);
   assert.match(appSource, /const sidebarBrandMeta = `\$\{META\.monthLabel\}\\n\$\{authState\.user\?\.displayName \|\| authState\.user\?\.username \|\| ''\}`;/);
-  assert.doesNotMatch(appSource, /import LoginPage from '\.\/components\/LoginPage';/);
-  assert.doesNotMatch(appSource, /fetchCurrentUser\(\)/);
-  assert.doesNotMatch(appSource, /await logout\(\)/);
+  assert.match(appSource, /fetchCurrentUser\(\)/);
+  assert.match(appSource, /await logout\(\)/);
   assert.doesNotMatch(appSource, /const sidebarBrandMeta = `\$\{META\.monthLabel\} · \$\{activeContextLabel\}`;/);
   assert.match(appSource, /brandTitle="福客经营驾驶舱"/);
   assert.match(appSource, /brandMeta=\{sidebarBrandMeta\}/);
@@ -844,6 +846,16 @@ test('places the FuKe brand month and account name on separate left-aligned line
   assert.doesNotMatch(appSource, /\{META\.monthLabel\} · \{activeMenu === 'overview' \? '月度视角' : activeMenuLabel\}/);
 });
 
+test('restores login gate and hides data maintenance for roles without maintenance access', () => {
+  assert.match(appSource, /function canAccessMaintenance\(user\) \{/);
+  assert.match(appSource, /return user\?\.permissions\?\.canAccessMaintenance !== false;/);
+  assert.match(appSource, /const canUseMaintenance = canAccessMaintenance\(authState\.user\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode && canUseMaintenance\s*\? MAINTENANCE_SIDEBAR_ITEMS\s*:\s*DASHBOARD_SIDEBAR_ITEMS\.filter\(\(item\) => item\.key !== 'data-maintenance' \|\| canUseMaintenance\);/);
+  assert.match(appSource, /if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?if \(!canUseMaintenance\) return;[\s\S]*?setMaintenanceMode\(true\);/);
+  assert.match(appSource, /if \(authState\.status === 'unauthenticated'\) \{[\s\S]*?<LoginPage onLogin=\{\(user\) => setAuthState\(\{ status: 'authenticated', user \}\)\} \/>/);
+  assert.match(appSource, /async function handleLogout\(\) \{[\s\S]*?await logout\(\);[\s\S]*?setAuthState\(\{ status: 'unauthenticated', user: null \}\);/);
+});
+
 test('adds a dashboard maintenance entry and a compact sidebar return item that swaps the navigation', () => {
   assert.match(appSource, /import \{[\s\S]*?META,[\s\S]*?MENU,[\s\S]*?MAINTENANCE_MENU,[\s\S]*?getDashboardChannelKey,[\s\S]*?\} from '\.\/data\/mock';/);
   assert.doesNotMatch(appSource, /getDashboardMenuLabel\(activeMenu\)/);
@@ -852,7 +864,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.match(appSource, /const MAINTENANCE_SIDEBAR_ITEMS = \[\s*MAINTENANCE_HOME_ITEM,\s*\.\.\.MAINTENANCE_MENU\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\),\s*\];/);
   assert.match(appSource, /const \[maintenanceMode,\s*setMaintenanceMode\] = useState\(false\);/);
   assert.match(appSource, /const \[activeMaintenanceMenu,\s*setActiveMaintenanceMenu\] = useState\(DEFAULT_MAINTENANCE_MENU\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode \? MAINTENANCE_SIDEBAR_ITEMS : DASHBOARD_SIDEBAR_ITEMS;/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode && canUseMaintenance\s*\? MAINTENANCE_SIDEBAR_ITEMS\s*:\s*DASHBOARD_SIDEBAR_ITEMS\.filter\(\(item\) => item\.key !== 'data-maintenance' \|\| canUseMaintenance\);/);
   assert.match(appSource, /const sidebarActive = maintenanceMode \? activeMaintenanceMenu : activeMenu;/);
   assert.match(appSource, /const sidebarTransitionKey = maintenanceMode \? 'maintenance' : 'dashboard';/);
   assert.doesNotMatch(appSource, /`数据维护 · \$\{activeMaintenanceLabel\}`/);

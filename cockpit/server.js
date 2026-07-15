@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 12:08:00 CST
+ 更新内容: 数据维护相关接口接入登录角色权限，无数据维护权限账号直接返回 403。
+*/
+/*
  更新时间: 2026-07-14 11:00:00 CST
  更新内容: 生产服务新增登录接口 /api/auth/login、/api/auth/logout、/api/auth/me。
 */
@@ -46,7 +50,7 @@ import { handleDashboardDataRequest } from './server/dashboardData.js';
 import { handleMaintenanceImportRequest } from './server/maintenanceImport.js';
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js';
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js';
-import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest } from './server/auth.js';
+import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, requireMaintenanceAccess } from './server/auth.js';
 import { loadLocalEnv } from './server/env.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -157,12 +161,17 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/maintenance/data' && req.method === 'GET') {
-    handleMaintenanceDataRequest(req, res);
+    requireMaintenanceAccess(handleMaintenanceDataRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `数据维护读取接口异常：${err.message}` }));
+    });
     return;
   }
 
   if (url.pathname === '/api/maintenance/import' && req.method === 'POST') {
-    handleMaintenanceImportRequest(req, res).catch((err) => {
+    requireMaintenanceAccess(handleMaintenanceImportRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -172,7 +181,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/maintenance/save' && req.method === 'POST') {
-    handleMaintenanceSaveRequest(req, res).catch((err) => {
+    requireMaintenanceAccess(handleMaintenanceSaveRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }

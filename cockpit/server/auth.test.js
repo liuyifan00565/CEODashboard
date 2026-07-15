@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 12:08:00 CST
+ 更新内容: 回归覆盖角色表权限：登录用户会带回 canAccessMaintenance，lyf 角色可关闭数据维护入口。
+*/
+/*
  更新时间: 2026-07-14 11:00:00 CST
  更新内容: 新增登录功能单测：口令哈希/校验、Cookie 解析、会话创建/查询/失效，均用假 connection 驱动真实函数，
           不连真实数据库（与 maintenanceSave.test.js 的假 connection 用法一致）。
@@ -6,7 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { hashPassword, verifyPassword, parseCookies, createSession, getSessionUser, deleteSession } from './auth.js';
+import { hashPassword, verifyPassword, parseCookies, createSession, getSessionUser, deleteSession, hasMaintenanceAccess } from './auth.js';
 
 function makeConn({ userRow, sessionExpired = false } = {}) {
   const execs = [];
@@ -62,7 +66,7 @@ test('parseCookies returns an empty map when there is no Cookie header', () => {
 
 test('createSession inserts a session row and returns a token usable by getSessionUser', async () => {
   const { conn, execs } = makeConn({
-    userRow: { user_id: 1, username: 'ceo', display_name: 'CEO', role: 'admin', is_enabled: 1 },
+    userRow: { user_id: 1, username: 'ceo', display_name: 'CEO', role: 'admin', can_access_maintenance: 1, is_enabled: 1 },
   });
   const token = await createSession(conn, 1);
   assert.equal(typeof token, 'string');
@@ -71,7 +75,36 @@ test('createSession inserts a session row and returns a token usable by getSessi
   assert.match(execs[0].sql, /INSERT INTO user_session/);
 
   const user = await getSessionUser(conn, token);
-  assert.deepEqual(user, { id: 1, username: 'ceo', displayName: 'CEO', role: 'admin' });
+  assert.deepEqual(user, {
+    id: 1,
+    username: 'ceo',
+    displayName: 'CEO',
+    role: 'admin',
+    permissions: { canAccessMaintenance: true },
+  });
+});
+
+test('getSessionUser maps the lyf role maintenance permission to false', async () => {
+  const { conn } = makeConn({
+    userRow: { user_id: 3, username: 'lyf', display_name: 'lyf', role: 'lyf', can_access_maintenance: 0, is_enabled: 1 },
+  });
+
+  const user = await getSessionUser(conn, 'token');
+
+  assert.deepEqual(user, {
+    id: 3,
+    username: 'lyf',
+    displayName: 'lyf',
+    role: 'lyf',
+    permissions: { canAccessMaintenance: false },
+  });
+  assert.equal(hasMaintenanceAccess(user), false);
+});
+
+test('hasMaintenanceAccess defaults legacy users to allowed', () => {
+  assert.equal(hasMaintenanceAccess({ role: 'admin' }), true);
+  assert.equal(hasMaintenanceAccess({ permissions: { canAccessMaintenance: true } }), true);
+  assert.equal(hasMaintenanceAccess({ permissions: { canAccessMaintenance: false } }), false);
 });
 
 test('getSessionUser returns null for a missing or expired session', async () => {

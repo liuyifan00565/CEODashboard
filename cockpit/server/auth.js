@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 12:08:00 CST
+ 更新内容: 登录返回角色权限 permissions.canAccessMaintenance，并新增数据维护接口权限拦截器。
+*/
+/*
  更新时间: 2026-07-14 11:00:00 CST
  更新内容: 新增登录功能：POST /api/auth/login、POST /api/auth/logout、GET /api/auth/me。
           口令用内置 crypto.scrypt 加盐哈希（不引入新依赖），会话为服务端存储的随机 token（Cookie 下发），
@@ -108,7 +112,14 @@ function toUserPayload(row) {
     username: row.username,
     displayName: row.display_name,
     role: row.role,
+    permissions: {
+      canAccessMaintenance: Number(row.can_access_maintenance ?? 1) === 1,
+    },
   };
+}
+
+export function hasMaintenanceAccess(user) {
+  return user?.permissions?.canAccessMaintenance !== false;
 }
 
 export async function createSession(connection, userId) {
@@ -125,9 +136,11 @@ export async function getSessionUser(connection, token) {
   if (!token) return null;
   const rows = await queryRows(
     connection,
-    `SELECT u.user_id, u.username, u.display_name, u.role, u.is_enabled
+    `SELECT u.user_id, u.username, u.display_name, u.role, u.is_enabled,
+            COALESCE(r.can_access_maintenance, 1) AS can_access_maintenance
      FROM user_session s
      JOIN dim_user u ON u.user_id = s.user_id
+     LEFT JOIN dim_role r ON r.role_key = u.role
      WHERE s.session_token = ? AND s.expires_at > NOW()
      LIMIT 1`,
     [token],
@@ -164,7 +177,12 @@ export async function handleAuthLoginRequest(req, res) {
     await ensureAuthSchema(connection);
     const rows = await queryRows(
       connection,
-      'SELECT user_id, username, password_hash, display_name, role, is_enabled FROM dim_user WHERE username = ? LIMIT 1',
+      `SELECT u.user_id, u.username, u.password_hash, u.display_name, u.role, u.is_enabled,
+              COALESCE(r.can_access_maintenance, 1) AS can_access_maintenance
+       FROM dim_user u
+       LEFT JOIN dim_role r ON r.role_key = u.role
+       WHERE u.username = ?
+       LIMIT 1`,
       [username],
     );
     const user = rows[0];
@@ -238,4 +256,14 @@ export function requireAuth(handler) {
     req.user = user;
     return handler(req, res);
   };
+}
+
+export function requireMaintenanceAccess(handler) {
+  return requireAuth((req, res) => {
+    if (!hasMaintenanceAccess(req.user)) {
+      sendJson(res, 403, { error: '当前账号无数据维护权限' });
+      return undefined;
+    }
+    return handler(req, res);
+  });
 }

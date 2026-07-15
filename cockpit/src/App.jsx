@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 12:08:00 CST
+ 更新内容: 恢复登录门禁，并按登录返回的角色权限隐藏无权账号的数据维护入口。
+*/
+/*
  更新时间: 2026-07-15 11:24:00 CST
  更新内容: 广告 ROI 卡片移到费比大卡左侧，KPI 横排顺序调整为开户数、广告 ROI、费比大卡。
 */
@@ -253,6 +257,7 @@ import gsap from 'gsap';
 
 import AIAnalysisWidget from './components/AIAnalysisWidget';
 import Sidebar from './components/Sidebar';
+import LoginPage from './components/LoginPage';
 import ExpandableSearch from './components/ExpandableSearch';
 import SearchResultBorder from './components/SearchResultBorder';
 import KpiModal from './components/KpiModal';
@@ -279,16 +284,11 @@ import { loadComputeCustomerPage, loadComputeData, loadDashboardData } from './d
 import { DEFAULT_FILTER_RANGE, getFilteredKpiCards } from './lib/filterKpiCards';
 import { buildCardCompanionCue } from './lib/mascotCompanion';
 import { matchesSearchTerm } from './lib/searchMatch';
+import { fetchCurrentUser, logout } from './lib/auth';
 import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
 const CUSTOMER_SYNC_PAGE_SIZE = 200;
-const LOGIN_DISABLED_USER = {
-  id: 'login-disabled',
-  username: '免登录',
-  displayName: '免登录模式',
-  role: 'temporary',
-};
 
 const DASHBOARD_SIDEBAR_ITEMS = [
   ...MENU.map((item) => ({ ...item, section: '导航', icon: item.icon ?? item.key })),
@@ -311,6 +311,10 @@ function makeCompanionCueId(card) {
   return `${card?.key ?? 'card'}-${Date.now()}`;
 }
 
+function canAccessMaintenance(user) {
+  return user?.permissions?.canAccessMaintenance !== false;
+}
+
 export default function App() {
   const [activeMenu, setActiveMenu] = useState('overview');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
@@ -326,7 +330,7 @@ export default function App() {
   const [dashboardDataVersion, setDashboardDataVersion] = useState(0);
   const [computeDataState, setComputeDataState] = useState({ status: 'idle', error: '' });
   const [computeCustomerSyncState, setComputeCustomerSyncState] = useState({ status: 'idle', total: 0 });
-  const [authState, setAuthState] = useState({ status: 'authenticated', user: LOGIN_DISABLED_USER });
+  const [authState, setAuthState] = useState({ status: 'loading', user: null });
 
   const gridRef = useRef(null);
   const pendingMenuScrollRef = useRef(false);
@@ -338,7 +342,10 @@ export default function App() {
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
   const sidebarBrandMeta = `${META.monthLabel}\n${authState.user?.displayName || authState.user?.username || ''}`;
-  const sidebarItems = maintenanceMode ? MAINTENANCE_SIDEBAR_ITEMS : DASHBOARD_SIDEBAR_ITEMS;
+  const canUseMaintenance = canAccessMaintenance(authState.user);
+  const sidebarItems = maintenanceMode && canUseMaintenance
+    ? MAINTENANCE_SIDEBAR_ITEMS
+    : DASHBOARD_SIDEBAR_ITEMS.filter((item) => item.key !== 'data-maintenance' || canUseMaintenance);
   const sidebarActive = maintenanceMode ? activeMaintenanceMenu : activeMenu;
   const sidebarTransitionKey = maintenanceMode ? 'maintenance' : 'dashboard';
   const contentKey = maintenanceMode ? activeMaintenanceMenu : activeMenu;
@@ -351,6 +358,29 @@ export default function App() {
     () => filteredKpiCards.find((card) => card.key === openCard?.key) ?? openCard ?? null,
     [filteredKpiCards, openCard]
   );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchCurrentUser()
+      .then((user) => {
+        if (cancelled) return;
+        setAuthState(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null });
+      })
+      .catch(() => {
+        if (!cancelled) setAuthState({ status: 'unauthenticated', user: null });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (canUseMaintenance || !maintenanceMode) return;
+    setMaintenanceMode(false);
+    setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
+  }, [canUseMaintenance, maintenanceMode]);
 
   useEffect(() => {
     if (authState.status !== 'authenticated') return undefined;
@@ -449,6 +479,7 @@ export default function App() {
 
   function handleSidebarChange(nextMenu) {
     if (nextMenu === 'data-maintenance') {
+      if (!canUseMaintenance) return;
       setMaintenanceMode(true);
       setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
       return;
@@ -602,8 +633,15 @@ export default function App() {
     clearTimeout(aiInsightFocusTimerRef.current);
   }, []);
 
-  function handleLogout() {
-    setAuthState({ status: 'authenticated', user: LOGIN_DISABLED_USER });
+  async function handleLogout() {
+    try {
+      await logout();
+    } finally {
+      setAuthState({ status: 'unauthenticated', user: null });
+      setMaintenanceMode(false);
+      setActiveMenu('overview');
+      setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
+    }
   }
 
   if (authState.status === 'loading') {
@@ -613,6 +651,15 @@ export default function App() {
         <main className="dash-data-state" role="status">
           <b>正在确认登录状态</b>
         </main>
+      </div>
+    );
+  }
+
+  if (authState.status === 'unauthenticated') {
+    return (
+      <div className="app">
+        <div className="bg" aria-hidden="true" />
+        <LoginPage onLogin={(user) => setAuthState({ status: 'authenticated', user })} />
       </div>
     );
   }

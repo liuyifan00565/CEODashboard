@@ -1,5 +1,8 @@
 # 数据库完整性与统一回款聚合
 
+更新时间: 2026-07-15 12:08:00 CST
+更新内容: 登录权限新增 `dim_role` 角色表，`admin` 可访问数据维护，`lyf` 不可访问数据维护；登录返回权限用于隐藏入口并保护维护接口。
+
 更新时间: 2026-07-14 19:02:00 CST
 更新内容: 公司月度事实新增每月一个 `structure` 展示项；它只展示已包含在 total 中的特殊渠道金额，不参与主 KPI、统一回款选源、退款分摊或渠道成本。
 
@@ -56,6 +59,20 @@
 公司月度和真实订单事实表都保留自身退款用于导入审计与未维护月份兜底，但不能绕过成本维护的显式退款值。成本维护行即使填写为 `0` 也表示明确覆盖，不能回退到导入退款。
 
 公司月度与订单行的组织归属优先使用人员所属部门；没有人员部门时按渠道键映射：`online → online-sales`、`south → south-sales`、`east → east-sales`、`agent → agent-sales`。同时兼容历史/外部组织编码 `south-region` 与 `east-region`，但不修改现有组织种子。
+
+## 登录角色权限
+
+`dim_role` 保存登录角色权限，主键为 `role_key`。当前只落一项页面级权限：
+
+- `can_access_maintenance = 1`：允许看到数据维护入口，并允许调用数据维护读、导入、保存接口。
+- `can_access_maintenance = 0`：登录后只看经营驾驶舱，不显示数据维护入口；直接请求维护接口返回 403。
+
+`ensureAuthSchema` 会幂等创建 `dim_role`、`dim_user` 和 `user_session`，并写入默认角色：
+
+- `admin`：`can_access_maintenance = 1`
+- `lyf`：`can_access_maintenance = 0`
+
+账号仍存放在 `dim_user`，通过 `dim_user.role = dim_role.role_key` 读取权限。`server/seedAuthUser.js` 可创建或更新账号与角色权限，例如 `node server/seedAuthUser.js lyf 12345678 lyf lyf false`。
 
 ## 主键与唯一键
 
