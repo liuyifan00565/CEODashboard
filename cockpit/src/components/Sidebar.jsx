@@ -1,3 +1,4 @@
+/* 更新时间: 2026-07-15 11:28:12 CST  更新内容: 品牌信息与账号操作分层，新增紧凑账号行和图标退出按钮。 */
 /* 更新时间: 2026-07-14 21:45:00 CST  更新内容: 新增可选 onLogout prop，在品牌头区（标题+月份+用户名下方）
    加一个小的退出登录按钮，不再由 App.jsx 在 Sidebar 外部单独渲染一行。 */
 /* 更新时间: 2026-07-13 14:25:00 CST  更新内容: 侧栏品牌副标题拆分为独立行，支持月份左对齐、当前视角右对齐。 */
@@ -35,6 +36,7 @@ export default function Sidebar({
   transitionKey = 'default',
   brandTitle = '福客经营驾驶舱',
   brandMeta = '',
+  accountLabel = '',
   onLogout,
 }) {
   const [transitionState, setTransitionState] = useState(() => ({
@@ -92,6 +94,7 @@ export default function Sidebar({
   const visibleActive = isSettled ? active : transitionState.active;
   const visiblePhase = transitionState.transitionKey === transitionKey ? transitionState.phase : 'leaving';
   const sections = groupItemsBySection(visibleItems);
+  const accountInitial = accountLabel.trim().charAt(0) || '用';
 
   return (
     <GlassSurface
@@ -128,18 +131,23 @@ export default function Sidebar({
           </span>
           <span className="sb-brand-copy">
             <b>{brandTitle}</b>
-            {brandMeta && (
-              <small>
-                {brandMeta.split('\n').map((line, index) => (
-                  <span key={`${line}-${index}`}>{line}</span>
-                ))}
-              </small>
-            )}
-            {onLogout && (
-              <button type="button" className="sb-brand-logout" onClick={onLogout}>退出登录</button>
-            )}
+            {brandMeta && <small>{brandMeta}</small>}
           </span>
         </div>
+        {accountLabel && (
+          <div className="sb-account" aria-label={`当前账号 ${accountLabel}`}>
+            <span className="sb-account-avatar" aria-hidden="true">{accountInitial}</span>
+            <span className="sb-account-copy">
+              <small>当前账号</small>
+              <b>{accountLabel}</b>
+            </span>
+            {onLogout && (
+              <button type="button" className="sb-account-logout" onClick={onLogout} aria-label="退出登录" title="退出登录">
+                <AppIcon name="logout" size={15} />
+              </button>
+            )}
+          </div>
+        )}
         {sections.map((section) => (
           <section className="sb-section" key={section.title}>
             <span className="sb-section-title">{section.title}</span>

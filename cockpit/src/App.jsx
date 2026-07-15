@@ -3,6 +3,10 @@
  更新内容: 恢复登录门禁，并按登录返回的角色权限隐藏无权账号的数据维护入口。
 */
 /*
+ 更新时间: 2026-07-15 11:28:12 CST
+ 更新内容: 侧栏品牌副标只保留月份，账号名改由独立 accountLabel 传入紧凑账号行。
+*/
+/*
  更新时间: 2026-07-15 11:24:00 CST
  更新内容: 广告 ROI 卡片移到费比大卡左侧，KPI 横排顺序调整为开户数、广告 ROI、费比大卡。
 */
@@ -341,7 +345,8 @@ export default function App() {
   const isComputePage = activeMenu === 'compute';
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
-  const sidebarBrandMeta = `${META.monthLabel}\n${authState.user?.displayName || authState.user?.username || ''}`;
+  const sidebarBrandMeta = META.monthLabel;
+  const sidebarAccountLabel = authState.user?.displayName || authState.user?.username || '';
   const canUseMaintenance = canAccessMaintenance(authState.user);
   const sidebarItems = maintenanceMode && canUseMaintenance
     ? MAINTENANCE_SIDEBAR_ITEMS
@@ -659,7 +664,7 @@ export default function App() {
     return (
       <div className="app">
         <div className="bg" aria-hidden="true" />
-        <LoginPage onLogin={(user) => setAuthState({ status: 'authenticated', user })} />
+        <LoginPage onLoggedIn={(user) => setAuthState({ status: 'authenticated', user })} />
       </div>
     );
   }
@@ -693,6 +698,7 @@ export default function App() {
             transitionKey={sidebarTransitionKey}
             brandTitle="福客经营驾驶舱"
             brandMeta={sidebarBrandMeta}
+            accountLabel={sidebarAccountLabel}
             onLogout={handleLogout}
           />
           <div className="dash-sidebar-search">

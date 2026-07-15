@@ -1,3 +1,4 @@
+/* 更新时间: 2026-07-15 11:28:12 CST  更新内容: 品牌区仅保留 logo、标题与月份；账号名和图标退出操作改为独立无实底紧凑行。 */
 /* 更新时间: 2026-07-14 21:45:00 CST  更新内容: 品牌头区新增 .sb-brand-logout 小按钮样式，退出登录从 Sidebar
    外部搬进品牌区；用 margin-top 在文字行和按钮之间加出比行间距更大的留白，避免贴在一起。 */
 /* 更新时间: 2026-07-14 11:35:00 CST  更新内容: 品牌区第二行内容改为登录用户名后，去掉右对齐，和月份一样左对齐。 */
@@ -33,13 +34,12 @@
 
 .sb-brand {
   min-width: 0;
-  min-height: 58px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 2px 14px;
-  padding: 2px 4px 14px;
-  border-bottom: 1px solid rgba(255,255,255,.055);
+  margin: 0 2px;
+  padding: 2px 4px 10px;
 }
 
 .sb-brand-logo {
@@ -56,9 +56,9 @@
 }
 
 .sb-brand-copy {
-  flex: 0 1 auto;
-  width: max-content;
-  max-width: calc(100% - 42px);
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
   min-width: 0;
   display: grid;
   gap: 5px;
@@ -78,8 +78,7 @@
 
 .sb-brand-copy small {
   min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0,1fr);
+  display: block;
   color: rgba(247,248,252,.54);
   font-size: 12px;
   font-weight: 650;
@@ -88,36 +87,81 @@
   text-align: left;
 }
 
-.sb-brand-copy small span {
+.sb-account {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: grid;
+  grid-template-columns: 28px minmax(0,1fr) 30px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 14px;
+  padding: 8px 4px 12px;
+  border-bottom: 1px solid rgba(255,255,255,.055);
 }
 
-.sb-brand-logout {
-  justify-self: start;
-  margin-top: 7px;
-  min-height: 24px;
+.sb-account-avatar {
+  width: 28px;
+  height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
   background: var(--glass-cell);
-  color: var(--muted);
-  font-size: 11px;
+  color: rgba(247,248,252,.82);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.sb-account-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.sb-account-copy small {
+  color: rgba(247,248,252,.36);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sb-account-copy b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: rgba(247,248,252,.74);
+  font-size: 12px;
   font-weight: 650;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.sb-account-logout {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(247,248,252,.42);
+  font-size: 11px;
   cursor: pointer;
   transition: transform .2s ease, border-color .2s ease, background .2s ease, color .2s ease;
 }
 
-.sb-brand-logout:hover {
+.sb-account-logout:hover {
   transform: translateY(-1px);
-  border-color: var(--line-2);
+  border-color: var(--line);
   background: var(--glass-cell-hover);
   color: var(--txt);
+}
+
+.sb-account-logout:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: 2px;
 }
 
 .sb-section + .sb-section {
@@ -361,8 +405,13 @@
 
   .sb-brand {
     min-height: 46px;
+    margin: 0;
+    padding-bottom: 8px;
+  }
+
+  .sb-account {
     margin: 0 0 10px;
-    padding-bottom: 10px;
+    padding: 6px 4px 10px;
   }
 
   .sb-brand-logo {
