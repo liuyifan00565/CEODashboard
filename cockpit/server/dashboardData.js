@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 16:12:00 CST
+ 更新内容: 合并 cleanup-audit 分支——移除运行时成本表结构迁移，启动改为要求已执行显式数据库迁移。
+*/
+/*
  更新时间: 2026-07-15 10:02:40 CST
  更新内容: 渠道人员下钻仅返回真实人员业绩行，无人员事实时不再用部门目标生成“线上销售部”等伪人员行。
 */
@@ -158,7 +162,6 @@
  更新内容: 新增真实 MySQL dashboard 数据聚合接口，将 ceo_dashboard 表汇总为前端可覆盖的经营快照。
 */
 import mysql from 'mysql2/promise';
-import { ensureCostSchema } from './costSchema.js';
 
 const DB_DEFAULTS = {
   host: '127.0.0.1',
@@ -168,14 +171,6 @@ const DB_DEFAULTS = {
 
 // 本地排查时可临时填入 YYYY-MM；默认走北京时间当前自然月。
 const TEMP_DASHBOARD_MONTH_OVERRIDE = '';
-
-const STAFF_CHANNEL_KEY_SQL = `COALESCE(NULLIF(s.channel_key, ''), CASE
-  WHEN d.department_code = 'online-sales' THEN 'online'
-  WHEN d.department_code = 'south-sales' THEN 'south'
-  WHEN d.department_code = 'east-sales' THEN 'east'
-  WHEN d.department_code = 'agent-sales' THEN 'agent'
-  ELSE NULL
-END)`;
 
 const STAFF_OR_FACT_CHANNEL_KEY_SQL = `COALESCE(NULLIF(s.channel_key, ''), CASE
   WHEN d.department_code = 'online-sales' THEN 'online'
@@ -1009,7 +1004,6 @@ async function selectDashboardBusinessMonth(connection) {
 
 export async function buildDashboardSnapshot(connection) {
   const latestMonth = await selectDashboardBusinessMonth(connection);
-  await ensureCostSchema(connection);
   const prevMonthRows = await queryRows(connection, "SELECT DATE_FORMAT(DATE_SUB(STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH), '%Y-%m') AS previousMonth", [latestMonth]);
   const previousMonth = prevMonthRows[0]?.previousMonth;
   const latestYear = String(latestMonth).slice(0, 4);

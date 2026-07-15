@@ -1,10 +1,6 @@
 /*
- 更新时间: 2026-07-13 11:25:44 CST
- 更新内容: 月度完成率趋势线配色与视觉权重断言同步为 #B9B6E8、2.8px、90% 透明度及 6px 轻外发光。
-*/
-/*
- 更新时间: 2026-07-06 10:48:16 CST
- 更新内容: 新增高级果味银紫玫瑰全站配色契约测试，锁定高亮面积、用途 token 与业务语义隔离。
+ Update time: 2026-07-15 15:10 CST
+ Update content: Removed the retired standalone KPI card fixture while retaining active palette contracts.
 */
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -17,7 +13,6 @@ const themeSource = readFileSync(new URL('./lib/theme.js', import.meta.url), 'ut
 const monthlyTrendSource = readFileSync(new URL('./components/MonthlyTrend.jsx', import.meta.url), 'utf8');
 const computeSource = readFileSync(new URL('./components/ComputeUsagePage.jsx', import.meta.url), 'utf8');
 const maintenanceCss = readFileSync(new URL('./components/MaintenancePage.css', import.meta.url), 'utf8');
-const kpiCardSource = readFileSync(new URL('./components/KpiCard.jsx', import.meta.url), 'utf8');
 const versionSource = readFileSync(new URL('./components/VersionFinancePanel.jsx', import.meta.url), 'utf8');
 const aiSource = readFileSync(new URL('./components/AIAnalysisWidget.jsx', import.meta.url), 'utf8');
 
@@ -88,7 +83,6 @@ test('keeps capacity blue only in compute capacity semantics and removes teal as
   assert.match(computeSource, /const capacityColor = tokens\.semanticCapacity;/);
   assert.doesNotMatch(computeSource, /#6DD6D2/);
   assert.doesNotMatch(computeSource, /#74A7FF/);
-  assert.doesNotMatch(kpiCardSource, /#6FB7D5|#50B8AA|#72D7C9|#C2F0E9/);
   assert.doesNotMatch(versionSource, /#6DD6D2|#74A7FF/);
   assert.doesNotMatch(aiSource, /'#74A7FF'/);
 });

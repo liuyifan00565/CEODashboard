@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 17:45:00 CST
+ 更新内容: 合并 cleanup-audit 分支——建号前改为校验迁移基线（assertRequiredSchemaVersions），不再运行时建表。
+*/
+/*
  更新时间: 2026-07-15 12:08:00 CST
  更新内容: 创建账号脚本同步初始化角色权限，lyf 角色默认不能访问数据维护。
 */
@@ -9,7 +13,7 @@
           用户名已存在则更新密码/显示名/角色（幂等），供上线前手动建首个账号使用。
 */
 import { createDbConnection } from './db.js';
-import { ensureAuthSchema } from './authSchema.js';
+import { assertRequiredSchemaVersions } from './schemaVersion.js';
 import { hashPassword } from './auth.js';
 import { loadLocalEnv } from './env.js';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +27,7 @@ function parseMaintenancePermission(value, role) {
 async function seedAuthUser({ username, password, displayName, role, canAccessMaintenance }) {
   const connection = await createDbConnection();
   try {
-    await ensureAuthSchema(connection);
+    await assertRequiredSchemaVersions(connection);
     const roleKey = role || 'admin';
     const maintenancePermission = parseMaintenancePermission(canAccessMaintenance, roleKey);
     await connection.execute(

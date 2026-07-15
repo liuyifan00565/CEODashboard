@@ -1,6 +1,6 @@
 """
-更新时间: 2026-07-06 14:19:58 CST
-更新内容: 锁定当前灰模基准后建立 MASCOT_PART_MAP 分件清单，便于后续二级形体和材质分区精修。
+Update time: 2026-07-15 15:25 CST
+Update content: Write dormant 3D mascot authoring output outside the production public directory.
 """
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from mathutils import Vector
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "cockpit" / "public" / "models" / "ai-mascot.glb"
-LOGO_IMAGE = ROOT / "logo.png"
+OUTPUT = ROOT / "tools" / "mascot-assets" / "3d" / "ai-mascot.glb"
+LOGO_IMAGE = ROOT / "tools" / "mascot-assets" / "3d" / "logo.png"
 
 MASCOT_PART_MAP = {
     "head": [

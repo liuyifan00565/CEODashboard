@@ -1,3 +1,6 @@
+更新时间: 2026-07-15 16:25 CST
+更新内容: 数据库结构改为统一迁移命令管理；生产、开发和导入请求不再执行 DDL，启动前校验迁移版本。
+
 # 数据库完整性与统一回款聚合
 
 更新时间: 2026-07-15 15:18:00 CST
@@ -70,7 +73,7 @@
 - `can_access_maintenance = 1`：允许看到数据维护入口，并允许调用数据维护读、导入、保存接口。
 - `can_access_maintenance = 0`：登录后只看经营驾驶舱，不显示数据维护入口；直接请求维护接口返回 403。
 
-`ensureAuthSchema` 会幂等创建 `dim_role`、`dim_user` 和 `user_session`，并写入默认角色：
+迁移 `scripts/migrations/20260715_runtime_schema.sql` 建表 `dim_role`、`dim_user`、`user_session`，并写入默认角色：
 
 - `admin`：`can_access_maintenance = 1`
 - `lyf`：`can_access_maintenance = 0`
@@ -98,7 +101,7 @@
 
 ## 迁移与回滚
 
-现有数据卷执行 `scripts/migrate_database_integrity.sql`；空数据卷由 `docker/db-init/ceo_dashboard_full.sql` 直接建立最终结构。迁移会：
+现有数据卷在 `cockpit` 目录执行 `npm run db:migrate`；该命令按固定顺序执行成本、订单、公司月度、完整性和运行时结构迁移，并用 `schema_migrations` 跳过已完成版本。空数据卷由 `docker/db-init/ceo_dashboard_full.sql` 直接建立最终结构。迁移会：
 
 1. 补齐日报组织与实际开户字段。
 2. 将历史 `manual_department` 行按“同部门同月最新 ID”迁入覆盖表，再从日报事实表删除旧汇总行。
@@ -107,10 +110,11 @@
 5. 建立公司月度金额守恒分摊、自然年毛回款选源和退款优先级视图。
 6. 将退款精度统一为 `DECIMAL(18,2)`。
 7. 写入 `schema_migrations` 版本 `20260714_database_integrity`。
+8. 创建登录角色表 `dim_role`（含 `admin`/`lyf` 预置角色）、账号表 `dim_user` 与会话表 `user_session`，补齐订单导入兼容列，并写入 `20260715_runtime_schema`。
 
 完整初始化 SQL 会在创建视图前补齐 `fact_revenue_order` 和 `fact_revenue_channel_monthly`，保证空库仅执行 `docker/db-init/ceo_dashboard_full.sql` 也能得到最终结构。现有数据卷必须先执行订单表和公司月度表迁移，再最后执行本完整性迁移。
 
-迁移前必须使用 `mysqldump` 备份。迁移脚本可重复执行；已发布脚本不得原地改写，后续结构调整应新增迁移版本。
+迁移前必须使用 `mysqldump` 备份。迁移脚本可重复执行；已发布脚本不得原地改写，后续结构调整应新增迁移版本。`npm run db:check` 只查询版本，不修改数据库；生产 `server.js` 与 Vite 开发服务启动时也执行同一版本检查。缺少版本时服务拒绝启动并提示先迁移，避免普通业务请求隐式改表。
 
 ## 验收
 

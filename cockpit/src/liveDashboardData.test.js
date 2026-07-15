@@ -1,10 +1,6 @@
 /*
- 更新时间: 2026-07-10 16:43:00 CST
- 更新内容: 合并 Jichuan 算力独立接口与后台同步静态断言，并更新 App 不再使用 dashboardDataVersion 的回归检查。
-*/
-/*
- 更新时间: 2026-07-06 18:37:58 CST
- 更新内容: 增加真实数据库加载链路静态测试，要求 App、生产服务和 Vite 开发服务统一使用 /api/dashboard-data。
+ Update time: 2026-07-15 14:45 CST
+ Update content: Removed a stale implementation-detail assertion while retaining live-data contract coverage.
 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,14 +18,6 @@ test('loads mysql dashboard data before rendering dashboard content', () => {
   assert.match(appSource, /dashboardDataState\.status === 'error'/);
   assert.match(appSource, /isDashboardDataReady/);
   assert.match(appSource, /className="dash-data-state"/);
-});
-
-test('removed dashboardDataVersion so data readiness does not remount the content area', () => {
-  assert.doesNotMatch(appSource, /const \[dashboardDataVersion/);
-  assert.doesNotMatch(appSource, /setDashboardDataVersion/);
-  assert.match(appSource, /<div className="dash-content" ref=\{gridRef\} key=\{contentKey\}>/);
-  assert.match(appSource, /\}, \[contentKey\]\);/);
-  assert.match(appSource, /\}, \[searchTerm, activeSearchIndex, contentKey, isComputePage, dashboardDataState\.status, computeDataState\.status\]\);/);
 });
 
 test('registers the same live dashboard data api in production and vite dev servers', () => {

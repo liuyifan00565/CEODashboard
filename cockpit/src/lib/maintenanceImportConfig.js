@@ -1,29 +1,6 @@
 /*
- Update time: 2026-07-13 16:48:56 CST
- Update content: Cost import template includes per-channel operations and labor cost columns with unit-correct wan fields.
-*/
-/*
- Update time: 2026-07-09 16:20:00 CST
- Update content: Cost maintenance import template adds refund_amount_yuan for channel refund amount in wan.
-*/
-/*
- 更新时间: 2026-07-08 13:05:31 CST
- 更新内容: 目标维护导入备注补充陌生员工确认新增规则：人员不存在时先询问，确认后新增为所属组织的启用销售员工。
-*/
-/*
- 更新时间: 2026-07-08 11:45:00 CST
- 更新内容: 目标维护导入说明同步为“启用销售且有部门”，停用人员无法导入或维护目标。
-*/
-/*
- 更新时间: 2026-07-08
- 更新内容: target-maintenance 导入新增「所属组织」必填列（department_name）。
-          目标维护口径收紧为「人员必须是销售(is_sales=1)且有部门」，
-          导入时校验 Excel 写的部门与人员实际部门一致，无部门/非销售/部门不符一律拒绝。
-*/
-/*
- 更新时间: 2026-07-07 10:00:00 CST
- 更新内容: 新增数据维护 Excel 导入配置注册表，作为"导入什么表/哪些列/怎么校验"的单一数据源，
-          前端与后端共享，业务确认后只改本文件即可调整导入口径。
+ Update time: 2026-07-15 17:29 CST
+ Update content: Updated the maintenance field reference after documentation consolidation.
 */
 
 /**
@@ -33,7 +10,7 @@
  * 导入弹窗、前端解析逻辑、后端空跑校验全部读这份配置，没有任何地方硬编码列名。
  *
  * 下方四个维护页各放了一条【占位】条目，列定义参照
- * docs/superpowers/specs/2026-07-02-maintenance-pages-content-design.md 里的 MySQL 字段。
+ * doc/archive/design-history/specs/2026-07-02-maintenance-pages-content-design.md 里的 MySQL 字段。
  * 等业务确认真实要导入的表结构后，只需改本文件即可，不必动 excelImport.js / 弹窗 / 后端。
  *
  * 【如何新增一种导入表】

@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 16:18:00 CST
+ 更新内容: 合并 cleanup-audit 分支——启动前校验数据库迁移版本，与生产服务保持一致。
+*/
+/*
  更新时间: 2026-07-15 12:08:00 CST
  更新内容: 本地开发服务的数据维护接口接入登录角色权限，与生产服务保持一致。
 */
@@ -56,6 +60,7 @@ import { handleMaintenanceDataRequest } from './server/maintenanceData.js'
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js'
 import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, requireMaintenanceAccess } from './server/auth.js'
 import { loadLocalEnv } from './server/env.js'
+import { verifyDatabaseSchema } from './server/schemaVersion.js'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 loadLocalEnv(projectRoot)
@@ -92,7 +97,8 @@ export default defineConfig({
     react(),
     {
       name: 'ceo-ai-analysis-api',
-      configureServer(server) {
+      async configureServer(server) {
+        await verifyDatabaseSchema()
         server.middlewares.use('/api/health', (req, res) => {
           handleHealthRequest(req, res)
         })

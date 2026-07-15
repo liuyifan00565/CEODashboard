@@ -1,14 +1,6 @@
 /*
- 更新时间: 2026-07-14 18:21:07 CST
- 更新内容: 自营订单导入后在同一事务内按库内有日期订单重算线上渠道月退款，且不覆盖运营/人力成本。
-*/
-/*
- 更新时间: 2026-07-14 17:09:11 CST
- 更新内容: 自营收入导入改由 MySQL 自增生成维表和批次主键，彻底移除 MAX(id)+1 抢号。
-*/
-/*
- 更新时间: 2026-07-14 13:18:00 CST
- 更新内容: 新增自营收入 Excel 解析与事务导入，保留四个月原始字段并映射人员、版本、线索来源及导入审计。
+ Update time: 2026-07-15 16:18 CST
+ Update content: Replaced order-table ALTER statements with query-only schema validation.
 */
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
@@ -186,19 +178,27 @@ async function tableExists(connection, tableName) {
   return rows.length > 0;
 }
 
-async function ensureImportColumns(connection) {
-  const columns = await queryRows(connection, "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'");
+async function assertImportSchema(connection) {
+  const columns = await queryRows(
+    connection,
+    "SELECT COLUMN_NAME, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'",
+  );
   const names = new Set(columns.map((row) => row.COLUMN_NAME));
-  if (!names.size) throw new Error('fact_revenue_order 不存在，请先执行 scripts/create_self_operated_revenue_tables.sql');
-  await connection.execute('ALTER TABLE fact_revenue_order MODIFY COLUMN stat_date DATE NULL');
-  if (!names.has('channel_source_id')) await connection.execute('ALTER TABLE fact_revenue_order ADD COLUMN channel_source_id BIGINT NULL AFTER channel_id');
-  if (!names.has('net_amount_yuan')) await connection.execute('ALTER TABLE fact_revenue_order ADD COLUMN net_amount_yuan DECIMAL(18,2) GENERATED ALWAYS AS (sales_amount_yuan - refund_amount_yuan) STORED AFTER refund_amount_yuan');
-  if (!names.has('other_note')) await connection.execute('ALTER TABLE fact_revenue_order ADD COLUMN other_note TEXT NULL AFTER remark');
-  if (!names.has('source_row_hash')) await connection.execute('ALTER TABLE fact_revenue_order ADD COLUMN source_row_hash CHAR(64) NULL AFTER import_batch_id');
-  const indexes = await queryRows(connection, "SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'");
+  const requiredColumns = ['stat_date', 'channel_source_id', 'net_amount_yuan', 'other_note', 'source_row_hash'];
+  const missingColumns = requiredColumns.filter((name) => !names.has(name));
+  const statDate = columns.find((row) => row.COLUMN_NAME === 'stat_date');
+
+  const indexes = await queryRows(
+    connection,
+    "SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'",
+  );
   const indexNames = new Set(indexes.map((row) => row.INDEX_NAME));
-  if (!indexNames.has('idx_revenue_order_channel_source')) await connection.execute('ALTER TABLE fact_revenue_order ADD KEY idx_revenue_order_channel_source (channel_source_id)');
-  if (!indexNames.has('uk_revenue_order_source_row_hash')) await connection.execute('ALTER TABLE fact_revenue_order ADD UNIQUE KEY uk_revenue_order_source_row_hash (source_row_hash)');
+  const requiredIndexes = ['idx_revenue_order_channel_source', 'uk_revenue_order_source_row_hash'];
+  const missingIndexes = requiredIndexes.filter((name) => !indexNames.has(name));
+
+  if (!columns.length || missingColumns.length || statDate?.IS_NULLABLE !== 'YES' || missingIndexes.length) {
+    throw new Error('fact_revenue_order 结构未迁移，请先执行 npm run db:migrate');
+  }
 }
 
 async function clearDemoData(connection) {
@@ -313,7 +313,7 @@ async function ensureVersions(connection, rawNames) {
 }
 
 export async function persistSelfOperatedRevenue(connection, parsed, { replaceExisting = true, replaceDemoData = false } = {}) {
-  await ensureImportColumns(connection);
+  await assertImportSchema(connection);
   await connection.beginTransaction();
   try {
     const affectedYears = datedYears(parsed.rows);

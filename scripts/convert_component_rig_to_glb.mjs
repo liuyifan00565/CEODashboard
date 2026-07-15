@@ -1,14 +1,6 @@
 /*
- 更新时间: 2026-07-07 13:22:15 CST
- 更新内容: 提高 AI 小人 GLB 默认几何保留率与配色 FBX 取样密度，改善颜色错配和细节不足。
-*/
-/*
- 更新时间: 2026-07-07 13:02:18 CST
- 更新内容: 支持从用户配色 FBX 提取 base color 贴图，并将颜色转移为可动 GLB 的顶点色。
-*/
-/*
- 更新时间: 2026-07-07 12:24:46 CST
- 更新内容: 新增 FBX 小人骨骼模型轻量化转换脚本，输出当前页面使用的可动作 GLB 资产。
+ Update time: 2026-07-15 15:25 CST
+ Update content: Write dormant 3D mascot conversion output to the authoring asset directory.
 */
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_OUTPUT = resolve(ROOT, 'cockpit/public/models/ai-mascot.glb');
+const DEFAULT_OUTPUT = resolve(ROOT, 'tools/mascot-assets/3d/ai-mascot.glb');
 const DEFAULT_RATIO = 0.18;
 const DEFAULT_COLOR_SOURCE_STRIDE = 1;
 const COLOR_GRID_SIZE = 0.018;

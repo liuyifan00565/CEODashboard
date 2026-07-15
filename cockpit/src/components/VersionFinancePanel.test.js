@@ -1,43 +1,4 @@
-/*
- 更新时间: 2026-07-08 18:22:00 CST
- 更新内容: 版本二级明细测试同步当前筛选、主结论和纯文字对比摘要结构。
-*/
-/*
- 更新时间: 2026-07-06 10:48:16 CST
- 更新内容: 版本情况测试同步银紫玫瑰半环阴影与切换器选中态。
-*/
-/*
- 更新时间: 2026-07-06 10:00:00 CST
- 更新内容: 增加版本二级明细弹窗继承高级果味母版结构的回归测试。
-*/
-/*
- 更新时间: 2026-07-05 23:42:14 CST
- 更新内容: 版本情况首页高度对齐测试同步到当前 dash-secondary-grid 二级布局。
-*/
-/*
- 更新时间: 2026-07-04 01:03:12 CST
- 更新内容: 约束版本情况补充经营洞察，并继续弱化表头、分割线与环比列对齐。
-*/
-/*
- 更新时间: 2026-07-04 00:21:24 CST
- 更新内容: 约束版本情况控制器移到右上、半环只标前两项、表格增加版本色点并弱化表头与环比亮度。
-*/
-/*
- 更新时间: 2026-07-03 23:48:36 CST
- 更新内容: 版本情况右侧展示从四张卡片改为六列表格，并要求每行继续打开版本二级弹窗。
-*/
-/*
- 更新时间: 2026-07-03 11:28:32 CST
- 更新内容: 要求版本情况半环图对称轴精准对齐数量/金额切换按钮。
-*/
-/*
- 更新时间: 2026-07-03 11:17:34 CST
- 更新内容: 要求版本情况半环图右移并保持数量/金额切换位置不变。
-*/
-/*
- 更新时间: 2026-07-01 18:37:59 CST
- 更新内容: 版本情况回归测试约束图表和二级弹窗无紫色发光背景。
-*/
+/* Update time: 2026-07-15 17:08 CST  Update content: Updated the chart import assertion for the shared modular ECharts runtime. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -139,7 +100,7 @@ test('adds a concise operating insight under the version half ring', () => {
 });
 
 test('adds a KPI-style secondary expand entry and version detail modal', () => {
-  assert.match(source, /import \* as echarts from 'echarts';/);
+  assert.match(source, /import echarts from '\.\.\/lib\/echarts';/);
   assert.match(source, /import gsap from 'gsap';/);
   assert.match(source, /import MultiSegmented from '\.\/MultiSegmented';/);
   assert.match(source, /import Segmented from '\.\/Segmented';/);

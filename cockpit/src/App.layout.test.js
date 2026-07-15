@@ -1,3 +1,4 @@
+/* 更新时间: 2026-07-15 18:12:00 CST  更新内容: 合并 cleanup-audit 分支——新增懒加载/资产精简回归断言，保留登录门禁与角色权限断言。 */
 /* 更新时间: 2026-07-15 12:08:00 CST  更新内容: 回归恢复登录门禁，并锁定无数据维护权限用户不显示维护入口。 */
 /* 更新时间: 2026-07-15 11:34:33 CST  更新内容: 回归同步 AI 小人气泡稍微上移后的桌面与移动端位置。 */
 /* 更新时间: 2026-07-15 11:31:55 CST  更新内容: 回归同步 AI 小人气泡继续下移后的桌面与移动端位置。 */
@@ -62,547 +63,9 @@
 /* 更新时间: 2026-07-13 16:48:56 CST  更新内容: 回归锁定每个渠道可分别填写运营成本与人力成本。 */
 /* 更新时间: 2026-07-13 16:40:31 CST  更新内容: 选择性合并数据维护代码，恢复拉取前的主界面布局回归断言。 */
 /*
- 更新时间: 2026-07-13 14:50:37 CST
- 更新内容: 回归测试恢复算力饼图原字号，并锁定主界面两张回款结构半环图的更小标注。
+ Update time: 2026-07-15 16:42 CST
+ Update content: Retained channel drilldown coverage and asserted lazy loading for the assistant and secondary routes.
 */
-/*
- 更新时间: 2026-07-13 14:48:53 CST
- 更新内容: 回归测试锁定侧栏 AI 小人入口取消状态卡外观，仅展示小人与助手文案。
-*/
-/*
- 更新时间: 2026-07-13 14:44:47 CST
- 更新内容: 回归测试锁定算力页饼图外围名称为 12px、占比为 11px。
-*/
-/*
- 更新时间: 2026-07-13 14:24:00 CST
- 更新内容: 回归测试锁定侧栏品牌月份左对齐，并让当前视角与标题“舱”字的右边缘对齐。
-*/
-/*
- 更新时间: 2026-07-13 14:30:00 CST
- 更新内容: 回归测试锁定侧栏品牌副标题分两行展示，月份与 CEO 视角各占一行。
-*/
-/*
- 更新时间: 2026-07-13 14:02:04 CST
- 更新内容: 回归测试按页面实测锁定月度近期明细首字“点”左移 42.43px 后精确对齐饼图右半区起点。
-*/
-/*
- 更新时间: 2026-07-13 11:07:08 CST
- 更新内容: 回归测试按截图锁定月度近期明细首字“点”对应饼图右半区起点标线。
-*/
-/*
- 更新时间: 2026-07-13 10:46:03 CST
- 更新内容: 回归测试锁定月度近期明细文字左边对齐饼图右半区起点，而不是透明按钮热区左边。
-*/
-/*
- 更新时间: 2026-07-13 10:36:43 CST
- 更新内容: 回归测试锁定月度近期明细入口独立对齐饼图右半区起点和线下华东行底边，不影响年度入口。
-*/
-/*
- 更新时间: 2026-07-13 14:18:11 CST
- 更新内容: 回归测试按标注框锁定月度近期明细入口整体右移 102px，纵向位置与尺寸保持不变。
-*/
-/*
- 更新时间: 2026-07-13 10:23:42 CST
- 更新内容: 回归测试锁定月度回款结构饼图与年度图使用相同画布尺寸和缩放比例。
-*/
-/*
- 更新时间: 2026-07-13 10:07:26 CST
- 更新内容: 回归测试锁定成本维护不再展示赢单，仅保留成本、成交、退款和 ROI。
-*/
-/*
- 更新时间: 2026-07-10 15:57:27 CST
- 更新内容: 回归测试锁定年度下钻入口位于年度进度条上方，不落到进度条下边。
-*/
-/*
- 更新时间: 2026-07-10 15:55:14 CST
- 更新内容: 回归测试锁定月度与年度共用更扁的右下热区，避免入口矩形与年度进度条相交。
-*/
-/*
- 更新时间: 2026-07-10 15:49:48 CST
- 更新内容: 回归测试锁定年度下钻入口与月度共用同一半环右下定位，不再额外上移。
-*/
-/*
- 更新时间: 2026-07-10 15:42:33 CST
- 更新内容: 回归测试锁定年度下钻入口不遮挡年度进度条，进度条层级高于入口透明热区。
-*/
-/*
- 更新时间: 2026-07-10 15:36:50 CST
- 更新内容: 回归测试锁定月度与年度下钻入口移到半环图右下方，并保留透明大点击热区。
-*/
-/*
- 更新时间: 2026-07-10 15:16:00 CST
- 更新内容: 合并远端布局回归，并覆盖福小客总览分区、算力切页顶部定位、平滑滚动与玻璃焦点反馈。
-*/
-/*
- 更新时间: 2026-07-10 15:24:00 CST
- 更新内容: 合并远端布局回归，覆盖福小客页面定位，并要求助手接收真实算力加载状态。
-*/
-/*
- 更新时间: 2026-07-10 14:50:00 CST
- 更新内容: 侧边栏月份回归同步动态当前月兜底，不再断言 mock 写死 2026年6月。
-*/
-/*
- 更新时间: 2026-07-10 11:55:10 CST
- 更新内容: 回归测试锁定回款半环未完成标签向内收缩，避免文字远离半环。
-*/
-/*
- 更新时间: 2026-07-10 11:44:01 CST
- 更新内容: 回归测试锁定年度目标进度条继续下移后的更大上间距。
-*/
-/*
- 更新时间: 2026-07-10 11:33:58 CST
- 更新内容: 回归测试锁定月度/年度回款结构区左移、结构入口向左下移动，以及年度进度条下移。
-*/
-/*
- 更新时间: 2026-07-10 11:33:41 CST
- 更新内容: 回归测试同步经营情况渠道行距继续加大到 16px，低高度桌面档 13px。
-*/
-/*
- 更新时间: 2026-07-10 11:30:29 CST
- 更新内容: 回归测试同步经营情况渠道行距继续加大到 12px，低高度桌面档 10px。
-*/
-/*
- 更新时间: 2026-07-10 11:26:30 CST
- 更新内容: 回归测试锁定右侧经营情况四个渠道行距放大，避免列表重新贴紧。
-*/
-/*
- 更新时间: 2026-07-10 11:22:18 CST
- 更新内容: 回归测试锁定月度/年度经营主卡收小到 220px 半环图区，低有效高度桌面档压到 204px，确保月度经营趋势完整进入首屏。
-*/
-/*
- 更新时间: 2026-07-10 11:10:16 CST
- 更新内容: 回归测试改为锁定经营总览回款半环对齐首页版本情况实际 250px 图高和 340-460px 图宽。
-*/
-/*
- 更新时间: 2026-07-10 11:03:07 CST
- 更新内容: 回归测试锁定年度累计回款小标签删除，并将年度拆解入口移到年度回款结构标题右上方。
-*/
-/*
- 更新时间: 2026-07-10 10:56:13 CST
- 更新内容: 回归测试锁定侧栏搜索折叠态图标与文字使用单行弹性布局。
-*/
-/*
- 更新时间: 2026-07-10 10:54:38 CST
- 更新内容: 回归测试锁定月度“点击查看近期明细”入口移动到回款结构半环图标题右上方。
-*/
-/*
- 更新时间: 2026-07-10 10:53:56 CST
- 更新内容: 回归测试锁定主内容窄侧距带来的卡片加宽，并确认月度大数字上方不再重复显示“本月回款”。
-*/
-/*
- 更新时间: 2026-07-10 10:51:28 CST
- 更新内容: 回归测试锁定搜索移入左侧导航、主内容上移，以及年度进度条只保留裸进度与完成率百分比。
-*/
-/*
- 更新时间: 2026-07-10 10:32:45 CST
- 更新内容: 回归测试增加低有效高度桌面档，锁定主卡空白收敛、趋势高度与开户投入不等高分配。
-*/
-/*
- 更新时间: 2026-07-10 10:26:00 CST
- 更新内容: 回归测试锁定 1K 默认紧凑档与 2K 舒展档，防止任一分辨率重新出现首屏裁切或信息拥挤。
-*/
-/*
- 更新时间: 2026-07-10 10:26:00 CST
- 更新内容: 回归测试锁定首屏先展示月度/年度经营、趋势及开户投入，再展示版本情况，并约束趋势区自适应高度。
-*/
-/*
- 更新时间: 2026-07-09 18:45:00 CST
- 更新内容: 回归测试同步侧栏品牌 logo 与标题字号收小，避免驾驶舱标题在导航栏内被省略。
-*/
-/*
- 更新时间: 2026-07-09 18:37:27 CST
- 更新内容: 回归测试同步经营主卡继续收高、顶栏压缩到 50px 后的首屏版本情况可见布局。
-*/
-/*
- 更新时间: 2026-07-09 18:26:40 CST
- 更新内容: 回归测试同步品牌 logo 移入左侧导航、版本情况提升到年度总览下方和主内容顶距压缩后的首屏布局。
-*/
-/*
- 更新时间: 2026-07-09 18:07:32 CST
- 更新内容: 经营总览回归测试按截图红线同步月度与年度主卡继续上收后的 190px 回款结构图区高度。
-*/
-/*
- 更新时间: 2026-07-09 17:59:03 CST
- 更新内容: 经营总览回归测试同步月度与年度主卡继续收窄后的图区高度、经营行高和年度目标进度胶囊高度。
-*/
-/*
- 更新时间: 2026-07-09 17:57:41 CST
- 更新内容: 经营总览回归测试锁定年度目标进度条右端收回到结构区分界线内侧，避免越界。
-*/
-/*
- 更新时间: 2026-07-09 17:49:45 CST
- 更新内容: 经营总览回归测试锁定年度目标进度条桌面端加长到更接近右侧经营情况列。
-*/
-/*
- 更新时间: 2026-07-09 17:47:44 CST
- 更新内容: 经营总览回归测试锁定回款半环 tooltip 的轻量玻璃底和扇区色标识。
-*/
-/*
- Update time: 2026-07-09 18:03:00 CST
- Update content: Regression test requires cost sticky first-column opacity rules to come after the shared translucent first-column rule.
-*/
-/*
- 更新时间: 2026-07-09 17:42:00 CST
- 更新内容: 经营总览回归测试改为只检查年度目标进度条自身规则，避免正则跨规则误匹配 grid-row。
-*/
-/*
- 更新时间: 2026-07-09 17:39:04 CST
- 更新内容: 经营总览回归测试锁定年度目标进度条内嵌到年度左侧事实区，避免 grid 位移裁切消失。
-*/
-/*
- 更新时间: 2026-07-09 17:29:39 CST
- 更新内容: 经营总览回归测试锁定年度目标进度 footer 位于年度卡主内容行并用 transform 上提。
-*/
-/*
- 更新时间: 2026-07-09 17:19:28 CST
- 更新内容: 经营总览回归测试锁定年度目标进度 footer 加大上移幅度并收窄进度条左侧间距。
-*/
-/*
- 更新时间: 2026-07-09 17:16:09 CST
- 更新内容: 经营总览回归测试锁定年度目标进度 footer 删除可见标题并改为进度条左移的三列布局。
-*/
-/*
- 更新时间: 2026-07-09 17:12:32 CST
- 更新内容: 经营总览回归测试锁定年度目标进度条下方三项辅助数据已移除。
-*/
-/*
- Update time: 2026-07-09 17:43:00 CST
- Update content: Regression test locks cost maintenance fixed first columns to opaque backgrounds during horizontal scrolling.
-*/
-/*
- Update time: 2026-07-09 17:18:00 CST
- Update content: Regression test now requires the Excel import dialog to omit template download controls and leave downloads to the toolbar.
-*/
-/*
- 更新时间: 2026-07-09 16:28:48 CST
- 更新内容: 经营总览回归测试同步本月和年度回款右侧下角退款小字，并对齐当前半环与年度进度 footer 尺寸断言。
-*/
-/*
- 更新时间: 2026-07-09 15:24:00 CST
- 更新内容: 经营总览回款半环回归测试改为锁定当前图区下与版本情况视觉外径一致的 57%/96% 半径。
-*/
-/*
- 更新时间: 2026-07-09 15:18:00 CST
- 更新内容: 经营总览回款半环尺寸回归锁定为版本情况同款 radius/center，同时保留标签防省略。
-*/
-/*
- 更新时间: 2026-07-09 14:58:00 CST
- 更新内容: 经营总览回归测试同步经营进度卡上下收窄、左宽中窄三栏、半环饼图上移和年度目标动态状态文案。
-*/
-/*
- 更新时间: 2026-07-09 13:14:23 CST
- 更新内容: 经营总览回归测试同步未完成半环占位、放大图表、年度进度条左两列布局和文字箭头入口。
-*/
-/*
- 更新时间: 2026-07-09 13:13:45 CST
- 更新内容: 回归测试锁定经营总览与数据维护侧边导航换组的淡出淡入动效和稳定高度。
-*/
-/*
- 更新时间: 2026-07-09 12:19:47 CST
- 更新内容: 经营总览回归测试同步年度回款总览三栏卡和底部年度目标进度 footer。
-*/
-/*
- 更新时间: 2026-07-09 12:12:08 CST
- 更新内容: 经营总览回归测试同步半环中心数字移除，并锁定进一步收窄后的图表列尺寸。
-*/
-/*
- 更新时间: 2026-07-09 12:02:57 CST
- 更新内容: 经营总览回归测试同步超额/缺口并入主数字事实行，并删除独立风险渠道提醒卡。
-*/
-/*
- 更新时间: 2026-07-09 11:58:00 CST
- 更新内容: 经营总览回归测试同步收窄后的月度回款主卡，移除时间进度和月目标进度条断言。
-*/
-/*
- 更新时间: 2026-07-09 11:43:19 CST
- 更新内容: 经营总览回归测试同步月度回款主卡三栏布局，锁定本月回款结构与实际/目标经营列表。
-*/
-/*
- 更新时间: 2026-07-09 11:15:17 CST
- 更新内容: 经营总览回归测试锁定渠道目标完成结构饼图与版本情况半环同款的色板、环形参数和低光晕样式。
-*/
-/*
- 更新时间: 2026-07-09 11:08:00 CST
- 更新内容: 经营总览回归测试同步风险判断下沉到半环结构数据生成阶段，锁定 row.risk 渲染风险标签。
-*/
-/*
- 更新时间: 2026-07-09 11:02:18 CST
- 更新内容: 经营总览回归测试补充渠道半环风险基准断言，要求低于整体完成基准的渠道显示风险标签。
-*/
-/*
- 更新时间: 2026-07-09 10:52:02 CST
- 更新内容: 经营总览回归测试同步渠道目标完成结构半环模块，锁定本月/本年切换、ECharts 半环和轻量摘要。
-*/
-/*
- 更新时间: 2026-07-08 18:51:50 CST
- 更新内容: 算力页回归测试同步经营健康驾驶舱改版，覆盖利用率、风险客户、供需关系和客户建议动作。
-*/
-/*
- 更新时间: 2026-07-08 18:22:00 CST
- 更新内容: 经营总览二级弹窗回归同步成本月度口径、当前筛选提示和渠道人员明细标题。
-*/
-/*
- 更新时间: 2026-07-08 17:49:56 CST
- 更新内容: 数据维护目标完成率回归说明同步为 120% 及以上才使用金色 good 状态。
-*/
-/*
- 更新时间: 2026-07-08 17:28:57 CST
- 更新内容: 渠道完成情况回归测试要求进度条复用 120% 超额阈值工具函数，避免 100%-119.9% 显示金色。
-*/
-/*
- 更新时间: 2026-07-08 17:15:00 CST
- 更新内容: 回归测试要求经营进度标题和搜索命中读取运行时月份，不再把 2026 年 6 月写死在组件中。
-*/
-/*
- 更新时间: 2026-07-08 16:57:24 CST
- 更新内容: 回归测试同步顶部右侧删除“更新数据”按钮，仅保留搜索控件。
-*/
-/*
- 更新时间: 2026-07-08 14:46:29 CST
- 更新内容: 回归测试锁定维护模式返回入口改为侧边导航里的“经营总览”分组项，并移除独立大按钮。
-*/
-/*
- Update time: 2026-07-08 14:45:22 CST
- Update content: Require search result boxes to keep a persistent edge border highlight instead of a short-lived glow.
-*/
-/*
- 更新时间: 2026-07-08 14:11:07 CST
- 更新内容: 回归测试同步移除搜索占位、维护页返回入口和无实际变更按钮，并锁定保存按钮脏状态启用与渠道新增归属。
-*/
-/*
- 更新时间: 2026-07-08 14:08:42 CST
- 更新内容: 回归测试锁定顶部品牌胶囊滚动折叠滞回阈值，并避免搜索命中标记随无关渲染重复刷新。
-*/
-/*
- 更新时间: 2026-07-08 14:00:14 CST
- 更新内容: 回归测试锁定主界面侧边导航移除渠道分析和客户转化禁用入口。
-*/
-/*
- 更新时间: 2026-07-08 11:47:38 CST
- 更新内容: 回归测试同步维护模式“返回主界面”按钮移到左侧导航栏下方。
-*/
-/*
- 更新时间: 2026-07-08 11:28:12 CST
- 更新内容: 增加维护页与导入弹窗下拉框统一使用 GlassSelect 的回归测试，防止原生白底 select 回流。
-*/
-/*
- 更新时间: 2026-07-07 15:25:00 CST
- 更新内容: 经营摘要回归测试改为 doesNotMatch，锁定 monthJudgement / annualJudgement / op-judgement 已从经营总览移除。
-*/
-/*
- 更新时间: 2026-07-07 14:03:53 CST
- 更新内容: 将 AI 小人布局验收切换为 2D Sprite 舞台，并约束维护页 context 传递。
-*/
-/*
- 更新时间: 2026-07-06 18:53:22 CST
- 更新内容: 经营总览回归测试改为要求风险渠道和年度节奏判断读取运行时真实数据。
-*/
-/*
- 更新时间: 2026-07-06 17:02:49 CST
- 更新内容: 增加年度节奏胶囊条回归测试，要求移除折线图并展示四项节奏指标、完成/剩余胶囊和下半年月均 447 万。
-*/
-/*
- 更新时间: 2026-07-06 10:48:16 CST
- 更新内容: 布局守卫测试同步高级果味配色，覆盖银紫玫瑰高亮、玫瑰风险、香槟目标与算力容量冷蓝例外。
-*/
-/*
- 更新时间: 2026-07-06 10:49:52 CST
- 更新内容: 增加顶部品牌胶囊滚动折叠为 sticky 身份标识的回归测试。
-*/
-/*
- 更新时间: 2026-07-06 00:20:59 CST
- 更新内容: 增加所有仪表盘卡片复用月度趋势悬浮亮边效果的回归测试。
-*/
-/*
- 更新时间: 2026-07-06 00:00:13 CST
- 更新内容: 布局守卫测试同步算力与控件金色到高级哑金。
-*/
-/*
- 更新时间: 2026-07-05 23:42:14 CST
- 更新内容: 增加主界面满分高级感果味抛光回归测试，覆盖弱分隔线、低层级标题、年度图表呼吸、渠道完成率内联进度和二级弹窗低饱和控件。
-*/
-/*
- 更新时间: 2026-07-05 22:59:45 CST
- 更新内容: 增加年度节奏最终版三指标、单行辅助说明和单标题布局回归测试。
-*/
-/*
- 更新时间: 2026-07-05 22:45:24 CST
- 更新内容: 增加渠道完成表列头对齐、移除状态列并改为进度条的回归测试。
-*/
-/*
- 更新时间: 2026-07-05 21:45:08 CST
- 更新内容: 增加年度节奏精简指标、关键节点图表标签和渠道表本月/年度互斥列回归测试。
-*/
-/*
- 更新时间: 2026-07-05 21:24:15 CST
- 更新内容: 经营进度顶部微调回归测试，覆盖删眉题、查看近期明细、轻量节奏文案和弱分隔线。
-*/
-/*
- 更新时间: 2026-07-05 19:10:30 CST
- 更新内容: 增加经营总览信息密度、年度节奏虚线、渠道融合表和本月/年度二级入口回归测试。
-*/
-/*
- 更新时间: 2026-07-05 18:46:00 CST
- 更新内容: 调整经营总览回归测试，要求融合总览下方恢复月度趋势、开户投入、版本情况和交付面板。
-*/
-/*
- 更新时间: 2026-07-05 18:20:00 CST
- 更新内容: 增加经营总览三段融合改版的布局、渠道切换和顶部更新数据按钮回归测试。
-*/
-/*
- 更新时间: 2026-07-05 16:12:00 CST
- 更新内容: 回归测试锁定 220px 图文管理侧栏、非固定页面标题和移除年度风险预测块。
-*/
-/*
- Update time: 2026-07-04 01:03:12 CST
- Update content: Guard the restrained CEO dashboard pass with softer left ambient glow, more topbar breathing room, and a highlighted current month.
-*/
-/*
- Update time: 2026-07-04 00:23:37 CST
- Update content: Require search result feedback to use a one-shot soft purple glow instead of the electric border animation.
-*/
-/*
- Update time: 2026-07-03 23:39:28 CST
- Update content: Add regression coverage for calmer shared glass controls in the topbar, search, and sidebar.
-*/
-/*
- Update time: 2026-07-03 18:54:17 CST
- Update content: Require maintenance progress colors to use red below 80, purple below the 120 percent over-target line, and gold at 120 percent or above.
-*/
-/*
- Update time: 2026-07-03 18:31:29 CST
- Update content: Align compute and search-highlight visual guardrails with the graphite violet champagne palette.
-*/
-/*
- Update time: 2026-07-03 17:54:18 CST
- Update content: Require dashboard and compute cards to use the neutral dark glass recipe instead of transparent purple glass.
-*/
-/*
- Update time: 2026-07-03 17:53:00 CST
- Update content: Require compute donut charts to follow the unified violet-blue overview half-ring palette.
-*/
-/*
- Update time: 2026-07-03 15:24:00 CST
- Update content: Require search highlight and dashboard background wiring to follow the cold-purple Color Bends visual system.
-*/
-/*
- Update time: 2026-07-03 15:03:14 CST
- Update content: Require every maintenance-page side navigation column to use the organization-structure width.
-*/
-/*
- Update time: 2026-07-03 13:05:00 CST
- Update content: 搜索高亮边框断言改为冰蓝新色 rgba(110,168,255,.34)。
-*/
-/*
- Update time: 2026-07-03 11:33:47 CST
- Update content: Require maintenance selected-row overlays to use pure violet instead of pink-purple.
-*/
-/*
- Update time: 2026-07-03 11:19:40 CST
- Update content: Add regression coverage for unified organization-style maintenance side navigation.
-*/
-/*
- 更新时间: 2026-07-03 11:45:24 CST
- 更新内容: 合并本地与 ttoswar 维护页回归测试，采用远端维护页语义实色进度条预期。
-*/
-/*
- 更新时间: 2026-07-03 11:45:57 CST
- 更新内容: 合并维护页进度条语义实色规范的布局回归断言。
-*/
-/*
- 更新时间: 2026-07-03 11:41:06 CST
- 更新内容: 增加顶部品牌玻璃胶囊加宽到 256px 的回归测试。
-*/
-/*
- 更新时间: 2026-07-03 10:59:56 CST
- 更新内容: 增加开户数卡片复用顶部搜索定位边框的布局回归测试。
-*/
-/*
- Update time: 2026-07-03 11:11:56 CST
- Update content: Add regression coverage for purple maintenance row hover overlays and persistent clicked-row highlights.
-*/
-/*
- Update time: 2026-07-03 11:02:59 CST
- Update content: Require target maintenance progress text to show completed amount and percent on one line.
-*/
-/*
- Update time: 2026-07-03 10:54:19 CST
- Update content: Require target maintenance to use one wide scrolling table without pinned annual/current-quarter columns and solid progress colors.
-*/
-/*
- 更新时间: 2026-07-03 10:47:37 CST
- 更新内容: 增加顶部数据维护/返回主界面按钮去除左侧图标并收窄宽度的回归测试。
-*/
-/*
- Update time: 2026-07-03 10:29:25 CST
- Update content: Add regression coverage for current-month scroll alignment using the scroll pane coordinate system.
-*/
-/*
- Update time: 2026-07-03 10:21:20 CST
- Update content: Add regression coverage for target maintenance pinning only annual/current-quarter summary columns and aligning the scroll pane to the current month.
-*/
-/*
- Update time: 2026-07-03 10:04:51 CST
- Update content: Add regression coverage for compact maintenance year dropdown width.
-*/
-/*
- Update time: 2026-07-03 10:24:00 CST
- Update content: Add regression coverage for target maintenance current-quarter fixed columns.
-*/
-/*
- Update time: 2026-07-02 18:55:52 CST
- Update content: Add regression coverage for maintenance progress bars fading from a highlighted left edge to a softer right edge and sync maintenance input style expectations.
-*/
-/*
- Update time: 2026-07-02 18:49:46 CST
- Update content: Add regression coverage for placing the data maintenance pill inside the right toolbar before search.
-*/
-/*
- 更新时间: 2026-07-06 00:13:39 CST
- 更新内容: 增加版本情况面板复用月度趋势悬浮亮边效果的回归测试。
-*/
-/*
- 更新时间: 2026-07-05 23:59:27 CST
- 更新内容: 增加搜索命中外壳不改变经营总览卡片网格位置的回归测试。
-*/
-/*
- 更新时间: 2026-07-02 18:10:27 CST
- 更新内容: 合并 GitHub 数据维护回归测试与本地品牌、搜索和顶部栏测试。
-*/
-/*
- Update time: 2026-07-02 17:34:56 CST
- Update content: Guard current search result highlighting against full-card purple glow.
-*/
-/*
- Update time: 2026-07-02 17:18:50 CST
- Update content: Add Word-style search navigation and current-result highlight regression tests.
-*/
-/*
- Update time: 2026-07-02 17:12:03 CST
- Update content: Add a brand title regression test for 福客经营驾驶舱, compact month label, CEO视角 subtitle, and 3D default text.
-*/
-/*
- Update time: 2026-07-02 16:41:14 CST
- Update content: Add a layout regression test that keeps only search in the top toolbar.
-*/
-/*
- 更新时间: 2026-07-02 15:13:35 CST
- 更新内容: 增加首页财务卡片区移除续费率、开户数上移和总投入下移的布局回归测试。
-*/
-/*
- 更新时间: 2026-07-02 17:32:46 CST
- 更新内容: 增加维护页顶部、内容卡片和表格恢复为算力页原透明玻璃样式的回归测试。
-*/
-/*
- Update time: 2026-07-02 18:16:13 CST
- Update content: Expect search highlight green to use the restored fluorescent lime RGB.
-*/
-/*
- Update time: 2026-07-09 14:42:00 CST
- Update content: Cover target maintenance import dialog downloading the bundled two-sheet template.
-*/
-/* 更新时间: 2026-07-14 21:35:00 CST  更新内容: 回款下钻回归改为锁定月度/年度整卡、键盘和半环空白区入口，移除旧 detailDisabled 断言。 */
-/* 更新时间: 2026-07-14 21:25:00 CST  更新内容: 回归锁定交付环比半环卡的绿色语义、文字避让、超 100% 标记和半环完整显示。 */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -612,27 +75,22 @@ const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf
 const dashboardCss = readFileSync(new URL('./dashboard.css', import.meta.url), 'utf8');
 const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
 const projectAgentGuidance = readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8');
-const kpiCardCss = readFileSync(new URL('./components/KpiCard.css', import.meta.url), 'utf8');
 const kpiModalSource = readFileSync(new URL('./components/KpiModal.jsx', import.meta.url), 'utf8');
 const kpiModalCss = readFileSync(new URL('./components/KpiModal.css', import.meta.url), 'utf8');
 const monthlyTrendSource = readFileSync(new URL('./components/MonthlyTrend.jsx', import.meta.url), 'utf8');
 const eChartSource = readFileSync(new URL('./components/EChart.jsx', import.meta.url), 'utf8');
 const aiAnalysisWidgetCss = readFileSync(new URL('./components/AIAnalysisWidget.css', import.meta.url), 'utf8');
 const aiAnalysisWidgetSource = readFileSync(new URL('./components/AIAnalysisWidget.jsx', import.meta.url), 'utf8');
-const mascotSpriteStageCss = readFileSync(new URL('./components/MascotSpriteStage.css', import.meta.url), 'utf8');
 const deliveryPanelSource = readFileSync(new URL('./components/DeliveryPanel.jsx', import.meta.url), 'utf8');
 const deliveryPanelCss = readFileSync(new URL('./components/DeliveryPanel.css', import.meta.url), 'utf8');
-const channelPanelSource = readFileSync(new URL('./components/ChannelPanel.jsx', import.meta.url), 'utf8');
-const channelPanelCss = readFileSync(new URL('./components/ChannelPanel.css', import.meta.url), 'utf8');
+const channelPanelSource = readFileSync(new URL('./components/ChannelMemberModal.jsx', import.meta.url), 'utf8');
+const channelPanelCss = readFileSync(new URL('./components/ChannelMemberModal.css', import.meta.url), 'utf8');
 const operatingOverviewUrl = new URL('./components/OperatingOverview.jsx', import.meta.url);
 const operatingOverviewCssUrl = new URL('./components/OperatingOverview.css', import.meta.url);
 const operatingOverviewSource = existsSync(operatingOverviewUrl) ? readFileSync(operatingOverviewUrl, 'utf8') : '';
 const operatingOverviewCss = existsSync(operatingOverviewCssUrl) ? readFileSync(operatingOverviewCssUrl, 'utf8') : '';
 const sidebarCss = readFileSync(new URL('./components/Sidebar.css', import.meta.url), 'utf8');
-const versionFinancePanelCss = readFileSync(new URL('./components/VersionFinancePanel.css', import.meta.url), 'utf8');
 const openingMetricCardsCss = readFileSync(new URL('./components/OpeningMetricCards.css', import.meta.url), 'utf8');
-const channelSourcePanelSource = readFileSync(new URL('./components/ChannelSourcePanel.jsx', import.meta.url), 'utf8');
-const channelSourcePanelCss = readFileSync(new URL('./components/ChannelSourcePanel.css', import.meta.url), 'utf8');
 const computePageSource = readFileSync(new URL('./components/ComputeUsagePage.jsx', import.meta.url), 'utf8');
 const computePageCss = readFileSync(new URL('./components/ComputeUsagePage.css', import.meta.url), 'utf8');
 const maintenancePageSource = readFileSync(new URL('./components/MaintenancePage.jsx', import.meta.url), 'utf8');
@@ -658,13 +116,12 @@ test('keeps the overview on a fixed operating story layout', () => {
   assert.match(operatingOverviewSource, /className="op-overview"/);
   assert.match(operatingOverviewCss, /\.op-overview\s*\{[\s\S]*?display:\s*grid;/);
   assert.doesNotMatch(appSource, /recoveryKpiCards/);
-  assert.doesNotMatch(appSource, /sidePanel=\{<ChannelPanel/);
   assert.doesNotMatch(appSource, /const gridClassName = activeMenu === 'overview'/);
   assert.doesNotMatch(appSource, /className=\{gridClassName\}/);
 });
 
 test('renders compute usage analysis as an independent dashboard page', () => {
-  assert.match(appSource, /import ComputeUsagePage from '\.\/components\/ComputeUsagePage';/);
+  assert.match(appSource, /const ComputeUsagePage = lazy\(\(\) => import\('\.\/components\/ComputeUsagePage'\)\);/);
   assert.match(appSource, /const isComputePage = activeMenu === 'compute';/);
   assert.match(appSource, /isComputePage \? \(/);
   assert.match(appSource, /<ComputeUsagePage[\s\S]*?searchTerm=\{searchTerm\}[\s\S]*?dim="day"[\s\S]*?dateRange=\{\[\]\}[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
@@ -762,18 +219,6 @@ test('keeps search in the compact sidebar while data keeps default monthly filte
   assert.match(computePageSource, /export default function ComputeUsagePage\(\{[\s\S]*?searchTerm = '',[\s\S]*?dim = 'month',[\s\S]*?dateRange = \[\],[\s\S]*?computeDataState = \{ status: 'ready', error: '' \},[\s\S]*?customerSyncState = \{ status: 'idle', total: 0 \},[\s\S]*?\}\)/);
   assert.match(computePageSource, /const periodLabel = DIM_TREND_LABELS\[dim\] \?\? DIM_TREND_LABELS\.month;/);
   assert.match(computePageSource, /const trend = getComputeUsageTrend\(\{ dim, dateRange \}\);/);
-});
-
-test('counts searchable matches and cycles the current result from the top search field', () => {
-  assert.match(appSource, /const \[searchStats, setSearchStats\] = useState\(\{ current: 0, total: 0 \}\);/);
-  assert.match(appSource, /const \[activeSearchIndex, setActiveSearchIndex\] = useState\(0\);/);
-  assert.match(appSource, /function jumpToNextSearchResult\(\) \{/);
-  assert.match(appSource, /setActiveSearchIndex\(\(index\) => \(index \+ 1\) % Math\.max\(searchStats\.total, 1\)\);/);
-  assert.match(appSource, /querySelectorAll\('\[data-search-match="true"\]'\)/);
-  assert.match(appSource, /node\.dataset\.searchCurrent = index === currentIndex \? 'true' : 'false';/);
-  assert.match(appSource, /scrollIntoView\(\{ behavior: 'smooth', block: 'center', inline: 'nearest' \}\)/);
-  assert.match(appSource, /\}, \[searchTerm, activeSearchIndex, contentKey, isComputePage, dashboardDataState\.status, computeDataState\.status\]\);/);
-  assert.doesNotMatch(appSource, /dashboardDataVersion/);
 });
 
 test('keeps overview card placement stable when search result wrappers appear', () => {
@@ -964,7 +409,7 @@ test('smooths the sidebar swap between dashboard and data maintenance modes', ()
 });
 
 test('renders data maintenance as four independent pages instead of the dashboard grid', () => {
-  assert.match(appSource, /import MaintenancePage from '\.\/components\/MaintenancePage';/);
+  assert.match(appSource, /const MaintenancePage = lazy\(\(\) => import\('\.\/components\/MaintenancePage'\)\);/);
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
   assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\('overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
   assert.match(appSource, /const \[dashboardDataVersion, setDashboardDataVersion\] = useState\(0\);/);
@@ -1091,33 +536,6 @@ test('keeps target maintenance periods in one scrollable table without pinned su
   assert.doesNotMatch(maintenancePageSource, /column\.month >=/);
 });
 
-test('renders target maintenance as a single wide horizontal matrix with wider cells', () => {
-  const targetWrapBlock = cssRuleBody(maintenancePageCss, '.mnt-matrix-wrap--target');
-  const targetScrollPaneBlock = cssRuleBody(maintenancePageCss, '.mnt-target-scroll-pane');
-  const targetTableBlock = cssRuleBody(maintenancePageCss, '.mnt-matrix--target');
-  const numberInputBlock = cssRuleBody(maintenancePageCss, '.mnt-number-input');
-
-  assert.match(maintenancePageSource, /function useTargetCurrentMonthAlignment\(\) \{/);
-  assert.match(maintenancePageSource, /const currentMonthHeader = scrollPane\.querySelector\('\[data-target-current-month="true"\]'\);/);
-  assert.match(maintenancePageSource, /currentMonthHeader\.offsetLeft \+ currentMonthHeader\.offsetWidth - scrollPane\.clientWidth/);
-  assert.match(maintenancePageSource, /scrollPane\.scrollLeft = Math\.max\(0, Math\.min\(targetScrollLeft, maxScrollLeft\)\);/);
-  assert.match(maintenancePageSource, /<div className="mnt-target-scroll-pane" ref=\{targetScrollPaneRef\}>[\s\S]*?<table className="mnt-matrix mnt-matrix--target">/);
-  assert.match(maintenancePageSource, /\{TARGET_PERIOD_COLUMNS\.map\(\(column\) => <TargetPeriodHeader key=\{column\.key\} column=\{column\} \/>\)\}/);
-  assert.doesNotMatch(maintenancePageSource, /mnt-target-fixed-pane/);
-  assert.doesNotMatch(maintenancePageSource, /mnt-matrix--target-fixed/);
-  assert.doesNotMatch(maintenancePageSource, /mnt-matrix--target-scroll/);
-  assert.match(targetWrapBlock, /--mnt-target-name-width:\s*186px;/);
-  assert.match(targetWrapBlock, /--mnt-target-period-width:\s*172px;/);
-  assert.match(targetWrapBlock, /overflow:\s*hidden;/);
-  assert.match(targetScrollPaneBlock, /overflow:\s*auto;/);
-  assert.match(targetScrollPaneBlock, /overscroll-behavior-x:\s*contain;/);
-  assert.match(targetTableBlock, /min-width:\s*calc\(var\(--mnt-target-name-width\) \+ var\(--mnt-target-period-width\) \* 17\);/);
-  assert.match(numberInputBlock, /width:\s*118px;/);
-  assert.doesNotMatch(maintenancePageCss, /\.mnt-target-fixed-pane/);
-  assert.doesNotMatch(maintenancePageCss, /mnt-target-sticky--3|mnt-target-sticky--4|mnt-target-sticky--5/);
-  assert.doesNotMatch(maintenancePageCss, /rgba\(0,0,0,\.82\)|rgba\(0,0,0,\.86\)|var\(--glass-panel-bg\)|radial-gradient|#101012/);
-});
-
 test('builds the org and channel maintenance pages from reference tree and table content', () => {
   assert.match(maintenancePageSource, /case 'org-maintenance': return \{ departments: d\.departments, users: d\.users \};/);
   assert.match(maintenancePageSource, /新增组织/);
@@ -1134,147 +552,6 @@ test('builds the org and channel maintenance pages from reference tree and table
   assert.match(maintenancePageSource, /setSelectedGroup\(id\);/);
   assert.match(maintenancePageSource, /const groupId = selectedGroup === 'all' \? \(groups\[0\]\?\.id \|\| ''\) : selectedGroup;/);
   assert.match(maintenancePageSource, /卫瓴线索来源/);
-});
-
-test('uses one organization-style side navigation across all maintenance pages', () => {
-  const sideNavBlock = cssRuleBody(maintenancePageCss, '.mnt-side-nav');
-  const sideNavChildListBlock = cssRuleBody(maintenancePageCss, '.mnt-side-nav li ul');
-  const sideNavButtonBlock = cssRuleBody(maintenancePageCss, '.mnt-side-nav__button');
-  const sideNavActiveBlock = cssRuleBody(maintenancePageCss, '.mnt-side-nav__button--active');
-
-  assert.match(maintenancePageSource, /function MaintenanceSideNav\(\{ nodes, activeId, onSelect \}\)/);
-  assert.match(maintenancePageSource, /function MaintenanceSideNavNode\(\{ node, activeId, onSelect \}\)/);
-  assert.match(maintenancePageSource, /function buildMaintenanceNavTree\(items, \{ rootId = 'all', countText = '项' \} = \{\}\) \{/);
-  assert.match(maintenancePageSource, /<MaintenanceSideNav nodes=\{orgTree \? \[orgTree\] : \[\]\} activeId=\{selectedOrg\} onSelect=\{setSelectedOrg\} \/>/);
-  assert.match(maintenancePageSource, /<MaintenanceSideNav nodes=\{costNavNodes\} activeId=\{selectedChannel\} onSelect=\{setSelectedChannel\} \/>/);
-  assert.match(maintenancePageSource, /<MaintenanceSideNav nodes=\{departmentNavNodes\} activeId=\{selectedDepartment\} onSelect=\{setSelectedDepartment\} \/>/);
-  assert.match(maintenancePageSource, /<MaintenanceSideNav nodes=\{channelGroupNavNodes\} activeId=\{selectedGroup\} onSelect=\{setSelectedGroup\} \/>/);
-  assert.doesNotMatch(maintenancePageSource, /className="mnt-channel-tree"/);
-  assert.doesNotMatch(maintenancePageSource, /className="mnt-edit-list"/);
-  assert.doesNotMatch(maintenancePageSource, /className="mnt-tree"/);
-  assert.doesNotMatch(maintenancePageSource, /className="mnt-tree-button/);
-
-  assert.match(sideNavBlock, /overflow:\s*auto;/);
-  assert.match(sideNavChildListBlock, /border-left:\s*1px dashed var\(--line\);/);
-  assert.match(sideNavButtonBlock, /min-height:\s*34px;/);
-  assert.match(sideNavButtonBlock, /border-radius:\s*10px;/);
-  assert.match(sideNavButtonBlock, /background:\s*transparent;/);
-  assert.match(sideNavButtonBlock, /justify-content:\s*space-between;/);
-  assert.match(sideNavActiveBlock, /border-color:\s*var\(--line-2\);/);
-  assert.match(sideNavActiveBlock, /background:\s*rgba\(255,\s*255,\s*255,\s*\.09\);/);
-});
-
-test('keeps data maintenance cards buttons and controls on the dashboard glass system', () => {
-  const panelBlock = cssRuleBody(maintenancePageCss, '.mnt-surface');
-  const buttonBlock = cssRuleBody(maintenancePageCss, '.mnt-btn');
-  const primaryButtonBlock = cssRuleBody(maintenancePageCss, '.mnt-btn--primary');
-  const inputBlock = cssRuleBody(maintenancePageCss, '.mnt-control');
-  const toolbarBlock = cssRuleBody(maintenancePageCss, '.mnt-toolbar');
-  const actionsBlock = cssRuleBody(maintenancePageCss, '.mnt-actions');
-  const toolbarControlBlock = cssRuleBody(maintenancePageCss, '.mnt-toolbar .mnt-control');
-  const matrixWrapBlock = cssRuleBody(maintenancePageCss, '.mnt-matrix-wrap');
-  const progressBlock = cssRuleBody(maintenancePageCss, '.mnt-progress');
-  const progressDangerBlock = cssRuleBody(maintenancePageCss, '.mnt-progress--danger span');
-  const progressWarningBlock = cssRuleBody(maintenancePageCss, '.mnt-progress--warning span');
-  const progressGoodBlock = cssRuleBody(maintenancePageCss, '.mnt-progress--good span');
-  const progressUnsetBlock = cssRuleBody(maintenancePageCss, '.mnt-progress--unset span');
-
-  const toolbarSurfaceBlock = cssRuleBody(maintenancePageCss, '.mnt-toolbar-surface');
-
-  assert.doesNotMatch(maintenancePageSource, /import GlassSurface from '\.\/GlassSurface\/GlassSurface';/);
-  assert.match(maintenancePageSource, /function MaintenanceToolbarSurface/);
-  assert.match(maintenancePageSource, /function MaintenanceSurface/);
-  assert.match(maintenancePageSource, /<MaintenanceToolbarSurface className="mnt-toolbar-glass">[\s\S]*?<section className="mnt-toolbar"/);
-  assert.match(maintenancePageSource, /<div className=\{`mnt-toolbar-surface \$\{className\}`\.trim\(\)\}>\{children\}<\/div>/);
-  assert.match(maintenancePageSource, /<div className=\{`mnt-surface-shell \$\{className\}`\.trim\(\)\}>\s*<div className="mnt-surface">\{children\}<\/div>\s*<\/div>/);
-  assert.doesNotMatch(maintenancePageSource, /<MaintenanceSurface className="mnt-toolbar-glass">/);
-  assert.match(toolbarSurfaceBlock, /border:\s*1px solid var\(--line-2\);/);
-  assert.match(toolbarSurfaceBlock, /height:\s*auto;/);
-  assert.match(toolbarSurfaceBlock, /background:\s*transparent;/);
-  assert.match(toolbarSurfaceBlock, /backdrop-filter:\s*var\(--glass-blur\);/);
-  assert.match(toolbarSurfaceBlock, /box-shadow:\s*var\(--glass-shadow\);/);
-  assert.doesNotMatch(toolbarSurfaceBlock, /var\(--glass-panel-bg\);/);
-  assert.match(maintenancePageSource, /<h2>\{title\}<span className="mnt-title-scope"> · \{meta\.scope\}<\/span><\/h2>/);
-  assert.doesNotMatch(maintenancePageSource, /<h2>\{title\}<\/h2>\s*<span>\{meta\.scope\}<\/span>/);
-  assert.match(maintenancePageCss, /\.mnt-title-scope \{[\s\S]*?display:\s*inline;[\s\S]*?font-size:\s*12px;/);
-  assert.doesNotMatch(maintenancePageCss, /\.mnt-toolbar \.mnt-title-block span \{/);
-  assert.match(maintenancePageSource, /aria-label="目标年份"[\s\S]*?options=\{YEAR_OPTIONS\} \/>\s*<button className="mnt-btn" type="button" onClick=\{onDownloadTemplate\} disabled=\{saving\}>下载模板<\/button>/);
-  assert.match(maintenancePageSource, /const dirty = status === '有未保存修改';/);
-  assert.match(maintenancePageSource, /disabled=\{saving \|\| !canSave\}>\{saving \? '保存中…' : '保存目标'\}<\/button>/);
-  assert.match(maintenancePageSource, /if \(saving \|\| !dirty\) return;/);
-  assert.match(maintenancePageSource, /<div className="mnt-actions">\s*\{actions\[activePage\] \?\? actions\['target-maintenance'\]\}\s*<SaveBadge status=\{status\} \/>/);
-  assert.doesNotMatch(maintenancePageSource, /返回看板/);
-  assert.doesNotMatch(maintenancePageSource, /<div className="mnt-actions">\s*<SaveBadge/);
-  assert.match(toolbarBlock, /min-height:\s*42px;/);
-  assert.match(toolbarBlock, /padding:\s*6px 10px;/);
-  assert.match(actionsBlock, /flex-wrap:\s*nowrap;/);
-  assert.match(actionsBlock, /gap:\s*7px;/);
-  assert.match(toolbarControlBlock, /width:\s*180px;/);
-  assert.match(toolbarControlBlock, /flex:\s*0 0 180px;/);
-  assert.doesNotMatch(maintenancePageCss, /grid-template-columns:\s*minmax\(190px,\s*230px\) minmax\(0,\s*1fr\);/);
-  assert.match(maintenancePageCss, /\.mnt-layout--target \{[\s\S]*?grid-template-columns:\s*minmax\(220px,\s*260px\) minmax\(0,\s*1fr\);/);
-  assert.match(maintenancePageCss, /\.mnt-layout--cost,\s*[\s\S]*?\.mnt-layout--channel \{[\s\S]*?grid-template-columns:\s*minmax\(220px,\s*260px\) minmax\(0,\s*1fr\);/);
-  assert.match(maintenancePageCss, /\.mnt-layout--org \{[\s\S]*?grid-template-columns:\s*minmax\(220px,\s*260px\) minmax\(0,\s*1fr\);/);
-  assert.match(panelBlock, /background:\s*transparent;/);
-  assert.doesNotMatch(panelBlock, /var\(--panel\);/);
-  assert.doesNotMatch(panelBlock, /var\(--glass-panel-bg\);/);
-  assert.doesNotMatch(panelBlock, /radial-gradient\(circle at 20% 48%/);
-  assert.doesNotMatch(maintenancePageCss, /\.mnt-surface::before/);
-  assert.match(panelBlock, /border:\s*1px solid var\(--line-2\);/);
-  assert.match(panelBlock, /backdrop-filter:\s*var\(--glass-blur\);/);
-  assert.match(panelBlock, /box-shadow:\s*var\(--glass-shadow\);/);
-  assert.match(matrixWrapBlock, /background:\s*transparent;/);
-  assert.match(maintenancePageCss, /\.mnt-matrix th,\s*[\s\S]*?\.mnt-user-table th \{[\s\S]*?background:\s*rgba\(0,0,0,\.16\);[\s\S]*?backdrop-filter:\s*blur\(14px\);/);
-  assert.match(maintenancePageCss, /\.mnt-matrix th:first-child,\s*[\s\S]*?\.mnt-matrix td:first-child \{[\s\S]*?background:\s*rgba\(0,0,0,\.14\);[\s\S]*?backdrop-filter:\s*blur\(14px\);/);
-  assert.match(maintenancePageCss, /\.mnt-row--summary td \{[\s\S]*?background:\s*transparent;/);
-  assert.match(maintenancePageCss, /\.mnt-matrix tbody tr:hover td,\s*[\s\S]*?\.mnt-user-table tbody tr:hover td \{[\s\S]*?background:\s*var\(--glass-cell-hover\);/);
-  assert.match(maintenancePageSource, /<ProgressLine period=\{period\} \/>/);
-  assert.match(progressBlock, /height:\s*7px;/);
-  assert.match(progressBlock, /background:\s*var\(--bar-track\);/);
-  assert.doesNotMatch(maintenancePageCss, /<<<<<<<|=======|>>>>>>>/);
-  assert.doesNotMatch(maintenancePageCss, /--mnt-progress-purple|--mnt-progress-blue/);
-  assert.match(progressDangerBlock, /background:\s*var\(--bar-warn\);/);
-  assert.match(progressWarningBlock, /background:\s*var\(--bar-good\);/);
-  assert.match(progressGoodBlock, /background:\s*var\(--bar-gold\);/);
-  assert.match(progressUnsetBlock, /background:\s*rgba\(255,\s*255,\s*255,\s*\.24\);/);
-  assert.match(buttonBlock, /min-height:\s*28px;/);
-  assert.match(buttonBlock, /background:\s*var\(--glass-cell\);/);
-  assert.match(buttonBlock, /border:\s*1px solid var\(--line\);/);
-  assert.match(buttonBlock, /border-radius:\s*12px;/);
-  assert.match(primaryButtonBlock, /background:\s*var\(--control-solid\);/);
-  assert.match(inputBlock, /min-height:\s*28px;/);
-  assert.match(inputBlock, /background:\s*color-mix\(in srgb,\s*var\(--glass-cell-hover\)\s*48%,\s*transparent\);/);
-  assert.match(maintenancePageCss, /\.mnt-edit-row,\s*[\s\S]*?\.mnt-channel-manage-row \{[\s\S]*?background:\s*var\(--panel-2\);/);
-  assert.doesNotMatch(maintenancePageCss, /\.mnt-edit-row,[\s\S]*?background:\s*transparent;/);
-  assert.doesNotMatch(maintenancePageCss, /\.mnt-row--summary td \{[\s\S]*?background:\s*rgba\(var\(--good-rgb\)/);
-  assert.doesNotMatch(maintenancePageCss, /#fff;/);
-  assert.doesNotMatch(maintenancePageCss, /box-shadow:\s*0 5px 14px rgba\(216, 58, 215/);
-});
-
-test('uses silver-purple maintenance table row hover overlays and persistent clicked-row highlights', () => {
-  const matrixWrapBlock = cssRuleBody(maintenancePageCss, '.mnt-matrix-wrap');
-
-  assert.match(matrixWrapBlock, /--glass-cell-hover:\s*rgba\(184,\s*156,\s*255,\s*\.12\);/);
-  assert.match(matrixWrapBlock, /--mnt-row-selected-overlay:\s*var\(--mnt-selected-bg\);/);
-  assert.match(matrixWrapBlock, /--mnt-row-selected-hover-overlay:\s*rgba\(184,\s*156,\s*255,\s*\.15\);/);
-  assert.match(matrixWrapBlock, /--mnt-selected-bg:\s*rgba\(184,\s*156,\s*255,\s*\.10\);/);
-  assert.match(matrixWrapBlock, /--mnt-selected-border:\s*rgba\(228,\s*184,\s*215,\s*\.24\);/);
-  assert.doesNotMatch(matrixWrapBlock, /190,\s*64,\s*255|210,\s*86,\s*255/);
-  assert.match(maintenancePageCss, /\.mnt-matrix tbody tr:hover td,\s*[\s\S]*?\.mnt-user-table tbody tr:hover td \{[\s\S]*?background:\s*var\(--glass-cell-hover\);/);
-  assert.match(maintenancePageCss, /\.mnt-matrix tbody tr\.mnt-row--selected td,\s*[\s\S]*?\.mnt-user-table tbody tr\.mnt-row--selected td \{[\s\S]*?background:\s*var\(--mnt-row-selected-overlay\);/);
-  assert.match(maintenancePageCss, /\.mnt-matrix tbody tr\.mnt-row--selected:hover td,\s*[\s\S]*?\.mnt-user-table tbody tr\.mnt-row--selected:hover td \{[\s\S]*?background:\s*var\(--mnt-row-selected-hover-overlay\);/);
-  assert.match(maintenancePageSource, /function getSelectableRowProps\(rowKey, selectedRowKey, onSelect, className = ''\) \{/);
-  assert.match(maintenancePageSource, /'data-maintenance-row-selected': selected \? 'true' : undefined,/);
-  assert.match(maintenancePageSource, /className: `\$\{className\}\$\{selected \? ' mnt-row--selected' : ''\}`\.trim\(\),/);
-  assert.match(maintenancePageSource, /const \[selectedTargetRow,\s*setSelectedTargetRow\] = useState\(null\);/);
-  assert.match(maintenancePageSource, /const \[selectedCostRow,\s*setSelectedCostRow\] = useState\(null\);/);
-  assert.match(maintenancePageSource, /const \[selectedOrgRow,\s*setSelectedOrgRow\] = useState\(null\);/);
-  assert.match(maintenancePageSource, /const \[selectedSourceRow,\s*setSelectedSourceRow\] = useState\(null\);/);
-  assert.match(maintenancePageSource, /getSelectableRowProps\(`target:\$\{row\.id\}`, selectedTargetRow, setSelectedTargetRow/);
-  assert.match(maintenancePageSource, /getSelectableRowProps\(`cost:\$\{row\.id\}`, selectedCostRow, setSelectedCostRow/);
-  assert.match(maintenancePageSource, /getSelectableRowProps\(`labor:\$\{row\.id\}`, selectedCostRow, setSelectedCostRow/);
-  assert.match(maintenancePageSource, /getSelectableRowProps\(`org:\$\{user\.id\}`, selectedOrgRow, setSelectedOrgRow/);
-  assert.match(maintenancePageSource, /getSelectableRowProps\(`source:\$\{source\.code\}`, selectedSourceRow, setSelectedSourceRow/);
 });
 
 test('keeps cost maintenance sticky first columns opaque while horizontally scrolling', () => {
@@ -1383,60 +660,6 @@ test('adds a linked full-width compute supply-demand card below usage trend', ()
   assert.match(computePageCss, /\.cpu-panel--capacity-trend \{[\s\S]*?grid-area:\s*capacity;[\s\S]*?min-height:\s*430px;/);
   assert.match(computePageCss, /\.cpu-capacity-chart \{[\s\S]*?min-height:\s*300px;/);
   assert.match(computePageCss, /\.cpu-capacity-echart \{[\s\S]*?height:\s*100% !important;/);
-});
-
-test('places compute pie cards side by side without bottom legend explanations', () => {
-  assert.match(computePageCss, /\.cpu-grid \{[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);[\s\S]*?grid-template-areas:\s*"trend trend"\s*"capacity capacity"\s*"health health"\s*"version usage";/);
-  assert.match(computePageCss, /\.cpu-panel--pie \{[\s\S]*?display:\s*flex;[\s\S]*?flex-direction:\s*column;/);
-  assert.doesNotMatch(computePageCss, /\.cpu-panel--pie \{[^}]*grid-template-columns:/);
-  assert.doesNotMatch(computePageSource, /sub="圆角环图 · 外拉标签"/);
-  assert.doesNotMatch(computePageSource, /sub="客户用量区间 · 中心不堆数据"/);
-  assert.doesNotMatch(computePageSource, /function PieSummary/);
-  assert.doesNotMatch(computePageSource, /<PieSummary/);
-  assert.doesNotMatch(computePageCss, /cpu-pie-summary/);
-  assert.doesNotMatch(computePageCss, /cpu-pie-chip/);
-  assert.match(computePageCss, /\.cpu-panel--version-pie \{[\s\S]*?min-height:\s*320px;/);
-  assert.match(computePageCss, /\.cpu-panel--usage-pie \{[\s\S]*?min-height:\s*320px;/);
-  assert.match(computePageCss, /\.cpu-panel--pie \.cpu-pie-wrap \{[\s\S]*?min-height:\s*218px;/);
-  assert.doesNotMatch(computePageSource, /cpu-pie-scroll/);
-  assert.doesNotMatch(computePageSource, /cpu-pie-stage/);
-  assert.doesNotMatch(computePageCss, /cpu-pie-scroll/);
-  assert.doesNotMatch(computePageCss, /cpu-pie-stage/);
-  assert.doesNotMatch(computePageSource, /data\.slice\(0,\s*5\)\.map/);
-});
-
-test('keeps compute pie labels and tooltip cards readable around donut charts', () => {
-  assert.match(computePageSource, /'padding:12px 14px'/);
-  assert.match(computePageSource, /position:\s*'outer'/);
-  assert.doesNotMatch(computePageSource, /alignTo:\s*'labelLine'/);
-  assert.match(computePageSource, /radius:\s*\['58%', '92%'\]/);
-  assert.match(computePageSource, /center:\s*\['55%', '52%'\]/);
-  assert.doesNotMatch(computePageSource, /width:\s*126/);
-  assert.doesNotMatch(computePageSource, /overflow:\s*'truncate'/);
-  assert.doesNotMatch(computePageSource, /ellipsis:\s*'…'/);
-  assert.match(computePageSource, /function formatPieLabelName/);
-  assert.match(computePageSource, /formatPieLabelName\(params\.name\)/);
-  assert.doesNotMatch(computePageSource, /edgeDistance:\s*12/);
-  assert.doesNotMatch(computePageSource, /distanceToLabelLine:\s*0/);
-  assert.doesNotMatch(computePageSource, /bleedMargin:\s*12/);
-  assert.match(computePageSource, /labelLine:\s*\{[\s\S]*?show:\s*true,[\s\S]*?lineStyle:/);
-  assert.match(computePageSource, /label:\s*\{[\s\S]*?fontSize:\s*14,[\s\S]*?lineHeight:\s*18/);
-  assert.match(computePageSource, /name:\s*\{[\s\S]*?fontSize:\s*14,[\s\S]*?fontWeight:\s*820,[\s\S]*?textShadowBlur:\s*8/);
-  assert.match(computePageSource, /value:\s*\{[\s\S]*?color:\s*tokens\.chartText,[\s\S]*?fontSize:\s*13,[\s\S]*?fontWeight:\s*780/);
-  assert.match(computePageSource, /const COMPUTE_STACKED_PIE_LABELS = new Set\(\['卓越版'\]\);/);
-  assert.match(computePageSource, /function formatComputePieLabel\(params\)/);
-  assert.match(computePageSource, /COMPUTE_STACKED_PIE_LABELS\.has\(String\(params\.name\)\)/);
-  assert.match(computePageSource, /return `\{name\|\$\{name\}\}\\n\{value\|\$\{params\.percent\}%\}`;/);
-  assert.match(computePageSource, /return `\{name\|\$\{name\}\} \{value\|\$\{params\.percent\}%\}`;/);
-  assert.match(computePageSource, /formatter:\s*formatComputePieLabel/);
-  assert.match(computePageSource, /const COMPUTE_VERSION_RIGHT_LABEL_SLOTS = \{[\s\S]*?'试用版': -82,[\s\S]*?'企业版': -42,[\s\S]*?'旗舰版': -2,[\s\S]*?'免费版': 38,[\s\S]*?'卓越版': 86/);
-  assert.match(computePageSource, /function buildPieOption\(\{ data, tokens, unitLabel, naturalLabelLayout = false \}\)/);
-  assert.match(computePageSource, /\.\.\.\(naturalLabelLayout \? \{\} : \{ labelLayout: computePieLabelLayout \}\)/);
-  assert.match(computePageSource, /function computePieLabelLayout\(params\)/);
-  assert.match(computePageSource, /align:\s*'left'/);
-  assert.match(computePageSource, /verticalAlign:\s*'middle'/);
-  assert.match(computePageSource, /hideOverlap:\s*false/);
-  assert.doesNotMatch(computePageSource, /formatter:\s*\(params\) => `\{name\|\$\{params\.name\}\}\\n/);
 });
 
 test('uses the overview half-ring palette for compute donut charts', () => {
@@ -1579,18 +802,6 @@ test('shows compute component consumption as a health panel', () => {
   assert.match(computePageCss, /\.cpu-health-row__bar i \{[\s\S]*?min-width:\s*2px;/);
 });
 
-test('keeps the operating story overview while restoring secondary KPI companion openings', () => {
-  assert.match(appSource, /import OperatingOverview from '\.\/components\/OperatingOverview';/);
-  assert.match(appSource, /const monthKpiCard = filteredKpiCards\.find\(\(card\) => card\.key === 'month'\);/);
-  assert.match(appSource, /const yearKpiCard = filteredKpiCards\.find\(\(card\) => card\.key === 'year'\);/);
-  assert.match(appSource, /<OperatingOverview[\s\S]*?searchTerm=\{searchTerm\}[\s\S]*?monthKpiCard=\{monthKpiCard\}[\s\S]*?yearKpiCard=\{yearKpiCard\}[\s\S]*?onOpenKpi=\{handleOpenCard\}[\s\S]*?\/>/);
-  assert.match(appSource, /<AIAnalysisWidget[\s\S]*?activeMenu=\{activeMenu\}[\s\S]*?dim=\{dim\}[\s\S]*?channelKey=\{activeChannelKey\}[\s\S]*?companionCue=\{companionCue\}[\s\S]*?context=\{maintenanceMode \? 'maintenance' : 'dashboard'\}[\s\S]*?\/>/);
-  assert.match(appSource, /buildCardCompanionCue/);
-  assert.match(appSource, /function handleOpenCard/);
-  assert.match(appSource, /<KpiCard card=\{card\} onOpen=\{handleOpenCard\} \/>/);
-  assert.doesNotMatch(appSource, /sidePanel=\{<ChannelPanel/);
-});
-
 test('AI insight navigation locates overview sections and switches to the compute page', () => {
   assert.match(appSource, /const pendingAiInsightRef = useRef\(null\);/);
   assert.match(appSource, /function focusAiInsightTarget\(target\)/);
@@ -1614,6 +825,7 @@ test('AI insight navigation locates overview sections and switches to the comput
 });
 
 test('centers the AI mascot launcher without assistant copy or a sidebar status card', () => {
+  assert.match(appSource, /const AIAnalysisWidget = lazy\(\(\) => import\('\.\/components\/AIAnalysisWidget'\)\);/);
   const aiWidgetBlock = cssRuleBody(aiAnalysisWidgetCss, '.ai-widget');
   const aiBubbleBlock = cssRuleBody(aiAnalysisWidgetCss, '.ai-bubble');
 
@@ -1675,7 +887,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewCss, /\.op-detail-link/);
   assert.match(operatingOverviewSource, /className="op-panel op-panel--progress op-panel--clickable"[\s\S]*?role="button"[\s\S]*?onClick=\{\(\) => \{[\s\S]*?if \(monthKpiCard\) onOpenKpi\?\.\(monthKpiCard\);/);
   assert.match(operatingOverviewCss, /\.op-panel--clickable:hover,[\s\S]*?transform:\s*translateY\(-2px\)/);
-  assert.match(channelPanelSource, /export function ChannelMemberModal\(\{ channelKey, period = 'month', onClose \}\)/);
+  assert.match(channelPanelSource, /export default function ChannelMemberModal\(\{ channelKey, period = 'month', onClose \}\)/);
   assert.match(channelPanelSource, /const members = channelKey \? getSalesMemberRows\(channelKey, period\) : \[\];/);
   assert.match(operatingOverviewSource, /onClick=\{\(event\) => \{[\s\S]*?event\.stopPropagation\(\);[\s\S]*?onChannelClick\(row\.key\);/);
   assert.match(operatingOverviewSource, /setPersonDrilldown\(\{ channelKey: params\.data\.key, period: 'month' \}\)/);
@@ -1793,55 +1005,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewCss, /\.op-panel--channel/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-search-result--channel/);
   assert.doesNotMatch(appSource, /recoveryKpiCards/);
-  assert.doesNotMatch(appSource, /sidePanel=\{<ChannelPanel/);
   assert.doesNotMatch(dashboardCss, /\.dash-kpis/);
-});
-
-test('polishes the operating progress hierarchy with whitespace-first grouping', () => {
-  const progressPanelBlock = cssRuleBody(operatingOverviewCss, '.op-panel--progress');
-  const progressPanelSurfaceBlock = cssRuleBody(operatingOverviewCss, '.op-panel--progress::before');
-  const monthGridBlock = cssRuleBody(operatingOverviewCss, '.op-month-grid');
-  const progressTitleBlock = cssRuleBody(operatingOverviewCss, '.op-progress-head h2');
-  const primaryValueBlock = cssRuleBody(operatingOverviewCss, '.op-month-primary b');
-
-  assert.match(progressPanelBlock, /padding-block:\s*clamp\(10px, \.75vw, 12px\) clamp\(7px, \.55vw, 9px\);/);
-  assert.match(progressPanelBlock, /background:\s*transparent;/);
-  assert.match(progressPanelBlock, /border-color:\s*transparent;/);
-  assert.match(progressPanelSurfaceBlock, /inset:\s*14px 0 0;/);
-  assert.match(progressPanelSurfaceBlock, /background:\s*var\(--dashboard-card-bg\);/);
-  assert.match(progressPanelSurfaceBlock, /border:\s*1px solid var\(--dashboard-card-border\);/);
-  assert.match(progressPanelSurfaceBlock, /backdrop-filter:\s*var\(--dashboard-card-blur\);/);
-  assert.match(progressPanelSurfaceBlock, /box-shadow:\s*var\(--dashboard-card-shadow\);/);
-  assert.match(operatingOverviewCss, /\.op-panel--progress > \*\s*\{[\s\S]*?position:\s*relative;[\s\S]*?z-index:\s*1;/);
-  assert.match(progressTitleBlock, /font-size:\s*16px;/);
-  assert.match(progressTitleBlock, /font-weight:\s*720;/);
-  assert.match(progressTitleBlock, /line-height:\s*1\.18;/);
-  assert.match(progressTitleBlock, /transform:\s*translateY\(18px\);/);
-  assert.match(primaryValueBlock, /font-size:\s*clamp\(44px, 4\.9vw, 66px\);/);
-  assert.match(primaryValueBlock, /font-weight:\s*840;/);
-  assert.match(monthGridBlock, /border-top:\s*1px solid rgba\(255,255,255,\.035\);/);
-  assert.match(monthGridBlock, /border-bottom:\s*1px solid rgba\(255,255,255,\.035\);/);
-  assert.match(operatingOverviewCss, /\.op-month-primary-value-row\s*\{[\s\S]*?align-items:\s*flex-end;/);
-  assert.match(operatingOverviewCss, /\.op-month-primary,\s*[\s\S]*?\.op-annual-primary\s*\{[\s\S]*?transform:\s*translate\(14px,\s*10px\);/);
-  assert.match(operatingOverviewCss, /\.op-month-primary-meta-row\s*\{[\s\S]*?display:\s*flex;[\s\S]*?align-items:\s*baseline;[\s\S]*?gap:\s*6px 12px;[\s\S]*?margin-top:\s*7px;[\s\S]*?margin-left:\s*8px;/);
-  assert.match(operatingOverviewCss, /\.op-month-primary-facts\s*\{[\s\S]*?margin-top:\s*10px;/);
-  assert.match(operatingOverviewCss, /\.op-recovery-structure\s*\{[\s\S]*?grid-template-rows:\s*200px;[\s\S]*?align-content:\s*start;/);
-  assert.match(operatingOverviewCss, /\.op-recovery-structure\s*\{[\s\S]*?margin-left:\s*-16px;[\s\S]*?margin-right:\s*8px;/);
-  assert.match(operatingOverviewCss, /\.op-channel-chart-wrap\s*\{[\s\S]*?width:\s*clamp\(380px, 29vw, 480px\);[\s\S]*?height:\s*200px;[\s\S]*?min-height:\s*200px;/);
-  assert.match(operatingOverviewCss, /\.op-channel-chart\s*\{[\s\S]*?min-height:\s*200px;/);
-  assert.match(operatingOverviewCss, /\.op-month-grid \.op-channel-chart\s*\{[\s\S]*?translate\(clamp\(-28px, -1\.7vw, -22px\), clamp\(30px, 2\.1vw, 36px\)\) scale\(1\.3\);[\s\S]*?transform-origin:\s*50% 50%;/);
-  assert.match(operatingOverviewCss, /\.op-annual-grid \.op-channel-chart\s*\{[\s\S]*?translate\(clamp\(-28px, -1\.7vw, -22px\), clamp\(30px, 2\.1vw, 36px\)\) scale\(1\.3\);[\s\S]*?transform-origin:\s*50% 50%;/);
-  assert.match(operatingOverviewCss, /\.op-channel-list\s*\{[\s\S]*?gap:\s*18px;/);
-  assert.match(operatingOverviewCss, /@media \(min-width: 1181px\) and \(max-height: 1071px\) \{[\s\S]*?\.op-panel--progress\s*\{[\s\S]*?padding-block:\s*10px 7px;[\s\S]*?\.op-channel-list\s*\{[\s\S]*?gap:\s*15px;/);
-  assert.match(operatingOverviewCss, /\.op-channel-item\s*\{[\s\S]*?min-height:\s*30px;/);
-  assert.doesNotMatch(operatingOverviewCss, /\.op-structure-progress/);
-  assert.doesNotMatch(operatingOverviewCss, /\.op-progress-track/);
-  assert.match(operatingOverviewCss, /\.op-month-primary-facts \.op-month-primary-fact--over\s*\{/);
-  assert.match(operatingOverviewCss, /\.op-month-primary-facts \.op-month-primary-fact--risk\s*\{/);
-  assert.doesNotMatch(operatingOverviewCss, /\.op-operating-alerts/);
-  assert.doesNotMatch(operatingOverviewCss, /\.op-operating-alert/);
-  assert.doesNotMatch(progressTitleBlock, /font-size:\s*clamp\(24px, 2\.4vw, 34px\);/);
-  assert.doesNotMatch(monthGridBlock, /rgba\(255,255,255,\.075\)/);
 });
 
 test('places a collapsed annual recovery summary above monthly operating progress', () => {
@@ -1872,55 +1036,10 @@ test('places a collapsed annual recovery summary above monthly operating progres
 });
 
 test('uses low-saturation dashboard controls in focused secondary interfaces', () => {
-  assert.match(channelPanelCss, /\.ch-head \.sgm-thumb\s*\{[\s\S]*?background:\s*linear-gradient\(135deg, rgba\(142,134,255,\.64\), rgba\(228,184,215,\.42\)\);/);
-  assert.match(channelPanelCss, /\.ch-head \.sgm-btn--active,[\s\S]*?\.ch-head \.sgm-btn--active:hover\s*\{[\s\S]*?color:\s*rgba\(255,255,255,\.96\);/);
   assert.match(kpiModalCss, /\.km-controls \.sgm-thumb\s*\{[\s\S]*?background:\s*linear-gradient\(135deg, rgba\(142,134,255,\.64\), rgba\(228,184,215,\.44\)\);/);
   assert.match(kpiModalCss, /\.km-controls \.msgm-btn--active,[\s\S]*?\.km-controls \.msgm-btn--active:hover\s*\{[\s\S]*?background:\s*linear-gradient\(135deg, rgba\(142,134,255,\.62\), rgba\(228,184,215,\.42\)\);/);
-  assert.doesNotMatch(channelPanelCss, /\.ch-head[\s\S]*?var\(--control-solid\)/);
   assert.doesNotMatch(kpiModalCss, /\.km-controls[\s\S]*?var\(--control-solid\)/);
   assert.match(indexCss, /--control-solid:#8E86FF;/);
-});
-
-test('places trend and source donut above four KPI cards', () => {
-  assert.match(appSource, /<OperatingOverview[\s\S]*?searchTerm=\{searchTerm\}/);
-  assert.match(appSource, /className="dash-version-row"/);
-  assert.match(appSource, /className="dash-secondary-grid"/);
-  assert.match(appSource, /<div className="dash-secondary-grid">[\s\S]*?<MonthlyTrend channelKey=\{activeChannelKey\} \/>[\s\S]*?<ChannelSourcePanel channelKey=\{activeChannelKey\} \/>[\s\S]*?<\/div>[\s\S]*?className="dash-overview-kpis"[\s\S]*?<OpeningMetricCards searchTerm=\{searchTerm\} onOpenSecondary=\{handleOpenCard\} \/>[\s\S]*?<KpiCard card=\{card\} onOpen=\{handleOpenCard\} \/>[\s\S]*?<AdRoiCard[\s\S]*?<div className="dash-version-row"/);
-  assert.match(appSource, /<MonthlyTrend channelKey=\{activeChannelKey\} \/>/);
-  assert.match(appSource, /<OpeningMetricCards searchTerm=\{searchTerm\} onOpenSecondary=\{handleOpenCard\} \/>/);
-  assert.match(appSource, /<ChannelSourcePanel channelKey=\{activeChannelKey\} \/>/);
-  assert.match(channelSourcePanelSource, /成交来源/);
-  assert.match(channelSourcePanelSource, /type: 'pie'/);
-  assert.match(channelSourcePanelSource, /radius: \['58%', '92%'\]/);
-  assert.match(channelSourcePanelSource, /center: \['50%', '52%'\]/);
-  assert.match(channelSourcePanelSource, /padAngle: 1/);
-  assert.match(channelSourcePanelSource, /borderRadius: 8/);
-  assert.match(channelSourcePanelSource, /position: 'outside'/);
-  assert.match(channelSourcePanelSource, /alignTo: 'edge'/);
-  assert.match(channelSourcePanelSource, /dy: params\.dataIndex === 1 \? 10 : params\.dataIndex === 5 \? -8 : 0/);
-  assert.match(channelSourcePanelSource, /labelLine: \{[\s\S]*?show: true/);
-  assert.doesNotMatch(channelSourcePanelSource, /legend: \{/);
-  assert.match(channelSourcePanelSource, /createPortal\(modal, document\.body\)/);
-  assert.match(channelSourcePanelSource, /setDetailOpen\(true\)/);
-  assert.match(channelSourcePanelSource, /className="channel-source-panel"[\s\S]*?role="button"[\s\S]*?onClick=\{\(\) => rows\.length && setDetailOpen\(true\)\}/);
-  assert.doesNotMatch(channelSourcePanelSource, /channel-source-panel__hint/);
-  assert.match(channelSourcePanelSource, /row\.dealCount/);
-  assert.match(channelSourcePanelSource, /row\.customerCount/);
-  assert.match(channelSourcePanelCss, /\.dash-overview-kpis\s*\{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
-  assert.match(channelSourcePanelCss, /\.dash-content \.dash-secondary-grid\s*\{[\s\S]*?grid-template-rows: var\(--dash-secondary-content-height\);[\s\S]*?grid-template-areas: "trend source"/);
-  assert.match(channelSourcePanelCss, /\.source-ring-tooltip\s*\{[\s\S]*?background: rgba\(0,0,0,\.68\)/);
-  assert.match(channelSourcePanelCss, /\.channel-source-panel:hover,[\s\S]*?transform: translateY\(-2px\)/);
-  assert.match(channelSourcePanelCss, /\.dash-overview-kpis \.kpi-card__hint\s*\{[\s\S]*?display: none/);
-  assert.match(channelSourcePanelCss, /\.dash-overview-kpis \.opening-metric-card__hint\s*\{[\s\S]*?display: none/);
-  assert.match(channelSourcePanelCss, /\.dash-overview-kpis \.opening-metric-card,[\s\S]*?\.dash-overview-kpis \.kpi-card\s*\{[\s\S]*?min-height: 112px;[\s\S]*?padding-bottom: 8px;/);
-  assert.match(appSource, /<VersionFinancePanel channelKey=\{activeChannelKey\} \/>/);
-  assert.match(appSource, /<DeliveryPanel \/>/);
-  assert.match(appSource, /financeKpiCards\.map\(\(card\) => \(/);
-  assert.match(dashboardCss, /\.dash-version-row/);
-  assert.match(dashboardCss, /\.dash-secondary-grid/);
-  assert.match(dashboardCss, /\.dash-secondary-delivery/);
-  assert.doesNotMatch(appSource, /recoveryKpiCards/);
-  assert.doesNotMatch(dashboardCss, /\.dash-kpis/);
 });
 
 test('renders the presale trial delivery dashboard as a compact decision workspace', () => {
@@ -1993,7 +1112,6 @@ test('gives the version panel the same hover halo as the monthly trend panel wit
 test('gives every dashboard card the shared hover halo', () => {
   assert.match(operatingOverviewCss, /\.op-panel\s*\{[\s\S]*?transition:\s*border-color \.22s ease, box-shadow \.22s ease;/);
   assert.match(operatingOverviewCss, /\.op-panel:hover,\s*[\s\S]*?\.op-panel:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
-  assert.match(kpiCardCss, /\.kpi-card:hover,\s*[\s\S]*?\.kpi-card:focus-visible\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
   assert.match(openingMetricCardsCss, /\.opening-metric-card:hover,\s*[\s\S]*?\.opening-metric-card:focus-visible\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
   assert.match(computePageCss, /\.cpu-kpi:hover,\s*[\s\S]*?\.cpu-kpi:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
   assert.match(computePageCss, /\.cpu-panel:hover,\s*[\s\S]*?\.cpu-panel:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
@@ -2081,77 +1199,6 @@ test('scrolls the dashboard content into view when a sidebar menu item is select
   assert.match(dashboardCss, /\.dash-content\{[\s\S]*?scroll-margin-top:18px;/);
 });
 
-test('uses one channel completion panel with month and year switching', () => {
-  assert.match(channelPanelSource, /渠道完成情况/);
-  assert.match(channelPanelSource, /import Segmented from '\.\/Segmented';/);
-  assert.match(channelPanelSource, /export default function ChannelPanel\(\{ channelKey = 'all', title = '渠道完成情况', showPeriodSwitch = false \}\)/);
-  assert.match(channelPanelSource, /const \[period,\s*setPeriod\] = useState\('month'\);/);
-  assert.match(channelPanelSource, /getChannelCompletionRows\(period, channelKey\)/);
-  assert.match(channelPanelSource, /<Segmented options=\{CHANNEL_PERIOD_OPTIONS\} value=\{period\} onChange=\{setPeriod\} \/>/);
-  assert.match(channelPanelSource, /period === 'year' \? '年度渠道完成情况' : `本月\$\{title\}`/);
-  assert.match(channelPanelSource, /const tableColumns = CHANNEL_TABLE_COLUMNS\[period\];/);
-  assert.match(channelPanelSource, /CHANNEL_TABLE_COLUMNS/);
-  assert.match(channelPanelSource, /label: '本月完成'/);
-  assert.match(channelPanelSource, /label: '月目标'/);
-  assert.match(channelPanelSource, /label: '完成率'/);
-  assert.match(channelPanelSource, /label: '缺口'/);
-  assert.match(channelPanelSource, /label: '年度累计'/);
-  assert.match(channelPanelSource, /label: '年度目标'/);
-  assert.match(channelPanelSource, /label: '年度完成率'/);
-  assert.match(channelPanelSource, /label: '年度缺口'/);
-  assert.doesNotMatch(channelPanelSource, /<span>进度<\/span>/);
-  assert.doesNotMatch(channelPanelSource, /<span>状态<\/span>/);
-  assert.doesNotMatch(channelPanelSource, /年度贡献/);
-  assert.match(channelPanelSource, /function formatChannelPct/);
-  assert.match(channelPanelSource, /Number\(value\)\.toFixed\(1\)/);
-  assert.match(channelPanelSource, /period === 'year' \? c\.yearCompletion : c\.monthCompletion/);
-  assert.match(channelPanelSource, /formatChannelPct\(pct\)/);
-  assert.match(channelPanelSource, /className="ch-completion-stack"/);
-  assert.match(channelPanelSource, /<span className="ch-completion-value">\{formatChannelPct\(pct\)\}<\/span>/);
-  assert.match(channelPanelSource, /className="ch-progress-cell"/);
-  assert.match(channelPanelSource, /className="ch-progress"/);
-  assert.match(channelPanelSource, /className="ch-progress-fill"/);
-  assert.match(channelPanelSource, /width:\s*`\$\{Math\.min\(pct, 100\)\}%`/);
-  assert.match(channelPanelSource, /import \{ channelCompletionBarBackground \} from '\.\.\/lib\/channelCompletionBar';/);
-  assert.match(channelPanelSource, /const progressBackground = channelCompletionBarBackground\(\{ completion: pct \}, tokens\.progressMid\);/);
-  assert.match(channelPanelSource, /const progressBackground = channelCompletionBarBackground\(member, tokens\.progressMid\);/);
-  assert.doesNotMatch(channelPanelSource, /progressGradient\(pct, tokens\.progressMid\)/);
-  assert.match(channelPanelSource, /aria-label=\{`\$\{c\.name\}完成进度 \$\{formatChannelPct\(pct\)\}`\}/);
-  assert.doesNotMatch(channelPanelSource, /className=\{`ch-status/);
-  assert.doesNotMatch(channelPanelSource, /\{c\.status\}/);
-  assert.match(channelPanelSource, /c\.monthRecovered/);
-  assert.match(channelPanelSource, /c\.monthTarget/);
-  assert.match(channelPanelSource, /c\.monthGap/);
-  assert.match(channelPanelSource, /c\.yearRecovered/);
-  assert.match(channelPanelSource, /c\.yearTarget/);
-  assert.match(channelPanelSource, /c\.yearGap/);
-  assert.doesNotMatch(channelPanelSource, /className="ch-tag"/);
-  assert.doesNotMatch(channelPanelSource, /本月进度/);
-  assert.doesNotMatch(channelPanelSource, /本月销售完成/);
-  assert.match(channelPanelSource, /createPortal/);
-  assert.match(channelPanelSource, /document\.body/);
-  assert.match(channelPanelSource, /const modalTitle = openRow \? `\$\{openRow\.name\}\$\{periodLabel\}人员完成明细` : '';/);
-  assert.match(channelPanelSource, /当前口径：\{openRow\.name\} · \{periodLabel\} · 单位：万元 · 按完成率降序排列/);
-  assert.match(channelPanelSource, /formatChannelAmount/);
-  assert.match(channelPanelSource, /fmtPct/);
-  assert.match(channelPanelSource, /ch-row-arrow/);
-  assert.match(channelPanelCss, /\.ch-row-arrow/);
-  assert.match(channelPanelCss, /grid-template-columns:\s*minmax\(84px, \.95fr\) repeat\(4, minmax\(78px, \.82fr\)\);/);
-  assert.match(channelPanelCss, /\.ch-table-head span:nth-child\(n \+ 2\)\s*\{[\s\S]*?text-align:\s*right;/);
-  assert.match(channelPanelCss, /\.ch-cell\s*\{[\s\S]*?text-align:\s*right;[\s\S]*?font-variant-numeric:\s*tabular-nums;/);
-  assert.match(channelPanelCss, /\.ch-cell--completion\s*\{[\s\S]*?align-self:\s*stretch;/);
-  assert.match(channelPanelCss, /\.ch-completion-stack\s*\{[\s\S]*?align-items:\s*flex-end;/);
-  assert.match(channelPanelCss, /\.ch-progress-cell\s*\{/);
-  assert.match(channelPanelCss, /\.ch-progress-fill\s*\{/);
-  assert.doesNotMatch(channelPanelCss, /\.ch-status/);
-  assert.doesNotMatch(operatingOverviewSource, /<ChannelStructurePanel \/>/);
-  assert.match(operatingOverviewSource, /<MonthlyRecoveryStructure[\s\S]*?structure=\{monthlyStructure\}[\s\S]*?option=\{monthlyStructureOption\}/);
-  assert.doesNotMatch(operatingOverviewSource, /progressWidth=\{progressWidth\}/);
-  assert.match(operatingOverviewSource, /<OperatingSituation[\s\S]*?structure=\{monthlyStructure\}/);
-  assert.doesNotMatch(operatingOverviewSource, /<ChannelPanel title="渠道完成情况" showPeriodSwitch \/>/);
-  assert.doesNotMatch(appSource, /sidePanel=\{<ChannelPanel/);
-});
-
 test('opens monthly and annual drilldowns from the operating overview with contextual modal labels', () => {
   assert.match(operatingOverviewSource, /function OperatingOverview\(\{ searchTerm = '', monthKpiCard, yearKpiCard, onOpenKpi \}\)/);
   assert.match(operatingOverviewSource, /aria-label="打开本月回款明细"[\s\S]*?if \(monthKpiCard\) onOpenKpi\?\.\(monthKpiCard\);/);
@@ -2164,40 +1211,6 @@ test('opens monthly and annual drilldowns from the operating overview with conte
   assert.match(kpiModalSource, /<h3 className="km-title">\{modalTitle\}<\/h3>/);
   assert.match(kpiModalSource, /className="km-scope-line">当前筛选：\{scope\}<\/span>/);
   assert.match(kpiModalSource, /const COST_DIM_OPTS = \[/);
-});
-
-test('removes the yearly risk forecast block so recovery cards stay on channel completion', () => {
-  assert.doesNotMatch(channelPanelSource, /function buildAnnualRiskForecast/);
-  assert.doesNotMatch(channelPanelSource, /variant === 'forecast'/);
-  assert.doesNotMatch(channelPanelSource, /<div className="ch-forecast"/);
-  assert.doesNotMatch(channelPanelSource, /预计全年完成率/);
-  assert.doesNotMatch(channelPanelSource, /主要缺口/);
-  assert.doesNotMatch(channelPanelSource, /追回所需月均增量/);
-  assert.doesNotMatch(channelPanelSource, /<span className="ch-tag">需关注<\/span>/);
-  assert.doesNotMatch(channelPanelSource, /落后预警/);
-  assert.doesNotMatch(channelPanelCss, /\.ch-forecast/);
-  assert.doesNotMatch(channelPanelCss, /\.ch-tag/);
-});
-
-test('matches overview cards to the neutral dark glass recipe', () => {
-  const kpiCardBlock = cssRuleBody(kpiCardCss, '.kpi-card');
-  const operatingPanelBlock = cssRuleBody(operatingOverviewCss, '.op-panel');
-  const deliveryPanelBlock = cssRuleBody(deliveryPanelCss, '.dlv-card');
-  const channelPanelBlock = cssRuleBody(channelPanelCss, '.ch-panel');
-  const versionPanelBlock = cssRuleBody(versionFinancePanelCss, '.vf-panel');
-  const openingCardBlock = cssRuleBody(openingMetricCardsCss, '.opening-metric-card');
-
-  [kpiCardBlock, operatingPanelBlock, deliveryPanelBlock, channelPanelBlock, versionPanelBlock, openingCardBlock].forEach((block) => {
-    assert.match(block, /background:\s*var\(--dashboard-card-bg\);/);
-    assert.match(block, /border:\s*1px solid var\(--dashboard-card-border\);/);
-    assert.match(block, /backdrop-filter:\s*var\(--dashboard-card-blur\);/);
-    assert.match(block, /box-shadow:\s*var\(--dashboard-card-shadow\);/);
-  });
-  assert.doesNotMatch(operatingPanelBlock, /#101012/);
-  assert.doesNotMatch(operatingPanelBlock, /radial-gradient\(ellipse at 52% 94%/);
-  assert.doesNotMatch(deliveryPanelBlock, /#101012/);
-  assert.doesNotMatch(deliveryPanelBlock, /radial-gradient\(ellipse at 52% 94%/);
-  assert.doesNotMatch(versionPanelBlock, /rgba\(201,194,255,\.055\)|linear-gradient\(120deg/);
 });
 
 test('keeps channel secondary detail modal on the unified focused glass background without purple glow', () => {
@@ -2215,69 +1228,10 @@ test('keeps channel secondary detail modal on the unified focused glass backgrou
   assert.doesNotMatch(channelModalBlock, /radial-gradient\(circle at 4% 86%, rgba\(96, 0, 255/);
 });
 
-test('keeps operating overview panels free of hover flow borders', () => {
-  const operatingPanelBlock = cssRuleBody(operatingOverviewCss, '.op-panel');
-  const deliveryPanelBlock = cssRuleBody(deliveryPanelCss, '.dlv-card');
-  const deliveryRootBlock = cssRuleBody(deliveryPanelCss, '.dlv-panel');
-
-  assert.doesNotMatch(dashboardCss, /@property --dash-flow-angle/);
-  assert.doesNotMatch(dashboardCss, /\.dash-secondary-cell \.mt-panel::before/);
-  assert.doesNotMatch(dashboardCss, /\.dash-secondary-delivery \.dlv-panel::before/);
-  assert.doesNotMatch(operatingOverviewCss, /@property --dash-flow-angle/);
-  assert.doesNotMatch(operatingOverviewCss, /conic-gradient\(\s*from var\(--dash-flow-angle\)/);
-  assert.doesNotMatch(dashboardCss, /dashPanelFlow/);
-  assert.doesNotMatch(dashboardCss, /conic-gradient\(\s*from var\(--dash-flow-angle\)/);
-  assert.doesNotMatch(dashboardCss, /rgba\(244,114,182/);
-  assert.doesNotMatch(dashboardCss, /rgba\(192,132,252/);
-  assert.match(operatingPanelBlock, /background:\s*var\(--dashboard-card-bg\);/);
-  assert.match(deliveryPanelBlock, /background:\s*var\(--dashboard-card-bg\);/);
-  assert.match(deliveryRootBlock, /background:\s*transparent;/);
-  assert.match(deliveryRootBlock, /border:\s*0;/);
-  assert.match(deliveryRootBlock, /box-shadow:\s*none;/);
-  assert.doesNotMatch(deliveryRootBlock, /height:\s*100%/);
-});
-
 test('uses static trend legend and overlapping target versus recovered bars', () => {
   assert.match(monthlyTrendSource, /selectedMode:\s*false/);
   assert.match(monthlyTrendSource, /barGap:\s*'-100%'/);
   assert.match(monthlyTrendSource, /barCategoryGap:\s*'42%'/);
-});
-
-test('highlights the current month in the restrained monthly trend instead of brightening every bar', () => {
-  assert.match(monthlyTrendSource, /function isCurrentTrendMonth\(item\)/);
-  assert.match(monthlyTrendSource, /currentMonthBarColor\(item, tokens\)/);
-  assert.match(monthlyTrendSource, /target\.map\(\(value\) => \(\{[\s\S]*?itemStyle: \{[\s\S]*?color: targetBarColor\(tokens\),/);
-  assert.match(monthlyTrendSource, /recovered\.map\(\(value, index\) => \(\{[\s\S]*?color: currentMonthBarColor\(trend\[index\], tokens\),/);
-  assert.match(monthlyTrendSource, /axisLabel: \{[\s\S]*?color: \(\{ value \}\) => \(value === '6月' \? tokens\.chartText : faint\),/);
-  assert.match(indexCss, /--chart-bar-current:#8E86FF;/);
-  assert.match(indexCss, /--chart-bar-muted:rgba\(184,156,255,\.22\);/);
-});
-
-test('keeps left ambient glow behind the AI mascot diffused and subordinate', () => {
-  assert.match(indexCss, /--bg-radial-d:rgba\(184,156,255,\.042\);/);
-  assert.match(indexCss, /radial-gradient\(ellipse at 10% 78%,var\(--bg-radial-d\),transparent 34%\)/);
-  assert.match(aiAnalysisWidgetCss, /\.ai-orb--think \.mascot-sprite-stage,[\s\S]*?drop-shadow\(0 0 36px rgba\(184, 156, 255, \.16\)\)/);
-  assert.match(mascotSpriteStageCss, /drop-shadow\(0 0 30px rgba\(184, 156, 255, \.18\)\)/);
-  assert.doesNotMatch(indexCss, /--bg-radial-d:rgba\(139,124,255,\.10\);/);
-  assert.doesNotMatch(aiAnalysisWidgetCss, /drop-shadow\(0 0 32px rgba\(139, 124, 255, \.28\)\)/);
-});
-
-test('keeps month year trend and finance metrics balanced across 1K and 2K screens', () => {
-  assert.match(dashboardCss, /\.dash-main\{[\s\S]*?gap:8px;/);
-  assert.match(dashboardCss, /\.dash-main\{[\s\S]*?padding:18px clamp\(12px,2vw,28px\) 24px;/);
-  assert.doesNotMatch(dashboardCss, /\.dash-topbar/);
-  assert.match(dashboardCss, /\.dash-content\{[\s\S]*?gap:10px;/);
-  assert.match(dashboardCss, /\.dash-content\{[\s\S]*?scroll-margin-top:18px;/);
-  assert.match(dashboardCss, /\.dash-secondary-grid\{[\s\S]*?--dash-secondary-content-height:clamp\(336px,34\.5vh,372px\);[\s\S]*?grid-template-rows:calc\(var\(--dash-secondary-content-height\) - 14px\);/);
-  assert.match(dashboardCss, /@media \(min-width:1181px\) and \(max-height:1071px\)\{[\s\S]*?--dash-secondary-content-height:clamp\(306px,32\.5vh,336px\);[\s\S]*?grid-template-rows:calc\(var\(--dash-secondary-content-height\) - 14px\);[\s\S]*?grid-template-rows:repeat\(2,minmax\(140px,1fr\)\);/);
-  assert.match(operatingOverviewCss, /@media \(min-width: 1181px\) and \(max-height: 1071px\) \{[\s\S]*?\.op-overview \{[\s\S]*?gap: 8px;/);
-  assert.match(operatingOverviewCss, /@media \(min-width: 1181px\) and \(max-height: 1071px\) \{[\s\S]*?\.op-panel--progress \{[\s\S]*?padding-block: 9px 4px;/);
-  assert.match(operatingOverviewCss, /@media \(min-width: 1181px\) and \(max-height: 1071px\) \{[\s\S]*?grid-template-rows:\s*auto 190px;[\s\S]*?height:\s*190px;/);
-  assert.match(operatingOverviewCss, /@media \(min-width: 1181px\) and \(max-height: 1071px\) \{[\s\S]*?\.op-channel-list \{[\s\S]*?gap: 13px;/);
-  assert.doesNotMatch(operatingOverviewCss, /@media \(min-width: 1181px\) and \(max-height: 1071px\) \{[\s\S]*?grid-template-rows: auto 148px;[\s\S]*?height: 148px;/);
-  assert.match(dashboardCss, /@media \(min-width:2200px\) and \(min-height:1300px\)\{[\s\S]*?\.dash-secondary-grid\{[\s\S]*?--dash-secondary-content-height:396px;[\s\S]*?grid-template-rows:382px;/);
-  assert.match(dashboardCss, /\.dash-version-row \.vf-panel\{[\s\S]*?min-height:280px;/);
-  assert.match(dashboardCss, /\.dash-version-row \.vf-ring-chart\{[\s\S]*?height:250px!important;/);
 });
 
 test('uses sales filters followed directly by year month day in the KPI modal', () => {

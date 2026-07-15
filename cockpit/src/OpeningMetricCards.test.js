@@ -1,38 +1,6 @@
 /*
- 更新时间: 2026-07-13 21:30:00 CST
- 更新内容: 同步 sparkline 从固定 96px 贴右下角改为撑满卡片整行的回归断言。
-*/
-/*
- 更新时间: 2026-07-10 15:25:00 CST
- 更新内容: 开户二级趋势测试改为数据库明细快照前为空，避免继续要求前端静态开户趋势。
-*/
-/*
- 更新时间: 2026-07-05 23:42:14 CST
- 更新内容: 开户数首页位置测试同步到经营总览下方二级财务 KPI stack，不再依赖旧 showOpeningMetrics 变量。
-*/
-/*
- 更新时间: 2026-07-03 23:48:36 CST
- 更新内容: 开户数小卡片要求复用现有日维度趋势数据渲染近 7 日 sparkline。
-*/
-/*
- 更新时间: 2026-07-03 18:31:29 CST
- 更新内容: 开户数小卡片回归测试改为要求复用共享涨跌箭头与风险色格式。
-*/
-/*
- 更新时间: 2026-07-03 17:56:30 CST
- 更新内容: 开户数小卡片样式回归测试改为要求统一中性深色卡片玻璃变量。
-*/
-/*
- 更新时间: 2026-07-03 11:09:47 CST
- 更新内容: 增加“今日”搜索只定位今日开户数、不误命中本月开户数的回归测试。
-*/
-/*
- 更新时间: 2026-07-03 10:59:56 CST
- 更新内容: 增加顶部搜索输入“今日”可定位到开户数卡片的回归测试。
-*/
-/*
- 更新时间: 2026-07-02 15:13:35 CST
- 更新内容: 增加开户数小卡片上移到首页财务卡片区的回归测试。
+ Update time: 2026-07-15 14:49 CST
+ Update content: Removed a superseded placement assertion and its unused App source fixture.
 */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -40,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { getKpiSeries, OPENING_ACCOUNT_METRICS } from './data/mock.js';
 
-const appSource = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
 const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf8');
 const componentPath = fileURLToPath(new URL('./components/OpeningMetricCards.jsx', import.meta.url));
 const cssPath = fileURLToPath(new URL('./components/OpeningMetricCards.css', import.meta.url));
@@ -67,16 +34,6 @@ test('keeps opening-account secondary series empty before live detail rows load'
   assert.equal(todayMetric?.metric, 'todayOpenings');
   assert.deepEqual(getKpiSeries(monthMetric.metric, { dim: 'month' }), []);
   assert.deepEqual(getKpiSeries(todayMetric.metric, { dim: 'day' }), []);
-});
-
-test('renders opening-account cards in the homepage finance KPI stack only', () => {
-  assert.match(appSource, /import OpeningMetricCards from '\.\/components\/OpeningMetricCards';/);
-  assert.match(appSource, /className="dash-secondary-grid"/);
-  assert.match(appSource, /const openCardData = useMemo\(\s*\(\) => filteredKpiCards\.find\(\(card\) => card\.key === openCard\?\.key\) \?\? openCard \?\? null,/);
-  assert.match(appSource, /<div className="dash-finance-kpi-item dash-finance-kpi-item--openings" data-kpi-key="openings">[\s\S]*?<OpeningMetricCards searchTerm=\{searchTerm\} onOpenSecondary=\{handleOpenCard\} \/>[\s\S]*?<\/div>/);
-  assert.doesNotMatch(appSource, /showOpeningMetrics/);
-  assert.doesNotMatch(appSource, /<div className="dash-kpis">[\s\S]*?<\/div>\s*\{showOpeningMetrics && \(\s*<OpeningMetricCards onOpenSecondary=\{handleOpenCard\} \/>/);
-  assert.doesNotMatch(appSource, /monthRecoveryCard && handleOpenCard\(monthRecoveryCard\)/);
 });
 
 test('implements compact horizontal opening-account cards', () => {

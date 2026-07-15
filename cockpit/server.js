@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 17:45:00 CST
+ 更新内容: 合并 cleanup-audit 分支——启动前校验数据库迁移版本（verifyDatabaseSchema）。
+*/
+/*
  更新时间: 2026-07-15 12:08:00 CST
  更新内容: 数据维护相关接口接入登录角色权限，无数据维护权限账号直接返回 403。
 */
@@ -52,6 +56,7 @@ import { handleMaintenanceDataRequest } from './server/maintenanceData.js';
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js';
 import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, requireMaintenanceAccess } from './server/auth.js';
 import { loadLocalEnv } from './server/env.js';
+import { verifyDatabaseSchema } from './server/schemaVersion.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const projectRoot = path.dirname(__filename);
@@ -233,6 +238,17 @@ const server = http.createServer((req, res) => {
   serveStatic(req, res);
 });
 
-server.listen(port, '0.0.0.0', () => {
-  console.log(`CEO cockpit server listening on http://127.0.0.1:${port}`);
-});
+export async function startServer() {
+  await verifyDatabaseSchema();
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`CEO cockpit server listening on http://127.0.0.1:${port}`);
+  });
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+if (isMain) {
+  startServer().catch((err) => {
+    console.error(`CEO cockpit startup failed: ${err.message}`);
+    process.exitCode = 1;
+  });
+}

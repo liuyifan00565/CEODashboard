@@ -1,62 +1,6 @@
 /*
- 更新时间: 2026-07-14 16:47:26 CST
- 更新内容: 移除侧栏 AI 小人入口旁的助手文案，仅保留小人入口用于居中展示。
-*/
-/*
- Update time: 2026-07-10 16:08:00 CST
- Update content: Use local business brief for daily brief requests and hide raw DashScope error JSON from chat bubbles.
-*/
-/*
- 更新时间: 2026-07-10 15:25:00 CST
- 更新内容: 接入真实算力加载状态，外部算力接口未就绪时只向 Qwen 暴露数据缺口，不传默认数值。
-*/
-/*
- 更新时间: 2026-07-09 13:18:11 CST
- 更新内容: 对齐福客帧级 motion bridge 后的 wave/guide/click 时长，避免动作未播完就被切回 resting 状态。
-*/
-/*
- 更新时间: 2026-07-07 15:09:26 CST
- 更新内容: 为 AI 小人入口外层增加当前动作类，支持点击 guide 时显示右侧对话框指引光束。
-*/
-/*
- 更新时间: 2026-07-07 14:03:53 CST
- 更新内容: 将 AI 小人入口从 3D GLB 切换为 2D Sprite 帧动画舞台，并接收页面 context。
-*/
-/*
- 更新时间: 2026-07-07 13:22:15 CST
- 更新内容: 固定 AI 小人入口指针并移除悬停挥手/跟随逻辑，避免待机和鼠标经过时乱跑。
-*/
-/*
- 更新时间: 2026-07-07 12:00:52 CST
- 更新内容: 为 guide 指引动作增加 1 秒动作锁，避免气泡、悬停或旧计时器提前覆盖。
-*/
-/*
- 更新时间: 2026-07-07 11:59:22 CST
- 更新内容: 防止鼠标悬停和离开事件打断点击打开对话框时的 guide 指引动作。
-*/
-/*
- 更新时间: 2026-07-07 11:49:34 CST
- 更新内容: 点击打开 AI 对话框时播放约 1 秒 guide 指引动作，点击关闭时保留轻量点击反馈。
-*/
-/*
- 更新时间: 2026-07-06 10:48:16 CST
- 更新内容: AI 助手流光边框改为银紫玫瑰与香槟点缀，移除默认硬蓝主视觉。
-*/
-/*
- 更新时间: 2026-07-06 00:00:13 CST
- 更新内容: AI 分析弹窗边缘流光金色改为高级哑金。
-*/
-/*
- 更新时间: 2026-07-05 16:12:00 CST
- 更新内容: 左侧 AI 入口增加轻量状态文案，融入 220px 管理侧栏底部卡片。
-*/
-/*
- 更新时间: 2026-07-03 18:19:59 CST
- 更新内容: AI 分析弹窗边缘流光同步为月光紫、香槟金与冷蓝配色，移除粉紫/天蓝霓虹感。
-*/
-/*
- 更新时间: 2026-07-02 16:52:00 CST
- 更新内容: AI 分析弹窗关闭按钮改用统一 AppIcon 线性图标。
+ Update time: 2026-07-15 14:45 CST
+ Update content: Removed stale header history and stabilized companion-cue effects through the existing callback ref.
 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
@@ -447,7 +391,7 @@ export default function AIAnalysisWidget({
 
       const cachedCue = hoverCueCacheRef.current.get(cacheKey);
       if (cachedCue) {
-        showCompanionCue(
+        showCompanionCueRef.current?.(
           { text: cachedCue, action: MASCOT_ACTIONS.talk },
           { openDialog: false, duration: HOVER_CUE_DURATION, respectCooldown: true },
         );
@@ -478,11 +422,11 @@ export default function AIAnalysisWidget({
         if (!cue || hoverCueRequestIdRef.current !== requestId || hoverCueActiveKeyRef.current !== cacheKey) return;
 
         hoverCueCacheRef.current.set(cacheKey, cue);
-        showCompanionCue({ text: cue, action: MASCOT_ACTIONS.talk }, { openDialog: false, duration: HOVER_CUE_DURATION, respectCooldown: true });
+        showCompanionCueRef.current?.({ text: cue, action: MASCOT_ACTIONS.talk }, { openDialog: false, duration: HOVER_CUE_DURATION, respectCooldown: true });
       } catch (err) {
         if (err.name === 'AbortError') return;
         if (hoverCueActiveKeyRef.current !== cacheKey) return;
-        showCompanionCue({ text: fallbackCue, action: MASCOT_ACTIONS.think }, { openDialog: false, duration: 3200, respectCooldown: true });
+        showCompanionCueRef.current?.({ text: fallbackCue, action: MASCOT_ACTIONS.think }, { openDialog: false, duration: 3200, respectCooldown: true });
       } finally {
         if (hoverCueAbortRef.current === controller) {
           hoverCueAbortRef.current = null;
@@ -527,7 +471,7 @@ export default function AIAnalysisWidget({
 
   useEffect(() => {
     if (!companionCue) return;
-    showCompanionCue(companionCue, { openDialog: false });
+    showCompanionCueRef.current?.(companionCue, { openDialog: false });
   }, [companionCue]);
 
   useEffect(() => {

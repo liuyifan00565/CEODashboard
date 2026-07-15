@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 17:45:00 CST
+ 更新内容: 合并 cleanup-audit 分支——不再调用运行时 ensureAuthSchema，dim_user/user_session/dim_role 改由迁移脚本建表。
+*/
+/*
  更新时间: 2026-07-15 15:18:00 CST
  更新内容: /api/auth/me 无会话时自动登录默认有权限账号，退出登录后用跳过 Cookie 方便测试其它账号。
 */
@@ -17,7 +21,6 @@ import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:cry
 import { promisify } from 'node:util';
 
 import { createDbConnection, queryRows } from './db.js';
-import { ensureAuthSchema } from './authSchema.js';
 
 const scrypt = promisify(scryptCallback);
 
@@ -250,7 +253,6 @@ export async function handleAuthLoginRequest(req, res) {
 
   const connection = await createDbConnection();
   try {
-    await ensureAuthSchema(connection);
     const user = await findUserByUsername(connection, username);
     if (!user || Number(user.is_enabled) !== 1) {
       sendJson(res, 401, { error: '账号或密码错误' });
@@ -275,7 +277,6 @@ export async function handleAuthLogoutRequest(req, res) {
   const token = parseCookies(req).get(SESSION_COOKIE);
   const connection = await createDbConnection();
   try {
-    await ensureAuthSchema(connection);
     await deleteSession(connection, token);
   } finally {
     await connection.end();
@@ -290,7 +291,6 @@ export async function handleAuthMeRequest(req, res) {
   const token = parseCookies(req).get(SESSION_COOKIE);
   const connection = await createDbConnection();
   try {
-    await ensureAuthSchema(connection);
     const user = await getSessionUser(connection, token);
     if (user) {
       sendJson(res, 200, { user });
@@ -324,7 +324,6 @@ export function requireAuth(handler) {
     const connection = await createDbConnection();
     let user;
     try {
-      await ensureAuthSchema(connection);
       user = await getSessionUser(connection, token);
     } finally {
       await connection.end();

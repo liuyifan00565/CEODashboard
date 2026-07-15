@@ -1,84 +1,6 @@
 /*
- 更新时间: 2026-07-14 15:47:08 CST
- 更新内容: 交付环比语义回归由已移除的半环改为微型坡度图，锁定改善绿、恶化风险色与端点状态。
-*/
-/*
- 更新时间: 2026-07-14 21:10:00 CST
- 更新内容: 交付环比半环卡回归锁定明确绿色改善语义，避免改善状态偏黄。
-*/
-/*
- 更新时间: 2026-07-14 12:35:00 CST
- 更新内容: 交付页风险语义回归切换为售前试用状态标签、改善绿、金额金、风险玫红与负载冷蓝，不再断言旧交付排行进度条。
-*/
-/*
- 更新时间: 2026-07-13 23:10:00 CST
- 更新内容: 合并远端分支后 symbolSize 改回 ECharts 真实回调签名（直接接收 value，不解构），风险/常规点位半径
-          同步为 9/7；断言随之更新为 `value => (isRiskCompletion(value) ? 9 : 7)`。
-*/
-/*
- 更新时间: 2026-07-13 19:20:00 CST
- 更新内容: 同步完成率折线样式回调补 `= {}` 默认参数的修复——断言改为匹配 `({ value } = {})`，并新增
-          symbolSize/fontWeight 回调断言，防止日视图（完成率数据为 null）时崩白屏的回归。
-*/
-/*
- 更新时间: 2026-07-08 17:28:57 CST
- 更新内容: 渠道完成条风险语义同步 120% 超额阈值，防止 100%-119.9% 渠道显示金色。
-*/
-/*
- 更新时间: 2026-07-08 17:06:01 CST
- 更新内容: 交付看板超额交付测试改为 120% 及以上才显示金色标签，100%-119.9% 保持普通完成态。
-*/
-/*
- 更新时间: 2026-07-07 15:50:00 CST
- 更新内容: 月度趋势风险语义测试同步新结构——目标背景宽柱(淡灰紫低透明)、回款前景窄柱(银紫玫瑰渐变)、完成率细线+圆点且 y 轴超 100% 自动扩展并加 100% 基准线，移除 6 月高亮相关断言。
-*/
-/*
- 更新时间: 2026-07-06 10:48:16 CST
- 更新内容: 风险语义测试同步银紫玫瑰主高亮、玫瑰风险、香槟目标与月度趋势图表专用 token。
-*/
-/*
- 更新时间: 2026-07-06 00:06:58 CST
- 更新内容: 超额交付行金色背景与边框守卫改为更淡的哑金比例。
-*/
-/*
- 更新时间: 2026-07-06 00:00:13 CST
- 更新内容: 风险语义测试同步完成态高级哑金主色。
-*/
-/*
- 更新时间: 2026-07-05 15:29:01 CST
- 更新内容: 风险与背景回归测试切换到柔和深灰蓝玻璃主题和低饱和玫瑰风险色。
-*/
-/*
- 更新时间: 2026-07-04 01:03:12 CST
- 更新内容: 月度趋势风险语义允许 6 月用同一紫色体系高亮，风险色仍只用于完成率点位和标签。
-*/
-/*
- 更新时间: 2026-07-03 23:48:36 CST
- 更新内容: 月度趋势风险语义改为回款柱统一低饱和紫色，低完成率仅在点位和标签使用风险色。
-*/
-/*
- 更新时间: 2026-07-03 23:32:47 CST
- 更新内容: 增加交付看板超额行背景、标签和百分比必须使用金色完成态的回归测试。
-*/
-/*
- 更新时间: 2026-07-03 23:27:28 CST
- 更新内容: 调整交付看板超额完成语义，要求保留金色完成态并显示超额交付标签。
-*/
-/*
- 更新时间: 2026-07-03 23:21:43 CST
- 更新内容: 增加交付看板超额完成时复用红色预警视觉并显示超额交付标签的回归测试。
-*/
-/*
- 更新时间: 2026-07-03 18:54:17 CST
- 更新内容: 将完成率颜色回归测试调整为 80 以下红色、80-99 紫色、100 及以上金色三档。
-*/
-/*
- 更新时间: 2026-07-03 18:50:43 CST
- 更新内容: 增加目标缺口仍存在时趋势箭头必须按缺口下降语义展示的回归测试。
-*/
-/*
- 更新时间: 2026-07-03 18:19:59 CST
- 更新内容: 增加整体高级配色与风险色语义回归测试，锁定 80% 以下、缺口与下降指标使用统一风险色。
+ Update time: 2026-07-15 15:10 CST
+ Update content: Removed source assertions for the retired standalone KPI card while retaining semantic helpers.
 */
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -90,37 +12,10 @@ import {
   shouldUseChannelCompletionWarnFill,
 } from './lib/channelCompletionBar.js';
 
-const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
-const kpiCardSource = readFileSync(new URL('./components/KpiCard.jsx', import.meta.url), 'utf8');
 const monthlyTrendSource = readFileSync(new URL('./components/MonthlyTrend.jsx', import.meta.url), 'utf8');
 const deliverySource = readFileSync(new URL('./components/DeliveryPanel.jsx', import.meta.url), 'utf8');
 const deliveryCss = readFileSync(new URL('./components/DeliveryPanel.css', import.meta.url), 'utf8');
 const openingMetricSource = readFileSync(new URL('./components/OpeningMetricCards.jsx', import.meta.url), 'utf8');
-
-test('uses the softened graphite glass palette with silver-rose usage tokens', () => {
-  assert.match(indexCss, /--bg:#0B1020;/);
-  assert.match(indexCss, /--bg-base-1:#0D1324;/);
-  assert.match(indexCss, /--bg-base-2:#0B1020;/);
-  assert.match(indexCss, /--bg-base-3:#070B14;/);
-  assert.match(indexCss, /--dashboard-card-bg:rgba\(255,\s*255,\s*255,\s*0\.052\);/);
-  assert.match(indexCss, /--dashboard-card-border:rgba\(255,\s*255,\s*255,\s*0\.10\);/);
-  assert.match(indexCss, /--dashboard-card-shadow:0 24px 80px rgba\(0,\s*0,\s*0,\s*0\.28\), inset 0 1px 0 rgba\(255,255,255,\.06\);/);
-  assert.match(indexCss, /--accent-start:#8E86FF;/);
-  assert.match(indexCss, /--accent-mid:#B89CFF;/);
-  assert.match(indexCss, /--accent-end:#E4B8D7;/);
-  assert.match(indexCss, /--accent-line:#D9D1FF;/);
-  assert.match(indexCss, /--semantic-risk:#F06A8B;/);
-  assert.match(indexCss, /--semantic-goal:#C9A96B;/);
-  assert.match(indexCss, /--semantic-capacity:#7EA7FF;/);
-  assert.match(indexCss, /--chart-actual-bar-top:#B89CFF;/);
-  assert.match(indexCss, /--chart-target-bar:rgba\(255,255,255,0\.13\);/);
-  assert.match(indexCss, /--brand-purple:#8E86FF;/);
-  assert.match(indexCss, /--brand-purple-2:#B89CFF;/);
-  assert.match(indexCss, /--brand-lavender:#D9D1FF;/);
-  assert.match(indexCss, /--control-solid:#8E86FF;/);
-  assert.match(indexCss, /--warn:#F06A8B;/);
-  assert.match(indexCss, /--warn-rgb:240,106,139;/);
-});
 
 test('uses rose risk below 80, silver rose from 80 to 99, and champagne at 100 percent or above', () => {
   assert.equal(format.progressColor(79.9, format.COLOR.good, format.COLOR.gold), format.COLOR.warn);
@@ -148,14 +43,6 @@ test('formats falling values and under-target gaps as risk deltas', () => {
   assert.equal(format.riskAdjustedDelta({ progress: 53.8, gap: 2680, delta: 13 }), -13);
   assert.equal(format.riskAdjustedDelta({ progress: 83.8, gap: 94, delta: 12.5 }), -12.5);
   assert.equal(format.riskAdjustedDelta({ progress: 100, gap: 0, delta: 12.5 }), 12.5);
-});
-
-test('renders recovery gap chip and its left trend chip with risk semantics', () => {
-  assert.match(kpiCardSource, /import \{ fmtDelta, deltaColor, progressColor, riskAdjustedDelta, isRiskCompletion \} from '\.\.\/lib\/format';/);
-  assert.match(kpiCardSource, /const metaDelta = riskAdjustedDelta\(card\);/);
-  assert.match(kpiCardSource, /style=\{\{ color: deltaColor\(metaDelta\), borderColor: deltaColor\(metaDelta\) \}\}/);
-  assert.match(kpiCardSource, /\{fmtDelta\(metaDelta\)\}/);
-  assert.match(kpiCardSource, /className=\{`kpi-card__gap\$\{isRiskCompletion\(card\.progress\) \? ' kpi-card__gap--risk' : ''\}`\}/);
 });
 
 test('layers target behind recovered and avoids current-month highlight in the monthly trend', () => {

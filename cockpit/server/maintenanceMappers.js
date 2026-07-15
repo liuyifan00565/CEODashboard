@@ -1,36 +1,6 @@
 /*
- Update time: 2026-07-14 18:32:40 CST
- Update content: Keep disabled or unmapped staff/channel facts in maintenance grand totals while preserving the visible enabled-only detail rows.
-*/
-/*
- Update time: 2026-07-14 18:20:00 CST
- Update content: Include unassigned gross revenue and refunds in the all-channel cost summary without creating a fake channel row.
-*/
-/*
- Update time: 2026-07-14 18:12:08 CST
- Update content: Include completely unassigned recovered revenue in the all-organization target summary without attributing it to a department.
-*/
-/*
- Update time: 2026-07-14 17:09:11 CST
- Update content: Cost ROI uses net recovered amount (gross recovered minus refund); operations and labor remain ROI costs only.
-*/
-/*
- Update time: 2026-07-13 18:53:01 CST
- Update content: Cost snapshots derive sales-department labor from channel labor and expose marketing-department labor as an independent row.
-*/
-/*
- Update time: 2026-07-13 16:48:56 CST
- Update content: Cost snapshots expose editable operations and labor costs on every channel-month row.
-*/
-/*
- Update time: 2026-07-09 14:51:22 CST
- Update content: buildTargetSnapshot 改为部门级:不再生成人员明细行(user 行),部门目标 rollup 不再回退
-   人员目标(只用部门级 directTarget + 子部门累加);回款 actual 仍按人员汇总到部门;左侧树改显示子部门数。
-   配合 readTarget 只取 staff_id IS NULL 的部门级目标。
-*/
-/*
- Update time: 2026-07-09 16:20:00 CST
- Update content: Add channel refund amount to cost maintenance periods so four channels can maintain monthly refunds alongside investment.
+ Update time: 2026-07-15 14:42 CST
+ Update content: Removed an unused department traversal helper; maintenance snapshot behavior is unchanged.
 */
 const QUARTER_MONTHS = { q1: ['m01', 'm02', 'm03'], q2: ['m04', 'm05', 'm06'], q3: ['m07', 'm08', 'm09'], q4: ['m10', 'm11', 'm12'] };
 const ALL_MONTH_KEYS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'];
@@ -146,21 +116,6 @@ function buildDeptTree(departments, userCountFn) {
   });
   if (roots.length === 1) return roots[0];
   return { id: 'all', name: '全部组织', userCount: roots.reduce((s, r) => s + r.userCount, 0), children: roots };
-}
-
-function descendantDeptIds(departments, deptId) {
-  const ids = new Set([deptId]);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    departments.forEach((d) => {
-      if (d.parent_id && ids.has(d.parent_id) && !ids.has(d.department_id)) {
-        ids.add(d.department_id);
-        changed = true;
-      }
-    });
-  }
-  return ids;
 }
 
 export function buildTargetSnapshot({ departments = [], staff = [], targets = [], revenue = [] } = {}) {
