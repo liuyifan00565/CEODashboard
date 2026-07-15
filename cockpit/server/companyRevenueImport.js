@@ -1,11 +1,15 @@
 /*
- 更新时间: 2026-07-14 17:50:49 CST
- 更新内容: 月度大数将南棠并入代理、特殊渠道用于半环；按权威工作表替换旧事实并清理订单明细。
+ 更新时间: 2026-07-14 19:06:34 CST
+ 更新内容: 公司月度导入默认保留订单级事实和自营导入批次，统一视图负责年度选源，避免导入月度总额时误删跨年人员与成交来源下钻。
+*/
+/*
+ 更新时间: 2026-07-14 19:02:00 CST
+ 更新内容: 公司月度导入保留自增主键、total 退款分摊和审计刷新，并纳入南棠归并、特殊渠道结构项及权威工作表切换逻辑。
 */
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
 
-import { nextId, queryRows } from './db.js';
+import { queryRows } from './db.js';
 
 const DETAIL_SHEET = '福客2026年4-6月业绩';
 const CHANNELS = {
@@ -14,6 +18,58 @@ const CHANNELS = {
   south: '华南线下',
   east: '华东线下',
 };
+const CHANNEL_KEYS = Object.keys(CHANNELS);
+
+function requiredInsertId(result, tableName) {
+  const id = String(result?.insertId ?? '');
+  if (!/^[1-9]\d*$/.test(id)) throw new Error(`${tableName} 未返回有效自增主键`);
+  return id;
+}
+
+function toCents(value) {
+  return Math.round(numberValue(value) * 100);
+}
+
+function allocateRefundCents(totalCents, weights) {
+  const positiveWeights = weights.map((weight) => Math.max(0, numberValue(weight)));
+  const totalWeight = positiveWeights.reduce((sum, weight) => sum + weight, 0);
+  let allocated = 0;
+  return positiveWeights.map((weight, index) => {
+    if (index === positiveWeights.length - 1) return totalCents - allocated;
+    const amount = totalWeight > 0 ? Math.round(totalCents * weight / totalWeight) : 0;
+    allocated += amount;
+    return amount;
+  });
+}
+
+function companyRefundAllocations(facts) {
+  const months = new Map();
+  for (const row of facts) {
+    if (!row?.year_month) continue;
+    const month = months.get(row.year_month) ?? {
+      totalRefundCents: 0,
+      channels: new Map(CHANNEL_KEYS.map((key) => [key, { gross: 0, refund: 0 }])),
+    };
+    if (row.record_level === 'total') {
+      month.totalRefundCents += Math.abs(toCents(row.refund_amount_yuan));
+      months.set(row.year_month, month);
+      continue;
+    }
+    if (row.record_level !== 'channel' || !month.channels.has(row.channel_key)) continue;
+    const channel = month.channels.get(row.channel_key);
+    channel.gross += Math.max(0, numberValue(row.gross_amount_yuan));
+    channel.refund += Math.max(0, numberValue(row.refund_amount_yuan));
+    months.set(row.year_month, month);
+  }
+
+  return [...months.entries()].sort(([left], [right]) => left.localeCompare(right)).flatMap(([yearMonth, month]) => {
+    const channels = CHANNEL_KEYS.map((key) => month.channels.get(key));
+    const refundTotal = channels.reduce((sum, channel) => sum + channel.refund, 0);
+    const weights = channels.map((channel) => refundTotal > 0 ? channel.refund : channel.gross);
+    const cents = allocateRefundCents(month.totalRefundCents, weights);
+    return CHANNEL_KEYS.map((channelKey, index) => ({ yearMonth, channelKey, refundCents: cents[index] }));
+  });
+}
 
 function numberValue(value) {
   if (value == null || value === '' || value === '/') return 0;
@@ -129,9 +185,16 @@ export function parseCompanyRevenueWorkbook(buffer, fileName = 'company-revenue.
 async function ensureChannel(connection, key, name) {
   const existing = await queryRows(connection, 'SELECT channel_id FROM dim_channel WHERE channel_key = ? LIMIT 1', [key]);
   if (existing[0]) return existing[0].channel_id;
-  const channelId = await nextId(connection, 'dim_channel', 'channel_id');
-  await connection.execute('INSERT INTO dim_channel (channel_id, channel_key, channel_name, parent_id, is_enabled) VALUES (?, ?, ?, NULL, 1)', [channelId, key, name]);
-  return channelId;
+  const [result] = await connection.execute(
+    `INSERT INTO dim_channel (channel_key, channel_name, parent_id, is_enabled)
+     VALUES (?, ?, NULL, 1)
+     ON DUPLICATE KEY UPDATE
+       channel_id = LAST_INSERT_ID(channel_id),
+       channel_name = VALUES(channel_name),
+       is_enabled = 1`,
+    [key, name],
+  );
+  return requiredInsertId(result, 'dim_channel');
 }
 
 async function tableExists(connection, tableName) {
@@ -139,14 +202,13 @@ async function tableExists(connection, tableName) {
   return rows.length > 0;
 }
 
-export async function persistCompanyRevenue(connection, parsed, { replaceWorkbook = true, clearOrderDetails = true } = {}) {
+export async function persistCompanyRevenue(connection, parsed, { replaceWorkbook = true, clearOrderDetails = false } = {}) {
   const channelMap = new Map();
   await connection.beginTransaction();
   try {
     for (const [key, name] of Object.entries(CHANNELS)) {
       channelMap.set(key, await ensureChannel(connection, key, name));
     }
-    const batchId = await nextId(connection, 'import_batch', 'batch_id');
     const workbookName = parsed.facts[0]?.source_workbook ?? 'unknown.xlsx';
     if (replaceWorkbook) {
       await connection.execute('DELETE FROM fact_revenue_channel_monthly WHERE source_sheet = ?', [DETAIL_SHEET]);
@@ -156,7 +218,11 @@ export async function persistCompanyRevenue(connection, parsed, { replaceWorkboo
       await connection.execute("DELETE FROM import_batch WHERE module = 'self-operated-revenue'");
     }
     await connection.execute("DELETE FROM biz_target_monthly WHERE target_amount_yuan = 0 AND target_opening_count = 0 AND target_order_count = 0");
-    await connection.execute('INSERT INTO import_batch (batch_id, module, file_name, total_rows, success_rows, failed_rows, created_at) VALUES (?, ?, ?, ?, ?, 0, NOW())', [batchId, 'company-revenue-monthly', workbookName, parsed.facts.length, parsed.facts.length]);
+    const [batchResult] = await connection.execute(
+      'INSERT INTO import_batch (module, file_name, total_rows, success_rows, failed_rows, created_at) VALUES (?, ?, ?, ?, 0, NOW())',
+      ['company-revenue-monthly', workbookName, parsed.facts.length, parsed.facts.length],
+    );
+    const batchId = requiredInsertId(batchResult, 'import_batch');
     for (const row of parsed.facts) {
       await connection.execute(`
         INSERT INTO fact_revenue_channel_monthly (
@@ -164,13 +230,25 @@ export async function persistCompanyRevenue(connection, parsed, { replaceWorkboo
           refund_amount_yuan, source_workbook, source_sheet, source_row_no, import_batch_id, source_row_hash
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
-          channel_id = VALUES(channel_id), gross_amount_yuan = VALUES(gross_amount_yuan),
-          refund_amount_yuan = VALUES(refund_amount_yuan), import_batch_id = VALUES(import_batch_id)
+          channel_id = VALUES(channel_id), source_name_raw = VALUES(source_name_raw),
+          gross_amount_yuan = VALUES(gross_amount_yuan), refund_amount_yuan = VALUES(refund_amount_yuan),
+          source_workbook = VALUES(source_workbook), source_sheet = VALUES(source_sheet),
+          source_row_no = VALUES(source_row_no), import_batch_id = VALUES(import_batch_id),
+          source_row_hash = VALUES(source_row_hash)
       `, [
         row.year_month, row.record_level, channelMap.get(row.channel_key) ?? null,
         row.source_name_raw, row.gross_amount_yuan, row.refund_amount_yuan,
         row.source_workbook, row.source_sheet, row.source_row_no, String(batchId), row.source_row_hash,
       ]);
+    }
+    for (const row of companyRefundAllocations(parsed.facts)) {
+      await connection.execute(
+        `INSERT INTO biz_channel_cost_monthly (
+           \`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan
+         ) VALUES (?, ?, 0, NULL, ?)
+         ON DUPLICATE KEY UPDATE refund_amount_yuan = VALUES(refund_amount_yuan)`,
+        [row.yearMonth, channelMap.get(row.channelKey), row.refundCents / 100],
+      );
     }
     await connection.commit();
     return { batchId, importedRows: parsed.facts.length, ...parsed.summary };

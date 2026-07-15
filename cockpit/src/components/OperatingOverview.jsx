@@ -1,3 +1,4 @@
+/* 更新时间: 2026-07-14 19:06:34 CST  更新内容: 特殊渠道作为 total 内部展示项时按比例从四渠道图形份额中扣回，半环合计和完成率不再重复叠加。 */
 /* 更新时间: 2026-07-14 17:50:49 CST  更新内容: 回款半环纳入特殊渠道展示扇区，但不将其列入经营渠道和人员下钻。 */
 /* 更新时间: 2026-07-14 16:52:12 CST  更新内容: 收短回款结构半环外部标签引导折线，保留所有有值渠道标签但避免线条拉得过长。 */
 /* 更新时间: 2026-07-14 16:49:06 CST  更新内容: 回款结构半环所有有值真实渠道均显示外部标签，小渠道使用更近的边距避免“其他”等标签被漏显。 */
@@ -159,7 +160,11 @@ function channelStyle(key) {
 }
 
 function buildChannelStructure(rows, structureRows = []) {
-  const totalRecovered = [...rows, ...structureRows].reduce((sum, row) => sum + (Number(row.recovered) || 0), 0);
+  const totalRecovered = rows.reduce((sum, row) => sum + (Number(row.recovered) || 0), 0);
+  const rawStructureRecovered = structureRows.reduce((sum, row) => sum + Math.max(0, Number(row.recovered) || 0), 0);
+  const structureRecovered = Math.min(rawStructureRecovered, Math.max(0, totalRecovered));
+  const channelDisplayScale = totalRecovered > 0 ? (totalRecovered - structureRecovered) / totalRecovered : 0;
+  const structureDisplayScale = rawStructureRecovered > 0 ? structureRecovered / rawStructureRecovered : 0;
   const totalTarget = rows.reduce((sum, row) => sum + (Number(row.target) || 0), 0);
   const completion = totalTarget ? +((totalRecovered / totalTarget) * 100).toFixed(1) : 0;
   const riskBaseline = Math.min(100, completion);
@@ -168,17 +173,19 @@ function buildChannelStructure(rows, structureRows = []) {
   const channelItems = rows.map((row) => {
     const style = channelStyle(row.key);
     const recovered = Number(row.recovered) || 0;
+    const pieRecovered = Math.max(0, recovered * channelDisplayScale);
     const rowCompletion = Number(row.completion) || 0;
     const target = Number(row.target) || 0;
 
     return {
       ...row,
       recovered,
+      pieRecovered,
       target,
       completion: rowCompletion,
       risk: row.warn || rowCompletion < riskBaseline,
       gap: Math.max(0, target - recovered),
-      share: safeRatioPercent(recovered, Math.max(structureTotal, 1)),
+      share: safeRatioPercent(pieRecovered, Math.max(structureTotal, 1)),
       swatch: style.swatch,
       itemStyle: { color: style.color },
     };
@@ -186,12 +193,14 @@ function buildChannelStructure(rows, structureRows = []) {
   const structureItems = structureRows.map((row) => {
     const style = channelStyle(row.key);
     const recovered = Number(row.recovered) || 0;
+    const pieRecovered = Math.max(0, recovered * structureDisplayScale);
     return {
       ...row,
       recovered,
+      pieRecovered,
       target: 0,
       completion: 0,
-      share: safeRatioPercent(recovered, Math.max(structureTotal, 1)),
+      share: safeRatioPercent(pieRecovered, Math.max(structureTotal, 1)),
       swatch: style.swatch,
       itemStyle: { color: style.color },
       isStructureOnly: true,
@@ -220,7 +229,7 @@ function buildChannelStructure(rows, structureRows = []) {
     ? [
       ...channelItems.map((row) => ({
         key: row.key,
-        value: row.recovered,
+        value: row.pieRecovered,
         rawValue: row.recovered,
         targetValue: row.target,
         completion: row.completion,
@@ -231,7 +240,7 @@ function buildChannelStructure(rows, structureRows = []) {
       })),
       ...structureItems.map((row) => ({
         key: row.key,
-        value: row.recovered,
+        value: row.pieRecovered,
         rawValue: row.recovered,
         targetValue: 0,
         completion: 0,

@@ -3,6 +3,34 @@
  更新内容: 渠道人员下钻仅返回真实人员业绩行，无人员事实时不再用部门目标生成“线上销售部”等伪人员行。
 */
 /*
+ 更新时间: 2026-07-14 18:59:10 CST
+ 更新内容: 合并特殊渠道结构与渠道费比；主 KPI 及日/月/年趋势继续统一读取自然年选源毛回款视图并独立扣减统一退款。
+*/
+/*
+ 更新时间: 2026-07-14 18:32:40 CST
+ 更新内容: 主指标及跨期趋势统一读取自然年选源视图，目标统一读取父组织优先的有效目标视图；退款独立月也能成为当前业务月。
+*/
+/*
+ 更新时间: 2026-07-14 18:15:00 CST
+ 更新内容: 公司月度、真实订单与日报按统一数据库视图选择来源；经营指标统一用毛回款减可维护退款。
+*/
+/*
+ 更新时间: 2026-07-14 18:04:01 CST
+ 更新内容: 合并公司月度业绩与统一毛回款口径；月度 total 驱动公司 KPI/趋势，真实订单继续驱动人员下钻，旧模式退款严格守恒。
+*/
+/*
+ 更新时间: 2026-07-14 17:57:56 CST
+ 更新内容: 统一回款视图模式的目标完成明细强制使用部门目标与部门回款，仅真实订单模式保留人员明细。
+*/
+/*
+ 更新时间: 2026-07-14 17:09:11 CST
+ 更新内容: 经营总览统一读取数据库回款聚合视图，退款按月渠道精确守恒扣减并允许净回款为负数。
+*/
+/*
+ 更新时间: 2026-07-14 17:25:00 CST
+ 更新内容: 公司 KPI 与月度趋势仅展示具备完整渠道月总额的月份；1-3 月线上订单只保留用于人员和订单下钻。
+*/
+/*
  更新时间: 2026-07-14 17:55:47 CST
  更新内容: 新增 makeChannelExpenseRatio，按渠道分别计算费比——线上渠道成本 = 投流(operations)+人力(labor)，
           线下三个渠道（华南/华东/代理）成本只算人力，不计入投流，因为线下不做付费投流；
@@ -255,32 +283,62 @@ function groupSumBy(rows, keyFn, valueField) {
 
 function monthChannelKey(row) {
   const yearMonth = row?.year_month;
-  const channelKey = row?.channel_key;
+  const channelKey = row?.channel_key ?? '__unassigned__';
   return yearMonth && channelKey ? `${yearMonth}|${channelKey}` : '';
 }
 
-function applyRefundsToRecoveredRows(recoveredRows = [], refundRows = []) {
-  if (!recoveredRows.length || !refundRows.length) return recoveredRows;
+export function applyRefundsToRecoveredRows(recoveredRows = [], refundRows = []) {
+  if (!refundRows.length) return recoveredRows;
 
-  const grossByMonthChannel = groupSumBy(recoveredRows, monthChannelKey, 'recovered_wan');
-  const refundByMonthChannel = groupSumBy(refundRows, monthChannelKey, 'refund_wan');
-
-  return recoveredRows.map((row) => {
+  const rowIndexesByMonthChannel = new Map();
+  recoveredRows.forEach((row, index) => {
     const key = monthChannelKey(row);
-    const refundTotal = num(refundByMonthChannel.get(key));
-    if (!key || !refundTotal) return row;
-
-    const grossTotal = num(grossByMonthChannel.get(key));
-    const gross = num(row.recovered_wan);
-    const allocatedRefund = grossTotal ? refundTotal * (gross / grossTotal) : 0;
-    const refundWan = round2(num(row.refund_wan) + allocatedRefund);
-    return {
-      ...row,
-      gross_recovered_wan: row.gross_recovered_wan ?? row.recovered_wan,
-      refund_wan: refundWan,
-      recovered_wan: Math.max(0, round2(gross - allocatedRefund)),
-    };
+    if (!key) return;
+    const indexes = rowIndexesByMonthChannel.get(key) ?? [];
+    indexes.push(index);
+    rowIndexesByMonthChannel.set(key, indexes);
   });
+  const refundByMonthChannel = groupSumBy(refundRows, monthChannelKey, 'refund_wan');
+  const result = recoveredRows.map((row) => ({ ...row }));
+
+  for (const [key, refundValue] of refundByMonthChannel) {
+    const refundCents = Math.round(num(refundValue) * 100);
+    if (!refundCents) continue;
+    const indexes = rowIndexesByMonthChannel.get(key) ?? [];
+    if (!indexes.length) {
+      const [yearMonth, channelKey] = key.split('|');
+      result.push({
+        year_month: yearMonth,
+        channel_key: channelKey,
+        gross_recovered_wan: 0,
+        refund_wan: round2(refundCents / 100),
+        recovered_wan: round2(-refundCents / 100),
+      });
+      continue;
+    }
+
+    const grossCents = indexes.map((index) => Math.round(num(result[index].recovered_wan) * 100));
+    const grossTotalCents = grossCents.reduce((total, value) => total + value, 0);
+    let allocatedCents = 0;
+    indexes.forEach((index, position) => {
+      const isLast = position === indexes.length - 1;
+      const allocationCents = isLast
+        ? refundCents - allocatedCents
+        : Math.round(grossTotalCents ? refundCents * (grossCents[position] / grossTotalCents) : 0);
+      allocatedCents += allocationCents;
+      const row = result[index];
+      const gross = num(row.recovered_wan);
+      const allocatedRefund = allocationCents / 100;
+      result[index] = {
+        ...row,
+        gross_recovered_wan: row.gross_recovered_wan ?? row.recovered_wan,
+        refund_wan: round2(num(row.refund_wan) + allocatedRefund),
+        recovered_wan: round2(gross - allocatedRefund),
+      };
+    });
+  }
+
+  return result;
 }
 
 function completionRow(row) {
@@ -427,6 +485,7 @@ function makeChannelExpenseRatio({ channelRows, channelCosts }) {
 }
 
 function makeMonthlyTrend({ monthlyTargets, recoveredRows, latestMonth, currentMonthTarget }) {
+  const latestYear = String(latestMonth).slice(0, 4);
   const recoveredByMonth = groupSum(recoveredRows, 'year_month', 'recovered_wan');
   const targetByMonth = groupSum(monthlyTargets, 'year_month', 'target_wan');
   const months = new Set([
@@ -434,7 +493,8 @@ function makeMonthlyTrend({ monthlyTargets, recoveredRows, latestMonth, currentM
     ...recoveredRows.map((row) => row.year_month),
   ]);
   return [...months]
-    .filter((yearMonth) => monthNumber(yearMonth) <= monthNumber(latestMonth))
+    .filter((yearMonth) => String(yearMonth).startsWith(latestYear)
+      && monthNumber(yearMonth) <= monthNumber(latestMonth))
     .sort()
     .map((yearMonth) => {
       const recovered = round0(recoveredByMonth.get(yearMonth));
@@ -471,16 +531,20 @@ function makeRevenueStructureRows(rows = [], latestMonth, latestYear) {
 
 // 本月每日回款，供经营总览趋势图的日视图使用；biz_target_monthly 无日粒度目标，只返回实际回款。
 function makeDailyRevenueTrend(rows = []) {
-  return (rows ?? []).map((row) => ({
-    day: String(row.day_key).slice(5),
-    date: row.day_key,
-    recovered: round0(row.recovered_wan),
+  const recoveredByDay = groupSum((rows ?? []).filter((row) => row.day_key), 'day_key', 'recovered_wan');
+  return [...recoveredByDay.entries()].sort(([left], [right]) => String(left).localeCompare(String(right))).map(([dayKey, recovered]) => ({
+    day: String(dayKey).slice(5),
+    date: dayKey,
+    recovered: round0(recovered),
   }));
 }
 
 // 按自然年聚合的回款/目标，供经营总览趋势图的年视图使用；只返回数据库里实际存在的年份。
 function makeYearlyTrend({ yearlyRecovered = [], yearlyTargets = [] }) {
-  const normalizeYear = (rows) => rows.map((row) => ({ ...row, year: String(row.year) }));
+  const normalizeYear = (rows) => rows.map((row) => ({
+    ...row,
+    year: String(row.year ?? row.year_month ?? '').slice(0, 4),
+  }));
   const recoveredByYear = groupSum(normalizeYear(yearlyRecovered), 'year', 'recovered_wan');
   const targetByYear = groupSum(normalizeYear(yearlyTargets), 'year', 'target_wan');
   const years = new Set([...recoveredByYear.keys(), ...targetByYear.keys()]);
@@ -593,7 +657,9 @@ function makeSalesMemberRows({
   salesRows,
   latestMonth,
   latestYear,
+  useRevenueOrders,
 }) {
+  if (!useRevenueOrders) return [];
   return makeStaffSalesMemberRows(salesRows, latestMonth, latestYear);
 }
 
@@ -741,16 +807,27 @@ export function mapDashboardRowsToSnapshot(rows) {
   const latestYear = String(latestMonth).slice(0, 4);
   const previousMonth = rows.previousMonth || previousYearMonthValue(latestMonth);
   const refundRows = rows.refundRows ?? [];
-  const recoveredRefundRows = rows.useRevenueOrders || rows.useRevenueMonthly ? [] : refundRows;
-  const salesRows = applyRefundsToRecoveredRows(rows.salesMemberMonthly ?? [], recoveredRefundRows);
-  const previousSalesRows = applyRefundsToRecoveredRows(rows.previousMonthSales ?? [], recoveredRefundRows);
-  const lastYearSalesRows = applyRefundsToRecoveredRows(rows.lastYearSales ?? [], recoveredRefundRows);
+  const revenueRefundRows = refundRows.filter((row) => String(row.year_month).startsWith(latestYear));
+  const latestMonthRefundRows = refundRows.filter((row) => row.year_month === latestMonth);
+  const salesRows = applyRefundsToRecoveredRows(rows.salesMemberMonthly ?? [], revenueRefundRows);
+  const previousSalesRows = applyRefundsToRecoveredRows(
+    rows.previousMonthSales ?? [],
+    refundRows.filter((row) => row.year_month === previousMonth),
+  );
+  const lastYearSalesRows = applyRefundsToRecoveredRows(
+    rows.lastYearSales ?? [],
+    refundRows.filter((row) => row.year_month <= `${Number(latestYear) - 1}-${String(latestMonth).slice(5, 7)}`
+      && String(row.year_month).startsWith(String(Number(latestYear) - 1))),
+  );
   const currentSalesRows = salesRows.filter((row) => row.year_month === latestMonth);
   const yearSalesRows = salesRows.filter((row) => String(row.year_month).startsWith(latestYear));
-  const monthlyTotalRows = rows.useRevenueMonthly ? (rows.monthlyRevenueTotals ?? []) : [];
-  const revenueRows = applyRefundsToRecoveredRows(rows.revenueDaily ?? [], recoveredRefundRows);
+  const rawRevenueRows = rows.revenueDaily ?? [];
+  const monthlyTotalRows = rows.useRevenueMonthly
+    ? applyRefundsToRecoveredRows(rows.monthlyRevenueTotals ?? [], revenueRefundRows)
+    : [];
+  const revenueRows = applyRefundsToRecoveredRows(rawRevenueRows, revenueRefundRows);
   const kpiRevenueRows = monthlyTotalRows.length ? monthlyTotalRows : revenueRows;
-  const useRevenueDaily = kpiRevenueRows.length > 0;
+  const useRevenueDaily = monthlyTotalRows.length > 0 || rawRevenueRows.length > 0;
   const currentRevenueRows = revenueRows.filter((row) => row.year_month === latestMonth);
   const previousRevenueRows = kpiRevenueRows.filter((row) => row.year_month === previousMonth);
   const yearRevenueRows = revenueRows.filter((row) => String(row.year_month).startsWith(latestYear) && monthNumber(row.year_month) <= monthNumber(latestMonth));
@@ -781,7 +858,10 @@ export function mapDashboardRowsToSnapshot(rows) {
   const kpi = {
     monthRecovered: currentMonthRecovered,
     monthTarget: currentMonthTarget,
-    lastMonthRecovered: useRevenueDaily ? round0(sum(previousRevenueRows, 'recovered_wan')) : round0(sum(previousSalesRows, 'recovered_wan')),
+    lastMonthRecovered: round0(sum(
+      previousSalesRows.length ? previousSalesRows : previousRevenueRows,
+      'recovered_wan',
+    )),
     yearRecovered,
     yearTarget: annualTarget,
     lastYearSameRecovered: round0(sum(lastYearSalesRows, 'recovered_wan')),
@@ -830,13 +910,17 @@ export function mapDashboardRowsToSnapshot(rows) {
     channelExpenseRatio: makeChannelExpenseRatio({ channelRows: channels, channelCosts: rows.channelCosts ?? [] }),
     channelSourceBreakdown: rows.channelSourceBreakdown ?? [],
     monthlyTrend: makeMonthlyTrend({ monthlyTargets: rows.monthlyTargets ?? [], recoveredRows, latestMonth, currentMonthTarget }),
-    dailyRevenueTrend: makeDailyRevenueTrend(rows.dailyRevenue),
-    yearlyTrend: makeYearlyTrend({ yearlyRecovered: rows.yearlyRevenue ?? [], yearlyTargets: rows.yearlyTargets ?? [] }),
+    dailyRevenueTrend: makeDailyRevenueTrend(applyRefundsToRecoveredRows(rows.dailyRevenue ?? [], latestMonthRefundRows)),
+    yearlyTrend: makeYearlyTrend({
+      yearlyRecovered: applyRefundsToRecoveredRows(rows.yearlyRevenue ?? [], refundRows),
+      yearlyTargets: rows.yearlyTargets ?? [],
+    }),
     costTrend,
     salesMemberRows: makeSalesMemberRows({
       salesRows: yearSalesRows,
       latestMonth,
       latestYear,
+      useRevenueOrders: Boolean(rows.useRevenueOrders),
     }),
     versions: makeVersionRows(rows.versionSales ?? []),
     renewalRows: makeRenewalRows(rows.renewalRows ?? []),
@@ -874,15 +958,6 @@ async function queryRows(connection, sql, params = []) {
   return rows;
 }
 
-async function tableHasColumn(connection, tableName, columnName) {
-  const rows = await queryRows(
-    connection,
-    'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1',
-    [tableName, columnName],
-  );
-  return rows.length > 0;
-}
-
 async function tableExists(connection, tableName) {
   const rows = await queryRows(
     connection,
@@ -906,31 +981,25 @@ async function revenueMonthlyRowsExist(connection, latestYear) {
   if (!(await tableExists(connection, 'fact_revenue_channel_monthly'))) return false;
   const rows = await queryRows(
     connection,
-    "SELECT 1 FROM fact_revenue_channel_monthly WHERE `year_month` LIKE CONCAT(?, '%') AND record_level = 'total' LIMIT 1",
+    "SELECT 1 FROM v_revenue_company_monthly_allocated WHERE `year_month` LIKE CONCAT(?, '%') LIMIT 1",
     [latestYear],
   );
   return rows.length > 0;
 }
 
 async function loadLatestActualMonth(connection) {
-  const revenueOrderSelect = await tableExists(connection, 'fact_revenue_order')
-    ? "UNION ALL SELECT DATE_FORMAT(MAX(stat_date), '%Y-%m') AS actual_month FROM fact_revenue_order"
-    : '';
-  const revenueMonthlySelect = await tableExists(connection, 'fact_revenue_channel_monthly')
-    ? "UNION ALL SELECT MAX(`year_month`) AS actual_month FROM fact_revenue_channel_monthly WHERE record_level = 'total'"
-    : '';
-  const latestRows = await queryRows(connection, `
-    SELECT MAX(actual_month) AS latestMonth
-    FROM (
-      SELECT DATE_FORMAT(MAX(stat_date), '%Y-%m') AS actual_month
-      FROM fact_revenue_daily
-      UNION ALL
-      SELECT MAX(\`year_month\`) AS actual_month
-      FROM fact_sales_member_monthly
-      ${revenueOrderSelect}
-      ${revenueMonthlySelect}
-    ) actual_months
-  `);
+  const latestRows = await queryRows(
+    connection,
+    `SELECT MAX(actual_month) AS latestMonth
+     FROM (
+       SELECT DATE_FORMAT(MAX(stat_date), '%Y-%m') AS actual_month
+       FROM v_revenue_gross_canonical
+       UNION ALL
+       SELECT MAX(\`year_month\`) AS actual_month
+       FROM v_revenue_refund_canonical
+       WHERE refund_amount_yuan <> 0
+     ) actual_months`,
+  );
   return latestRows[0]?.latestMonth || chinaTodayYMD().yearMonth;
 }
 
@@ -941,10 +1010,6 @@ async function selectDashboardBusinessMonth(connection) {
 export async function buildDashboardSnapshot(connection) {
   const latestMonth = await selectDashboardBusinessMonth(connection);
   await ensureCostSchema(connection);
-  const revenueHasDepartmentId = await tableHasColumn(connection, 'fact_revenue_daily', 'department_id');
-  const revenueDepartmentIdSql = revenueHasDepartmentId
-    ? 'COALESCE(r.department_id, s.department_id)'
-    : 's.department_id';
   const prevMonthRows = await queryRows(connection, "SELECT DATE_FORMAT(DATE_SUB(STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH), '%Y-%m') AS previousMonth", [latestMonth]);
   const previousMonth = prevMonthRows[0]?.previousMonth;
   const latestYear = String(latestMonth).slice(0, 4);
@@ -1002,7 +1067,7 @@ export async function buildDashboardSnapshot(connection) {
                COALESCE(s.staff_name, o.sales_name_raw, CONCAT('销售', o.staff_id)) AS staff_name,
                ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
                COALESCE(c.channel_name, o.channel_name_raw, ${CHANNEL_NAME_BY_KEY_SQL(STAFF_OR_FACT_CHANNEL_KEY_SQL)}) AS channel_name,
-               ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered_wan,
+               ROUND(SUM(o.sales_amount_yuan) / 10000, 2) AS recovered_wan,
                ROUND(COALESCE(MAX(t.target_amount_yuan), 0) / 10000, 2) AS target_wan
         FROM fact_revenue_order o
         LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
@@ -1021,56 +1086,40 @@ export async function buildDashboardSnapshot(connection) {
     `, [`${latestYear}-01-01`, `${nextYear}-01-01`]) : queryRows(connection, `
       SELECT *
       FROM (
-        SELECT f.\`year_month\`, f.staff_id, s.staff_name,
+        SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, r.staff_id, s.staff_name,
                ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
                COALESCE(c.channel_name, ${CHANNEL_NAME_BY_KEY_SQL(STAFF_OR_FACT_CHANNEL_KEY_SQL)}) AS channel_name,
-               ROUND(f.recovered_amount_yuan / 10000, 2) AS recovered_wan,
-               ROUND(f.target_amount_yuan / 10000, 2) AS target_wan
-        FROM fact_sales_member_monthly f
-        JOIN dim_staff s ON s.staff_id = f.staff_id
+               ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan,
+               0 AS target_wan
+        FROM v_revenue_gross_canonical r
+        JOIN dim_staff s ON s.staff_id = r.staff_id
         LEFT JOIN dim_department d ON d.department_id = s.department_id
-        LEFT JOIN dim_channel c ON c.channel_id = f.channel_id
-        WHERE f.\`year_month\` LIKE CONCAT(?, '%')
+        LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
+        WHERE r.stat_date >= ? AND r.stat_date < ?
+        GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m'), r.staff_id, s.staff_name,
+                 ${STAFF_OR_FACT_CHANNEL_KEY_SQL},
+                 COALESCE(c.channel_name, ${CHANNEL_NAME_BY_KEY_SQL(STAFF_OR_FACT_CHANNEL_KEY_SQL)})
       ) member_monthly
       WHERE channel_key IS NOT NULL
       ORDER BY \`year_month\`, staff_id
-    `, [latestYear]),
-    useRevenueMonthly ? queryRows(connection, `
-      SELECT m.\`year_month\`, c.channel_key,
-             ROUND(SUM(m.net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_channel_monthly m
-      LEFT JOIN dim_channel c ON c.channel_id = m.channel_id
-      WHERE m.\`year_month\` LIKE CONCAT(?, '%')
-        AND m.record_level = 'channel'
-      GROUP BY m.\`year_month\`, c.channel_key
-      ORDER BY m.\`year_month\`, c.channel_key
-    `, [latestYear]) : useRevenueOrders ? queryRows(connection, `
-      SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS \`year_month\`, ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
-             ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_order o
-      LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
-      LEFT JOIN dim_department d ON d.department_id = s.department_id
-      LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
-      WHERE o.stat_date >= ? AND o.stat_date < ?
-      GROUP BY DATE_FORMAT(o.stat_date, '%Y-%m'), ${STAFF_OR_FACT_CHANNEL_KEY_SQL}
-      HAVING channel_key IS NOT NULL
-      ORDER BY \`year_month\`, channel_key
-    `, [`${latestYear}-01-01`, `${nextYear}-01-01`]) : queryRows(connection, `
+    `, [`${latestYear}-01-01`, `${nextYear}-01-01`]),
+    queryRows(connection, `
       SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, c.channel_key,
              ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_daily r
+      FROM v_revenue_gross_canonical r
       LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
       WHERE r.stat_date >= ? AND r.stat_date < ?
       GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m'), c.channel_key
       ORDER BY \`year_month\`, c.channel_key
     `, [`${latestYear}-01-01`, `${nextYear}-01-01`]),
     useRevenueMonthly ? queryRows(connection, `
-      SELECT \`year_month\`, ROUND(SUM(net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_channel_monthly
-      WHERE \`year_month\` LIKE CONCAT(?, '%') AND record_level = 'total'
-      GROUP BY \`year_month\`
+      SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`,
+             ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
+      FROM v_revenue_gross_canonical r
+      WHERE r.stat_date >= ? AND r.stat_date < ?
+      GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m')
       ORDER BY \`year_month\`
-    `, [latestYear]) : Promise.resolve([]),
+    `, [`${latestYear}-01-01`, `${nextYear}-01-01`]) : Promise.resolve([]),
     useRevenueMonthly ? queryRows(connection, `
       SELECT \`year_month\`, 'special' AS structure_key,
              COALESCE(source_name_raw, '特殊渠道') AS structure_name,
@@ -1080,118 +1129,54 @@ export async function buildDashboardSnapshot(connection) {
       GROUP BY \`year_month\`, COALESCE(source_name_raw, '特殊渠道')
       ORDER BY \`year_month\`, structure_name
     `, [latestYear]) : Promise.resolve([]),
-    useRevenueMonthly ? queryRows(connection, `
-      SELECT CONCAT(\`year_month\`, '-01') AS day_key,
-             ROUND(SUM(net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_channel_monthly
-      WHERE \`year_month\` = ? AND record_level = 'total'
-      GROUP BY \`year_month\`
-    `, [latestMonth]) : useRevenueOrders ? queryRows(connection, `
-      SELECT DATE_FORMAT(o.stat_date, '%Y-%m-%d') AS day_key,
-             ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_order o
-      WHERE o.stat_date >= ? AND o.stat_date < ?
-      GROUP BY DATE_FORMAT(o.stat_date, '%Y-%m-%d')
-      ORDER BY day_key
-    `, [`${latestMonth}-01`, nextMonthBoundary]) : queryRows(connection, `
+    queryRows(connection, `
       SELECT DATE_FORMAT(r.stat_date, '%Y-%m-%d') AS day_key,
+             DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, c.channel_key,
              ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_daily r
+      FROM v_revenue_gross_canonical r
+      LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
       WHERE r.stat_date >= ? AND r.stat_date < ?
-      GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m-%d')
-      ORDER BY day_key
+      GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m-%d'), DATE_FORMAT(r.stat_date, '%Y-%m'), c.channel_key
+      ORDER BY day_key, c.channel_key
     `, [`${latestMonth}-01`, nextMonthBoundary]),
-    useRevenueMonthly ? queryRows(connection, `
-      SELECT LEFT(\`year_month\`, 4) AS \`year\`,
-             ROUND(SUM(net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_channel_monthly
-      WHERE record_level = 'total'
-      GROUP BY LEFT(\`year_month\`, 4)
-      ORDER BY \`year\`
-    `) : useRevenueOrders ? queryRows(connection, `
-      SELECT YEAR(o.stat_date) AS \`year\`,
-             ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_order o
-      WHERE o.stat_date IS NOT NULL
-      GROUP BY YEAR(o.stat_date)
-      ORDER BY \`year\`
-    `) : queryRows(connection, `
-      SELECT YEAR(r.stat_date) AS \`year\`,
+    queryRows(connection, `
+      SELECT YEAR(r.stat_date) AS \`year\`, DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, c.channel_key,
              ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_daily r
-      GROUP BY YEAR(r.stat_date)
-      ORDER BY \`year\`
+      FROM v_revenue_gross_canonical r
+      LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
+      GROUP BY YEAR(r.stat_date), DATE_FORMAT(r.stat_date, '%Y-%m'), c.channel_key
+      ORDER BY \`year\`, \`year_month\`, c.channel_key
     `),
     queryRows(connection, `
       SELECT LEFT(t.\`year_month\`, 4) AS \`year\`,
              ROUND(SUM(t.target_amount_yuan) / 10000, 2) AS target_wan
-      FROM biz_target_monthly t
+      FROM v_target_monthly_effective t
       WHERE t.staff_id IS NULL
       GROUP BY LEFT(t.\`year_month\`, 4)
       ORDER BY \`year\`
     `),
-    useRevenueMonthly ? queryRows(connection, `
-      SELECT m.\`year_month\`, c.channel_key,
-             ROUND(SUM(m.net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_channel_monthly m
-      LEFT JOIN dim_channel c ON c.channel_id = m.channel_id
-      WHERE m.\`year_month\` = ? AND m.record_level = 'channel'
-      GROUP BY m.\`year_month\`, c.channel_key
-    `, [previousMonth]) : useRevenueOrders ? queryRows(connection, `
-      SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS \`year_month\`, ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
-             ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_order o
-      LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
-      LEFT JOIN dim_department d ON d.department_id = s.department_id
-      LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
-      WHERE DATE_FORMAT(o.stat_date, '%Y-%m') = ?
-      GROUP BY DATE_FORMAT(o.stat_date, '%Y-%m'), ${STAFF_OR_FACT_CHANNEL_KEY_SQL}
-      HAVING channel_key IS NOT NULL
-    `, [previousMonth]) : queryRows(connection, `
-      SELECT f.\`year_month\`, ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
-             ROUND(SUM(f.recovered_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_sales_member_monthly f
-      JOIN dim_staff s ON s.staff_id = f.staff_id
-      LEFT JOIN dim_department d ON d.department_id = s.department_id
-      LEFT JOIN dim_channel c ON c.channel_id = f.channel_id
-      WHERE f.\`year_month\` = ?
-      GROUP BY f.\`year_month\`, channel_key
-      HAVING channel_key IS NOT NULL
+    queryRows(connection, `
+      SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, c.channel_key,
+             ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
+      FROM v_revenue_gross_canonical r
+      LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
+      WHERE DATE_FORMAT(r.stat_date, '%Y-%m') = ?
+      GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m'), c.channel_key
     `, [previousMonth]),
-    useRevenueMonthly ? queryRows(connection, `
-      SELECT m.\`year_month\`, c.channel_key,
-             ROUND(SUM(m.net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_channel_monthly m
-      LEFT JOIN dim_channel c ON c.channel_id = m.channel_id
-      WHERE m.\`year_month\` <= ? AND LEFT(m.\`year_month\`, 4) = ? AND m.record_level = 'channel'
-      GROUP BY m.\`year_month\`, c.channel_key
-    `, [lastYearMonth, Number(latestYear) - 1]) : useRevenueOrders ? queryRows(connection, `
-      SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS \`year_month\`, ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
-             ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_order o
-      LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
-      LEFT JOIN dim_department d ON d.department_id = s.department_id
-      LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
-      WHERE DATE_FORMAT(o.stat_date, '%Y-%m') <= ? AND YEAR(o.stat_date) = ?
-      GROUP BY DATE_FORMAT(o.stat_date, '%Y-%m'), ${STAFF_OR_FACT_CHANNEL_KEY_SQL}
-      HAVING channel_key IS NOT NULL
-    `, [lastYearMonth, Number(latestYear) - 1]) : queryRows(connection, `
-      SELECT f.\`year_month\`, ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
-             ROUND(SUM(f.recovered_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_sales_member_monthly f
-      JOIN dim_staff s ON s.staff_id = f.staff_id
-      LEFT JOIN dim_department d ON d.department_id = s.department_id
-      LEFT JOIN dim_channel c ON c.channel_id = f.channel_id
-      WHERE f.\`year_month\` <= ? AND f.\`year_month\` LIKE CONCAT(?, '%')
-      GROUP BY f.\`year_month\`, channel_key
-      HAVING channel_key IS NOT NULL
+    queryRows(connection, `
+      SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, c.channel_key,
+             ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
+      FROM v_revenue_gross_canonical r
+      LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
+      WHERE DATE_FORMAT(r.stat_date, '%Y-%m') <= ? AND YEAR(r.stat_date) = ?
+      GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m'), c.channel_key
     `, [lastYearMonth, Number(latestYear) - 1]),
     queryRows(connection, `
       SELECT t.\`year_month\`,
              ROUND(SUM(t.target_amount_yuan) / 10000, 2) AS target_wan,
              SUM(t.target_opening_count) AS opening_target,
              SUM(t.target_order_count) AS order_target
-      FROM biz_target_monthly t
+      FROM v_target_monthly_effective t
       WHERE t.\`year_month\` LIKE CONCAT(?, '%')
         AND t.staff_id IS NULL
       GROUP BY t.\`year_month\`
@@ -1199,7 +1184,7 @@ export async function buildDashboardSnapshot(connection) {
     `, [latestYear]),
     queryRows(connection, `
       SELECT c.channel_key, ROUND(SUM(t.target_amount_yuan) / 10000, 2) AS target_wan
-      FROM biz_target_monthly t
+      FROM v_target_monthly_effective t
       LEFT JOIN dim_channel c ON c.channel_id = t.channel_id
       WHERE t.\`year_month\` = ?
         AND t.staff_id IS NULL
@@ -1208,7 +1193,7 @@ export async function buildDashboardSnapshot(connection) {
     `, [latestMonth]),
     queryRows(connection, `
       SELECT c.channel_key, ROUND(SUM(t.target_amount_yuan) / 10000, 2) AS target_wan
-      FROM biz_target_monthly t
+      FROM v_target_monthly_effective t
       LEFT JOIN dim_channel c ON c.channel_id = t.channel_id
       WHERE t.\`year_month\` LIKE CONCAT(?, '%')
         AND t.staff_id IS NULL
@@ -1219,7 +1204,7 @@ export async function buildDashboardSnapshot(connection) {
       SELECT t.\`year_month\`, d.department_id, d.department_name,
              c.channel_key,
              ROUND(SUM(t.target_amount_yuan) / 10000, 2) AS target_wan
-      FROM biz_target_monthly t
+      FROM v_target_monthly_effective t
       JOIN dim_department d ON d.department_id = t.department_id
       LEFT JOIN dim_channel c ON c.channel_id = t.channel_id
       WHERE t.\`year_month\` LIKE CONCAT(?, '%')
@@ -1228,31 +1213,16 @@ export async function buildDashboardSnapshot(connection) {
       HAVING channel_key IS NOT NULL
       ORDER BY t.\`year_month\`, channel_key, d.department_id
     `, [latestYear]),
-    useRevenueOrders ? queryRows(connection, `
-      SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS \`year_month\`, d.department_id, d.department_name,
-             ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
-             ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_order o
-      LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
-      JOIN dim_department d ON d.department_id = s.department_id
-      LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
-      WHERE o.stat_date >= ? AND o.stat_date < ?
-        AND d.is_enabled = 1
-      GROUP BY DATE_FORMAT(o.stat_date, '%Y-%m'), d.department_id, d.department_name, ${STAFF_OR_FACT_CHANNEL_KEY_SQL}
-      HAVING channel_key IS NOT NULL
-      ORDER BY \`year_month\`, channel_key, d.department_id
-    `, [`${latestYear}-01-01`, `${nextYear}-01-01`]) : queryRows(connection, `
+    queryRows(connection, `
       SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, d.department_id, d.department_name,
              c.channel_key,
              ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
-      FROM fact_revenue_daily r
-      LEFT JOIN dim_staff s ON s.staff_id = r.staff_id
-      JOIN dim_department d ON d.department_id = ${revenueDepartmentIdSql}
+      FROM v_revenue_gross_canonical r
+      JOIN dim_department d ON d.department_id = r.department_id
       LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
       WHERE r.stat_date >= ? AND r.stat_date < ?
         AND d.is_enabled = 1
       GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m'), d.department_id, d.department_name, c.channel_key
-      HAVING channel_key IS NOT NULL
       ORDER BY \`year_month\`, channel_key, d.department_id
     `, [`${latestYear}-01-01`, `${nextYear}-01-01`]),
     queryRows(connection, `
@@ -1287,34 +1257,14 @@ export async function buildDashboardSnapshot(connection) {
       GROUP BY \`year_month\`, cost_type
       ORDER BY \`year_month\`, cost_type
     `, [latestYear, latestMonth]),
-    useRevenueMonthly ? queryRows(connection, `
-      SELECT m.\`year_month\`, c.channel_key,
-             ROUND(SUM(m.refund_amount_yuan) / 10000, 2) AS refund_wan
-      FROM fact_revenue_channel_monthly m
-      JOIN dim_channel c ON c.channel_id = m.channel_id
-      WHERE m.\`year_month\` LIKE CONCAT(?, '%') AND m.record_level = 'channel'
-      GROUP BY m.\`year_month\`, c.channel_key
-      ORDER BY m.\`year_month\`, c.channel_key
-    `, [latestYear]) : useRevenueOrders ? queryRows(connection, `
-      SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS \`year_month\`,
-             ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
-             ROUND(SUM(o.refund_amount_yuan) / 10000, 2) AS refund_wan
-      FROM fact_revenue_order o
-      LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
-      LEFT JOIN dim_department d ON d.department_id = s.department_id
-      LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
-      WHERE o.stat_date >= ? AND o.stat_date < ?
-      GROUP BY DATE_FORMAT(o.stat_date, '%Y-%m'), ${STAFF_OR_FACT_CHANNEL_KEY_SQL}
-      ORDER BY \`year_month\`, channel_key
-    `, [`${latestYear}-01-01`, `${nextYear}-01-01`]) : queryRows(connection, `
-      SELECT cost.\`year_month\`, c.channel_key, ROUND(SUM(cost.refund_amount_yuan) / 10000, 2) AS refund_wan
-      FROM biz_channel_cost_monthly cost
-      JOIN dim_channel c ON c.channel_id = cost.channel_id
-      WHERE cost.\`year_month\` LIKE CONCAT(?, '%')
-        AND cost.\`year_month\` <= ?
-      GROUP BY cost.\`year_month\`, c.channel_key
-      ORDER BY cost.\`year_month\`, c.channel_key
-    `, [latestYear, latestMonth]),
+    queryRows(connection, `
+      SELECT refund.\`year_month\`, c.channel_key,
+             ROUND(SUM(refund.refund_amount_yuan) / 10000, 2) AS refund_wan
+      FROM v_revenue_refund_canonical refund
+      LEFT JOIN dim_channel c ON c.channel_id = refund.channel_id
+      GROUP BY refund.\`year_month\`, c.channel_key
+      ORDER BY refund.\`year_month\`, c.channel_key
+    `),
     useRevenueOrders ? queryRows(connection, `
       SELECT v.version_key,
              COALESCE(v.version_name, o.version_name_raw, '未标记版本') AS version_name,
@@ -1584,7 +1534,7 @@ export async function buildDashboardSnapshot(connection) {
         LEFT(m.\`year_month\`, 4) AS \`year\`,
         COALESCE(c.channel_key, '') AS channelKey,
         'monthly_channel_summary' AS orderType,
-        ROUND(m.net_amount_yuan / 10000, 2) AS \`value\`,
+        ROUND((m.gross_amount_yuan - COALESCE(refund.refund_amount_yuan, 0)) / 10000, 2) AS \`value\`,
         ROUND(m.gross_amount_yuan / 10000, 2) AS salesAmount,
         '' AS orderNo,
         '' AS salesName,
@@ -1593,16 +1543,19 @@ export async function buildDashboardSnapshot(connection) {
         '' AS systemOwnerName,
         '' AS versionName,
         0 AS price,
-        ROUND(m.refund_amount_yuan / 10000, 2) AS refund,
+        ROUND(COALESCE(refund.refund_amount_yuan, 0) / 10000, 2) AS refund,
         COALESCE(m.source_name_raw, c.channel_name, '') AS channelName,
         '' AS remark,
         '' AS otherNote,
         m.source_sheet AS sourceSheet,
         m.source_row_no AS sourceRowNo
-      FROM fact_revenue_channel_monthly m
+      FROM v_revenue_company_monthly_allocated m
       LEFT JOIN dim_channel c ON c.channel_id = m.channel_id
-      WHERE m.\`year_month\` LIKE CONCAT(?, '%') AND m.record_level = 'channel'
-      ORDER BY m.\`year_month\`, m.monthly_revenue_id
+      LEFT JOIN v_revenue_refund_canonical refund
+        ON refund.\`year_month\` = m.\`year_month\`
+       AND refund.channel_id <=> m.channel_id
+      WHERE m.\`year_month\` LIKE CONCAT(?, '%')
+      ORDER BY m.\`year_month\`, m.source_id
     `, [latestYear]) : useRevenueOrders ? queryRows(connection, `
       SELECT
         DATE_FORMAT(o.stat_date, '%Y-%m-%d') AS \`date\`,
@@ -1633,18 +1586,47 @@ export async function buildDashboardSnapshot(connection) {
       WHERE o.stat_date >= ? AND o.stat_date < ?
       ORDER BY o.stat_date, o.order_id
     `, [`${latestYear}-01-01`, `${nextYear}-01-01`]) : queryRows(connection, `
-      SELECT
-        DATE_FORMAT(r.stat_date, '%Y-%m-%d') AS \`date\`,
-        DATE_FORMAT(r.stat_date, '%Y-%m') AS yearMonth,
-        CAST(YEAR(r.stat_date) AS CHAR) AS \`year\`,
-        COALESCE(c.channel_key, '') AS channelKey,
-        r.order_type AS orderType,
-        ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS \`value\`
-      FROM fact_revenue_daily r
-      LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
-      WHERE r.stat_date >= ? AND r.stat_date < ?
-      GROUP BY r.stat_date, c.channel_key, r.order_type
-      ORDER BY r.stat_date, c.channel_key, r.order_type
+      WITH revenue_detail AS (
+        SELECT r.stat_date, COALESCE(c.channel_key, '') AS channel_key, r.order_type,
+               SUM(r.recovered_amount_yuan) AS gross_yuan
+        FROM v_revenue_gross_canonical r
+        LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
+        WHERE r.stat_date >= ? AND r.stat_date < ?
+        GROUP BY r.stat_date, c.channel_key, r.order_type
+      ), monthly_gross AS (
+        SELECT DATE_FORMAT(stat_date, '%Y-%m') AS \`year_month\`, channel_key, SUM(gross_yuan) AS gross_yuan
+        FROM revenue_detail
+        GROUP BY DATE_FORMAT(stat_date, '%Y-%m'), channel_key
+      ), monthly_refund AS (
+        SELECT refund.\`year_month\`, COALESCE(c.channel_key, '') AS channel_key,
+               SUM(refund.refund_amount_yuan) AS refund_yuan
+        FROM v_revenue_refund_canonical refund
+        LEFT JOIN dim_channel c ON c.channel_id = refund.channel_id
+        GROUP BY refund.\`year_month\`, COALESCE(c.channel_key, '')
+      ), allocated_detail AS (
+        SELECT detail.*,
+               CASE WHEN monthly.gross_yuan <> 0
+                 THEN COALESCE(refund.refund_yuan, 0) * detail.gross_yuan / monthly.gross_yuan
+                 ELSE 0
+               END AS allocated_refund_yuan
+        FROM revenue_detail detail
+        JOIN monthly_gross monthly
+          ON monthly.\`year_month\` = DATE_FORMAT(detail.stat_date, '%Y-%m')
+         AND monthly.channel_key = detail.channel_key
+        LEFT JOIN monthly_refund refund
+          ON refund.\`year_month\` = monthly.\`year_month\`
+         AND refund.channel_key = monthly.channel_key
+      )
+      SELECT DATE_FORMAT(stat_date, '%Y-%m-%d') AS \`date\`,
+             DATE_FORMAT(stat_date, '%Y-%m') AS yearMonth,
+             CAST(YEAR(stat_date) AS CHAR) AS \`year\`,
+             channel_key AS channelKey,
+             order_type AS orderType,
+             ROUND((gross_yuan - allocated_refund_yuan) / 10000, 2) AS \`value\`,
+             ROUND(gross_yuan / 10000, 2) AS grossValue,
+             ROUND(allocated_refund_yuan / 10000, 2) AS refund
+      FROM allocated_detail
+      ORDER BY stat_date, channel_key, order_type
     `, [`${latestYear}-01-01`, `${nextYear}-01-01`]),
     queryRows(connection, `
       SELECT

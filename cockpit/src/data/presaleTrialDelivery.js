@@ -1,6 +1,6 @@
 /*
- 更新时间: 2026-07-14 16:35:43 CST
- 更新内容: 配置人员改为按渠道分组，渠道记录未配置人数并由分组数据派生负载与全局未配置合计。
+ 更新时间: 2026-07-14 18:03:05 CST
+ 更新内容: 合并月度坡度图原始值，并按渠道分组配置人员、未配置人数和负载派生数据。
 */
 /*
  更新时间: 2026-07-14 14:30:00 CST
@@ -77,6 +77,8 @@
  * @typedef {Object} PresaleTrialComparisonRow
  * @property {ComparisonMetricKey} key 指标唯一键。
  * @property {string} label 指标名称。
+ * @property {number} currentRaw 当前月份原始值。
+ * @property {number} previousRaw 上一月份原始值。
  * @property {string} currentLabel 当前月份格式化值。
  * @property {string} previousLabel 上一月份格式化值。
  * @property {string} changeLabel 格式化变化值，转化率使用 pp。
