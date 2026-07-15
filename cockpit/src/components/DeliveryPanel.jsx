@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 17:31:00 CST
+ 更新内容: 演示关闭时用真实交付汇总行生成最小交付快照，避免页面空白且不使用假数据。
+*/
+/*
  更新时间: 2026-07-14 18:03:05 CST
  更新内容: 合并六项月度微型方向坡度图，以及渠道与团队行选择联动右侧配置人员完成情况。
 */
@@ -32,8 +36,11 @@ import {
   DEFAULT_PRESALE_TRIAL_MONTH,
   DELIVERY_CAPACITY_LIMIT,
   PRESALE_TRIAL_MONTH_OPTIONS,
+  buildComparisonRows,
+  getStaffLoadState,
   loadPresaleTrialDashboard,
 } from '../data/presaleTrialDelivery';
+import { getLiveDeliveryRows } from '../data/mock';
 import { useThemeTokens } from '../lib/theme';
 import EChart from './EChart';
 import GlassSelect from './GlassSelect.jsx';
@@ -51,11 +58,17 @@ const CONVERSION_DIMENSION_OPTIONS = [
 ];
 
 const TONE_NAMES = new Set(['good', 'warn', 'risk', 'neutral', 'info', 'primary']);
-const EMPTY_DELIVERY_LOADER = () => Promise.resolve(null);
 const PRESALE_TRIAL_DEMO_ENABLED = import.meta.env.VITE_ENABLE_PRESALE_TRIAL_DEMO === 'true';
+const REAL_DELIVERY_MONTH = '2026-06';
+const REAL_DELIVERY_CHANNEL_KEY = 'converted';
+const DASHBOARD_DATA_WAIT_MS = 1200;
+const DASHBOARD_DATA_POLL_MS = 120;
+const DEFAULT_DELIVERY_MONTH = PRESALE_TRIAL_DEMO_ENABLED
+  ? DEFAULT_PRESALE_TRIAL_MONTH
+  : REAL_DELIVERY_MONTH;
 const DEFAULT_DELIVERY_LOADER = PRESALE_TRIAL_DEMO_ENABLED
   ? loadPresaleTrialDashboard
-  : EMPTY_DELIVERY_LOADER;
+  : loadRealDeliveryDashboard;
 
 function safeTone(tone) {
   return TONE_NAMES.has(tone) ? tone : 'neutral';
@@ -77,9 +90,156 @@ function ratio(value, total) {
   return total > 0 ? (Number(value || 0) / total) * 100 : 0;
 }
 
+function roundToOne(value) {
+  return Math.round(((Number(value) || 0) + Number.EPSILON) * 10) / 10;
+}
+
 function compactMonthLabel(label) {
   const month = String(label || '').match(/(\d{1,2})月/);
   return month ? `${Number(month[1])}月` : String(label || '');
+}
+
+function formatNowMinute() {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hour = String(date.getHours()).padStart(2, '0');
+  const minute = String(date.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hour}:${minute}`;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function getRealDeliveryRowsSnapshot() {
+  return getLiveDeliveryRows().filter((row) => Number(row.deliveredCount || 0) > 0);
+}
+
+async function waitForRealDeliveryRows() {
+  const startedAt = Date.now();
+  let rows = getRealDeliveryRowsSnapshot();
+  while (!rows.length && Date.now() - startedAt < DASHBOARD_DATA_WAIT_MS) {
+    await sleep(DASHBOARD_DATA_POLL_MS);
+    rows = getRealDeliveryRowsSnapshot();
+  }
+  return rows;
+}
+
+function buildRealDeliveryDashboard(rows) {
+  const totalCount = rows.reduce((sum, row) => sum + Number(row.deliveredCount || 0), 0);
+  const totalAmountWan = roundToOne(rows.reduce((sum, row) => sum + Number(row.valuePerPerson || 0), 0));
+  const teamRows = rows.map((row) => {
+    const deliveredCount = Number(row.deliveredCount || 0);
+    const expectedAmountWan = roundToOne(Number(row.valuePerPerson || 0));
+    const status = row.targetConfigured === false ? '关注' : '正常';
+    const statusTone = row.targetConfigured === false ? 'warn' : 'good';
+
+    return {
+      key: row.key,
+      channelKey: REAL_DELIVERY_CHANNEL_KEY,
+      name: row.name,
+      currentTrials: deliveredCount,
+      cohortStarted: deliveredCount,
+      closedDeals: deliveredCount,
+      conversionRate: deliveredCount > 0 ? 100 : 0,
+      expectedAmountWan,
+      status,
+      statusTone,
+    };
+  });
+  const staffLoads = rows.map((row) => {
+    const deliveredCount = Number(row.deliveredCount || 0);
+    return {
+      key: row.key,
+      name: row.name,
+      currentAssigned: deliveredCount,
+      monthlyTotal: deliveredCount,
+      converted: deliveredCount,
+      overdue: 0,
+      expectedAmountWan: roundToOne(Number(row.valuePerPerson || 0)),
+      ...getStaffLoadState(deliveredCount, DELIVERY_CAPACITY_LIMIT),
+    };
+  });
+  const kpis = {
+    currentTrials: totalCount,
+    newTrials: totalCount,
+    convertedCustomers: totalCount,
+    conversionCohort: totalCount,
+    conversionRate: totalCount > 0 ? 100 : 0,
+    expectedAmountWan: totalAmountWan,
+    closedAmountWan: totalAmountWan,
+    urgentRisk: 0,
+    nearDeadline: 0,
+    priorityOverdue: 0,
+    averageTrialDays: 0,
+  };
+
+  return {
+    monthKey: REAL_DELIVERY_MONTH,
+    monthLabel: '2026年6月',
+    previousMonthLabel: '2026年5月',
+    updatedAt: formatNowMinute(),
+    kpis,
+    distribution: [
+      {
+        key: REAL_DELIVERY_CHANNEL_KEY,
+        name: '已转化交付',
+        count: totalCount,
+        expectedAmountWan: totalAmountWan,
+        unassignedOwners: 0,
+      },
+    ],
+    stages: [
+      { key: 'converted', name: '已转化交付', count: totalCount, tone: 'good' },
+    ],
+    riskAlerts: [
+      {
+        key: 'real-data-limited',
+        text: '当前仅接入试用转正式表可映射到旧交付表的真实字段；试用中、周期、超期和流失字段尚未入库。',
+        tone: 'neutral',
+      },
+    ],
+    comparisonRows: buildComparisonRows(kpis, {
+      newTrials: 0,
+      convertedCustomers: 0,
+      conversionRate: 0,
+      expectedAmountWan: 0,
+      urgentRisk: 0,
+      averageTrialDays: 0,
+    }),
+    conversion: {
+      channel: [
+        {
+          key: REAL_DELIVERY_CHANNEL_KEY,
+          channelKey: REAL_DELIVERY_CHANNEL_KEY,
+          name: '已转化交付',
+          currentTrials: totalCount,
+          cohortStarted: totalCount,
+          closedDeals: totalCount,
+          conversionRate: totalCount > 0 ? 100 : 0,
+          expectedAmountWan: totalAmountWan,
+          status: '正常',
+          statusTone: 'good',
+        },
+      ],
+      team: teamRows,
+    },
+    staffLoadsByChannel: {
+      [REAL_DELIVERY_CHANNEL_KEY]: staffLoads,
+    },
+    unassignedOwners: 0,
+    capacityLimit: DELIVERY_CAPACITY_LIMIT,
+  };
+}
+
+async function loadRealDeliveryDashboard(monthKey = REAL_DELIVERY_MONTH) {
+  if (monthKey !== REAL_DELIVERY_MONTH) return null;
+  const rows = await waitForRealDeliveryRows();
+  return rows.length ? buildRealDeliveryDashboard(rows) : null;
 }
 
 function getComparisonDirection(currentValue, previousValue) {
@@ -310,7 +470,7 @@ function DataState({ status, error, onRetry }) {
 
 export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER }) {
   const tokens = useThemeTokens();
-  const [monthKey, setMonthKey] = useState(DEFAULT_PRESALE_TRIAL_MONTH);
+  const [monthKey, setMonthKey] = useState(DEFAULT_DELIVERY_MONTH);
   const [distributionMetric, setDistributionMetric] = useState('count');
   const [conversionDimension, setConversionDimension] = useState('channel');
   const [selectedChannel, setSelectedChannel] = useState(null);

@@ -1,3 +1,4 @@
+/* 更新时间: 2026-07-15 17:31:00 CST  更新内容: 回归锁定交付演示关闭时改走真实六月交付行兜底，不再落到空数据加载器。 */
 /* 更新时间: 2026-07-15 12:08:00 CST  更新内容: 回归恢复登录门禁，并锁定无数据维护权限用户不显示维护入口。 */
 /* 更新时间: 2026-07-15 11:34:33 CST  更新内容: 回归同步 AI 小人气泡稍微上移后的桌面与移动端位置。 */
 /* 更新时间: 2026-07-15 11:31:55 CST  更新内容: 回归同步 AI 小人气泡继续下移后的桌面与移动端位置。 */
@@ -1924,9 +1925,10 @@ test('places trend and source donut above four KPI cards', () => {
 });
 
 test('renders the presale trial delivery dashboard as a compact decision workspace', () => {
-  assert.match(deliveryPanelSource, /const EMPTY_DELIVERY_LOADER = \(\) => Promise\.resolve\(null\);/);
   assert.match(deliveryPanelSource, /import\.meta\.env\.VITE_ENABLE_PRESALE_TRIAL_DEMO === 'true'/);
-  assert.match(deliveryPanelSource, /const DEFAULT_DELIVERY_LOADER = PRESALE_TRIAL_DEMO_ENABLED[\s\S]*?loadPresaleTrialDashboard[\s\S]*?: EMPTY_DELIVERY_LOADER;/);
+  assert.match(deliveryPanelSource, /const DEFAULT_DELIVERY_MONTH = PRESALE_TRIAL_DEMO_ENABLED[\s\S]*?DEFAULT_PRESALE_TRIAL_MONTH[\s\S]*?: REAL_DELIVERY_MONTH;/);
+  assert.match(deliveryPanelSource, /const DEFAULT_DELIVERY_LOADER = PRESALE_TRIAL_DEMO_ENABLED[\s\S]*?loadPresaleTrialDashboard[\s\S]*?: loadRealDeliveryDashboard;/);
+  assert.match(deliveryPanelSource, /function buildRealDeliveryDashboard\(rows\)[\s\S]*?getStaffLoadState\(deliveredCount, DELIVERY_CAPACITY_LIMIT\)[\s\S]*?当前仅接入试用转正式表/);
   assert.match(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = DEFAULT_DELIVERY_LOADER \}\)/);
   assert.doesNotMatch(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = (?:async )?\(\) =>/);
   assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">交付看板<\/h2>/);
