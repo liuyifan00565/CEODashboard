@@ -1,4 +1,11 @@
 /*
+ 更新时间: 2026-07-15 18:34:13 CST
+ 更新内容: 修复 scaled() 把真实 0 也强制下限抬到 1 的问题——总投入/运营/人力等原始值本来就是 0（未配置成本）时，
+          Math.max(1, ...) 会把它们全部显示成"1 万"，费比因此算出 0.3% 这类看似有数据但其实全是 0 拼出来的
+          幽灵百分比。下限只在原始值本身就 > 0（真实产生过金额，只是被缩放后可能舍入到 0）时才生效，
+          源头就是 0 的情况如实显示为 0，不再无中生有。
+*/
+/*
  更新时间: 2026-07-15 11:06:32 CST
  更新内容: 月度回款搜索关键词同步“本月回款总览”，移除旧的月份经营进度和本月回款结构标题词。
 */
@@ -232,7 +239,8 @@ function getDateRangeFactor(dateRange) {
 }
 
 function scaled(value, factor) {
-  return Math.max(1, round0(value * factor));
+  const result = round0(value * factor);
+  return Number(value) > 0 ? Math.max(1, result) : result;
 }
 
 function completion(recovered, target) {
