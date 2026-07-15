@@ -1,14 +1,11 @@
-更新时间: 2026-07-07 13:02:18 CST
-更新内容: 补充用户配色 FBX 作为 base color 贴图来源，当前 GLB 已烘焙 COLOR_0 顶点色。
-
-更新时间: 2026-07-07 12:24:46 CST
-更新内容: 记录当前页面 AI 小人已替换为用户 FBX 优化 GLB，旧 Blender 灰模保留为历史基准。
+更新时间: 2026-07-15 15:25 CST
+更新内容: 3D 小人已退出运行链路，模型与预览统一移到 tools/mascot-assets/3d 作为历史 authoring 资产。
 
 # AI 小人模型基准
 
 ## 当前页面模型
 
-- 工作模型: `cockpit/public/models/ai-mascot.glb`
+- 历史工作模型: `tools/mascot-assets/3d/ai-mascot.glb`
 - 当前页面生成脚本: `scripts/convert_component_rig_to_glb.mjs`
 - 动作源文件: 用户提供的 rigged FBX，本地路径为 `C:/Users/22720/Downloads/20260706191350_9ab0fe16 (1)_component_rig.fbx`
 - 配色源文件: 用户提供的 textured FBX，本地路径为 `C:/Users/22720/Downloads/664ed1cdae913be9c494dcaa6a84cac4.fbx`
@@ -19,10 +16,10 @@
 
 以下文件保留为旧 Blender 灰模基准和回看材料，不再作为当前页面小人的生成入口:
 
-- `cockpit/public/models/mascot_graymodel_v1.glb`
-- `cockpit/public/models/mascot_graymodel_v1_preview.png`
-- `cockpit/public/models/mascot_graymodel_v2_locked.glb`
-- `cockpit/public/models/mascot_graymodel_v2_locked_preview.png`
+- `tools/mascot-assets/3d/mascot_graymodel_v1.glb`
+- `tools/mascot-assets/3d/mascot_graymodel_v1_preview.png`
+- `tools/mascot-assets/3d/mascot_graymodel_v2_locked.glb`
+- `tools/mascot-assets/3d/mascot_graymodel_v2_locked_preview.png`
 - 旧 Blender 灰模脚本: `scripts/generate_ai_mascot_glb.py`
 
 ## 旧灰模分件结构

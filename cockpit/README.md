@@ -1,31 +1,7 @@
+更新时间: 2026-07-15 15:25 CST
+更新内容: 清理停用的 ReactBits/3D 演示组件，并将 mascot authoring 资产移出 public 部署目录。
+
 # CEO 经营驾驶舱 React Demo
-
-更新时间: 2026-07-14 16:35:43 CST
-更新内容: 交付执行明细支持点击渠道或团队后仅查看对应渠道配置人员完成情况，初始状态不再展示人员总览。
-
-更新时间: 2026-07-14 15:30:13 CST
-更新内容: 本地联调通过显式开关启用 2026-06、2026-07 售前试用演示快照，页面同步标注非生产数据，生产默认关闭。
-
-更新时间: 2026-07-14 13:18:00 CST
-更新内容: 自营收入改用真实 Excel 订单、净回款和完整字段下钻；默认停用售前试用演示快照。
-
-更新时间: 2026-07-13 19:46:24 CST
-更新内容: 保留当前趋势与经营指标内容尺寸，不再继续等比缩小；仅移除红线以下底部区域，并在新底边恢复完整圆角卡片形式。
-
-更新时间: 2026-07-13 19:37:49 CST
-更新内容: 按截图红线保持卡片横向宽度不变，月度/年度详情图区与下方趋势经营指标整行分别上收一档，减少卡片底部空白。
-
-更新时间: 2026-07-13 19:26:40 CST
-更新内容: 年度回款总览移到月度经营进度上方并默认折叠为等宽横条，常驻加粗进度条、右侧完成率和最右展开箭头，点击后恢复年度三栏详情。
-
-更新时间: 2026-07-13 11:25:44 CST
-更新内容: 月度经营趋势完成率线改为清晰银紫色，采用 2.8px 线宽、90% 透明度、0.25 平滑度、6px 轻外发光与 7/9px 分级点位；94.5% 等正常月份继续使用银紫色，不显示风险红。
-
-更新时间: 2026-07-13 11:07:08 CST
-更新内容: 按截图将月度“点击查看近期明细”文字向右恢复，使首字“点”对应饼图右半区起点标线，纵向位置和其它界面不变。
-
-更新时间: 2026-07-13 10:46:03 CST
-更新内容: 月度“点击查看近期明细”改为文字左边对齐饼图右半区起点，透明点击热区尺寸和纵向位置保持不变。
 
 更新时间: 2026-07-13 10:36:43 CST
 更新内容: 仅将月度“点击查看近期明细”入口向左上移动，对齐饼图右半区起点和线下华东行底边，其它界面保持不变。
@@ -285,18 +261,15 @@ DASHSCOPE_ENABLE_THINKING=false
 
 `DASHSCOPE_MODEL` 默认就是 `qwen3.7-max-2026-05-20`，如果后续要切到稳定别名或新快照，只需要改环境变量。驾驶舱交互默认关闭思考模式，避免等待过久；需要深度分析时把 `DASHSCOPE_ENABLE_THINKING=true`。
 
-## ReactBits 组件
+## 视觉组件与资产
 
-本 demo 使用的 ReactBits 组件源码已落到：
+当前运行时视觉组件和资产：
 
-- `src/components/DotField/`：页面点阵背景
 - `src/components/GlassSurface/`：展开式玻璃搜索框
-- `src/components/FluidGlass/`：官方 FluidGlass 原件
-- `src/components/GlassCursor.jsx`：基于 FluidGlass lens 模型做的玻璃球鼠标指针
-- `public/ai-mascot-transparent.png`：AI 分析入口透明小人素材
-- `public/ai-mascot-sprite.png`：AI 分析入口 4 行 × 12 帧 sprite sheet 动作素材
+- `src/components/GlassCursor.jsx`：本地 CSS 玻璃光标
+- `public/mascot-actions/`：当前 Sprite fallback 动作表和审计清单
 - `public/live2d/`：福小客 Live2D/本地 rig 模型目标目录；当前仓库包含可运行的本地 rig 包，替换为正式 Cubism 模型时需放入 `live2dcubismcore.min.js`、二进制 `.moc3`、贴图和入口 `fuxiaoke/fuxiaoke.model3.json`，缺失或授权未确认时自动降级到 sprite
-- `public/assets/mascot/`：福小客 KPI 引导、汇报、风险提醒和达成庆祝场景形象
+- `tools/mascot-assets/`：不随部署发布的 3D、旧版 2D 和生成参考素材
 - `src/components/BorderGlow/`：AI 对话卡片辉光边框
 - `src/components/ShinyText/`：AI 流式等待状态闪光文字
 

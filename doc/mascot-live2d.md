@@ -1,17 +1,5 @@
-更新时间: 2026-07-10 12:38:00 CST
-更新内容: 福小客 Sprite fallback 与本地 rig 改用共享毫秒级非匀速时间线，待机、循环动作和 bridge 同步自然节奏。
-
-更新时间: 2026-07-09 13:18:11 CST
-更新内容: 补充参考 Live2D motion fade 后的本地实现：使用离散帧 motion bridge 和短 blink/fade 参数，禁止旧帧透明 ghost crossfade。
-
-更新时间: 2026-07-09 12:09:25 CST
-更新内容: 补充本地 rig 与真实 Cubism 模型的边界，并记录加载检测期冻结 sprite、fallback 后才播放 sprite 动画的规则。
-
-更新时间: 2026-07-08 20:29:00 CST
-更新内容: 移除外部样例人物回退，明确左下角入口只使用福客 AI 彩色素材或本地授权福客 Live2D 模型；白模废稿不接入运行链路。
-
-更新时间: 2026-07-08 18:55:00 CST
-更新内容: 新增左下角福小客 Live2D 可选渲染层的接入边界、资产要求与降级规则说明。
+更新时间: 2026-07-15 15:25 CST
+更新内容: 将停用的 3D、旧版 2D 和生成参考素材移出 public，仅保留浏览器运行时需要的福小客资源。
 
 # 福小客 Live2D 桌宠接入说明
 
@@ -40,7 +28,7 @@
 
 ## 禁用素材
 
-`cockpit/public/models/` 下的白模、灰模和预览图属于废稿或建模过程文件，不接入左下角入口运行链路。正式福客小人只允许使用项目内彩色福客 AI sprite/PNG，或 `cockpit/public/live2d/fuxiaoke/` 下的本地授权福客 Live2D 模型。
+白模、灰模、预览图和旧版 2D 素材保存在 `tools/mascot-assets/`，不进入 Vite 的 `public` 或部署产物。正式福客小人只允许使用 `cockpit/public/mascot-actions/` 的当前 sprite sheet，或 `cockpit/public/live2d/fuxiaoke/` 下的本地授权福客 Live2D 模型。
 
 ## 选型边界
 

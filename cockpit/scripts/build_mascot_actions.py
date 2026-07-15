@@ -1,11 +1,6 @@
 """
-Update time: 2026-07-07 18:12:09 CST
-Update content: Raise mascot source-frame safe margins for scaled sidebar display so generated sheets cannot appear clipped.
-更新时间: 2026-07-07 17:45:31 CST
-更新内容: 增加动作帧安全透明边距审计与自动缩放锚定，避免挥手、指引和维护电脑帧贴边残缺。
-
-更新时间: 2026-07-07 16:26:47 CST
-更新内容: 新增 AI 小人动作帧构建流水线，基于参考帧图生成透明 sprite sheet 与流畅性自审报告。
+Update time: 2026-07-15 15:25 CST
+Update content: Read authoring references outside public and emit only sprite sheets used at runtime.
 """
 
 from __future__ import annotations
@@ -20,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTION_DIR = ROOT / "public" / "mascot-actions"
-SOURCE_DIR = ACTION_DIR / "sources"
+SOURCE_DIR = ROOT.parent / "tools" / "mascot-assets" / "sources"
 
 FRAME_WIDTH = 224
 FRAME_HEIGHT = 300
@@ -33,14 +28,9 @@ BODY_CENTER_X = 112
 
 REFERENCE_SOURCES = {
     "guide": SOURCE_DIR / "mascot-guide-reference.png",
-    "laptop": SOURCE_DIR / "mascot-laptop-reference.png",
 }
 
 SHEET_OUTPUTS = {
-    "idleBreathe": "mascot-idle-breathe.png",
-    "idleLook": "mascot-idle-look.png",
-    "idleBounce": "mascot-idle-bounce.png",
-    "idlePatrol": "mascot-idle-patrol.png",
     "wave": "mascot-wave.png",
     "guide": "mascot-guide.png",
     "talk": "mascot-talk.png",
@@ -48,7 +38,6 @@ SHEET_OUTPUTS = {
     "alert": "mascot-alert.png",
     "celebrate": "mascot-celebrate.png",
     "click": "mascot-click.png",
-    "laptop": "mascot-laptop.png",
 }
 
 
@@ -313,25 +302,6 @@ def draw_sparkles(frame: Image.Image, phase: int) -> Image.Image:
     return out
 
 
-def make_idle_variants(neutral: Image.Image) -> dict[str, list[Image.Image]]:
-    breathe = []
-    look = []
-    bounce = []
-    patrol = []
-    for index in range(TARGET_FRAME_COUNT):
-        wave = math.sin(index / TARGET_FRAME_COUNT * math.tau)
-        breathe.append(transform_frame(neutral, scale_x=1 + wave * 0.006, scale_y=1 + wave * 0.012, offset_y=round(-abs(wave) * 2)))
-        look.append(transform_frame(neutral, rotate=math.sin(index / TARGET_FRAME_COUNT * math.tau) * 1.2, offset_x=round(math.sin(index / TARGET_FRAME_COUNT * math.tau) * 2)))
-        bounce.append(transform_frame(neutral, scale_x=1 - abs(wave) * 0.003, scale_y=1 + abs(wave) * 0.007, offset_y=round(-abs(wave) * 2)))
-        patrol.append(transform_frame(neutral, rotate=math.sin(index / TARGET_FRAME_COUNT * math.tau + 0.8) * 0.8, offset_x=round(math.sin(index / TARGET_FRAME_COUNT * math.tau) * 3)))
-    return {
-        "idleBreathe": breathe,
-        "idleLook": look,
-        "idleBounce": bounce,
-        "idlePatrol": patrol,
-    }
-
-
 def make_wave_from_guide(guide_frames: list[Image.Image]) -> list[Image.Image]:
     sequence = [0, 1, 2, 3, 4, 5, 4, 5, 6, 7, 10, 11]
     frames = []
@@ -406,16 +376,13 @@ def build() -> None:
         raise FileNotFoundError("Missing mascot reference source(s): " + ", ".join(missing_sources))
 
     guide = normalize_frames(crop_reference_frames(REFERENCE_SOURCES["guide"]))
-    laptop = normalize_frames(crop_reference_frames(REFERENCE_SOURCES["laptop"]))
     wave = make_wave_from_guide(guide)
     neutral = guide[0]
 
     all_actions: dict[str, list[Image.Image]] = {
         "guide": guide,
-        "laptop": laptop,
         "wave": wave,
     }
-    all_actions.update(make_idle_variants(neutral))
     all_actions.update(make_derived_actions(neutral, wave, guide))
     all_actions = {key: ensure_safe_margins(frames) for key, frames in all_actions.items()}
 
@@ -433,7 +400,7 @@ def build() -> None:
         make_sheet(frames, ACTION_DIR / filename)
         audit["actions"][key] = {
             **metric_for_frames(frames),
-            "source": "reference" if key in ("guide", "laptop") else "derived-from-reference-frames",
+            "source": "reference" if key == "guide" else "derived-from-reference-frames",
             "file": f"/mascot-actions/{filename}",
         }
 
