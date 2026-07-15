@@ -1,4 +1,4 @@
-<!-- Updated: 2026-07-15 13:54 CST | Created the repository-wide cleanup and optimization plan from the current code, test, build, asset, schema, and documentation audit. -->
+<!-- Updated: 2026-07-15 18:24 CST | Recorded the completed cleanup, verification results, and intentionally deferred high-risk follow-ups. -->
 
 # Repository Cleanup Plan
 
@@ -6,7 +6,23 @@
 
 Make the repository easier to understand, safer to change, smaller to build and deploy, and faster to load without changing dashboard calculations or deleting intentionally dormant features.
 
-This document is a plan only. Cleanup implementation should be delivered as small, independently verified commits. Deletions that affect historical assets, documentation, authentication, or database behavior require the decision gates below.
+The cleanup was implemented as small, independently verified commits on `codex/repo-cleanup-audit`. This document now records both the original audit and the delivered result.
+
+## Execution Results
+
+- Restored a green verification baseline: lint has zero warnings; 274 tests pass and 2 workbook-dependent tests skip; the production build succeeds.
+- Removed retired frontend experiments, draggable layouts, obsolete channel-panel UI, stale tests, and unused dependencies. The branch currently removes about 11,600 lines while adding about 1,100 lines of migration, documentation, and focused replacement code.
+- Reduced `cockpit/public` from about 43 MB to 4.6 MB and the built `dist` from about 51 MB to roughly 7 MB by separating runtime assets from retained mascot authoring assets.
+- Replaced request-time schema mutation with ordered migrations, a migration runner, and startup schema checks. The current database was not migrated during cleanup.
+- Lazy-loaded maintenance, compute, delivery, and assistant surfaces and replaced full ECharts imports with a modular runtime. Initial JavaScript fell from about 2.23 MB / 732 kB gzip to 1.03 MB / 341 kB gzip.
+- Consolidated living documentation under `/doc`, retained completed plans and specifications under `/doc/archive`, and narrowed SQL ignores to explicitly named local dumps and backups.
+- Verified the built frontend fails closed when its API is unavailable: it shows the real-data load error instead of rendering fake business totals, with no browser console errors.
+
+## Follow-up Boundaries
+
+- `MaintenancePage.jsx`, `dashboardData.js`, `ComputeUsagePage.jsx`, and `mock.js` remain large. Broadly splitting these calculation-heavy modules was deferred because it would create a large behavioral diff without improving the verified runtime result; future work should extract one feature at a time with contract tests.
+- The Aliyun packaging script was left structurally unchanged. Extracting its generated shell templates requires an isolated package build and deployment smoke test, which was outside this database-preserving cleanup run.
+- Vite still reports its generic 500 kB chunk warning for the 1.03 MB initial chunk. The measured gzip payload is 53% smaller, and further reduction should follow feature-level module boundaries rather than warning suppression.
 
 ## Guardrails
 
