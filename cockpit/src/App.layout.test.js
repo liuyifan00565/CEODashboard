@@ -1,6 +1,6 @@
 /*
  Update time: 2026-07-15 16:42 CST
- Update content: Removed retired channel-panel assertions and retained person-level drilldown coverage after extraction.
+ Update content: Retained channel drilldown coverage and asserted lazy loading for the assistant and secondary routes.
 */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -711,6 +711,7 @@ test('AI insight navigation locates overview sections and switches to the comput
 });
 
 test('centers the AI mascot launcher without assistant copy or a sidebar status card', () => {
+  assert.match(appSource, /const AIAnalysisWidget = lazy\(\(\) => import\('\.\/components\/AIAnalysisWidget'\)\);/);
   const aiWidgetBlock = cssRuleBody(aiAnalysisWidgetCss, '.ai-widget');
   const aiBubbleBlock = cssRuleBody(aiAnalysisWidgetCss, '.ai-bubble');
 

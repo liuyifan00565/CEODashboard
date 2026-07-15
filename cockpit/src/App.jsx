@@ -1,11 +1,10 @@
 /*
- Update time: 2026-07-15 16:42 CST
- Update content: Lazy-loaded compute, delivery, and maintenance pages behind a stable route fallback.
+ Update time: 2026-07-15 18:12 CST
+ Update content: Lazy-loaded secondary pages plus the assistant and mascot surface behind stable fallbacks.
 */
 import { lazy, Suspense, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
 import gsap from 'gsap';
 
-import AIAnalysisWidget from './components/AIAnalysisWidget';
 import Sidebar from './components/Sidebar';
 import ExpandableSearch from './components/ExpandableSearch';
 import SearchResultBorder from './components/SearchResultBorder';
@@ -34,6 +33,7 @@ import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
 const CUSTOMER_SYNC_PAGE_SIZE = 200;
+const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(() => import('./components/ComputeUsagePage'));
 const DeliveryPanel = lazy(() => import('./components/DeliveryPanel'));
 const MaintenancePage = lazy(() => import('./components/MaintenancePage'));
@@ -413,15 +413,17 @@ export default function App() {
               onNext={jumpToNextSearchResult}
             />
           </div>
-          <AIAnalysisWidget
-            activeMenu={activeMenu}
-            dim={dim}
-            channelKey={activeChannelKey}
-            companionCue={companionCue}
-            context={maintenanceMode ? 'maintenance' : 'dashboard'}
-            computeDataState={computeDataState}
-            onNavigateInsight={handleAiInsightNavigation}
-          />
+          <Suspense fallback={null}>
+            <AIAnalysisWidget
+              activeMenu={activeMenu}
+              dim={dim}
+              channelKey={activeChannelKey}
+              companionCue={companionCue}
+              context={maintenanceMode ? 'maintenance' : 'dashboard'}
+              computeDataState={computeDataState}
+              onNavigateInsight={handleAiInsightNavigation}
+            />
+          </Suspense>
         </aside>
 
         <div className="dash-main">
