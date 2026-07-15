@@ -1,15 +1,11 @@
 /*
- 更新时间: 2026-07-14 11:00:00 CST
- 更新内容: 新增登录功能：POST /api/auth/login、POST /api/auth/logout、GET /api/auth/me。
-          口令用内置 crypto.scrypt 加盐哈希（不引入新依赖），会话为服务端存储的随机 token（Cookie 下发），
-          登出/封禁账号可直接失效会话。requireAuth 包一层校验供后续接入权限体系时直接复用，
-          本次暂未挂到既有业务接口上（避免影响正在并行开发的交付看板/数据健康检查）。
+ Update time: 2026-07-15 16:18 CST
+ Update content: Removed request-time auth table creation; retained login endpoints now require migrated tables.
 */
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 import { createDbConnection, queryRows } from './db.js';
-import { ensureAuthSchema } from './authSchema.js';
 
 const scrypt = promisify(scryptCallback);
 
@@ -161,7 +157,6 @@ export async function handleAuthLoginRequest(req, res) {
 
   const connection = await createDbConnection();
   try {
-    await ensureAuthSchema(connection);
     const rows = await queryRows(
       connection,
       'SELECT user_id, username, password_hash, display_name, role, is_enabled FROM dim_user WHERE username = ? LIMIT 1',
@@ -190,7 +185,6 @@ export async function handleAuthLogoutRequest(req, res) {
   const token = parseCookies(req).get(SESSION_COOKIE);
   const connection = await createDbConnection();
   try {
-    await ensureAuthSchema(connection);
     await deleteSession(connection, token);
   } finally {
     await connection.end();
@@ -204,7 +198,6 @@ export async function handleAuthMeRequest(req, res) {
   const token = parseCookies(req).get(SESSION_COOKIE);
   const connection = await createDbConnection();
   try {
-    await ensureAuthSchema(connection);
     const user = await getSessionUser(connection, token);
     if (!user) {
       sendJson(res, 401, { user: null });
@@ -226,7 +219,6 @@ export function requireAuth(handler) {
     const connection = await createDbConnection();
     let user;
     try {
-      await ensureAuthSchema(connection);
       user = await getSessionUser(connection, token);
     } finally {
       await connection.end();

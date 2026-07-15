@@ -1,9 +1,8 @@
 /*
- Update time: 2026-07-15 14:42 CST
- Update content: Removed an unused staff-channel SQL fragment; active dashboard queries are unchanged.
+ Update time: 2026-07-15 16:12 CST
+ Update content: Removed request-time cost schema migration; startup now requires explicit database migrations.
 */
 import mysql from 'mysql2/promise';
-import { ensureCostSchema } from './costSchema.js';
 
 const DB_DEFAULTS = {
   host: '127.0.0.1',
@@ -915,7 +914,6 @@ async function selectDashboardBusinessMonth(connection) {
 
 export async function buildDashboardSnapshot(connection) {
   const latestMonth = await selectDashboardBusinessMonth(connection);
-  await ensureCostSchema(connection);
   const prevMonthRows = await queryRows(connection, "SELECT DATE_FORMAT(DATE_SUB(STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH), '%Y-%m') AS previousMonth", [latestMonth]);
   const previousMonth = prevMonthRows[0]?.previousMonth;
   const latestYear = String(latestMonth).slice(0, 4);

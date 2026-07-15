@@ -1,68 +1,8 @@
 /*
- Update time: 2026-07-14 17:57:02 CST
- Update content: Reject actual revenue overrides for departments that cannot map to one enabled channel while still allowing target amounts to save.
-*/
-/*
- Update time: 2026-07-14 17:09:11 CST
- Update content: Maintenance saves use auto-increment insertId mappings and atomically upsert department monthly revenue overrides.
-*/
-/*
- Update time: 2026-07-13 18:53:01 CST
- Update content: Cost maintenance saves marketing labor independently and rejects direct sales-labor writes because sales is channel-derived.
-*/
-/*
- Update time: 2026-07-13 16:48:56 CST
- Update content: Cost maintenance atomically upserts operations and labor costs on the same channel-month row.
-*/
-/*
- Update time: 2026-07-13 00:00:00 CST
- Update content: Target maintenance save can persist department monthly actual completion amounts into fact_revenue_daily.
-*/
-/*
- Update time: 2026-07-09 14:51:22 CST
- Update content: saveTarget 改为部门级:按 (year_month, department_id, staff_id IS NULL) upsert,
-   staff_id 置 NULL,channel_id 由 resolveDepartmentChannelId 解析(从 maintenanceImport 复用并 export),
-   校验部门存在且启用。与目标维护页部门级录入、首页部门级口径对齐。
-*/
-/*
- Update time: 2026-07-09 16:20:00 CST
- Update content: Cost maintenance save now persists refund_amount_yuan with channel investment and ensures the refund column exists.
-*/
-/*
- 更新时间: 2026-07-08 19:12:00 CST
- 更新内容: 渠道维护保存支持渠道大类删除列表，软删除 dim_channel 并兜底排除其来源。
-*/
-/*
- 更新时间: 2026-07-08 18:58:00 CST
- 更新内容: 成本维护保存支持删除渠道：停用 dim_channel，并清理当前年份渠道成本记录。
-*/
-/*
- 更新时间: 2026-07-08 18:45:00 CST
- 更新内容: 成本维护保存支持新增 dim_channel，并把临时渠道 ID 映射到渠道成本行后再写入成本表。
-*/
-/*
- 更新时间: 2026-07-08 16:37:08 CST
- 更新内容: 组织保存根据部门编码自动维护 dim_staff.channel_key，销售调岗同步换渠道，转非销售或无组织时清空渠道。
-*/
-/*
- 更新时间: 2026-07-08 11:45:00 CST
- 更新内容: 保存接口补齐维护联动：目标保存校验启用销售；组织保存支持新增 dim_department 并映射临时部门 ID；
-          渠道保存支持新增 dim_channel 并映射临时渠道 ID，来源“启用/排除”统一落 is_excluded。
-*/
-/*
- 更新时间: 2026-07-08
- 更新内容: saveTarget 加门槛：upsert 前校验 staff 是销售(is_sales=1)且有部门，否则 skipped+errors，
-          与导入写库口径一致，避免页内编辑给无部门/非销售人员写目标。
-*/
-/*
- 更新时间: 2026-07-07 14:30:00 CST
- 更新内容: 新增页内编辑保存接口 POST /api/maintenance/save，按 pageKey 事务执行"部分列 upsert"：
-          只更新维护页实际可编辑的列，绝不覆盖未编辑列（target 的 opening/order、org 的 external_bi_user_id）。
-          金额页内用"万"、写库 ×10000 转元，与导入写库口径一致。channel 支持新增来源 INSERT 与删除来源 DELETE。
-          复用 maintenanceImport.js 的 WAN_TO_YUAN / readJsonBody / sendJson，避免口径漂移。
+ Update time: 2026-07-15 16:18 CST
+ Update content: Removed request-time cost migration from maintenance saves.
 */
 import { createDbConnection, queryRows } from './db.js';
-import { ensureCostSchema } from './costSchema.js';
 import { WAN_TO_YUAN, readJsonBody, sendJson, resolveDepartmentChannelId } from './maintenanceImport.js';
 import { buildDepartmentChannelKeyMap } from './departmentChannel.js';
 
@@ -489,7 +429,6 @@ export async function persistSave(pageKey, body) {
   }
   const connection = await createDbConnection();
   try {
-    if (pageKey === 'cost-maintenance') await ensureCostSchema(connection);
     await connection.beginTransaction();
     const result = await saver(connection, body || {});
     await connection.commit();

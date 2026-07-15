@@ -1,38 +1,6 @@
 /*
- 更新时间: 2026-07-14 11:00:00 CST
- 更新内容: 生产服务新增登录接口 /api/auth/login、/api/auth/logout、/api/auth/me。
-*/
-/*
- 更新时间: 2026-07-10 17:20:59 CST
- 更新内容: 新增 /api/health 轻量健康检查端点，供阿里云 Docker 部署脚本等待服务就绪并确认运行时密钥状态。
-*/
-/*
- 更新时间: 2026-07-09 21:15:00 CST
- 更新内容: 生产服务新增 /api/compute-customers 分页接口，供算力页后台全量同步客户列表。
-*/
-/*
- 更新时间: 2026-07-09 17:05:00 CST
- 更新内容: 生产服务新增 /api/compute-data 外部算力独立接口，供全量数据库接口失败时单独加载 token 用量。
-*/
-/*
- 更新时间: 2026-07-07 14:30:00 CST
- 更新内容: 生产服务新增 POST /api/maintenance/save 数据维护页内编辑保存接口，按页执行部分列 upsert 写库。
-*/
-/*
- 更新时间: 2026-07-07 11:00:00 CST
- 更新内容: 生产服务新增 GET /api/maintenance/data 数据维护读接口，返回四个维护页的真实 MySQL 快照。
-*/
-/*
- 更新时间: 2026-07-07 10:00:00 CST
- 更新内容: 生产服务新增 POST /api/maintenance/import 数据维护 Excel 导入空跑校验接口。
-*/
-/*
- 更新时间: 2026-07-06 18:37:58 CST
- 更新内容: 生产服务新增 /api/dashboard-data 真实 MySQL 数据接口，供前端替换 mock 数据。
-*/
-/*
- 更新时间: 2026-07-01 11:19:49 CST
- 更新内容: 生产服务入口新增 /api/ai/hover-cue 千问悬浮气泡接口，并保留静态 dist 与 AI 分析接口。
+ Update time: 2026-07-15 16:18 CST
+ Update content: Verify required database migration versions before starting the production HTTP server.
 */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -48,6 +16,7 @@ import { handleMaintenanceDataRequest } from './server/maintenanceData.js';
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js';
 import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest } from './server/auth.js';
 import { loadLocalEnv } from './server/env.js';
+import { verifyDatabaseSchema } from './server/schemaVersion.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const projectRoot = path.dirname(__filename);
@@ -224,6 +193,17 @@ const server = http.createServer((req, res) => {
   serveStatic(req, res);
 });
 
-server.listen(port, '0.0.0.0', () => {
-  console.log(`CEO cockpit server listening on http://127.0.0.1:${port}`);
-});
+export async function startServer() {
+  await verifyDatabaseSchema();
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`CEO cockpit server listening on http://127.0.0.1:${port}`);
+  });
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+if (isMain) {
+  startServer().catch((err) => {
+    console.error(`CEO cockpit startup failed: ${err.message}`);
+    process.exitCode = 1;
+  });
+}

@@ -1,5 +1,5 @@
 {
-  "_updateComment": "2026-07-15 15:12 CST - Removed dependencies for retired UI experiments and classified asset-generation and test packages as development-only.",
+  "_updateComment": "2026-07-15 16:08 CST - Added ordered database migration and schema-check commands and included script tests in verification.",
   "name": "cockpit",
   "private": true,
   "version": "0.0.0",
@@ -8,8 +8,10 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test server/*.test.js src/*.test.js src/lib/*.test.js",
+    "test": "node --test server/*.test.js scripts/*.test.js src/*.test.js src/lib/*.test.js",
     "verify": "npm run lint && npm test && npm run build",
+    "db:migrate": "node scripts/migrate_database.mjs",
+    "db:check": "node scripts/check_database_schema.mjs",
     "preview": "vite preview",
     "start": "node server.js",
     "serve": "npm run build && node server.js",

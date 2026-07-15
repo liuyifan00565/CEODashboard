@@ -1,15 +1,5 @@
--- 更新时间: 2026-07-14 19:02:00 CST
--- 更新内容: 空库公司月度事实允许每月一个无渠道 structure 展示项；该项独立于 total 权威值和 channel 分摊权重。
--- 更新时间: 2026-07-14 18:32:40 CST
--- 更新内容: 空库初始化新增父组织优先的有效目标视图，并保留无渠道的显式零值公司月度事实。
--- 更新时间: 2026-07-14 18:25:00 CST
--- 更新内容: 公司月度事实补充层级/渠道校验与月度作用域唯一键；空库补齐订单/月度事实表及按自然年选源的金额守恒回款、退款视图。
--- 更新时间: 2026-07-14 18:13:24 CST
--- 更新内容: 空库初始化补齐公司月度与真实订单事实表，并按自然年建立金额守恒的统一毛回款、渠道分摊和退款来源视图。
--- 更新时间: 2026-07-14 17:09:11 CST
--- 更新内容: 空库初始化补齐统一毛回款视图、部门月度覆盖表、迁移台账、自然唯一键和自增主键，并移除硬编码数据库名。
--- 更新时间: 2026-07-13 16:48:56 CST
--- 更新内容: 每个渠道月成本拆分为运营成本与人力成本，补业务唯一键、自增主键和退款字段。
+-- 更新时间: 2026-07-15 16:15 CST
+-- 更新内容: 空库初始化补齐显式迁移版本及保留的登录账号、会话表，业务请求不再自动建表。
 -- MySQL dump 10.13  Distrib 8.4.10, for macos26.4 (arm64)
 --
 -- Host: 127.0.0.1    Database: ceo_dashboard
@@ -1564,6 +1554,30 @@ WHERE NOT EXISTS (
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260714_database_integrity', '统一年度回款来源、月度事实完整性、渠道分摊、退款聚合、部门覆盖、自然唯一键及自增主键');
+
+CREATE TABLE IF NOT EXISTS `dim_user` (
+  `user_id` bigint NOT NULL AUTO_INCREMENT,
+  `username` varchar(64) NOT NULL,
+  `password_hash` varchar(255) NOT NULL,
+  `display_name` varchar(64) NOT NULL,
+  `role` varchar(32) NOT NULL DEFAULT 'admin',
+  `is_enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`user_id`),
+  UNIQUE KEY `uq_user_username` (`username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录账号';
+
+CREATE TABLE IF NOT EXISTS `user_session` (
+  `session_token` varchar(64) NOT NULL,
+  `user_id` bigint NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `expires_at` timestamp NOT NULL,
+  PRIMARY KEY (`session_token`),
+  KEY `idx_user_session_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录会话';
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260715_runtime_schema', '登录表与订单导入结构显式迁移；业务请求不再执行 DDL');
 
 --
 -- Dumping events for database 'ceo_dashboard'

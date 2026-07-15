@@ -1,11 +1,9 @@
 /*
- 更新时间: 2026-07-14 11:00:00 CST
- 更新内容: 新增登录账号创建/更新脚本，命令行执行：
-          node server/seedAuthUser.js <username> <password> [displayName] [role]
-          用户名已存在则更新密码/显示名/角色（幂等），供上线前手动建首个账号使用。
+ Update time: 2026-07-15 16:18 CST
+ Update content: Require the explicit schema baseline before creating or updating a retained login account.
 */
 import { createDbConnection } from './db.js';
-import { ensureAuthSchema } from './authSchema.js';
+import { assertRequiredSchemaVersions } from './schemaVersion.js';
 import { hashPassword } from './auth.js';
 import { loadLocalEnv } from './env.js';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +12,7 @@ import path from 'node:path';
 async function seedAuthUser({ username, password, displayName, role }) {
   const connection = await createDbConnection();
   try {
-    await ensureAuthSchema(connection);
+    await assertRequiredSchemaVersions(connection);
     const passwordHash = await hashPassword(password);
     await connection.execute(
       `INSERT INTO dim_user (username, password_hash, display_name, role, is_enabled)

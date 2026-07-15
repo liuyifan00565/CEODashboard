@@ -1,32 +1,10 @@
 /*
- Update time: 2026-07-14 17:57:02 CST
- Update content: Skip actual revenue imports when the organization cannot map to one enabled channel, preventing NULL-channel monthly overrides.
-*/
-/*
- Update time: 2026-07-14 17:09:11 CST
- Update content: Maintenance imports rely on database auto-increment keys and persist department monthly actuals to the dedicated override table.
-*/
-/*
- Update time: 2026-07-13 16:48:56 CST
- Update content: Cost import writes per-channel operations and labor costs through one atomic monthly-channel upsert.
-*/
-/*
- Update time: 2026-07-13 00:00:00 CST
- Update content: Export revenue daily schema guard for target maintenance actual amount saves.
-*/
-/*
- Update time: 2026-07-09 14:51:22 CST
- Update content: export resolveDepartmentChannelId 供 maintenanceSave.saveTarget 复用:目标维护页内编辑改为
-   部门级保存时,需由 department_id 解析 channel_id 写入 biz_target_monthly(staff_id IS NULL)。
-*/
-/*
- Update time: 2026-07-09 16:20:00 CST
- Update content: Cost maintenance Excel import supports refund_amount_yuan and ensures the channel cost refund column exists.
+ Update time: 2026-07-15 16:18 CST
+ Update content: Removed request-time cost migration from Excel imports.
 */
 import { getImportConfig } from '../src/lib/maintenanceImportConfig.js';
 import { mapAndValidate } from '../src/lib/excelImport.js';
 import { createDbConnection, queryRows } from './db.js';
-import { ensureCostSchema } from './costSchema.js';
 import { resolveDepartmentChannelKey } from './departmentChannel.js';
 
 export function readJsonBody(req, limitBytes = 5 * 1024 * 1024) {
@@ -336,7 +314,6 @@ export async function persistImport(pageKey, rows, options = {}) {
   }
   const connection = await createDbConnection();
   try {
-    if (pageKey === 'cost-maintenance') await ensureCostSchema(connection);
     await connection.beginTransaction();
     const result = await persister(connection, rows, options);
     await connection.commit();

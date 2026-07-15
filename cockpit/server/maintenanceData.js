@@ -1,64 +1,8 @@
 /*
- 更新时间: 2026-07-14 18:32:40 CST
- 更新内容: 目标维护与经营总览统一读取父组织优先的有效月度目标视图。
-*/
-/*
- 更新时间: 2026-07-14 18:12:08 CST
- 更新内容: 成本维护按月份和渠道合并运营/人力成本与统一退款视图，保留无成本行的退款和人力未配置语义。
-*/
-/*
- 更新时间: 2026-07-14 17:09:11 CST
- 更新内容: 目标维护和成本维护统一读取 v_revenue_gross_canonical，移除销售月表覆盖和原始日报重复汇总。
-*/
-/*
- 更新时间: 2026-07-14 10:27:00 CST
- 更新内容: 数据维护读接口新增 update-monitor-maintenance，只读返回各业务数据组每日更新状态。
-*/
-/*
- Update time: 2026-07-13 18:53:01 CST
- Update content: Cost maintenance also reads independent marketing labor while sales labor remains derived from channel rows.
-*/
-/*
- Update time: 2026-07-13 16:48:56 CST
- Update content: Cost maintenance reads per-channel operations and labor costs after running the backward-compatible schema migration.
-*/
-/*
- Update time: 2026-07-10 17:09:42 CST
- Update content: readTarget 兼容旧库 fact_revenue_daily 缺少 department_id/actual_opening_count 的结构，读取时由 staff_id 兜底组织并把开户数按 0 处理。
-*/
-/*
- Update time: 2026-07-09 14:51:22 CST
- Update content: readTarget 的 biz_target_monthly 查询加 AND staff_id IS NULL,只取部门级目标,
-   忽略历史人员目标行(配合目标维护页改为部门级录入)。
-*/
-/*
- Update time: 2026-07-09 16:20:00 CST
- Update content: Cost maintenance reads refund_amount_yuan from biz_channel_cost_monthly and auto-adds the column when old databases lack it.
-*/
-/*
- 更新时间: 2026-07-08 19:12:00 CST
- 更新内容: 渠道维护读取只展示启用渠道大类，配合渠道大类删除后的回拉隐藏。
-*/
-/*
- 更新时间: 2026-07-08 18:58:00 CST
- 更新内容: 成本维护读取只展示启用渠道，配合成本页删除渠道后的回拉隐藏。
-*/
-/*
- 更新时间: 2026-07-08 11:45:00 CST
- 更新内容: 目标维护读取口径继续收紧为启用销售且有部门，确保组织维护停用人员后目标页和看板分母同步排除。
-*/
-/*
- 更新时间: 2026-07-08
- 更新内容: readTarget 的 dim_staff 查询收紧为 is_sales=1 且 department_id IS NOT NULL，
-          目标维护只显示「在销售组织里」的人员，无部门人员不再出现。
-*/
-/*
- 更新时间: 2026-07-07 11:00:00 CST
- 更新内容: 新增数据维护读接口 GET /api/maintenance/data?page=&year=，按 pageKey 查 MySQL 并用
-          maintenanceMappers 拼成与 mock 同形状的快照返回，供前端四个维护页替换 mock。
+ Update time: 2026-07-15 16:18 CST
+ Update content: Removed request-time cost migration; reads now require the explicit database migration baseline.
 */
 import { createDbConnection, queryRows } from './db.js';
-import { ensureCostSchema } from './costSchema.js';
 import { buildUpdateMonitorSnapshot } from './maintenanceUpdateMonitor.js';
 import {
   buildTargetSnapshot,
@@ -100,7 +44,6 @@ async function readTarget(connection, year) {
 }
 
 async function readCost(connection, year) {
-  await ensureCostSchema(connection);
   const [channels, costs, revenue, labor] = await Promise.all([
     queryRows(connection, 'SELECT channel_id, channel_name, parent_id, is_enabled FROM dim_channel WHERE is_enabled = 1'),
     queryRows(connection, `

@@ -1,14 +1,6 @@
 /*
- 更新时间: 2026-07-14 18:21:07 CST
- 更新内容: 回归锁定自营导入按库内有日期订单重算月退款，仅更新退款而不覆盖成本字段。
-*/
-/*
- 更新时间: 2026-07-14 17:09:11 CST
- 更新内容: 回归锁定自营收入导入使用 MySQL insertId，不再通过 MAX(id)+1 生成主键。
-*/
-/*
- 更新时间: 2026-07-14 13:18:00 CST
- 更新内容: 覆盖自营收入四个月工作表解析、汇总渠道补齐、缺失日期保留及净回款对账。
+ Update time: 2026-07-15 16:22 CST
+ Update content: Updated the import fixture for query-only schema validation and asserted that imports issue no DDL.
 */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -55,6 +47,7 @@ test('recalculates dated online order refunds in the database without overwritin
       statements.push({ sql: normalized, params });
       if (normalized.includes("TABLE_NAME = 'fact_revenue_order'") && normalized.includes('INFORMATION_SCHEMA.COLUMNS')) {
         return [[
+          { COLUMN_NAME: 'stat_date', IS_NULLABLE: 'YES' },
           { COLUMN_NAME: 'channel_source_id' },
           { COLUMN_NAME: 'net_amount_yuan' },
           { COLUMN_NAME: 'other_note' },
@@ -120,6 +113,7 @@ test('recalculates dated online order refunds in the database without overwritin
   assert.equal(result.batchId, '9401');
   assert.deepEqual(events, ['begin', 'commit']);
   assert.equal(statements.some((entry) => /nextId|COALESCE\(MAX/i.test(entry.sql)), false);
+  assert.equal(statements.some((entry) => /CREATE TABLE|ALTER TABLE/i.test(entry.sql)), false);
   const reset = statements.find((entry) => entry.sql.startsWith('UPDATE biz_channel_cost_monthly'));
   assert.deepEqual(reset.params, [3001, '2026', '2027']);
   assert.match(reset.sql, /SET refund_amount_yuan = 0/);
