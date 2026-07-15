@@ -1,3 +1,5 @@
+# Update time: 2026-07-15 13:30:00 CST
+# Update content: Removed the blanket *.sql ignore rule (user reverted); kept .claude/ ignored.
 # Update time: 2026-07-15 12:00:00 CST
 # Update content: Ignore .claude/ (Claude Code local config) and all .sql files going forward. Doesn't affect already-tracked .sql files (docker/db-init/ceo_dashboard_full.sql, scripts/*.sql) — no history rewrite.
 # Update time: 2026-07-15 11:40:00 CST
@@ -40,6 +42,5 @@ docker/db-init/*.sql
 /CLAUDE.md
 /agent-docs/
 
-# Claude Code local config, and any SQL file going forward
+# Claude Code local config
 /.claude/
-*.sql
