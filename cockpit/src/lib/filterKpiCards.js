@@ -124,7 +124,8 @@ function getDateRangeFactor(dateRange) {
 }
 
 function scaled(value, factor) {
-  return Math.max(1, round0(value * factor));
+  const result = round0(value * factor);
+  return Number(value) > 0 ? Math.max(1, result) : result;
 }
 
 function completion(recovered, target) {
