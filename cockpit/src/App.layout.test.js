@@ -1,6 +1,6 @@
 /*
  Update time: 2026-07-15 16:42 CST
- Update content: Updated page-registration assertions for lazy-loaded dashboard routes.
+ Update content: Removed retired channel-panel assertions and retained person-level drilldown coverage after extraction.
 */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -18,8 +18,8 @@ const aiAnalysisWidgetCss = readFileSync(new URL('./components/AIAnalysisWidget.
 const aiAnalysisWidgetSource = readFileSync(new URL('./components/AIAnalysisWidget.jsx', import.meta.url), 'utf8');
 const deliveryPanelSource = readFileSync(new URL('./components/DeliveryPanel.jsx', import.meta.url), 'utf8');
 const deliveryPanelCss = readFileSync(new URL('./components/DeliveryPanel.css', import.meta.url), 'utf8');
-const channelPanelSource = readFileSync(new URL('./components/ChannelPanel.jsx', import.meta.url), 'utf8');
-const channelPanelCss = readFileSync(new URL('./components/ChannelPanel.css', import.meta.url), 'utf8');
+const channelPanelSource = readFileSync(new URL('./components/ChannelMemberModal.jsx', import.meta.url), 'utf8');
+const channelPanelCss = readFileSync(new URL('./components/ChannelMemberModal.css', import.meta.url), 'utf8');
 const operatingOverviewUrl = new URL('./components/OperatingOverview.jsx', import.meta.url);
 const operatingOverviewCssUrl = new URL('./components/OperatingOverview.css', import.meta.url);
 const operatingOverviewSource = existsSync(operatingOverviewUrl) ? readFileSync(operatingOverviewUrl, 'utf8') : '';
@@ -50,7 +50,6 @@ test('keeps the overview on a fixed operating story layout', () => {
   assert.match(operatingOverviewSource, /className="op-overview"/);
   assert.match(operatingOverviewCss, /\.op-overview\s*\{[\s\S]*?display:\s*grid;/);
   assert.doesNotMatch(appSource, /recoveryKpiCards/);
-  assert.doesNotMatch(appSource, /sidePanel=\{<ChannelPanel/);
   assert.doesNotMatch(appSource, /const gridClassName = activeMenu === 'overview'/);
   assert.doesNotMatch(appSource, /className=\{gridClassName\}/);
 });
@@ -773,7 +772,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewCss, /\.op-detail-link/);
   assert.match(operatingOverviewSource, /className="op-panel op-panel--progress op-panel--clickable"[\s\S]*?role="button"[\s\S]*?onClick=\{\(\) => \{[\s\S]*?if \(monthKpiCard\) onOpenKpi\?\.\(monthKpiCard\);/);
   assert.match(operatingOverviewCss, /\.op-panel--clickable:hover,[\s\S]*?transform:\s*translateY\(-2px\)/);
-  assert.match(channelPanelSource, /export function ChannelMemberModal\(\{ channelKey, period = 'month', onClose \}\)/);
+  assert.match(channelPanelSource, /export default function ChannelMemberModal\(\{ channelKey, period = 'month', onClose \}\)/);
   assert.match(channelPanelSource, /const members = channelKey \? getSalesMemberRows\(channelKey, period\) : \[\];/);
   assert.match(operatingOverviewSource, /onClick=\{\(event\) => \{[\s\S]*?event\.stopPropagation\(\);[\s\S]*?onChannelClick\(row\.key\);/);
   assert.match(operatingOverviewSource, /setPersonDrilldown\(\{ channelKey: params\.data\.key, period: 'month' \}\)/);
@@ -891,7 +890,6 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewCss, /\.op-panel--channel/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-search-result--channel/);
   assert.doesNotMatch(appSource, /recoveryKpiCards/);
-  assert.doesNotMatch(appSource, /sidePanel=\{<ChannelPanel/);
   assert.doesNotMatch(dashboardCss, /\.dash-kpis/);
 });
 
@@ -923,11 +921,8 @@ test('places a collapsed annual recovery summary above monthly operating progres
 });
 
 test('uses low-saturation dashboard controls in focused secondary interfaces', () => {
-  assert.match(channelPanelCss, /\.ch-head \.sgm-thumb\s*\{[\s\S]*?background:\s*linear-gradient\(135deg, rgba\(142,134,255,\.64\), rgba\(228,184,215,\.42\)\);/);
-  assert.match(channelPanelCss, /\.ch-head \.sgm-btn--active,[\s\S]*?\.ch-head \.sgm-btn--active:hover\s*\{[\s\S]*?color:\s*rgba\(255,255,255,\.96\);/);
   assert.match(kpiModalCss, /\.km-controls \.sgm-thumb\s*\{[\s\S]*?background:\s*linear-gradient\(135deg, rgba\(142,134,255,\.64\), rgba\(228,184,215,\.44\)\);/);
   assert.match(kpiModalCss, /\.km-controls \.msgm-btn--active,[\s\S]*?\.km-controls \.msgm-btn--active:hover\s*\{[\s\S]*?background:\s*linear-gradient\(135deg, rgba\(142,134,255,\.62\), rgba\(228,184,215,\.42\)\);/);
-  assert.doesNotMatch(channelPanelCss, /\.ch-head[\s\S]*?var\(--control-solid\)/);
   assert.doesNotMatch(kpiModalCss, /\.km-controls[\s\S]*?var\(--control-solid\)/);
   assert.match(indexCss, /--control-solid:#8E86FF;/);
 });
@@ -1089,77 +1084,6 @@ test('scrolls the dashboard content into view when a sidebar menu item is select
   assert.match(dashboardCss, /\.dash-content\{[\s\S]*?scroll-margin-top:18px;/);
 });
 
-test('uses one channel completion panel with month and year switching', () => {
-  assert.match(channelPanelSource, /渠道完成情况/);
-  assert.match(channelPanelSource, /import Segmented from '\.\/Segmented';/);
-  assert.match(channelPanelSource, /export default function ChannelPanel\(\{ channelKey = 'all', title = '渠道完成情况', showPeriodSwitch = false \}\)/);
-  assert.match(channelPanelSource, /const \[period,\s*setPeriod\] = useState\('month'\);/);
-  assert.match(channelPanelSource, /getChannelCompletionRows\(period, channelKey\)/);
-  assert.match(channelPanelSource, /<Segmented options=\{CHANNEL_PERIOD_OPTIONS\} value=\{period\} onChange=\{setPeriod\} \/>/);
-  assert.match(channelPanelSource, /period === 'year' \? '年度渠道完成情况' : `本月\$\{title\}`/);
-  assert.match(channelPanelSource, /const tableColumns = CHANNEL_TABLE_COLUMNS\[period\];/);
-  assert.match(channelPanelSource, /CHANNEL_TABLE_COLUMNS/);
-  assert.match(channelPanelSource, /label: '本月完成'/);
-  assert.match(channelPanelSource, /label: '月目标'/);
-  assert.match(channelPanelSource, /label: '完成率'/);
-  assert.match(channelPanelSource, /label: '缺口'/);
-  assert.match(channelPanelSource, /label: '年度累计'/);
-  assert.match(channelPanelSource, /label: '年度目标'/);
-  assert.match(channelPanelSource, /label: '年度完成率'/);
-  assert.match(channelPanelSource, /label: '年度缺口'/);
-  assert.doesNotMatch(channelPanelSource, /<span>进度<\/span>/);
-  assert.doesNotMatch(channelPanelSource, /<span>状态<\/span>/);
-  assert.doesNotMatch(channelPanelSource, /年度贡献/);
-  assert.match(channelPanelSource, /function formatChannelPct/);
-  assert.match(channelPanelSource, /Number\(value\)\.toFixed\(1\)/);
-  assert.match(channelPanelSource, /period === 'year' \? c\.yearCompletion : c\.monthCompletion/);
-  assert.match(channelPanelSource, /formatChannelPct\(pct\)/);
-  assert.match(channelPanelSource, /className="ch-completion-stack"/);
-  assert.match(channelPanelSource, /<span className="ch-completion-value">\{formatChannelPct\(pct\)\}<\/span>/);
-  assert.match(channelPanelSource, /className="ch-progress-cell"/);
-  assert.match(channelPanelSource, /className="ch-progress"/);
-  assert.match(channelPanelSource, /className="ch-progress-fill"/);
-  assert.match(channelPanelSource, /width:\s*`\$\{Math\.min\(pct, 100\)\}%`/);
-  assert.match(channelPanelSource, /import \{ channelCompletionBarBackground \} from '\.\.\/lib\/channelCompletionBar';/);
-  assert.match(channelPanelSource, /const progressBackground = channelCompletionBarBackground\(\{ completion: pct \}, tokens\.progressMid\);/);
-  assert.match(channelPanelSource, /const progressBackground = channelCompletionBarBackground\(member, tokens\.progressMid\);/);
-  assert.doesNotMatch(channelPanelSource, /progressGradient\(pct, tokens\.progressMid\)/);
-  assert.match(channelPanelSource, /aria-label=\{`\$\{c\.name\}完成进度 \$\{formatChannelPct\(pct\)\}`\}/);
-  assert.doesNotMatch(channelPanelSource, /className=\{`ch-status/);
-  assert.doesNotMatch(channelPanelSource, /\{c\.status\}/);
-  assert.match(channelPanelSource, /c\.monthRecovered/);
-  assert.match(channelPanelSource, /c\.monthTarget/);
-  assert.match(channelPanelSource, /c\.monthGap/);
-  assert.match(channelPanelSource, /c\.yearRecovered/);
-  assert.match(channelPanelSource, /c\.yearTarget/);
-  assert.match(channelPanelSource, /c\.yearGap/);
-  assert.doesNotMatch(channelPanelSource, /className="ch-tag"/);
-  assert.doesNotMatch(channelPanelSource, /本月进度/);
-  assert.doesNotMatch(channelPanelSource, /本月销售完成/);
-  assert.match(channelPanelSource, /createPortal/);
-  assert.match(channelPanelSource, /document\.body/);
-  assert.match(channelPanelSource, /const modalTitle = openRow \? `\$\{openRow\.name\}\$\{periodLabel\}人员完成明细` : '';/);
-  assert.match(channelPanelSource, /当前口径：\{openRow\.name\} · \{periodLabel\} · 单位：万元 · 按完成率降序排列/);
-  assert.match(channelPanelSource, /formatChannelAmount/);
-  assert.match(channelPanelSource, /fmtPct/);
-  assert.match(channelPanelSource, /ch-row-arrow/);
-  assert.match(channelPanelCss, /\.ch-row-arrow/);
-  assert.match(channelPanelCss, /grid-template-columns:\s*minmax\(84px, \.95fr\) repeat\(4, minmax\(78px, \.82fr\)\);/);
-  assert.match(channelPanelCss, /\.ch-table-head span:nth-child\(n \+ 2\)\s*\{[\s\S]*?text-align:\s*right;/);
-  assert.match(channelPanelCss, /\.ch-cell\s*\{[\s\S]*?text-align:\s*right;[\s\S]*?font-variant-numeric:\s*tabular-nums;/);
-  assert.match(channelPanelCss, /\.ch-cell--completion\s*\{[\s\S]*?align-self:\s*stretch;/);
-  assert.match(channelPanelCss, /\.ch-completion-stack\s*\{[\s\S]*?align-items:\s*flex-end;/);
-  assert.match(channelPanelCss, /\.ch-progress-cell\s*\{/);
-  assert.match(channelPanelCss, /\.ch-progress-fill\s*\{/);
-  assert.doesNotMatch(channelPanelCss, /\.ch-status/);
-  assert.doesNotMatch(operatingOverviewSource, /<ChannelStructurePanel \/>/);
-  assert.match(operatingOverviewSource, /<MonthlyRecoveryStructure[\s\S]*?structure=\{monthlyStructure\}[\s\S]*?option=\{monthlyStructureOption\}/);
-  assert.doesNotMatch(operatingOverviewSource, /progressWidth=\{progressWidth\}/);
-  assert.match(operatingOverviewSource, /<OperatingSituation[\s\S]*?structure=\{monthlyStructure\}/);
-  assert.doesNotMatch(operatingOverviewSource, /<ChannelPanel title="渠道完成情况" showPeriodSwitch \/>/);
-  assert.doesNotMatch(appSource, /sidePanel=\{<ChannelPanel/);
-});
-
 test('opens monthly and annual drilldowns from the operating overview with contextual modal labels', () => {
   assert.match(operatingOverviewSource, /function OperatingOverview\(\{ searchTerm = '', monthKpiCard, yearKpiCard, onOpenKpi \}\)/);
   assert.match(operatingOverviewSource, /aria-label="打开本月回款明细"[\s\S]*?if \(monthKpiCard\) onOpenKpi\?\.\(monthKpiCard\);/);
@@ -1172,19 +1096,6 @@ test('opens monthly and annual drilldowns from the operating overview with conte
   assert.match(kpiModalSource, /<h3 className="km-title">\{modalTitle\}<\/h3>/);
   assert.match(kpiModalSource, /className="km-scope-line">当前筛选：\{scope\}<\/span>/);
   assert.match(kpiModalSource, /const COST_DIM_OPTS = \[/);
-});
-
-test('removes the yearly risk forecast block so recovery cards stay on channel completion', () => {
-  assert.doesNotMatch(channelPanelSource, /function buildAnnualRiskForecast/);
-  assert.doesNotMatch(channelPanelSource, /variant === 'forecast'/);
-  assert.doesNotMatch(channelPanelSource, /<div className="ch-forecast"/);
-  assert.doesNotMatch(channelPanelSource, /预计全年完成率/);
-  assert.doesNotMatch(channelPanelSource, /主要缺口/);
-  assert.doesNotMatch(channelPanelSource, /追回所需月均增量/);
-  assert.doesNotMatch(channelPanelSource, /<span className="ch-tag">需关注<\/span>/);
-  assert.doesNotMatch(channelPanelSource, /落后预警/);
-  assert.doesNotMatch(channelPanelCss, /\.ch-forecast/);
-  assert.doesNotMatch(channelPanelCss, /\.ch-tag/);
 });
 
 test('keeps channel secondary detail modal on the unified focused glass background without purple glow', () => {

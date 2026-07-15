@@ -1,6 +1,6 @@
 /*
  Update time: 2026-07-15 15:10 CST
- Update content: Removed fixtures for retired date and theme controls while retaining active icon coverage.
+ Update content: Pointed modal icon coverage at the extracted person-level channel drilldown.
 */
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -12,7 +12,7 @@ const sidebarSource = readFileSync(new URL('./Sidebar.jsx', import.meta.url), 'u
 const searchSource = readFileSync(new URL('./ExpandableSearch.jsx', import.meta.url), 'utf8');
 const kpiModalSource = readFileSync(new URL('./KpiModal.jsx', import.meta.url), 'utf8');
 const versionFinanceSource = readFileSync(new URL('./VersionFinancePanel.jsx', import.meta.url), 'utf8');
-const channelPanelSource = readFileSync(new URL('./ChannelPanel.jsx', import.meta.url), 'utf8');
+const channelPanelSource = readFileSync(new URL('./ChannelMemberModal.jsx', import.meta.url), 'utf8');
 const computeUsageSource = readFileSync(new URL('./ComputeUsagePage.jsx', import.meta.url), 'utf8');
 const aiWidgetSource = readFileSync(new URL('./AIAnalysisWidget.jsx', import.meta.url), 'utf8');
 test('defines a single AppIcon entry point with business icon aliases', () => {
@@ -81,7 +81,6 @@ test('uses shared AppIcon glyphs for modal and table control icons', () => {
 
   assert.match(channelPanelSource, /import AppIcon from '\.\/AppIcon';/);
   assert.match(channelPanelSource, /<AppIcon name="close"/);
-  assert.match(channelPanelSource, /<AppIcon name="chevronRight"/);
   assert.doesNotMatch(channelPanelSource, />×<\/button>/);
 
   assert.match(computeUsageSource, /import AppIcon from '\.\/AppIcon';/);
