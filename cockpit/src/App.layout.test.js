@@ -647,7 +647,7 @@ function cssRuleBody(source, selector) {
   return source.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`))?.groups.body ?? '';
 }
 
-const sidebarInvocationPattern = /<Sidebar[\s\S]*?items=\{sidebarItems\}[\s\S]*?active=\{sidebarActive\}[\s\S]*?onChange=\{handleSidebarChange\}[\s\S]*?transitionKey=\{sidebarTransitionKey\}[\s\S]*?brandTitle="福客经营驾驶舱"[\s\S]*?brandMeta=\{sidebarBrandMeta\}[\s\S]*?\/>/;
+const sidebarInvocationPattern = /<Sidebar[\s\S]*?items=\{sidebarItems\}[\s\S]*?active=\{sidebarActive\}[\s\S]*?onChange=\{handleSidebarChange\}[\s\S]*?transitionKey=\{sidebarTransitionKey\}[\s\S]*?brandTitle="福客经营驾驶舱"[\s\S]*?brandMeta=\{sidebarBrandMeta\}[\s\S]*?accountLabel=\{sidebarAccountLabel\}[\s\S]*?\/>/;
 
 test('keeps the overview on a fixed operating story layout', () => {
   assert.doesNotMatch(appSource, /DraggableKpiLayer/);
@@ -785,47 +785,53 @@ test('keeps overview card placement stable when search result wrappers appear', 
   assert.doesNotMatch(operatingOverviewCss, /\.op-search-result--channel/);
 });
 
-test('places the FuKe brand month and account name on separate left-aligned lines', () => {
+test('separates the FuKe brand from a compact account action row', () => {
   const sidebarBrandBlock = cssRuleBody(sidebarCss, '.sb-brand');
   const sidebarLogoBlock = cssRuleBody(sidebarCss, '.sb-brand-logo');
   const sidebarCopyBlock = cssRuleBody(sidebarCss, '.sb-brand-copy');
   const sidebarTitleBlock = cssRuleBody(sidebarCss, '.sb-brand-copy b');
   const sidebarMetaBlock = cssRuleBody(sidebarCss, '.sb-brand-copy small');
-  const sidebarMetaLineBlock = cssRuleBody(sidebarCss, '.sb-brand-copy small span');
+  const sidebarAccountBlock = cssRuleBody(sidebarCss, '.sb-account');
+  const sidebarLogoutBlock = cssRuleBody(sidebarCss, '.sb-account-logout');
   const mainBlock = cssRuleBody(dashboardCss, '.dash-main');
 
   assert.match(mockSource, /monthLabel: currentMonthLabel\(\)/);
   assert.doesNotMatch(mockSource, /monthLabel: '2026年6月'/);
   assert.match(appSource, /const LOGIN_DISABLED_USER = \{[\s\S]*?displayName: '免登录模式',[\s\S]*?\};/);
   assert.match(appSource, /const \[authState, setAuthState\] = useState\(\{ status: 'authenticated', user: LOGIN_DISABLED_USER \}\);/);
-  assert.match(appSource, /const sidebarBrandMeta = `\$\{META\.monthLabel\}\\n\$\{authState\.user\?\.displayName \|\| authState\.user\?\.username \|\| ''\}`;/);
+  assert.match(appSource, /const sidebarBrandMeta = META\.monthLabel;/);
+  assert.match(appSource, /const sidebarAccountLabel = authState\.user\?\.displayName \|\| authState\.user\?\.username \|\| '';/);
   assert.doesNotMatch(appSource, /import LoginPage from '\.\/components\/LoginPage';/);
   assert.doesNotMatch(appSource, /fetchCurrentUser\(\)/);
   assert.doesNotMatch(appSource, /await logout\(\)/);
   assert.doesNotMatch(appSource, /const sidebarBrandMeta = `\$\{META\.monthLabel\} · \$\{activeContextLabel\}`;/);
   assert.match(appSource, /brandTitle="福客经营驾驶舱"/);
   assert.match(appSource, /brandMeta=\{sidebarBrandMeta\}/);
+  assert.match(appSource, /accountLabel=\{sidebarAccountLabel\}/);
   assert.match(sidebarSource, /import MetallicPaint from '\.\/MetallicPaint\/MetallicPaint';/);
   assert.match(sidebarSource, /brandTitle = '福客经营驾驶舱'/);
   assert.match(sidebarSource, /brandMeta = ''/);
+  assert.match(sidebarSource, /accountLabel = ''/);
   assert.match(sidebarSource, /<div className="sb-brand" aria-label=\{`\$\{brandTitle\}\$\{brandMeta \? ` \$\{brandMeta\}` : ''\}`\}>/);
   assert.match(sidebarSource, /<span className="sb-brand-logo" aria-hidden="true">[\s\S]*?<MetallicPaint[\s\S]*?imageSrc="\/logo-black\.png"[\s\S]*?\/>[\s\S]*?<\/span>/);
   assert.match(sidebarSource, /<b>\{brandTitle\}<\/b>/);
-  assert.match(sidebarSource, /\{brandMeta && \([\s\S]*?<small>[\s\S]*?brandMeta\.split\('\\n'\)\.map\(\(line, index\) => \([\s\S]*?<span key=\{`\$\{line\}-\$\{index\}`\}>\{line\}<\/span>[\s\S]*?<\/small>[\s\S]*?\)\}/);
-  assert.match(sidebarBrandBlock, /min-height:\s*58px;/);
-  assert.match(sidebarBrandBlock, /border-bottom:\s*1px solid rgba\(255,255,255,\.055\);/);
+  assert.match(sidebarSource, /\{brandMeta && <small>\{brandMeta\}<\/small>\}/);
+  assert.match(sidebarSource, /<div className="sb-account" aria-label=\{`当前账号 \$\{accountLabel\}`\}>/);
+  assert.match(sidebarSource, /className="sb-account-logout"[\s\S]*?aria-label="退出登录"[\s\S]*?<AppIcon name="logout"/);
+  assert.match(sidebarBrandBlock, /min-height:\s*48px;/);
+  assert.doesNotMatch(sidebarBrandBlock, /border-bottom:/);
   assert.match(sidebarLogoBlock, /width:\s*34px;/);
   assert.match(sidebarLogoBlock, /height:\s*26px;/);
-  assert.match(sidebarCopyBlock, /flex:\s*0 1 auto;/);
-  assert.match(sidebarCopyBlock, /width:\s*max-content;/);
-  assert.match(sidebarCopyBlock, /max-width:\s*calc\(100% - 42px\);/);
+  assert.match(sidebarCopyBlock, /flex:\s*1 1 auto;/);
+  assert.match(sidebarCopyBlock, /width:\s*auto;/);
   assert.match(sidebarTitleBlock, /font-size:\s*14px;/);
   assert.match(sidebarTitleBlock, /font-weight:\s*760;/);
-  assert.match(sidebarMetaBlock, /display:\s*grid;/);
+  assert.match(sidebarMetaBlock, /display:\s*block;/);
   assert.match(sidebarMetaBlock, /text-align:\s*left;/);
-  assert.doesNotMatch(sidebarMetaBlock, /white-space:\s*pre-line;/);
-  assert.match(sidebarMetaLineBlock, /white-space:\s*nowrap;/);
-  assert.doesNotMatch(sidebarCss, /\.sb-brand-copy small span \+ span\s*\{[\s\S]*?text-align:\s*right;/);
+  assert.match(sidebarAccountBlock, /grid-template-columns:\s*28px minmax\(0,1fr\) 30px;/);
+  assert.match(sidebarAccountBlock, /border-bottom:\s*1px solid rgba\(255,255,255,\.055\);/);
+  assert.match(sidebarLogoutBlock, /width:\s*30px;/);
+  assert.match(sidebarLogoutBlock, /background:\s*transparent;/);
   assert.match(mainBlock, /padding:\s*18px clamp\(12px,2vw,28px\) 24px;/);
   assert.doesNotMatch(dashboardCss, /\.dash-topbar/);
   assert.doesNotMatch(appSource, /import MetallicPaint from '\.\/components\/MetallicPaint\/MetallicPaint';/);
@@ -2272,3 +2278,4 @@ test('uses sales filters followed directly by year month day in the KPI modal', 
   assert.doesNotMatch(kpiModalSource, /<span>type<\/span>/);
   assert.doesNotMatch(kpiModalSource, /value:\s*'all',\s*label:\s*'全部'/);
 });
+/* 更新时间: 2026-07-15 11:28:12 CST  更新内容: 回归锁定侧栏品牌和账号分层，退出改为可访问的图标按钮。 */

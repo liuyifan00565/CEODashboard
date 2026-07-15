@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 11:28:12 CST
+ 更新内容: 侧栏品牌副标只保留月份，账号名改由独立 accountLabel 传入紧凑账号行。
+*/
+/*
  更新时间: 2026-07-15 11:24:00 CST
  更新内容: 广告 ROI 卡片移到费比大卡左侧，KPI 横排顺序调整为开户数、广告 ROI、费比大卡。
 */
@@ -337,7 +341,8 @@ export default function App() {
   const isComputePage = activeMenu === 'compute';
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
-  const sidebarBrandMeta = `${META.monthLabel}\n${authState.user?.displayName || authState.user?.username || ''}`;
+  const sidebarBrandMeta = META.monthLabel;
+  const sidebarAccountLabel = authState.user?.displayName || authState.user?.username || '';
   const sidebarItems = maintenanceMode ? MAINTENANCE_SIDEBAR_ITEMS : DASHBOARD_SIDEBAR_ITEMS;
   const sidebarActive = maintenanceMode ? activeMaintenanceMenu : activeMenu;
   const sidebarTransitionKey = maintenanceMode ? 'maintenance' : 'dashboard';
@@ -646,6 +651,7 @@ export default function App() {
             transitionKey={sidebarTransitionKey}
             brandTitle="福客经营驾驶舱"
             brandMeta={sidebarBrandMeta}
+            accountLabel={sidebarAccountLabel}
             onLogout={handleLogout}
           />
           <div className="dash-sidebar-search">
