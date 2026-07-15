@@ -1,3 +1,9 @@
+# Update time: 2026-07-15 12:00:00 CST
+# Update content: Ignore .claude/ (Claude Code local config) and all .sql files going forward. Doesn't affect already-tracked .sql files (docker/db-init/ceo_dashboard_full.sql, scripts/*.sql) — no history rewrite.
+# Update time: 2026-07-15 11:40:00 CST
+# Update content: Moved agent instruction content into agent-docs/, ignore the folder plus the two root symlinks that point into it.
+# Update time: 2026-07-15 11:30:00 CST
+# Update content: Ignore AGENTS.md/CLAUDE.md — combined agent instructions now kept local-only and personalized, not shared via git.
 # 更新时间: 2026-07-10 17:20:00 CST
 # 更新内容: 忽略阿里云 Docker 交付包目录，避免镜像 tar 和运行时 .env 进入提交。
 # 更新时间: 2026-07-07 14:42:00 CST
@@ -28,3 +34,12 @@ coverage/
 
 # Docker 联调环境
 docker/db-init/*.sql
+
+# Combined agent instructions (local-only, personalized)
+/AGENTS.md
+/CLAUDE.md
+/agent-docs/
+
+# Claude Code local config, and any SQL file going forward
+/.claude/
+*.sql
