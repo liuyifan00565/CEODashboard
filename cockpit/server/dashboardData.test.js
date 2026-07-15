@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-15 10:02:40 CST
+ 更新内容: 回归锁定人员下钻不得用部门目标生成“线上销售部”伪人员行。
+*/
+/*
  更新时间: 2026-07-14 18:59:10 CST
  更新内容: 回归锁定特殊渠道结构可独立展示，且公司主指标仍按统一毛回款与退款视图计算。
 */
@@ -101,6 +105,7 @@ import { applyRefundsToRecoveredRows, mapDashboardRowsToSnapshot, chinaTodayYMD 
 test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   const snapshot = mapDashboardRowsToSnapshot({
     latestMonth: '2026-06',
+    useRevenueOrders: true,
     channels: [
       { channel_id: 3001, channel_key: 'online', channel_name: '线上' },
       { channel_id: 3002, channel_key: 'south', channel_name: '华南线下', zone_name: '华南战区' },
@@ -382,7 +387,7 @@ test('keeps gross minus refund exactly conserved even when refund exceeds or has
   assert.equal(Number(rows.reduce((sum, row) => sum + row.recovered_wan, 0).toFixed(2)), -23.01);
 });
 
-test('uses maintained department targets when unified-view staff aggregates also exist', () => {
+test('does not expose maintained departments or unified aggregates as people', () => {
   const snapshot = mapDashboardRowsToSnapshot({
     latestMonth: '2026-07',
     channels: [
@@ -414,14 +419,7 @@ test('uses maintained department targets when unified-view staff aggregates also
     ],
   });
 
-  const zhaoyang = snapshot.salesMemberRows.find((row) => row.name === '照样组');
-  assert.ok(zhaoyang);
-  assert.equal(zhaoyang.group, 'online');
-  assert.equal(zhaoyang.target, 100);
-  assert.equal(zhaoyang.recovered, 0);
-  assert.equal(zhaoyang.yearTarget, 180);
-  assert.equal(zhaoyang.yearRecovered, 12);
-  assert.equal(snapshot.salesMemberRows.some((row) => row.key === 'staff-8101'), false);
+  assert.deepEqual(snapshot.salesMemberRows, []);
 });
 
 test('keeps person-level revenue tracking when sales monthly rows contain real staff revenue', () => {
