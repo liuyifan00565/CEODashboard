@@ -1,5 +1,4 @@
-更新时间: 2026-07-10 12:04:46 CST
-更新内容: 新增福小客自然丝滑动作的测试先行实施计划，覆盖共享时间线、播放接入、衔接、样式与文档验收。
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
 
 # 福小客自然丝滑动作实施计划
 

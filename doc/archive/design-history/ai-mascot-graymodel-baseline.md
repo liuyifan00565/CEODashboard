@@ -1,5 +1,4 @@
-更新时间: 2026-07-15 15:25 CST
-更新内容: 3D 小人已退出运行链路，模型与预览统一移到 tools/mascot-assets/3d 作为历史 authoring 资产。
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
 
 # AI 小人模型基准
 

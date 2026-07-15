@@ -1,7 +1,4 @@
-<!--
-更新时间: 2026-07-07 11:44:14 CST
-更新内容: 新增 AI 小人打招呼、待机与点击指引右侧对话框的动作设计规格。
--->
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
 
 # AI 小人打招呼、待机与指引动作设计规格
 

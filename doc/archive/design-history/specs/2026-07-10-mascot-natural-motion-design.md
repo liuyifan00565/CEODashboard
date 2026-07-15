@@ -1,5 +1,4 @@
-更新时间: 2026-07-10 12:00:50 CST
-更新内容: 新增左下角福小客自然丝滑动作优化设计，明确时间线、衔接、稳定性与验收范围。
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
 
 # 福小客自然丝滑动作优化设计
 

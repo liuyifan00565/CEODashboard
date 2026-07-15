@@ -1,7 +1,4 @@
-<!--
-Update time: 2026-07-13 09:56:30 CST
-Update content: 新增成本维护隐藏赢单金额展示的实现设计，明确只调整界面展示，不修改后端数据与 ROI 计算口径。
--->
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
 
 # 成本维护隐藏赢单金额展示设计
 
@@ -43,7 +40,7 @@ Update content: 新增成本维护隐藏赢单金额展示的实现设计，明�
   - 添加本次更新注释。
 - `cockpit/src/App.layout.test.js`
   - 增加或调整回归测试，断言成本维护页面不再渲染“赢单”文本，同时保留 ROI 相关展示。
-- `docs/superpowers/specs/2026-07-02-maintenance-pages-content-design.md` 或对应维护页说明文档
+- `doc/archive/design-history/specs/2026-07-02-maintenance-pages-content-design.md` 或对应维护页说明文档
   - 记录成本维护显示项从“成本、赢单、成交、退款、ROI”调整为“成本、成交、退款、ROI”。
 
 不修改：

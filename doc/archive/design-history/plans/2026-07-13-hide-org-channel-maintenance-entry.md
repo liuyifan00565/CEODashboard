@@ -1,3 +1,5 @@
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
+
 # Hide Organization and Channel Maintenance Entries Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -156,7 +158,7 @@ Run from the repository root:
 git diff --check
 git status --short
 git diff -- cockpit/src/data/mock.js cockpit/src/data/channelViews.test.js
-git add -- cockpit/src/data/mock.js cockpit/src/data/channelViews.test.js docs/superpowers/plans/2026-07-13-hide-org-channel-maintenance-entry.md
+git add -- cockpit/src/data/mock.js cockpit/src/data/channelViews.test.js doc/archive/design-history/plans/2026-07-13-hide-org-channel-maintenance-entry.md
 git diff --cached --name-status
 git commit -m "fix: hide organization and channel maintenance entries" -m "User prompt: 算了，还是隐藏一下组织维护和渠道维护吧"
 git status --short --branch

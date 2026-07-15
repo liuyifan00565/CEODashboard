@@ -1,3 +1,5 @@
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
+
 # Data Maintenance Update Monitor Design
 
 更新时间: 2026-07-14 11:40:00 CST

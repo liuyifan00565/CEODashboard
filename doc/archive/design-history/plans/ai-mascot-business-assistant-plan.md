@@ -1,5 +1,4 @@
-更新时间: 2026-07-10 11:52:07 CST
-更新内容: 新增福小客首版经营助手的测试先行实施计划，动作优化和规则雷达不在本计划内。
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
 
 # 福小客首版经营助手实施计划
 

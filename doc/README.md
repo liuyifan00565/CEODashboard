@@ -1,0 +1,22 @@
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Added the authoritative documentation index and archive boundary. -->
+
+# Project Documentation
+
+Documents directly under this directory describe the current application, data contracts, and supported workflows.
+
+## Current References
+
+- `dashboard-data-aggregation.md`: dashboard source selection, aggregation, and API payload behavior.
+- `database-integrity-schema.md`: canonical revenue schema and integrity rules.
+- `cost-maintenance-channel-cost-schema.md`: cost maintenance storage and calculations.
+- `compute-token-usage-schema.md`: compute usage data model.
+- `compute-api-integration.md`: external compute API integration.
+- `operating-overview-channel-structure.md`: operating overview channel definitions.
+- `presale-trial-delivery-dashboard.md`: presale delivery dashboard behavior.
+- `mascot-live2d.md`: active mascot runtime and assets.
+- `ai-mascot-business-assistant-design.md`: implemented business assistant behavior.
+- `repository-cleanup-plan.md`: scope and verification record for the repository cleanup.
+
+## Archive
+
+`archive/` contains completed implementation plans, superseded visual experiments, and historical change records. These files are retained for decision history and are not current implementation instructions.

@@ -1,5 +1,4 @@
-更新时间: 2026-07-07 14:03:53 CST
-更新内容: 新增 AI 小人从 3D GLB 切回 2D 帧动画的第一期产品闭环设计。
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
 
 # AI Mascot 2D Frame Animation Design
 

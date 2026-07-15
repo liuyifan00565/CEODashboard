@@ -1,3 +1,5 @@
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
+
 # Data Maintenance Update Monitor Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -108,7 +110,7 @@ Expected: pass.
 ### Task 3: Docs, Verification, Commit
 
 **Files:**
-- Modify: `docs/dashboard-data-aggregation.md`
+- Modify: `doc/dashboard-data-aggregation.md`
 
 **Interfaces:**
 - Consumes: final feature behavior from Tasks 1 and 2.

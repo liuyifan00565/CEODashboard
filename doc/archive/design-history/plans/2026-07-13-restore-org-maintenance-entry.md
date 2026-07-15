@@ -1,7 +1,4 @@
-<!--
-更新时间: 2026-07-13 15:08:41 CST
-更新内容: 新增永久恢复数据维护侧边栏“组织维护”入口的 TDD 实施计划。
--->
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
 
 # 恢复组织维护入口实施计划
 
@@ -26,7 +23,7 @@
 ### Task 1: 永久恢复组织维护菜单入口
 
 **Files:**
-- Create: `docs/superpowers/plans/2026-07-13-restore-org-maintenance-entry.md`
+- Create: `doc/archive/design-history/plans/2026-07-13-restore-org-maintenance-entry.md`
 - Modify: `cockpit/src/data/channelViews.test.js:1-170`
 - Modify: `cockpit/src/data/mock.js:1-990`
 
@@ -105,6 +102,6 @@ Expected: 侧边栏按“目标维护、成本维护、组织维护、渠道维�
 - [ ] **Step 6: 提交本任务文件**
 
 ```bash
-git add docs/superpowers/plans/2026-07-13-restore-org-maintenance-entry.md cockpit/src/data/channelViews.test.js cockpit/src/data/mock.js
+git add doc/archive/design-history/plans/2026-07-13-restore-org-maintenance-entry.md cockpit/src/data/channelViews.test.js cockpit/src/data/mock.js
 git commit -m "fix: restore organization maintenance entry" -m "User prompt: 我的数据维护那里不是有组织维护吗，之前好像是不是隐藏了，你给我看一下帮我把他显现出来" -m "Approval prompt: 可以，方案1吧；可以，进行代码修改了吧"
 ```

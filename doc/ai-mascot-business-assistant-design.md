@@ -1,5 +1,4 @@
-更新时间: 2026-07-10 15:25:00 CST
-更新内容: 补充真实算力加载状态边界，外部算力接口未就绪时只报告数据缺口，不使用内存默认值分析。
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Marked this implemented design as a living feature reference while its completed plan moved to the archive. -->
 
 # 福小客首版经营助手设计
 

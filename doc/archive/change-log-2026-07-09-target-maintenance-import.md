@@ -1,3 +1,5 @@
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
+
 # 2026-07-09 目标维护导入功能变更日志
 
 更新时间: 2026-07-13 00:00:00 CST

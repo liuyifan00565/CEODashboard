@@ -1,30 +1,4 @@
-<!--
-更新时间: 2026-07-13 10:07:26 CST
-更新内容: 成本维护页面移除赢单金额展示，仅保留成本、成交、退款和 ROI；ROI 计算口径不变。
--->
-<!--
-Update time: 2026-07-09 16:20:00 CST
-Update content: Cost maintenance adds channel monthly refund amount, stored as `biz_channel_cost_monthly.refund_amount_yuan`.
--->
-<!--
-更新时间: 2026-07-08 13:05:31 CST
-更新内容: 目标维护导入口径补充陌生员工确认新增流程：先返回“是否新增员工”确认项，确认后新增启用销售员工并继续写入目标。
--->
-<!--
-更新时间: 2026-07-08 11:45:00 CST
-更新内容: 维护联动补齐：目标维护只认启用销售且有部门；组织/渠道新增维表可落库；人力成本空年份默认展示 sales/marketing；
-          渠道来源“启用”通过 is_excluded 反向落库。
--->
-<!--
-更新时间: 2026-07-08
-更新内容: 目标维护口径收紧——人员必须是销售(is_sales=1)且有部门(department_id 非空)才能维护目标。
-          Excel 导入新增「所属组织」必填列，后端校验该人确实属于该部门；无部门/非销售/部门不符的行拒绝。
-          旧模板(无「所属组织」列)会被整体拒绝，需重新下载模板。页内保存同样加门槛。
--->
-<!--
-更新时间: 2026-07-02 18:25:37 CST
-更新内容: 新增四个维护页内容规划，按 MySQL 字段和线上旧维护页结构确定本地页面展示内容；明确只改内容、不改样式框架。
--->
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
 
 # 四个维护页内容规划
 

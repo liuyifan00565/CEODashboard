@@ -1,3 +1,5 @@
+<!-- Update time: 2026-07-15 17:24 CST | Update content: Archived during repository documentation consolidation; behavior and historical decisions are unchanged. -->
+
 # Apple Vision Pro Purple Dashboard Design
 
 更新时间: 2026-07-03 16:58:00 CST
