@@ -1,6 +1,6 @@
 /*
- Update time: 2026-07-15 14:49 CST
- Update content: Removed stale source-string layout assertions and their now-unused fixture reads.
+ Update time: 2026-07-15 15:10 CST
+ Update content: Removed assertions and fixture reads for the retired standalone KPI card component.
 */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -10,7 +10,6 @@ const appSource = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
 const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf8');
 const dashboardCss = readFileSync(new URL('./dashboard.css', import.meta.url), 'utf8');
 const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
-const kpiCardCss = readFileSync(new URL('./components/KpiCard.css', import.meta.url), 'utf8');
 const kpiModalSource = readFileSync(new URL('./components/KpiModal.jsx', import.meta.url), 'utf8');
 const kpiModalCss = readFileSync(new URL('./components/KpiModal.css', import.meta.url), 'utf8');
 const monthlyTrendSource = readFileSync(new URL('./components/MonthlyTrend.jsx', import.meta.url), 'utf8');
@@ -1003,7 +1002,6 @@ test('gives the version panel the same hover halo as the monthly trend panel wit
 test('gives every dashboard card the shared hover halo', () => {
   assert.match(operatingOverviewCss, /\.op-panel\s*\{[\s\S]*?transition:\s*border-color \.22s ease, box-shadow \.22s ease;/);
   assert.match(operatingOverviewCss, /\.op-panel:hover,\s*[\s\S]*?\.op-panel:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
-  assert.match(kpiCardCss, /\.kpi-card:hover,\s*[\s\S]*?\.kpi-card:focus-visible\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
   assert.match(openingMetricCardsCss, /\.opening-metric-card:hover,\s*[\s\S]*?\.opening-metric-card:focus-visible\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
   assert.match(computePageCss, /\.cpu-kpi:hover,\s*[\s\S]*?\.cpu-kpi:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
   assert.match(computePageCss, /\.cpu-panel:hover,\s*[\s\S]*?\.cpu-panel:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);

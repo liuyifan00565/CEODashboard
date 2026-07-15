@@ -99,8 +99,8 @@
  Update content: Restore palette guardrails to the original pink, fluorescent lime, and purple dot field.
 */
 /*
- Update time: 2026-07-02 17:09:15 CST
- Update content: Add palette guardrails for the refined cyber neon dashboard pass.
+ Update time: 2026-07-15 15:10 CST
+ Update content: Removed retired KPI component assertions while retaining active dashboard palette guardrails.
 */
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -110,7 +110,6 @@ import { COLOR, progressColor } from './lib/format.js';
 const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
 const themeSource = readFileSync(new URL('./lib/theme.js', import.meta.url), 'utf8');
 const appSource = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
-const kpiSource = readFileSync(new URL('./components/KpiCard.jsx', import.meta.url), 'utf8');
 const channelCss = readFileSync(new URL('./components/ChannelPanel.css', import.meta.url), 'utf8');
 
 function darkThemeBlock() {
@@ -168,8 +167,6 @@ test('maps completion progress to rose risk below 80, silver rose through 99, an
   assert.equal(progressColor(80, '#8E86FF', '#C9A96B'), '#8E86FF');
   assert.equal(progressColor(99.9, '#8E86FF', '#C9A96B'), '#8E86FF');
   assert.equal(progressColor(100, '#8E86FF', '#C9A96B'), '#C9A96B');
-  assert.match(kpiSource, /function progressBarColor\(pct, tokens\) \{[\s\S]*?new echarts\.graphic\.LinearGradient/);
-  assert.match(kpiSource, /const labelColor = progressColor\(pct, tokens\.progressMid, tokens\.progressGold\);[\s\S]*?itemStyle:\s*\{ color: progressBarColor\(pct, tokens\), borderRadius: 5, shadowBlur: 6, shadowColor: labelColor \}/);
 });
 
 test('uses a static graphite grid and dot background instead of Color Bends', () => {

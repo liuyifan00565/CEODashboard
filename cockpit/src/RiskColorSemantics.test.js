@@ -1,6 +1,6 @@
 /*
- Update time: 2026-07-15 14:49 CST
- Update content: Removed a stale palette assertion and its unused global stylesheet fixture.
+ Update time: 2026-07-15 15:10 CST
+ Update content: Removed source assertions for the retired standalone KPI card while retaining semantic helpers.
 */
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -12,7 +12,6 @@ import {
   shouldUseChannelCompletionWarnFill,
 } from './lib/channelCompletionBar.js';
 
-const kpiCardSource = readFileSync(new URL('./components/KpiCard.jsx', import.meta.url), 'utf8');
 const monthlyTrendSource = readFileSync(new URL('./components/MonthlyTrend.jsx', import.meta.url), 'utf8');
 const deliverySource = readFileSync(new URL('./components/DeliveryPanel.jsx', import.meta.url), 'utf8');
 const deliveryCss = readFileSync(new URL('./components/DeliveryPanel.css', import.meta.url), 'utf8');
@@ -44,14 +43,6 @@ test('formats falling values and under-target gaps as risk deltas', () => {
   assert.equal(format.riskAdjustedDelta({ progress: 53.8, gap: 2680, delta: 13 }), -13);
   assert.equal(format.riskAdjustedDelta({ progress: 83.8, gap: 94, delta: 12.5 }), -12.5);
   assert.equal(format.riskAdjustedDelta({ progress: 100, gap: 0, delta: 12.5 }), 12.5);
-});
-
-test('renders recovery gap chip and its left trend chip with risk semantics', () => {
-  assert.match(kpiCardSource, /import \{ fmtDelta, deltaColor, progressColor, riskAdjustedDelta, isRiskCompletion \} from '\.\.\/lib\/format';/);
-  assert.match(kpiCardSource, /const metaDelta = riskAdjustedDelta\(card\);/);
-  assert.match(kpiCardSource, /style=\{\{ color: deltaColor\(metaDelta\), borderColor: deltaColor\(metaDelta\) \}\}/);
-  assert.match(kpiCardSource, /\{fmtDelta\(metaDelta\)\}/);
-  assert.match(kpiCardSource, /className=\{`kpi-card__gap\$\{isRiskCompletion\(card\.progress\) \? ' kpi-card__gap--risk' : ''\}`\}/);
 });
 
 test('layers target behind recovered and avoids current-month highlight in the monthly trend', () => {

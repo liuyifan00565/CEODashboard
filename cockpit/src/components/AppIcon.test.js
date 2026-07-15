@@ -1,14 +1,6 @@
 /*
- 更新时间: 2026-07-14 10:30:00 CST
- 更新内容: 回归锁定数据更新看板 monitor 图标进入统一 AppIcon 映射。
-*/
-/*
- 更新时间: 2026-07-08 13:28:16 CST
- 更新内容: 增加渠道图标语义回归测试，要求使用来源节点汇入中心节点的图形。
-*/
-/*
- 更新时间: 2026-07-02 17:02:00 CST
- 更新内容: 调整 AppIcon 名称列表测试，验证组件静态属性而非命名导出。
+ Update time: 2026-07-15 15:10 CST
+ Update content: Removed fixtures for retired date and theme controls while retaining active icon coverage.
 */
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -17,8 +9,6 @@ import assert from 'node:assert/strict';
 const iconComponentUrl = new URL('./AppIcon.jsx', import.meta.url);
 const iconSource = existsSync(iconComponentUrl) ? readFileSync(iconComponentUrl, 'utf8') : '';
 const sidebarSource = readFileSync(new URL('./Sidebar.jsx', import.meta.url), 'utf8');
-const dateRangeSource = readFileSync(new URL('./DateRangePicker.jsx', import.meta.url), 'utf8');
-const themeToggleSource = readFileSync(new URL('./ThemeToggle.jsx', import.meta.url), 'utf8');
 const searchSource = readFileSync(new URL('./ExpandableSearch.jsx', import.meta.url), 'utf8');
 const kpiModalSource = readFileSync(new URL('./KpiModal.jsx', import.meta.url), 'utf8');
 const versionFinanceSource = readFileSync(new URL('./VersionFinancePanel.jsx', import.meta.url), 'utf8');
@@ -75,11 +65,7 @@ test('draws the channel glyph as source nodes mapped into a channel hub', () => 
   assert.doesNotMatch(iconSource, /M17\.5 6l-3\.5 2\.5 3\.5 2\.5/);
 });
 
-test('uses shared AppIcon glyphs for topbar utility controls', () => {
-  assert.match(dateRangeSource, /import AppIcon from '\.\/AppIcon';/);
-  assert.match(dateRangeSource, /<AppIcon name="calendar"/);
-  assert.match(themeToggleSource, /import AppIcon from '\.\/AppIcon';/);
-  assert.match(themeToggleSource, /<AppIcon name=\{theme === 'dark' \? 'sun' : 'moon'\}/);
+test('uses the shared AppIcon glyph for the active topbar search control', () => {
   assert.match(searchSource, /import AppIcon from '\.\/AppIcon';/);
   assert.match(searchSource, /<AppIcon name="search"/);
 });

@@ -1,5 +1,5 @@
 {
-  "_updateComment": "2026-07-15 14:55 CST - Added standard test and full verification commands for repository cleanup work.",
+  "_updateComment": "2026-07-15 15:12 CST - Removed dependencies for retired UI experiments and classified asset-generation and test packages as development-only.",
   "name": "cockpit",
   "private": true,
   "version": "0.0.0",
@@ -16,29 +16,24 @@
     "seed:user": "node server/seedAuthUser.js"
   },
   "dependencies": {
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.6.1",
     "echarts": "^6.1.0",
-    "flatpickr": "^4.6.13",
     "gsap": "^3.15.0",
-    "html2canvas": "^1.4.1",
-    "maath": "^0.10.8",
-    "meshoptimizer": "~1.1.1",
     "motion": "^12.41.0",
     "mysql2": "^3.22.5",
     "pixi-live2d-display": "^0.4.0",
     "pixi.js": "^6.5.10",
-    "pngjs": "7.0.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "three": "^0.184.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.2",
+    "meshoptimizer": "~1.1.1",
     "oxlint": "^1.69.0",
+    "pngjs": "7.0.0",
+    "three": "^0.184.0",
     "vite": "^8.1.0"
   },
   "overrides": {
