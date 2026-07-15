@@ -1,12 +1,3 @@
-/*
- Update time: 2026-07-10 14:51:00 CST
- Update content: Preserve the current bridge frame when rapid input retargets back to the same visible action.
-*/
-/*
- 更新时间: 2026-07-10 13:06:00 CST
- 更新内容: 增加基于动作起始墙钟的追帧解析与 bridge 中途重定向，避免一次性动作被截断或跨姿态直跳。
-*/
-
 function getEntryDuration(entry) {
   return Math.max(1, Number(entry?.durationMs) || 0);
 }

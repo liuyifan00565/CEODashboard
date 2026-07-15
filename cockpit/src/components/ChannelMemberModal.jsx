@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 17:49 CST
- Update content: Extracted the active person-level channel drilldown from the retired standalone channel panel.
-*/
 import { createPortal } from 'react-dom';
 import AppIcon from './AppIcon';
 import { getChannelCompletionRows, getSalesMemberRows } from '../data/mock';

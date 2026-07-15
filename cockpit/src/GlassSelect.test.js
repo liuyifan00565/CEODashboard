@@ -1,8 +1,3 @@
-/*
- 更新时间: 2026-07-07 17:00:00 CST
- 更新内容: 新增 GlassSelect 回归测试——断言不使用原生 <option>、面板走 createPortal、
-          具备 listbox/option 语义、键盘上下回车 Esc、外击关闭，以及银紫玻璃面板样式。
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

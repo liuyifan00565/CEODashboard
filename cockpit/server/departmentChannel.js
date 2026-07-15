@@ -1,8 +1,3 @@
-/*
- 更新时间: 2026-07-08 16:37:08 CST
- 更新内容: 新增组织编码到经营渠道的统一映射，供维护写入和看板人员口径复用。
-*/
-
 const DEPARTMENT_CHANNEL_BY_CODE = new Map([
   ['online-sales', 'online'],
   ['south-sales', 'south'],

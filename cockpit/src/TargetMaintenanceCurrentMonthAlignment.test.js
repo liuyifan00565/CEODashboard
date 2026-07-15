@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-10 18:19:58 CST
- Update content: Add regression coverage for snapping target maintenance current-month auto alignment to full period columns.
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

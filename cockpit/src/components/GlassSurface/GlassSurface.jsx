@@ -1,8 +1,4 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-/*
- 更新时间: 2026-06-24
- 更新内容: 官方 ReactBits GlassSurface-JS-CSS 原件，用作展开式搜索框的玻璃表面。
-*/
 import { useEffect, useState, useRef, useId } from 'react';
 import './GlassSurface.css';
 

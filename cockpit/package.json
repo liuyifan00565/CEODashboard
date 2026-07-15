@@ -1,5 +1,4 @@
 {
-  "_updateComment": "2026-07-15 16:08 CST - Added ordered database migration and schema-check commands and included script tests in verification.",
   "name": "cockpit",
   "private": true,
   "version": "0.0.0",

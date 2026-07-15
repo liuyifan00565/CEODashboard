@@ -1,8 +1,3 @@
-/*
- 更新时间: 2026-07-09 18:26:37 CST
- 更新内容: 根据外部 token/算力接口建表说明新增算力落库表结构，并为现有 fact_compute_usage_daily 补充接口原始字段。
-*/
-
 SET NAMES utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `dim_compute_level` (

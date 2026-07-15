@@ -1,5 +1,3 @@
-Add an update-time and update-content comment at the top of every file you change.
-
 ## Read More When Relevant
 
 - Docker service restarts, deployment, or the Aliyun packaging pipeline → read `agent-docs/docker-rules.md`.

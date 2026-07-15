@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 14:45 CST
- Update content: Removed stale header history and refreshed imperative page handles each render to avoid stale actions.
-*/
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {

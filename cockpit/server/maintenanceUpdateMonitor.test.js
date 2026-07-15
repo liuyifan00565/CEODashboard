@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-14 10:25:00 CST
- 更新内容: 新增数据更新看板后端快照测试，覆盖按业务日期/月判断每日到数状态。
-*/
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-13 11:25:44 CST
- 更新内容: 新增月度完成率趋势线视觉契约，锁定清晰银紫主线、克制平滑度、分级点位，并确保 94.5% 正常值不进入红色风险态。
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

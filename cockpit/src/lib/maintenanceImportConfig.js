@@ -1,8 +1,3 @@
-/*
- Update time: 2026-07-15 17:29 CST
- Update content: Updated the maintenance field reference after documentation consolidation.
-*/
-
 /**
  * 数据维护 Excel 导入配置注册表
  * ==========================================================================

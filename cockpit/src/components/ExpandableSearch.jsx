@@ -1,19 +1,3 @@
-/*
- 更新时间: 2026-07-10 10:51:28 CST
- 更新内容: 增加侧栏紧凑搜索形态，折叠时显示图标与“搜索”文字，展开后保留原结果计数和回车跳转能力。
-*/
-/*
- Update time: 2026-07-03 23:39:28 CST
- Update content: Reduce expandable search GlassSurface brightness, blur, and distortion for a calmer B-side toolbar.
-*/
-/*
- Update time: 2026-07-02 17:18:50 CST
- Update content: Add Word-style result counter and Enter-to-next search navigation.
-*/
-/*
- 更新时间: 2026-07-02 16:28:00 CST
- 更新内容: 展开式搜索入口改用统一 AppIcon 搜索图标。
-*/
 import { useState, useRef } from 'react';
 import GlassSurface from './GlassSurface/GlassSurface';
 import AppIcon from './AppIcon';

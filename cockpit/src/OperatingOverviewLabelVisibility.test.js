@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 14:45 CST
- Update content: Removed an obsolete source assertion while retaining recovery-slice behavior coverage.
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

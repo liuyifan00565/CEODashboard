@@ -1,4 +1,3 @@
-/* Update time: 2026-07-15 17:08 CST  Update content: Updated the chart import assertion for the shared modular ECharts runtime. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

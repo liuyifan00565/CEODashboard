@@ -1,15 +1,3 @@
-/*
- 更新时间: 2026-07-15 18:12:00 CST
- 更新内容: 合并 cleanup-audit 分支——次级页面/助手/吉祥物改为懒加载并带稳定 fallback；不引入其已废弃的免登录旁路。
-*/
-/*
- 更新时间: 2026-07-15 12:08:00 CST
- 更新内容: 恢复登录门禁，并按登录返回的角色权限隐藏无权账号的数据维护入口。
-*/
-/*
- 更新时间: 2026-07-15 11:28:12 CST
- 更新内容: 侧栏品牌副标只保留月份，账号名改由独立 accountLabel 传入紧凑账号行。
-*/
 import { lazy, Suspense, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
 import gsap from 'gsap';
 

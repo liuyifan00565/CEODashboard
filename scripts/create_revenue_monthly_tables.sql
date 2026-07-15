@@ -1,6 +1,3 @@
--- 更新时间: 2026-07-14 19:02:00 CST
--- 更新内容: 月度事实保留自然唯一键与层级约束，并允许每月一个无渠道 structure 项承接特殊渠道展示。
-
 CREATE TABLE IF NOT EXISTS fact_revenue_channel_monthly (
   monthly_revenue_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '月度回款事实ID',
   `year_month` CHAR(7) NOT NULL COMMENT '统计月份；YYYY-MM',

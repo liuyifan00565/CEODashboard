@@ -1,11 +1,3 @@
-/*
- 更新时间: 2026-07-14 19:06:34 CST
- 更新内容: 回归锁定公司月度导入默认保留订单事实，防止权威月度切源误删跨年人员与成交来源下钻。
-*/
-/*
- 更新时间: 2026-07-14 19:02:00 CST
- 更新内容: 回归锁定自增主键、权威退款精确分摊，以及南棠归并和特殊渠道结构项的合并行为。
-*/
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';

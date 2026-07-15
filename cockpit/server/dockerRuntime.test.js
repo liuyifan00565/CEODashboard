@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-10 16:46:49 CST
- 更新内容: 新增生产 Dockerfile 运行时共享模块复制测试，防止 server 端从 src/lib 导入时报模块缺失。
-*/
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';

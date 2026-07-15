@@ -1,23 +1,3 @@
-/*
- Update time: 2026-07-09 17:18:00 CST
- Update content: Remove template download buttons from the Excel import dialog; templates are downloaded from the maintenance toolbar only.
-*/
-/*
- Update time: 2026-07-09 14:42:00 CST
- Update content: Make target maintenance import dialog download the two-sheet target template bundle instead of the default single template.
-*/
-/*
- 更新时间: 2026-07-08 13:05:31 CST
- 更新内容: 目标导入遇到未找到员工时展示新增员工确认项，确认后携带新增员工选项再次提交并刷新维护数据。
-*/
-/*
- 更新时间: 2026-07-08 11:28:12 CST
- 更新内容: 将 Excel 导入弹窗的工作表原生下拉替换为 GlassSelect，避免多工作表选择时出现系统白底下拉。
-*/
-/*
- 更新时间: 2026-07-07 10:00:00 CST
- 更新内容: 新增数据维护 Excel 导入弹窗，完全由配置驱动：选文件/解析/列映射预览/错误/确认上传空跑。
-*/
 import { useMemo, useRef, useState } from 'react';
 
 import {

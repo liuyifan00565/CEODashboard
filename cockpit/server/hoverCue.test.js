@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-01 11:19:49 CST
- 更新内容: 新增 AI 悬浮气泡后端入参清洗、提示词、结果提取和服务路由测试。
-*/
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-02 15:53:58 CST
- Update content: Add ReactBits MetallicPaint shader component for PNG logo masks.
-*/
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';

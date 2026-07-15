@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:18 CST
- Update content: Removed request-time cost migration from Excel imports.
-*/
 import { getImportConfig } from '../src/lib/maintenanceImportConfig.js';
 import { mapAndValidate } from '../src/lib/excelImport.js';
 import { createDbConnection, queryRows } from './db.js';

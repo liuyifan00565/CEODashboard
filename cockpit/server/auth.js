@@ -1,22 +1,3 @@
-/*
- 更新时间: 2026-07-15 17:45:00 CST
- 更新内容: 合并 cleanup-audit 分支——不再调用运行时 ensureAuthSchema，dim_user/user_session/dim_role 改由迁移脚本建表。
-*/
-/*
- 更新时间: 2026-07-15 15:18:00 CST
- 更新内容: /api/auth/me 无会话时自动登录默认有权限账号，退出登录后用跳过 Cookie 方便测试其它账号。
-*/
-/*
- 更新时间: 2026-07-15 12:08:00 CST
- 更新内容: 登录返回角色权限 permissions.canAccessMaintenance，并新增数据维护接口权限拦截器。
-*/
-/*
- 更新时间: 2026-07-14 11:00:00 CST
- 更新内容: 新增登录功能：POST /api/auth/login、POST /api/auth/logout、GET /api/auth/me。
-          口令用内置 crypto.scrypt 加盐哈希（不引入新依赖），会话为服务端存储的随机 token（Cookie 下发），
-          登出/封禁账号可直接失效会话。requireAuth 包一层校验供后续接入权限体系时直接复用，
-          本次暂未挂到既有业务接口上（避免影响正在并行开发的交付看板/数据健康检查）。
-*/
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 

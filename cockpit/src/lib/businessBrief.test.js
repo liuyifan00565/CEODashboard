@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-10 15:15:00 CST
- 更新内容: 覆盖月度业绩、渠道排名、核心版本、局部缺数独立降级及零目标渠道排除。
-*/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

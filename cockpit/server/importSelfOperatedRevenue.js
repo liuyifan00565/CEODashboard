@@ -1,7 +1,3 @@
-/*
- 更新时间: 2026-07-14 13:18:00 CST
- 更新内容: 新增服务器端自营收入 Excel 导入命令，支持替换旧订单并清理演示事实与目标数据。
-*/
 import fs from 'node:fs/promises';
 import path from 'node:path';
 

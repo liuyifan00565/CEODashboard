@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 17:02 CST
- Update content: Switched the chart wrapper to the shared modular ECharts runtime.
-*/
 import { useEffect, useRef } from 'react';
 import echarts from '../lib/echarts';
 

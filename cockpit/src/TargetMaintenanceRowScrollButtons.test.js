@@ -1,15 +1,3 @@
-/*
- Update time: 2026-07-10 18:16:45 CST
- Update content: Align selected target-row scroll button coverage with the filtered visible target rows.
-*/
-/*
- Update time: 2026-07-03 17:28:00 CST
- Update content: Require the left selected-row scroll button to sit inside the frozen name column at the annotated offset.
-*/
-/*
- Update time: 2026-07-03 17:05:00 CST
- Update content: Add regression coverage for selected target-maintenance row buttons that scroll the period table left and right.
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

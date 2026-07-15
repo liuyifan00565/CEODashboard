@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 14:49 CST
- Update content: Removed a superseded screenshot assertion and its unused stylesheet fixture.
-*/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

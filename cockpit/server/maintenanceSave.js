@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:18 CST
- Update content: Removed request-time cost migration from maintenance saves.
-*/
 import { createDbConnection, queryRows } from './db.js';
 import { WAN_TO_YUAN, readJsonBody, sendJson, resolveDepartmentChannelId } from './maintenanceImport.js';
 import { buildDepartmentChannelKeyMap } from './departmentChannel.js';

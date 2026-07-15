@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:05 CST
- Update content: Added delimiter parsing coverage for ordinary statements and stored-procedure migrations.
-*/
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

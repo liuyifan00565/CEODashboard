@@ -1,9 +1,3 @@
-# 更新时间: 2026-07-07 14:35:00 CST
-# 更新内容: 新增本地 Docker 联调用开发镜像，基于 node:20-slim，npm ci 安装依赖后以 Vite dev 服务同时提供前端 HMR 与后端 API（vite.config.js 已接好 /api 中间件）。
-
-# 更新时间: 2026-07-09 18:10:00 CST
-# 更新内容: 将 Docker 开发镜像端口同步为 5174，并在启动命令中显式指定端口，避免与 compose 和 Vite 配置不一致。
-
 FROM node:20-bookworm-slim
 
 WORKDIR /app

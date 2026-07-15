@@ -1,5 +1,3 @@
--- 更新时间: 2026-07-15 16:15 CST
--- 更新内容: 空库初始化补齐显式迁移版本及保留的登录账号、会话表，业务请求不再自动建表。
 -- MySQL dump 10.13  Distrib 8.4.10, for macos26.4 (arm64)
 --
 -- Host: 127.0.0.1    Database: ceo_dashboard

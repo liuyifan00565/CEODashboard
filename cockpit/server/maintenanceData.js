@@ -1,7 +1,3 @@
-/*
- Update time: 2026-07-15 16:18 CST
- Update content: Removed request-time cost migration; reads now require the explicit database migration baseline.
-*/
 import { createDbConnection, queryRows } from './db.js';
 import { buildUpdateMonitorSnapshot } from './maintenanceUpdateMonitor.js';
 import {

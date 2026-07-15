@@ -1,7 +1,3 @@
-"""
-Update time: 2026-07-15 15:25 CST
-Update content: Write dormant 3D mascot authoring output outside the production public directory.
-"""
 from __future__ import annotations
 
 import math

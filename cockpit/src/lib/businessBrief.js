@@ -1,8 +1,3 @@
-/*
- * 更新时间: 2026-07-10 14:50:00 CST
- * 更新内容: 事实组改为独立降级，并排除未设正目标的渠道参与完成率排名。
- */
-
 const CORE_VERSION_KEYS = new Set(['qihang', 'zhuoyue', 'zhizun', 'custom']);
 
 function isFiniteNumber(value) {
