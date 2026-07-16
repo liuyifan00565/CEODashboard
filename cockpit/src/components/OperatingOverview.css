@@ -284,6 +284,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+.op-primary-target-inline {
+  color: rgba(247,248,252,.52);
+  font-size: clamp(13px, 1.1vw, 16px);
+  font-weight: 720;
+  line-height: 1.1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-5px);
+}
+
 .op-annual-primary b {
   color: var(--txt);
   font-size: clamp(38px, 4.1vw, 58px);

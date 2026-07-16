@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 20:42:00 CST
+// 更新内容: 算力页高低用量、零用量和低余额经营判断排除免费版、个人版和试用版。
 // 更新时间: 2026-07-16 18:55:00 CST
 // 更新内容: 算力页高低用量和低余额按全部版本统计，两个趋势滑动条固定15天窗口仅支持左右查看。
 import { useMemo, useRef, useState } from 'react';
@@ -37,6 +39,7 @@ const CUSTOMER_SORT_FIELDS = [
 ];
 const CUSTOMER_SORT_DIRECTIONS = { asc: '升序', desc: '降序' };
 const CUSTOMER_COLUMN_FILTER_ALL = 'all';
+const JUDGEMENT_EXCLUDED_ACCOUNT_TYPES = ['免费版', '个人版', '试用版'];
 const CUSTOMER_COLUMN_FILTERS = [
   { key: 'accountType', label: '账号类型' },
   { key: 'salesOwner', label: '销售负责人' },
@@ -150,11 +153,12 @@ function buildCustomerRiskProfile(row) {
   const usage = Number(row.usage) || 0;
   const balance = Number(row.balance) || 0;
   const replyRate = Number(row.averageReplyRate) || 0;
-  const lowBalance = usage > 0 && (balance <= LOW_BALANCE_POINTS || balance / usage <= BALANCE_COVERAGE_RISK);
-  const lowUsage = usage <= LOW_USAGE_POINTS;
-  const highUsage = usage >= HIGH_USAGE_POINTS;
-  const lowReply = replyRate > 0 && replyRate < LOW_REPLY_RATE;
-  const zeroUsage = usage <= 0;
+  const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES.some((type) => String(row.accountType || '').includes(type));
+  const lowBalance = judgementAccount && usage > 0 && (balance <= LOW_BALANCE_POINTS || balance / usage <= BALANCE_COVERAGE_RISK);
+  const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;
+  const highUsage = judgementAccount && usage >= HIGH_USAGE_POINTS;
+  const lowReply = judgementAccount && replyRate > 0 && replyRate < LOW_REPLY_RATE;
+  const zeroUsage = judgementAccount && usage <= 0;
   const riskTags = [];
 
   if (zeroUsage) riskTags.push({ label: '零用量', tone: 'idle' });
@@ -190,6 +194,8 @@ function buildCustomerRiskProfile(row) {
     isLowUsage: lowUsage,
     isLowReply: lowReply,
     isHighUsage: highUsage,
+    isZeroUsage: zeroUsage,
+    isJudgementAccount: judgementAccount,
   };
 }
 
@@ -304,7 +310,7 @@ function buildResourceHealthInsight(resourceHealth) {
   return `${top.name}占组件消耗最高，为 ${formatPct(top.usage)}；当前有 ${formatInt(activeCount)} 个组件产生 token 消耗。`;
 }
 
-function buildExecutiveSnapshot({ overview, trend, distribution, customerRows }) {
+function buildExecutiveSnapshot({ overview, trend, customerRows }) {
   const latest = trend[0] ?? { usage: 0, capacity: 0, addOn: 0 };
   const previous = trend[1] ?? latest;
   const utilizationRate = percentOf(overview.consumedCapacity, overview.totalCapacity);
@@ -317,9 +323,10 @@ function buildExecutiveSnapshot({ overview, trend, distribution, customerRows })
   const usageDelta = (Number(latest.usage) || 0) - (Number(previous.usage) || 0);
   const usageDeltaRate = percentOf(usageDelta, previous.usage || latest.usage);
   const averageCustomerUsage = Math.round((Number(overview.customerUsage) || 0) / Math.max(Number(overview.customerCount) || 1, 1));
-  const activeAccountCount = Math.max((Number(overview.customerCount) || 0) - zeroUsage, 0);
-  const activeAccountRate = percentOf(activeAccountCount, overview.customerCount);
-  const lowUsageRate = percentOf(lowUsageCount, customerRows.length);
+  const judgementAccountCount = customerRows.filter((row) => row.isJudgementAccount).length;
+  const activeAccountCount = Math.max(judgementAccountCount - zeroUsage, 0);
+  const activeAccountRate = percentOf(activeAccountCount, judgementAccountCount);
+  const lowUsageRate = percentOf(lowUsageCount, judgementAccountCount);
 
   let status = '健康';
   let tone = 'healthy';
@@ -1165,8 +1172,8 @@ export default function ComputeUsagePage({
     [customers]
   );
   const executive = useMemo(
-    () => buildExecutiveSnapshot({ overview, trend, distribution, customerRows }),
-    [overview, trend, distribution, customerRows]
+    () => buildExecutiveSnapshot({ overview, trend, customerRows }),
+    [overview, trend, customerRows]
   );
 
   const kpis = [
