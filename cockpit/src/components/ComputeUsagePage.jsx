@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 14:40:00 CST
-// 更新内容: 算力页顶部移除低用量客户卡片，保留低用量经营判断并限定核心账号类型口径。
+// 更新时间: 2026-07-16 14:55:00 CST
+// 更新内容: 算力页圆环图标签禁止省略并拆分长区间标签，确保百分比完整显示。
 import { useMemo, useRef, useState } from 'react';
 
 import AppIcon from './AppIcon';
@@ -69,7 +69,12 @@ const COMPUTE_PIE_LABEL_SLOTS = {
   '1000<算力用量<=5000':  { y: 12,  align: 'left' },
   '5000<算力用量<=10000': { y: 48,  align: 'left' },
 };
-const COMPUTE_STACKED_PIE_LABELS = new Set(['卓越版', '100<算力用量<=1000']);
+const COMPUTE_STACKED_PIE_LABELS = new Set([
+  '卓越版',
+  '100<算力用量<=1000',
+  '1000<算力用量<=5000',
+  '5000<算力用量<=10000',
+]);
 const LOW_REPLY_RATE = 60;
 const LOW_BALANCE_POINTS = 1000000;
 const LOW_USAGE_POINTS = 10000;
@@ -924,6 +929,7 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
           color: tokens.chartText,
           fontSize: 14,
           lineHeight: 18,
+          overflow: 'none',
           formatter: formatComputePieLabel,
           rich: {
             name: {
@@ -931,6 +937,8 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontSize: 14,
               fontWeight: 820,
               lineHeight: 18,
+              overflow: 'none',
+              width: 170,
               textShadowColor: 'rgba(0,0,0,.52)',
               textShadowBlur: 8,
             },
@@ -939,6 +947,8 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontSize: 13,
               fontWeight: 780,
               lineHeight: 18,
+              overflow: 'none',
+              width: 170,
               textShadowColor: 'rgba(0,0,0,.52)',
               textShadowBlur: 8,
             },
