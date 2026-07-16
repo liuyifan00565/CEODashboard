@@ -57,6 +57,10 @@ Later revision: prefer one GitHub PR per feature branch. Creating a PR is not re
 
 *Prompt:* "make it so that the PR method is preferred... If the agent is not able to create a PR and merge the PR by itself, then fall back to a regular merging with the branch and clean up the branch either way."
 
+Later revision: keep PRs as the default, but allow direct local merge into `main` for small, obvious, low-risk edits when the user approves that shortcut. The branch/worktree still exists first, and the agent still pulls, verifies, merges, pushes, and cleans up.
+
+*Prompt:* "For small, trivial edits, can we directly merge into main? I think creating a PR entirely just for a couple of small edits is overkill."
+
 Later revision: clean up superseded worktrees immediately and surface long-idle worktrees for user choice. The important distinction is that a clean worktree can be removed safely, but an unmerged branch may still contain useful work and should be summarized before deletion.
 
 *Prompt:* "if a work tree has not been touched for a very long time, it summarizes what it does and then asks the user if they want to keep the work tree and continue working on it, or delete it entirely."
