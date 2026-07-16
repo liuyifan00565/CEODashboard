@@ -1,4 +1,9 @@
 /*
+ * 更新时间: 2026-07-16 23:02:48 CST
+ * 更新内容: 首屏数据就绪后后台预取三个懒加载页面 chunk（算力/交付/数据维护），点击菜单切换时不再闪现
+ *          "正在加载页面"占位；保持代码分割带来的首屏体积收益不变。
+ */
+/*
  * 更新时间: 2026-07-16 14:56:43 CST
  * 更新内容: 同步最新 main 时保留费比界面，将四张渠道费比卡放在趋势图右侧，并在下方保留独立总投入和广告 ROI 卡。
  */
@@ -35,10 +40,15 @@ import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
 const CUSTOMER_SYNC_PAGE_SIZE = 200;
+// 页面 chunk 的 import 工厂与 lazy 共用，预取后模块进入缓存，lazy 首次挂载即时完成。
+// AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
+const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
+const loadDeliveryPanelChunk = () => import('./components/DeliveryPanel');
+const loadMaintenancePageChunk = () => import('./components/MaintenancePage');
 const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
-const ComputeUsagePage = lazy(() => import('./components/ComputeUsagePage'));
-const DeliveryPanel = lazy(() => import('./components/DeliveryPanel'));
-const MaintenancePage = lazy(() => import('./components/MaintenancePage'));
+const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
+const DeliveryPanel = lazy(loadDeliveryPanelChunk);
+const MaintenancePage = lazy(loadMaintenancePageChunk);
 
 const DASHBOARD_SIDEBAR_ITEMS = [
   ...MENU.map((item) => ({ ...item, section: '导航', icon: item.icon ?? item.key })),
@@ -151,6 +161,14 @@ export default function App() {
       cancelled = true;
     };
   }, [authState.status, dashboardDataVersion]);
+
+  // 首屏就绪后台预取懒加载页面 chunk，切换菜单时不再闪现"正在加载页面"占位。
+  useEffect(() => {
+    if (dashboardDataState.status !== 'ready') return;
+    loadComputeUsagePageChunk();
+    loadDeliveryPanelChunk();
+    loadMaintenancePageChunk();
+  }, [dashboardDataState.status]);
 
   useEffect(() => {
     if (dashboardDataState.status !== 'ready' || computeDataState.status !== 'idle') return undefined;
