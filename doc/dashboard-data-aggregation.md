@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-16 13:05 CST | Update content: 算力页高风险卡调整为低用量客户（排除试用版），新增低余额卡片联动客户明细筛选，并补充客户表去重数与接口总客户数差异说明。 -->
 <!-- Update time: 2026-07-16 12:06 CST | Update content: 首页本月/今日开户数统一使用本月自然月至当前时间与今日至当前时间 getCustomerBoardList.new_customer_num；同步脚本默认窗口同步调整。 -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Moved the authoritative aggregation reference into the single /doc tree and removed embedded change-log history. -->
 
@@ -56,7 +57,8 @@
 - 算力趋势、客户排行、资源健康：默认来自 `fact_compute_usage_daily`、`fact_compute_customer_daily`、`fact_compute_resource_health_daily` 等算力事实表；外部 token/算力接口对应的建表脚本为 `scripts/create_compute_token_usage_tables.sql`。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，`/api/compute-data` 会通过服务端读取外部算力看板并覆盖运行时算力模块；客户全量明细由 `/api/compute-customers` 分页返回。定时落库使用 `npm run sync:compute -- --page-size=500`，默认写入本月自然月至当前时间窗口的 `fact_compute_platform_period`、`fact_compute_usage_daily`、`fact_compute_customer_summary_period`、`fact_compute_customer_snapshot`、`fact_compute_level_deduct_period` 和 `fact_compute_usage_range_period`；重复执行依赖各表唯一键 upsert 去重。
 - 算力年/月/日序列：前端只对已加载的 `computeUsageTrend` 日级真实行做聚合；外部接口或数据库缺少的日期不再由前端生成补点。
 - 算力 overview：总容量/新增/已耗来自 `fact_compute_usage_daily`；客户数、客户用量、客户余额、平均回复率、新开客户数、店铺数来自 `fact_compute_customer_daily` 最新快照——新开客户按手机号在更早日期不存在的记录计数，店铺数按 `customer_name` 同理计数；平均回复率取 `AVG(average_reply_rate)`。
-- 算力页前端派生指标：算力利用率 = `consumedCapacity / totalCapacity`；供需关系图把趋势中的用量、按当前总容量缩放后的容量和二者利用率同屏展示；风险客户按客户明细中的低余额（余额不高于 100 万点或余额/用量不高于 3）、高消耗（用量不低于 40 万点）、低回复（平均回复率低于 60%）和零用量标签派生；建议动作由风险标签映射为销售提醒充值、客成激活、客成排查配置、余额预警或高价值场景复盘；版本效率洞察按版本消耗占比计算头部版本和前两版本集中度。在用账户数 = 总客户数 - 用量分布中“算力用量=0”档，复用现有 `computeUsageDistribution` 数据，不新增查询。
+- 算力页前端派生指标：算力利用率 = `consumedCapacity / totalCapacity`；供需关系图把趋势中的用量、按当前总容量缩放后的容量和二者利用率同屏展示；低用量客户按客户明细中“算力用量不高于 1 万点且账号类型不是试用版”派生；低余额客户按余额不高于 100 万点或余额/用量不高于 3 派生。顶部卡片展示低用量客户和低余额客户，点击低余额卡片会滚动到客户明细表并只保留低余额客户。经营判断的健康/偏紧状态使用低用量客户数量和占比判断，不再用高风险客户数量。表格内仍保留低余额、高消耗、低回复、零用量等标签用于行动建议；建议动作由标签映射为销售提醒充值、客成激活、客成排查配置、余额预警或高价值场景复盘；版本效率洞察按版本消耗占比计算头部版本和前两版本集中度。在用账户数 = 总客户数 - 用量分布中“算力用量=0”档，复用现有 `computeUsageDistribution` 数据，不新增查询。
+- 算力页客户表数量与总客户数可能不一致：顶部总客户数来自外部 `getCustomerBoardList.customer_num`/接口汇总，客户表来自 `/api/compute-customers` 分页明细并按手机号增量合并去重。外部接口按实时算力用量排序做偏移分页时，同一客户可能跨页重复，也可能因为排序漂移漏出部分客户；表格因此展示“已同步去重 N 条 · 接口总客户 M”，以区分可查看明细数和接口汇总总数。
 - 续费：`fact_renewal_daily` 按渠道×版本先聚合当月到期/已续/续费金额，再 LEFT JOIN 上一月同口径聚合得到 `prev_due_count`/`prev_renewed_count`；当上一月无数据时回退 0。
 - 经营节奏：月时间进度按真实日历推导（已过完整月=100%、未到月=0%、当月=已过天数/30），不再使用固定 30 的占位分支；年度时间进度仍按 `latestMonth` 月序 / 12。
 - 旧交付聚合：`fact_delivery_order` 聚合交付单数和金额，`biz_delivery_target_monthly` 提供实施工程师月目标；结果继续保留在 `deliveryRows` 供兼容消费者使用，但售前试用交付看板不再展示客户均价、目标完成率或“目标未配置”。

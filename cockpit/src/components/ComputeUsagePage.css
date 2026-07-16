@@ -1,3 +1,5 @@
+/* 更新时间: 2026-07-16 13:05:00 CST
+   更新内容: 算力页新增低余额客户卡片点击态与客户表分段筛选样式。 */
 .cpu-page {
   display: flex;
   flex-direction: column;
@@ -9,7 +11,7 @@
 
 .cpu-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -90,6 +92,16 @@
   backdrop-filter: var(--dashboard-card-blur);
   box-shadow: var(--dashboard-card-shadow);
   transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease;
+}
+
+.cpu-kpi-slot--clickable {
+  cursor: pointer;
+  outline: none;
+}
+
+.cpu-kpi-slot--clickable:focus-visible .cpu-kpi {
+  border-color: rgba(239,251,255,.38);
+  box-shadow: 0 0 0 2px rgba(239,251,255,.10), var(--glass-shadow);
 }
 
 .cpu-kpi > * {
@@ -504,6 +516,39 @@
   font-size: 12px;
   font-weight: 650;
   white-space: nowrap;
+}
+
+.cpu-customer-segment {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 6px;
+  background: rgba(255,255,255,.07);
+  color: var(--txt);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 720;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10);
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+
+.cpu-customer-segment:hover,
+.cpu-customer-segment:focus-visible {
+  border-color: rgba(239,251,255,.34);
+  background: rgba(239,251,255,.10);
+  box-shadow: 0 0 0 2px rgba(239,251,255,.08), inset 0 1px 0 rgba(255,255,255,.14);
+  outline: none;
+}
+
+.cpu-customer-segment b {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 680;
 }
 
 .cpu-sort-header {
