@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-16 13:04 CST | Update content: 经营总览日视图禁止使用公司月度汇总伪装日级数据，优先订单日粒度，没有真实日粒度时返回空。 -->
 <!-- Update time: 2026-07-16 12:06 CST | Update content: 首页本月/今日开户数统一使用本月自然月至当前时间与今日至当前时间 getCustomerBoardList.new_customer_num；同步脚本默认窗口同步调整。 -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Moved the authoritative aggregation reference into the single /doc tree and removed embedded change-log history. -->
 
@@ -28,7 +29,7 @@
 - 渠道目标：`biz_target_monthly.channel_id` 直接关联 `dim_channel` 按渠道汇总，仅取 `staff_id IS NULL` 的部门级目标。
 - 渠道二级明细：公司月度结构来自 `v_revenue_company_monthly_allocated`；订单模式保留人员级跟踪；没有订单时，本月/年度目标与毛回款分别来自 `biz_target_monthly` 和 `v_revenue_gross_canonical`，按部门目标完成率降序排列。
 - 回款二级弹窗：公司月度事实启用时返回四个渠道月汇总；人员下钻仍读取订单级销售明细，避免把月汇总伪装成个人订单。成交来源环图继续只读取订单级真实来源，不把公司渠道汇总伪装为来源。
-- 经营总览趋势图日视图：公司月度模式以当月校准渠道汇总作为月初点；订单模式按日渠道聚合毛回款；日报模式保留真实日期。三种来源都再扣统一退款。无日粒度目标，只展示净实际回款。
+- 经营总览趋势图日视图：只展示真实日粒度事实。订单模式按 `fact_revenue_order.stat_date` 聚合订单净回款；没有订单但存在真实日报时按日报日期展示；只有公司月度汇总时返回空日序列，禁止把月度汇总放到月初伪装成日数据。无日粒度目标，只展示实际回款。
 - 经营总览趋势图年视图：按自然年汇总已选来源的毛回款并扣减各年统一退款；目标来自 `biz_target_monthly` 的部门级目标。
 
 ## 版本与续费

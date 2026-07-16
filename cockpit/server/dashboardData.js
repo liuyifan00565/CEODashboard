@@ -726,6 +726,9 @@ export function mapDashboardRowsToSnapshot(rows) {
     laborCosts: rows.laborCostTrend ?? rows.laborCosts ?? [],
     latestMonth,
   });
+  const dailyRevenueRows = rows.useRevenueOrders
+    ? rows.dailyRevenue ?? []
+    : applyRefundsToRecoveredRows(rows.dailyRevenue ?? [], latestMonthRefundRows);
   return {
     source: 'mysql',
     generatedAt: new Date().toISOString(),
@@ -742,7 +745,7 @@ export function mapDashboardRowsToSnapshot(rows) {
     channelExpenseRatio: makeChannelExpenseRatio({ channelRows: channels, channelCosts: rows.channelCosts ?? [] }),
     channelSourceBreakdown: rows.channelSourceBreakdown ?? [],
     monthlyTrend: makeMonthlyTrend({ monthlyTargets: rows.monthlyTargets ?? [], recoveredRows, latestMonth, currentMonthTarget }),
-    dailyRevenueTrend: makeDailyRevenueTrend(applyRefundsToRecoveredRows(rows.dailyRevenue ?? [], latestMonthRefundRows)),
+    dailyRevenueTrend: makeDailyRevenueTrend(dailyRevenueRows),
     yearlyTrend: makeYearlyTrend({
       yearlyRecovered: applyRefundsToRecoveredRows(rows.yearlyRevenue ?? [], refundRows),
       yearlyTargets: rows.yearlyTargets ?? [],
@@ -960,7 +963,21 @@ export async function buildDashboardSnapshot(connection) {
       GROUP BY \`year_month\`, COALESCE(source_name_raw, '特殊渠道')
       ORDER BY \`year_month\`, structure_name
     `, [latestYear]) : Promise.resolve([]),
-    queryRows(connection, `
+    useRevenueOrders ? queryRows(connection, `
+      SELECT DATE_FORMAT(o.stat_date, '%Y-%m-%d') AS day_key,
+             DATE_FORMAT(o.stat_date, '%Y-%m') AS \`year_month\`,
+             ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
+             ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered_wan
+      FROM fact_revenue_order o
+      LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
+      LEFT JOIN dim_department d ON d.department_id = s.department_id
+      LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
+      WHERE o.stat_date >= ? AND o.stat_date < ?
+      GROUP BY DATE_FORMAT(o.stat_date, '%Y-%m-%d'), DATE_FORMAT(o.stat_date, '%Y-%m'),
+               ${STAFF_OR_FACT_CHANNEL_KEY_SQL}
+      HAVING channel_key IS NOT NULL
+      ORDER BY day_key, channel_key
+    `, [`${latestMonth}-01`, nextMonthBoundary]) : useRevenueMonthly ? Promise.resolve([]) : queryRows(connection, `
       SELECT DATE_FORMAT(r.stat_date, '%Y-%m-%d') AS day_key,
              DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, c.channel_key,
              ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan

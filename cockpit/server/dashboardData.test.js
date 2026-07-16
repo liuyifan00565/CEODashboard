@@ -538,6 +538,14 @@ test('queries self-operated order revenue when the real Excel detail table is av
   assert.match(source, /sourceRowNo/);
 });
 
+test('keeps daily revenue trend on true daily facts only', () => {
+  const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
+
+  assert.match(source, /useRevenueOrders \? queryRows\(connection, `[\s\S]*FROM fact_revenue_order o[\s\S]*DATE_FORMAT\(o\.stat_date, '%Y-%m-%d'\) AS day_key[\s\S]*SUM\(o\.net_amount_yuan\)/);
+  assert.match(source, /\) : useRevenueMonthly \? Promise\.resolve\(\[\]\) : queryRows\(connection, `[\s\S]*FROM v_revenue_gross_canonical r/);
+  assert.doesNotMatch(source, /公司月度模式以当月校准渠道汇总作为月初点/);
+});
+
 test('returns net recovered values in legacy revenue detail rows', () => {
   const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
   assert.match(source, /WITH revenue_detail AS[\s\S]*FROM v_revenue_gross_canonical/);
