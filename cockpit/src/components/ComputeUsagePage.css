@@ -1,5 +1,5 @@
-/* 更新时间: 2026-07-16 13:05:00 CST
-   更新内容: 算力页新增低余额客户卡片点击态与客户表分段筛选样式。 */
+/* 更新时间: 2026-07-16 14:40:00 CST
+   更新内容: 算力页顶部移除低用量客户卡片，KPI 卡片布局恢复为五列。 */
 .cpu-page {
   display: flex;
   flex-direction: column;
@@ -11,7 +11,7 @@
 
 .cpu-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
 }
 

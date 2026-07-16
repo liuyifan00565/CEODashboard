@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 14:25:00 CST
-// 更新内容: 算力页账号类型筛选与低余额/低用量卡片统一限定为定制、启航、至尊、卓越四类客户。
+// 更新时间: 2026-07-16 14:40:00 CST
+// 更新内容: 算力页顶部移除低用量客户卡片，保留低用量经营判断并限定核心账号类型口径。
 import { useMemo, useRef, useState } from 'react';
 
 import AppIcon from './AppIcon';
@@ -1195,14 +1195,6 @@ export default function ComputeUsagePage({
       meta: `客户均用 ${formatInt(executive.averageCustomerUsage)} 点`,
       tone: 'reply',
       keywords: ['算力利用率', '利用率', '供需', '效率'],
-    },
-    {
-      label: '低用量客户',
-      value: formatInt(executive.lowUsageCount),
-      sub: '定制/启航/至尊/卓越',
-      meta: `≤${formatInt(LOW_USAGE_POINTS)} 点 · 需激活`,
-      tone: 'add',
-      keywords: ['低用量客户', '低用量', '零用量', '激活'],
     },
     {
       label: '低余额客户',
