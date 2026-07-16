@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-16 10:28 CST | Update content: 首页本月/今日开户数改为由 /api/compute-data 按本月与今日时间窗读取 getCustomerBoardList.new_customer_num 覆盖；不再用客户总数或零用量客户数推导。 -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Moved the authoritative aggregation reference into the single /doc tree and removed embedded change-log history. -->
 
 # Dashboard Data Aggregation
@@ -45,10 +46,11 @@
 - 成本趋势：`costTrend` 按当前业务年份从 `biz_channel_cost_monthly` 聚合各渠道投放成本，并从 `biz_labor_cost_monthly` 聚合人力成本，返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`；其中 `channels` 是渠道投放成本拆分，`totalCost = adCost + laborCost`。
 - 总投入费比二级下钻：全渠道视角展示 `totalCost`；选择单个或多个渠道时，主指标只展示所选渠道投放成本合计，底部同时标明全渠道总投入和广告/人力构成。人力成本不强行分摊到单渠道。副标题额外附加“广告ROI” = 当前筛选范围回款 / 广告投入（`adCost` 为 0 时记为 0）。
 - 开户数：首页“本月开户数”和“今日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
-  的 `fact_opening_account_daily.opening_count` 兜底；`/api/dashboard-data` 或 `/api/compute-data`
-  同步到算力数据后，前端用算力用量分析客户记录数覆盖本月开户数，用“客户记录数 - 零用量客户数”
-  覆盖今日开户数，保持首页开户数字与当前算力用量分析页一致。
-  旧开户表中的本月/今日 `previous` 仍仅用于算力数据未就绪时的兜底环比。
+  的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部算力数据后，
+  服务端会额外按本月自然月窗口和今日窗口调用 `getCustomerBoardList`，分别读取 `new_customer_num`
+  作为 `computeOverview.monthOpeningCustomers` 和 `computeOverview.todayOpeningCustomers`，前端只在收到这两个明确字段时覆盖首页开户卡。
+  不再用客户总数、客户记录数或“客户记录数 - 零用量客户数”推导开户数。旧开户表中的本月/今日 `previous`
+  仍仅用于算力数据未就绪时的兜底环比。
 - 开户二级趋势：`/api/dashboard-data.detailRows.openings` 来自 `fact_opening_account_daily`，前端只按真实日级行聚合年/月/日，不再使用固定前端开户趋势数组或写死开户目标。
 - 算力趋势、客户排行、资源健康：默认来自 `fact_compute_usage_daily`、`fact_compute_customer_daily`、`fact_compute_resource_health_daily` 等算力事实表；外部 token/算力接口对应的建表脚本为 `scripts/create_compute_token_usage_tables.sql`。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，`/api/compute-data` 会通过服务端读取外部算力看板并覆盖运行时算力模块；客户全量明细由 `/api/compute-customers` 分页返回。
 - 算力年/月/日序列：前端只对已加载的 `computeUsageTrend` 日级真实行做聚合；外部接口或数据库缺少的日期不再由前端生成补点。

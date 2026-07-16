@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 10:28:55 CST
+// 更新内容: 增加外部算力接口今日与本月开户数时间窗取数回归测试。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -160,12 +162,14 @@ test('loads external compute boards with get query and x-token header', async ()
   });
 
   assert.deepEqual(window, { start_time: 1780934400, end_time: 1783526399 });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
   assert.deepEqual(calls.map((call) => {
     const url = new URL(call.url);
     return `${url.origin}${url.pathname}`;
   }), [
     'https://pre.zhihuige.cc/csrc/api/v1/customer-management/getPlatformBoard',
+    'https://pre.zhihuige.cc/csrc/api/v1/customer-management/getCustomerBoardList',
+    'https://pre.zhihuige.cc/csrc/api/v1/customer-management/getCustomerBoardList',
     'https://pre.zhihuige.cc/csrc/api/v1/customer-management/getCustomerBoardList',
   ]);
   assert.equal(calls[0].options.method, 'GET');
@@ -209,6 +213,62 @@ test('reads external compute endpoint paths from env config', () => {
     platformBoardPath: '/api/custom/platform',
     customerBoardPath: '/api/custom/customer',
   });
+});
+
+test('loads opening-account counts from customer board daily and monthly windows', async () => {
+  const calls = [];
+  const now = new Date('2026-07-09T10:00:00+08:00');
+  const snapshot = await loadExternalComputeSnapshot({
+    baseUrl: 'https://pre.zhihuige.cc/csrc/',
+    platformBoardPath: '/csrc/api/v1/customer-management/getPlatformBoard',
+    customerBoardPath: '/csrc/api/v1/customer-management/getCustomerBoardList',
+    customerPageSize: 2,
+    token: 'secret-token',
+    now,
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      const parsedUrl = new URL(url);
+      const isPlatform = parsedUrl.pathname.endsWith('/getPlatformBoard');
+      const startTime = parsedUrl.searchParams.get('start_time');
+      const newCustomerByStart = {
+        1780934400: 52,
+        1783526400: 7,
+        1782835200: 93,
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status_code: 200,
+          data: isPlatform
+            ? { total: 1, incr: 2, deduct: 3, last_30_day_details: [], last_30_day_pool: [] }
+            : {
+              customer_num: 3,
+              new_customer_num: newCustomerByStart[startTime],
+              customer_list: { list: [], total: 0 },
+              level_deduct_details: { details: [], total: 0 },
+              range_customer_details: { details: [], total: 0 },
+            },
+        }),
+      };
+    },
+  });
+
+  const customerWindows = calls
+    .filter((call) => new URL(call.url).pathname.endsWith('/getCustomerBoardList'))
+    .map((call) => {
+      const url = new URL(call.url);
+      return [url.searchParams.get('start_time'), url.searchParams.get('end_time'), url.searchParams.get('page_size')];
+    });
+
+  assert.deepEqual(customerWindows, [
+    ['1780934400', '1783526399', '2'],
+    ['1783526400', '1783562400', '1'],
+    ['1782835200', '1783562400', '1'],
+  ]);
+  assert.equal(snapshot.computeOverview.newCustomers, 52);
+  assert.equal(snapshot.computeOverview.todayOpeningCustomers, 7);
+  assert.equal(snapshot.computeOverview.monthOpeningCustomers, 93);
 });
 
 test('uses 20 customer rows as the default live ranking sample size', async () => {

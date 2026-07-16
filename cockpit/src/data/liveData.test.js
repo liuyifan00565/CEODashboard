@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 10:28:55 CST
+// 更新内容: 增加首页开户数只使用接口明确开户字段的回归测试。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -182,7 +184,7 @@ test('loads compute-only api through explicit token data sync', async () => {
   assert.equal(COMPUTE_OVERVIEW.totalCapacity, 123456);
 });
 
-test('uses compute customer totals and active accounts for homepage opening cards when compute data syncs', async () => {
+test('uses explicit compute opening counts for homepage opening cards when compute data syncs', async () => {
   const payload = await loadComputeData({
     fetchImpl: async () => ({
       ok: true,
@@ -191,6 +193,8 @@ test('uses compute customer totals and active accounts for homepage opening card
         source: 'mysql',
         computeOverview: {
           customerCount: 8,
+          monthOpeningCustomers: 93,
+          todayOpeningCustomers: 1,
         },
         computeUsageDistribution: [
           { name: '算力用量=0', value: 4 },
@@ -200,8 +204,27 @@ test('uses compute customer totals and active accounts for homepage opening card
   });
 
   assert.equal(payload.computeOverview.customerCount, 8);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 8);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings')?.value, 4);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 93);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings')?.value, 1);
+});
+
+test('keeps dashboard opening metrics when compute overview lacks explicit opening counts', () => {
+  applyDashboardDataSnapshot({
+    source: 'mysql',
+    openingAccountMetrics: [
+      { key: 'month-openings', title: '本月开户数', metric: 'monthOpenings', value: 44, unit: '户', delta: 0, compareLabel: '较上月' },
+      { key: 'today-openings', title: '今日开户数', metric: 'todayOpenings', value: 5, unit: '户', delta: 0, compareLabel: '较昨日' },
+    ],
+    computeOverview: {
+      customerCount: 8,
+    },
+    computeUsageDistribution: [
+      { name: '算力用量=0', value: 4 },
+    ],
+  });
+
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 44);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings')?.value, 5);
 });
 
 test('requests a specific customer page for background pagination', async () => {

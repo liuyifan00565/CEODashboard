@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 10:28:55 CST
+// 更新内容: 首页开户卡只使用接口明确的今日与本月开户数字段，避免被客户总数覆盖。
 import { calculateRenewalOverview, getRenewalChannelBreakdown } from '../lib/renewal.js';
 
 function currentMonthParts(date = new Date()) {
@@ -74,19 +76,13 @@ export const OPENING_ACCOUNT_METRICS = [
   { key: 'today-openings', title: '今日开户数', metric: 'todayOpenings', value: 9, unit: '户', delta: 12.5, compareLabel: '较昨日', keywords: ['开户', '今日开户数'] },
 ];
 
-function getComputeZeroUsageCount(distribution = []) {
-  const zeroUsageBucket = distribution.find((item) => String(item.name || '').includes('=0'));
-  return round0(zeroUsageBucket?.value);
-}
-
-function syncOpeningMetricsFromComputeSnapshot(overview, distribution = []) {
-  const monthValue = overview?.customerCount ?? overview?.totalCustomers;
-  if (monthValue == null) return;
-  const customerCount = round0(monthValue);
-  const activeAccountCount = Math.max(customerCount - getComputeZeroUsageCount(distribution), 0);
+function syncOpeningMetricsFromComputeSnapshot(overview) {
+  const monthValue = overview?.monthOpeningCustomers;
+  const todayValue = overview?.todayOpeningCustomers;
+  if (monthValue == null && todayValue == null) return;
   OPENING_ACCOUNT_METRICS.forEach((metric) => {
-    if (metric.key === 'month-openings') metric.value = customerCount;
-    if (metric.key === 'today-openings') metric.value = activeAccountCount;
+    if (metric.key === 'month-openings' && monthValue != null) metric.value = round0(monthValue);
+    if (metric.key === 'today-openings' && todayValue != null) metric.value = round0(todayValue);
   });
 }
 
@@ -477,6 +473,8 @@ export const COMPUTE_OVERVIEW = {
   customerBalance: 2650773741,
   newCustomers: 52,
   newStores: 1174,
+  monthOpeningCustomers: null,
+  todayOpeningCustomers: null,
   averageReplyRate: 70,
   totalCustomers: 4905,
 };
@@ -1524,6 +1522,12 @@ export function applyDashboardDataSnapshot(snapshot) {
   }
 
   if (snapshot.computeOverview) {
+    if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'monthOpeningCustomers')) {
+      COMPUTE_OVERVIEW.monthOpeningCustomers = null;
+    }
+    if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'todayOpeningCustomers')) {
+      COMPUTE_OVERVIEW.todayOpeningCustomers = null;
+    }
     assignObject(COMPUTE_OVERVIEW, snapshot.computeOverview);
   }
 
@@ -1552,7 +1556,7 @@ export function applyDashboardDataSnapshot(snapshot) {
   }
 
   if (snapshot.computeOverview) {
-    syncOpeningMetricsFromComputeSnapshot(COMPUTE_OVERVIEW, COMPUTE_USAGE_DISTRIBUTION);
+    syncOpeningMetricsFromComputeSnapshot(COMPUTE_OVERVIEW);
   }
 
   if (Array.isArray(snapshot.computeCustomerRows)) {
