@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 14:24:00 CST
+// 更新内容: 回归覆盖同步脚本默认写入昨日开户数，并支持日级开户行持久化。
 // 更新时间: 2026-07-16 12:06:00 CST
 // 更新内容: 算力接口落库脚本默认窗口统一为本月自然月至当前时间。
 import assert from 'node:assert/strict';
@@ -5,7 +7,9 @@ import test from 'node:test';
 
 import {
   buildComputeSyncWindow,
+  buildOpeningBackfillRange,
   loadExternalComputeTokenUsageSnapshot,
+  loadExternalOpeningDailyRows,
   persistComputeTokenUsage,
 } from './computeTokenUsageSync.js';
 
@@ -36,6 +40,13 @@ test('buildComputeSyncWindow uses current natural Beijing month through now', ()
     start_time: 1782835200,
     end_time: 1784167200,
     snapshot_date: '2026-07-16',
+  });
+});
+
+test('buildOpeningBackfillRange uses current Beijing month through yesterday', () => {
+  assert.deepEqual(buildOpeningBackfillRange(new Date('2026-07-16T10:00:00+08:00')), {
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
   });
 });
 
@@ -92,16 +103,50 @@ test('loadExternalComputeTokenUsageSnapshot reads every customer page once', asy
 
   const customerPages = calls
     .filter((call) => new URL(call.url).pathname.endsWith('/getCustomerBoardList'))
+    .filter((call) => new URL(call.url).searchParams.get('page_size') === '2')
     .map((call) => new URL(call.url).searchParams.get('page'));
   assert.deepEqual(customerPages, ['1', '2']);
   assert.equal(calls.every((call) => call.options.headers['x-token'] === 'secret-token'), true);
   assert.equal(snapshot.customerRows.length, 3);
   assert.equal(snapshot.customerBoard.new_customer_num, 154);
+  assert.deepEqual(snapshot.openingDailyRows, [{ date: '2026-07-15', openingCount: 154 }]);
   assert.deepEqual(snapshot.window, {
     start_time: 1782835200,
     end_time: 1784167200,
     snapshot_date: '2026-07-16',
   });
+});
+
+test('loadExternalOpeningDailyRows reads one customer summary per day', async () => {
+  const calls = [];
+  const rows = await loadExternalOpeningDailyRows({
+    baseUrl: 'https://pre.zhihuige.cc/csrc/',
+    token: 'secret-token',
+    customerBoardPath: '/csrc/api/v1/customer-management/getCustomerBoardList',
+    startDate: '2026-07-14',
+    endDate: '2026-07-15',
+    fetchImpl: async (url) => {
+      calls.push(url);
+      const startTime = new URL(url).searchParams.get('start_time');
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status_code: 200,
+          data: {
+            new_customer_num: startTime === '1783958400' ? 8 : 13,
+            customer_list: { total: 0, list: [] },
+          },
+        }),
+      };
+    },
+  });
+
+  assert.deepEqual(rows, [
+    { date: '2026-07-14', openingCount: 8 },
+    { date: '2026-07-15', openingCount: 13 },
+  ]);
+  assert.deepEqual(calls.map((url) => new URL(url).searchParams.get('page_size')), ['1', '1']);
 });
 
 test('persistComputeTokenUsage upserts customer snapshots without merging different levels', async () => {
@@ -144,6 +189,9 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
       { phone: '138****0000', nick_name: '同名客户', level: 9, sales_manager: '销售A', customer_manager: '客成A', deduct: 10, pool: 200, avg_ai_reply_rate: 0.7 },
       { phone: '139****0000', nick_name: '缺版本客户', sales_manager: '销售B', customer_manager: '客成B', deduct: 10, pool: 200, avg_ai_reply_rate: 0.7 },
     ],
+    openingDailyRows: [
+      { date: '2026-07-15', openingCount: 13 },
+    ],
   });
 
   assert.deepEqual(connection.events, ['begin', 'commit']);
@@ -154,8 +202,11 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
     customerSnapshots: 3,
     levelPeriods: 2,
     usageRanges: 1,
+    openingDays: 1,
   });
   const customerInserts = connection.statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_compute_customer_snapshot'));
+  const openingDeletes = connection.statements.filter((entry) => entry.sql.startsWith('DELETE FROM fact_opening_account_daily'));
+  const openingInserts = connection.statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_opening_account_daily'));
   const periodPrunes = connection.statements.filter((entry) => entry.sql.startsWith('DELETE FROM fact_compute_'));
   assert.deepEqual(periodPrunes.map((entry) => entry.params), [
     [1781539200, 1784044800, 1784131199, 1784131199],
@@ -171,4 +222,6 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
     ['2026-07-15', '138****0000', '同名客户', 9],
     ['2026-07-15', '139****0000', '缺版本客户', 0],
   ]);
+  assert.deepEqual(openingDeletes.map((entry) => entry.params), [['2026-07-15']]);
+  assert.deepEqual(openingInserts.map((entry) => entry.params.slice(1)), [['2026-07-15', 13]]);
 });

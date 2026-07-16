@@ -1,5 +1,9 @@
 # Compute API Integration
 
+更新时间: 2026-07-16 14:24:00 CST
+更新内容: `npm run sync:compute` 常规同步会写入昨日真实开户数到 `fact_opening_account_daily`；
+          一次性回填可用 `--backfill-openings` 按日拉取当前月每天 `new_customer_num`。
+
 更新时间: 2026-07-16 11:03:00 CST
 更新内容: 新增 `npm run sync:compute` 外部算力 API 落库脚本说明；客户快照去重键升级为
           `snapshot_date + phone + nick_name + level`，缺失版本等级统一按 0 落库。
@@ -104,7 +108,19 @@ GET /api/v1/customer-management/getCustomerBoardList
 npm run sync:compute -- --page-size=500
 ```
 
-脚本默认读取本月自然月至当前时间窗口，分页拉取 `getCustomerBoardList` 客户明细并写入本地 MySQL。写入使用 upsert，重复执行不会重复造数；同一天同一自然月起点再次执行时，周期汇总表会先清理当天旧 `end_time` 快照，只保留最新一次。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 MySQL 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
+脚本默认读取本月自然月至当前时间窗口，分页拉取 `getCustomerBoardList` 客户明细并写入本地 MySQL。常规同步还会单独请求昨日 00:00:00-23:59:59 的 `getCustomerBoardList.new_customer_num`，写入 `fact_opening_account_daily`，供开户数二级弹窗按真实日粒度展示。写入使用 upsert/替换同日同来源，重复执行不会重复造数；同一天同一自然月起点再次执行时，周期汇总表会先清理当天旧 `end_time` 快照，只保留最新一次。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 MySQL 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
+
+一次性回填当前月逐日开户数：
+
+```bash
+npm run sync:compute -- --page-size=500 --backfill-openings
+```
+
+也可指定回填日期范围：
+
+```bash
+npm run sync:compute -- --page-size=500 --backfill-openings --opening-start=2026-07-01 --opening-end=2026-07-15
+```
 
 回复率字段如果以 0-1 小数返回，会在服务端统一换算为 0-100 百分比，避免前端风险判断和展示把 0.69 当作 0.69%。
 
