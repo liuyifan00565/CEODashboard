@@ -11,6 +11,7 @@ import { handleMaintenanceImportRequest } from './server/maintenanceImport.js';
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js';
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js';
 import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, requireMaintenanceAccess } from './server/auth.js';
+import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
 import { loadLocalEnv } from './server/env.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
 
@@ -108,6 +109,16 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === '/api/dashboard-data') {
     handleDashboardDataRequest(req, res);
+    return;
+  }
+
+  if (url.pathname === '/api/presale-trials' && req.method === 'GET') {
+    handlePresaleTrialDataRequest(req, res);
+    return;
+  }
+
+  if (url.pathname === '/api/presale-trial-extensions' && req.method === 'POST') {
+    handlePresaleTrialExtensionRequest(req, res);
     return;
   }
 

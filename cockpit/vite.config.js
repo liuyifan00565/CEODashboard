@@ -10,6 +10,7 @@ import { handleMaintenanceImportRequest } from './server/maintenanceImport.js'
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js'
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js'
 import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, requireMaintenanceAccess } from './server/auth.js'
+import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
 import { loadLocalEnv } from './server/env.js'
 import { verifyDatabaseSchema } from './server/schemaVersion.js'
 
@@ -71,6 +72,22 @@ export default defineConfig({
         })
         server.middlewares.use('/api/dashboard-data', (req, res) => {
           handleDashboardDataRequest(req, res)
+        })
+        server.middlewares.use('/api/presale-trials', (req, res) => {
+          if (req.method !== 'GET') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          handlePresaleTrialDataRequest(req, res)
+        })
+        server.middlewares.use('/api/presale-trial-extensions', (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          handlePresaleTrialExtensionRequest(req, res)
         })
         server.middlewares.use('/api/compute-data', (req, res) => {
           handleComputeDataRequest(req, res)

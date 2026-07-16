@@ -18,7 +18,10 @@ services:
     volumes:
       - db_data:/var/lib/mysql
       # 首次启动空卷时自动导入完整库（含表结构 + 真实数据）
-      - ./docker/db-init:/docker-entrypoint-initdb.d:ro
+      - ./docker/db-init/ceo_dashboard_full.sql:/docker-entrypoint-initdb.d/01_ceo_dashboard_full.sql:ro
+      # 完整库之后补充售前试用结构与本地验收种子；现有数据卷仍需手动执行一次
+      - ./scripts/create_presale_trial_tables.sql:/docker-entrypoint-initdb.d/90_presale_trial_tables.sql:ro
+      - ./scripts/seed_presale_trial_local.sql:/docker-entrypoint-initdb.d/91_presale_trial_local_seed.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
       interval: 5s
@@ -41,12 +44,13 @@ services:
       DB_PASSWORD: ceodashboard
       DB_NAME: ceo_dashboard
       PORT: 5174
-      VITE_ENABLE_PRESALE_TRIAL_DEMO: "false"
     ports:
       - "5174:5174"
     volumes:
       # 整个 cockpit 目录挂入，支持前端/后端源码热更新
       - ./cockpit:/app
+      # 迁移程序从仓库根目录读取 SQL 脚本
+      - ./scripts:/scripts:ro
       # 匿名卷保留容器内 npm ci 装好的 node_modules，避免被宿主 Windows node_modules 覆盖
       - /app/node_modules
     depends_on:
