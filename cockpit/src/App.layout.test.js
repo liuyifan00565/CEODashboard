@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 23:32:00 CST
+// 更新内容: 覆盖懒加载页面切换不再显示正在加载页面文字占位。
 // 更新时间: 2026-07-16 20:58:00 CST
 // 更新内容: 覆盖算力页零用量经营判断不再引用 distribution 参数，并移除回款内联目标文字。
 // 更新时间: 2026-07-16 20:42:00 CST
@@ -59,7 +61,8 @@ test('keeps the overview on a fixed operating story layout', () => {
 });
 
 test('renders compute usage analysis as an independent dashboard page', () => {
-  assert.match(appSource, /const ComputeUsagePage = lazy\(\(\) => import\('\.\/components\/ComputeUsagePage'\)\);/);
+  assert.match(appSource, /const loadComputeUsagePageChunk = \(\) => import\('\.\/components\/ComputeUsagePage'\);/);
+  assert.match(appSource, /const ComputeUsagePage = lazy\(loadComputeUsagePageChunk\);/);
   assert.match(appSource, /const isComputePage = activeMenu === 'compute';/);
   assert.match(appSource, /isComputePage \? \(/);
   assert.match(appSource, /<ComputeUsagePage[\s\S]*?searchTerm=\{searchTerm\}[\s\S]*?dim="day"[\s\S]*?dateRange=\{\[\]\}[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
@@ -381,7 +384,8 @@ test('smooths the sidebar swap between dashboard and data maintenance modes', ()
 });
 
 test('renders data maintenance as four independent pages instead of the dashboard grid', () => {
-  assert.match(appSource, /const MaintenancePage = lazy\(\(\) => import\('\.\/components\/MaintenancePage'\)\);/);
+  assert.match(appSource, /const loadMaintenancePageChunk = \(\) => import\('\.\/components\/MaintenancePage'\);/);
+  assert.match(appSource, /const MaintenancePage = lazy\(loadMaintenancePageChunk\);/);
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
   assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\('overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
   assert.match(appSource, /const \[dashboardDataVersion, setDashboardDataVersion\] = useState\(0\);/);
@@ -395,6 +399,14 @@ test('renders data maintenance as four independent pages instead of the dashboar
   assert.match(maintenancePageSource, /'cost-maintenance': CostMaintenancePage/);
   assert.match(maintenancePageSource, /'org-maintenance': OrgMaintenancePage/);
   assert.match(maintenancePageSource, /'channel-maintenance': ChannelMaintenancePage/);
+});
+
+test('keeps lazy page switches silent without the loading page text', () => {
+  assert.match(appSource, /const loadDeliveryPanelChunk = \(\) => import\('\.\/components\/DeliveryPanel'\);/);
+  assert.match(appSource, /const DeliveryPanel = lazy\(loadDeliveryPanelChunk\);/);
+  assert.match(appSource, /<Suspense fallback=\{null\}>[\s\S]*?\{isMaintenancePage \? \(/);
+  assert.doesNotMatch(appSource, /正在加载页面/);
+  assert.doesNotMatch(appSource, /<main className="dash-data-state" role="status"><b>正在加载页面<\/b><\/main>/);
 });
 
 test('adds a readonly data update monitor page to maintenance mode', () => {

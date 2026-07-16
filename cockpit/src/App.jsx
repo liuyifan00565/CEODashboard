@@ -1,7 +1,10 @@
 /*
+ * 更新时间: 2026-07-16 23:32:00 CST
+ * 更新内容: 移除懒加载页面切换时的文字占位，首次访问页面 chunk 时不再显示中间态文案。
+ */
+/*
  * 更新时间: 2026-07-16 23:02:48 CST
- * 更新内容: 首屏数据就绪后后台预取三个懒加载页面 chunk（算力/交付/数据维护），点击菜单切换时不再闪现
- *          "正在加载页面"占位；保持代码分割带来的首屏体积收益不变。
+ * 更新内容: 首屏数据就绪后后台预取三个懒加载页面 chunk（算力/交付/数据维护），保持代码分割带来的首屏体积收益不变。
  */
 /*
  * 更新时间: 2026-07-16 14:56:43 CST
@@ -162,7 +165,7 @@ export default function App() {
     };
   }, [authState.status, dashboardDataVersion]);
 
-  // 首屏就绪后台预取懒加载页面 chunk，切换菜单时不再闪现"正在加载页面"占位。
+  // 首屏就绪后台预取懒加载页面 chunk，切换菜单时不再闪现页面占位。
   useEffect(() => {
     if (dashboardDataState.status !== 'ready') return;
     loadComputeUsagePageChunk();
@@ -489,7 +492,7 @@ export default function App() {
 
         <div className="dash-main">
           <div className="dash-content" ref={gridRef} key={contentKey}>
-            <Suspense fallback={<main className="dash-data-state" role="status"><b>正在加载页面</b></main>}>
+            <Suspense fallback={null}>
               {isMaintenancePage ? (
                 <MaintenancePage
                   activePage={activeMaintenanceMenu}
