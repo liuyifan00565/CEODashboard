@@ -14,9 +14,12 @@
 - If uncommitted changes already exist, keep them separate from this task's commit.
 - This repo has other concurrent agent sessions (Claude Code, Codex) editing it at the same time. Before staging, diff each modified file against HEAD to confirm the changes are yours — don't `git add -A` blindly. Never revert or overwrite unstaged changes you didn't make.
 - Start each new task in its own `git worktree` (`git worktree add ../<name> -b <branch>`) rather than sharing the main working directory — isolates file edits and branches per session/task, avoiding interleaved-edit and branch-collision problems.
-- Once a worktree's branch is merged into main and pushed, remove the worktree (`git worktree remove <path>`) and delete the branch — don't leave merged worktrees sitting around.
-- Push once a feature is complete — signaled by explicit confirmation ("looks good," "ship it") or by moving on to a different task with no outstanding correction on the current one. If it's ambiguous whether a feature is done, don't push; wait for the next signal.
-- Always pull before pushing. Force-pushing your own isolated feature branch after an amend is fine; never force-push `main` or any shared branch.
+- After a focused feature commit, push the feature branch and create/update one PR for that branch unless the user says not to; later commits update the same PR.
+- Prefer GitHub PR merge after explicit user approval (`merge`, `ship it`, etc.); if PR creation/merge is unavailable, fall back to local branch merge.
+- Before PR update or merge, fetch latest `main`, integrate it into the feature branch, resolve conflicts, and rerun relevant verification.
+- After merge and push, remove the worktree and delete the merged branch locally and remotely. Never force-push `main` or any shared branch.
+- If a task is abandoned or superseded, remove its clean worktree immediately; delete its branch only after confirming no needed work remains.
+- For long-idle worktrees, summarize the branch purpose and status, then ask whether to keep working from it or delete it.
 
 ## Documentation Sync Rules
 

@@ -43,7 +43,7 @@ The same incidents above (interleaved `dashboard.css` edits, the `account-visual
 
 *Prompt:* "what's a good practice for running concurrent agents so that they don't interfere with each other?" → recommended worktrees as the top practice → "I want you to add the worktrees recommendation as a rule."
 
-## Push on feature completion, not never / not every commit
+## Push and PR per feature branch
 
 The original rule mandated pushing to two remotes after every commit; that was dropped, leaving the docs silent on pushing at all (risk: defaulting back to pushing automatically). The first replacement was "don't push unless explicitly asked" — safe, but doesn't scale: never pushing means concurrent sessions can't see each other's work at all, which is exactly what let the `a1d55a6` duplicate-effort collision happen unnoticed.
 
@@ -52,6 +52,14 @@ The alternative considered was "always push, pull first" — rejected because it
 Landed on: push once a feature is complete (explicit confirmation, or moving on to unrelated work with no outstanding correction), not after every intermediate amend. Always pull first. Force-pushing your *own* isolated worktree branch after an amend is fine — nobody else should be building on it — but never force-push `main` or any shared branch. When it's ambiguous whether a feature is done, default to not pushing yet; a conversational pause isn't the same as "done."
 
 *Prompts:* "no, don't push it. We're still in development phase so it'll be annoying to login every time" (original no-push signal) → "ok, explain if it's better to push or not. What if I always push but pull before every push?" → "do the feature complete push. But how do you know if a feature is complete?"
+
+Later revision: prefer one GitHub PR per feature branch. Creating a PR is not repeated for every edit; later pushes update the same PR. This gives the user and other agents visibility without landing unreviewed work on `main`. If the agent cannot create or merge the PR itself, fall back to the normal local branch merge path, then still clean up the worktree and branch.
+
+*Prompt:* "make it so that the PR method is preferred... If the agent is not able to create a PR and merge the PR by itself, then fall back to a regular merging with the branch and clean up the branch either way."
+
+Later revision: clean up superseded worktrees immediately and surface long-idle worktrees for user choice. The important distinction is that a clean worktree can be removed safely, but an unmerged branch may still contain useful work and should be summarized before deletion.
+
+*Prompt:* "if a work tree has not been touched for a very long time, it summarizes what it does and then asks the user if they want to keep the work tree and continue working on it, or delete it entirely."
 
 ## Docker Service Restart Rules — rewritten, not just translated
 
