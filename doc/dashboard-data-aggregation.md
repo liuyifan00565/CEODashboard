@@ -1,4 +1,4 @@
-<!-- Update time: 2026-07-16 11:03 CST | Update content: 首页本月/今日开户数跟随算力看板口径，分别使用近 30 个完整日与最新完整日 getCustomerBoardList.new_customer_num；新增外部算力 API 落库同步脚本说明。 -->
+<!-- Update time: 2026-07-16 12:06 CST | Update content: 首页本月/今日开户数统一使用本月自然月至当前时间与今日至当前时间 getCustomerBoardList.new_customer_num；同步脚本默认窗口同步调整。 -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Moved the authoritative aggregation reference into the single /doc tree and removed embedded change-log history. -->
 
 # Dashboard Data Aggregation
@@ -47,13 +47,13 @@
 - 总投入费比二级下钻：全渠道视角展示 `totalCost`；选择单个或多个渠道时，主指标只展示所选渠道投放成本合计，底部同时标明全渠道总投入和广告/人力构成。人力成本不强行分摊到单渠道。副标题额外附加“广告ROI” = 当前筛选范围回款 / 广告投入（`adCost` 为 0 时记为 0）。
 - 开户数：首页“本月开户数”和“今日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
   的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部算力数据后，
-  服务端按算力看板口径读取 `getCustomerBoardList.new_customer_num`：近 30 个完整日窗口作为
-  `computeOverview.monthOpeningCustomers`，最新完整日窗口作为 `computeOverview.todayOpeningCustomers`，
+  服务端读取 `getCustomerBoardList.new_customer_num`：本月自然月至当前时间窗口作为
+  `computeOverview.monthOpeningCustomers`，今日至当前时间窗口作为 `computeOverview.todayOpeningCustomers`，
   前端只在收到这两个明确字段时覆盖首页开户卡。
   不再用客户总数、客户记录数或“客户记录数 - 零用量客户数”推导开户数。旧开户表中的本月/今日 `previous`
   仍仅用于算力数据未就绪时的兜底环比。
 - 开户二级趋势：`/api/dashboard-data.detailRows.openings` 来自 `fact_opening_account_daily`，前端只按真实日级行聚合年/月/日，不再使用固定前端开户趋势数组或写死开户目标。
-- 算力趋势、客户排行、资源健康：默认来自 `fact_compute_usage_daily`、`fact_compute_customer_daily`、`fact_compute_resource_health_daily` 等算力事实表；外部 token/算力接口对应的建表脚本为 `scripts/create_compute_token_usage_tables.sql`。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，`/api/compute-data` 会通过服务端读取外部算力看板并覆盖运行时算力模块；客户全量明细由 `/api/compute-customers` 分页返回。定时落库使用 `npm run sync:compute -- --page-size=500`，写入 `fact_compute_platform_period`、`fact_compute_usage_daily`、`fact_compute_customer_summary_period`、`fact_compute_customer_snapshot`、`fact_compute_level_deduct_period` 和 `fact_compute_usage_range_period`；重复执行依赖各表唯一键 upsert 去重。
+- 算力趋势、客户排行、资源健康：默认来自 `fact_compute_usage_daily`、`fact_compute_customer_daily`、`fact_compute_resource_health_daily` 等算力事实表；外部 token/算力接口对应的建表脚本为 `scripts/create_compute_token_usage_tables.sql`。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，`/api/compute-data` 会通过服务端读取外部算力看板并覆盖运行时算力模块；客户全量明细由 `/api/compute-customers` 分页返回。定时落库使用 `npm run sync:compute -- --page-size=500`，默认写入本月自然月至当前时间窗口的 `fact_compute_platform_period`、`fact_compute_usage_daily`、`fact_compute_customer_summary_period`、`fact_compute_customer_snapshot`、`fact_compute_level_deduct_period` 和 `fact_compute_usage_range_period`；重复执行依赖各表唯一键 upsert 去重。
 - 算力年/月/日序列：前端只对已加载的 `computeUsageTrend` 日级真实行做聚合；外部接口或数据库缺少的日期不再由前端生成补点。
 - 算力 overview：总容量/新增/已耗来自 `fact_compute_usage_daily`；客户数、客户用量、客户余额、平均回复率、新开客户数、店铺数来自 `fact_compute_customer_daily` 最新快照——新开客户按手机号在更早日期不存在的记录计数，店铺数按 `customer_name` 同理计数；平均回复率取 `AVG(average_reply_rate)`。
 - 算力页前端派生指标：算力利用率 = `consumedCapacity / totalCapacity`；供需关系图把趋势中的用量、按当前总容量缩放后的容量和二者利用率同屏展示；风险客户按客户明细中的低余额（余额不高于 100 万点或余额/用量不高于 3）、高消耗（用量不低于 40 万点）、低回复（平均回复率低于 60%）和零用量标签派生；建议动作由风险标签映射为销售提醒充值、客成激活、客成排查配置、余额预警或高价值场景复盘；版本效率洞察按版本消耗占比计算头部版本和前两版本集中度。在用账户数 = 总客户数 - 用量分布中“算力用量=0”档，复用现有 `computeUsageDistribution` 数据，不新增查询。

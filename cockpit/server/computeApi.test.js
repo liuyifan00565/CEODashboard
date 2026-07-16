@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 11:03:00 CST
-// 更新内容: 外部算力开户卡口径改为近 30 个完整日和最新完整日，并增加同步脚本相关回归。
+// 更新时间: 2026-07-16 12:06:00 CST
+// 更新内容: 外部算力开户卡口径统一为本月自然月至当前时间和今日至当前时间。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -162,12 +162,13 @@ test('loads external compute boards with get query and x-token header', async ()
   });
 
   assert.deepEqual(window, { start_time: 1780934400, end_time: 1783526399 });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.deepEqual(calls.map((call) => {
     const url = new URL(call.url);
     return `${url.origin}${url.pathname}`;
   }), [
     'https://pre.zhihuige.cc/csrc/api/v1/customer-management/getPlatformBoard',
+    'https://pre.zhihuige.cc/csrc/api/v1/customer-management/getCustomerBoardList',
     'https://pre.zhihuige.cc/csrc/api/v1/customer-management/getCustomerBoardList',
     'https://pre.zhihuige.cc/csrc/api/v1/customer-management/getCustomerBoardList',
   ]);
@@ -214,7 +215,7 @@ test('reads external compute endpoint paths from env config', () => {
   });
 });
 
-test('loads opening-account counts from customer board thirty-day and latest-complete-day windows', async () => {
+test('loads opening-account counts from current natural-month and today windows', async () => {
   const calls = [];
   const now = new Date('2026-07-09T10:00:00+08:00');
   const snapshot = await loadExternalComputeSnapshot({
@@ -231,7 +232,8 @@ test('loads opening-account counts from customer board thirty-day and latest-com
       const startTime = parsedUrl.searchParams.get('start_time');
       const newCustomerByStart = {
         1780934400: 154,
-        1783440000: 5,
+        1782835200: 93,
+        1783526400: 1,
       };
       return {
         ok: true,
@@ -261,11 +263,12 @@ test('loads opening-account counts from customer board thirty-day and latest-com
 
   assert.deepEqual(customerWindows, [
     ['1780934400', '1783526399', '2'],
-    ['1783440000', '1783526399', '1'],
+    ['1783526400', '1783562400', '1'],
+    ['1782835200', '1783562400', '1'],
   ]);
   assert.equal(snapshot.computeOverview.newCustomers, 154);
-  assert.equal(snapshot.computeOverview.todayOpeningCustomers, 5);
-  assert.equal(snapshot.computeOverview.monthOpeningCustomers, 154);
+  assert.equal(snapshot.computeOverview.todayOpeningCustomers, 1);
+  assert.equal(snapshot.computeOverview.monthOpeningCustomers, 93);
 });
 
 test('uses 20 customer rows as the default live ranking sample size', async () => {

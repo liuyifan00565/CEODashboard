@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 11:03:00 CST
-// 更新内容: 增加算力接口落库脚本的分页读取与版本级去重回归测试。
+// 更新时间: 2026-07-16 12:06:00 CST
+// 更新内容: 算力接口落库脚本默认窗口统一为本月自然月至当前时间。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -31,11 +31,11 @@ function makeConnection() {
   };
 }
 
-test('buildComputeSyncWindow uses the previous 30 complete Beijing days', () => {
+test('buildComputeSyncWindow uses current natural Beijing month through now', () => {
   assert.deepEqual(buildComputeSyncWindow(new Date('2026-07-16T10:00:00+08:00')), {
-    start_time: 1781539200,
-    end_time: 1784131199,
-    snapshot_date: '2026-07-15',
+    start_time: 1782835200,
+    end_time: 1784167200,
+    snapshot_date: '2026-07-16',
   });
 });
 
@@ -98,9 +98,9 @@ test('loadExternalComputeTokenUsageSnapshot reads every customer page once', asy
   assert.equal(snapshot.customerRows.length, 3);
   assert.equal(snapshot.customerBoard.new_customer_num, 154);
   assert.deepEqual(snapshot.window, {
-    start_time: 1781539200,
-    end_time: 1784131199,
-    snapshot_date: '2026-07-15',
+    start_time: 1782835200,
+    end_time: 1784167200,
+    snapshot_date: '2026-07-16',
   });
 });
 
@@ -156,6 +156,13 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
     usageRanges: 1,
   });
   const customerInserts = connection.statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_compute_customer_snapshot'));
+  const periodPrunes = connection.statements.filter((entry) => entry.sql.startsWith('DELETE FROM fact_compute_'));
+  assert.deepEqual(periodPrunes.map((entry) => entry.params), [
+    [1781539200, 1784044800, 1784131199, 1784131199],
+    [1781539200, 1784044800, 1784131199, 1784131199],
+    [1781539200, 1784044800, 1784131199, 1784131199],
+    [1781539200, 1784044800, 1784131199, 1784131199],
+  ]);
   assert.equal(customerInserts.length, 3);
   assert.match(customerInserts[0].sql, /snapshot_date, phone, nick_name, level/);
   assert.match(customerInserts[0].sql, /ON DUPLICATE KEY UPDATE/);

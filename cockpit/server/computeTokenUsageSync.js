@@ -1,8 +1,7 @@
-// 更新时间: 2026-07-16 11:03:00 CST
-// 更新内容: 新增外部算力看板 API 到本地 MySQL 算力事实表的可重复同步逻辑。
+// 更新时间: 2026-07-16 12:06:00 CST
+// 更新内容: 外部算力 API 落库窗口统一为本月自然月至当前时间。
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
-const DAY_SECONDS = 24 * 60 * 60;
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const EXTERNAL_API_TIMEOUT_MS = 8000;
 
@@ -19,14 +18,20 @@ function stringValue(value) {
   return String(value ?? '').trim();
 }
 
-function dayStartUnix(date) {
+function monthStartUnix(date) {
   const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
-  const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate());
+  const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1);
   return Math.floor((utcStart - BEIJING_OFFSET_MS) / 1000);
 }
 
 function beijingDateFromUnix(timestamp) {
   return new Date((timestamp * 1000) + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function beijingDateRangeUnix(ymd) {
+  const [year, month, day] = String(ymd).split('-').map((part) => Number.parseInt(part, 10));
+  const start = Math.floor((Date.UTC(year, month - 1, day) - BEIJING_OFFSET_MS) / 1000);
+  return { start, end: start + (24 * 60 * 60) - 1 };
 }
 
 function formatExternalDate(value) {
@@ -135,9 +140,9 @@ function dedupeCustomerRows(snapshotDate, rows = []) {
 }
 
 export function buildComputeSyncWindow(now = new Date()) {
-  const end_time = dayStartUnix(now) - 1;
+  const end_time = Math.floor(now.getTime() / 1000);
   return {
-    start_time: end_time - (30 * DAY_SECONDS) + 1,
+    start_time: monthStartUnix(now),
     end_time,
     snapshot_date: beijingDateFromUnix(end_time),
   };
@@ -348,6 +353,29 @@ async function upsertUsageRanges(connection, window, customerBoard) {
   return written;
 }
 
+async function pruneSameDayPeriodSnapshots(connection, window) {
+  const dayRange = beijingDateRangeUnix(window.snapshot_date);
+  const rangeCondition = 'start_time = ? AND end_time BETWEEN ? AND ? AND end_time <> ?';
+  const rangeParams = [window.start_time, dayRange.start, dayRange.end, window.end_time];
+
+  await connection.execute(
+    `DELETE FROM fact_compute_platform_period WHERE ${rangeCondition}`,
+    rangeParams
+  );
+  await connection.execute(
+    `DELETE FROM fact_compute_customer_summary_period WHERE ${rangeCondition}`,
+    rangeParams
+  );
+  await connection.execute(
+    `DELETE FROM fact_compute_level_deduct_period WHERE ${rangeCondition}`,
+    rangeParams
+  );
+  await connection.execute(
+    `DELETE FROM fact_compute_usage_range_period WHERE ${rangeCondition}`,
+    rangeParams
+  );
+}
+
 export async function persistComputeTokenUsage(connection, snapshot) {
   const result = {
     platformPeriods: 0,
@@ -359,6 +387,7 @@ export async function persistComputeTokenUsage(connection, snapshot) {
   };
   await connection.beginTransaction();
   try {
+    await pruneSameDayPeriodSnapshots(connection, snapshot.window);
     result.platformPeriods = await upsertPlatformPeriod(connection, snapshot.window, snapshot.platformBoard ?? {});
     result.usageDays = await upsertUsageDaily(connection, snapshot.platformBoard ?? {});
     result.customerSummaries = await upsertCustomerSummary(connection, snapshot.window, snapshot.customerBoard ?? {});

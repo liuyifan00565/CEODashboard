@@ -6,6 +6,9 @@
 更新时间: 2026-07-16 11:03:00 CST
 更新内容: 新增 `npm run sync:compute` 定时落库入口与客户快照 dedup key：`snapshot_date + phone + nick_name + level`。
 
+更新时间: 2026-07-16 12:06:00 CST
+更新内容: 定时落库默认窗口改为本月自然月至当前时间，和本月开户数口径一致。
+
 ## 接口概览
 
 外部 token/算力数据来自两个接口：
@@ -294,7 +297,7 @@ fact_compute_usage_range_period
 
 ```text
 1. platform daily/summary 每次按时间窗 upsert。
-2. customer snapshot 初期可分页全量同步，之后按可用的更新时间/新增客户逻辑做增量；dedup key 使用 `(snapshot_date, phone, nick_name, level)`，接口未返回 `level` 时落 0。
+2. customer snapshot 初期按本月自然月至当前时间窗口分页同步，之后按可用的更新时间/新增客户逻辑做增量；dedup key 使用 `(snapshot_date, phone, nick_name, level)`，接口未返回 `level` 时落 0。
 3. 看板实时接口只取少量排行；完整排行、筛选、历史趋势应优先查本地数据库。
 4. 回复率字段入库可保留原始小数，同时增加展示百分比派生字段或在查询层统一乘以 100。
 ```
