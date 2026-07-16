@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 14:55:00 CST
-// 更新内容: 覆盖算力页低余额客户卡片、移除顶部低用量卡片、圆环图标签完整显示与账号类型范围。
+// 更新时间: 2026-07-16 16:28:00 CST
+// 更新内容: 覆盖算力页低余额客户卡片、移除顶部低用量卡片、圆环图标签完整且不固定宽度。
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -630,8 +630,10 @@ test('uses the overview half-ring palette for compute donut charts', () => {
   assert.match(computePageSource, /buildPieOption\(\{ data: versionPieData, tokens, unitLabel: '消耗权重', naturalLabelLayout: true \}\)/);
   assert.match(computePageSource, /buildPieOption\(\{ data: distributionPieData, tokens, unitLabel: '客户占比权重' \}\)/);
   assert.match(computePageSource, /label:\s*\{[\s\S]*?overflow:\s*'none',[\s\S]*?formatter:\s*formatComputePieLabel/);
-  assert.match(computePageSource, /name:\s*\{[\s\S]*?overflow:\s*'none',[\s\S]*?width:\s*170/);
-  assert.match(computePageSource, /value:\s*\{[\s\S]*?overflow:\s*'none',[\s\S]*?width:\s*170/);
+  assert.match(computePageSource, /name:\s*\{[\s\S]*?overflow:\s*'none'/);
+  assert.match(computePageSource, /value:\s*\{[\s\S]*?overflow:\s*'none'/);
+  assert.doesNotMatch(computePageSource, /name:\s*\{[\s\S]*?width:\s*170/);
+  assert.doesNotMatch(computePageSource, /value:\s*\{[\s\S]*?width:\s*170/);
   assert.match(computePageSource, /borderRadius:\s*8,[\s\S]*?borderColor:\s*'rgba\(255, 255, 255, \.12\)'[\s\S]*?borderWidth:\s*2,[\s\S]*?shadowBlur:\s*22,[\s\S]*?shadowColor:\s*'rgba\(0, 0, 0, \.32\)'/);
   assert.doesNotMatch(computePageSource, /borderColor:\s*'rgba\(12,12,13,\.72\)'/);
 });

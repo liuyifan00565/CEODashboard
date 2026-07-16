@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 14:55:00 CST
-// 更新内容: 算力页圆环图标签禁止省略并拆分长区间标签，确保百分比完整显示。
+// 更新时间: 2026-07-16 16:28:00 CST
+// 更新内容: 算力页圆环图标签去掉固定宽度，保留完整百分比并避免引导线错乱。
 import { useMemo, useRef, useState } from 'react';
 
 import AppIcon from './AppIcon';
@@ -938,7 +938,6 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontWeight: 820,
               lineHeight: 18,
               overflow: 'none',
-              width: 170,
               textShadowColor: 'rgba(0,0,0,.52)',
               textShadowBlur: 8,
             },
@@ -948,7 +947,6 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontWeight: 780,
               lineHeight: 18,
               overflow: 'none',
-              width: 170,
               textShadowColor: 'rgba(0,0,0,.52)',
               textShadowBlur: 8,
             },
