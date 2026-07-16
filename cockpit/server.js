@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { handleAiAnalyzeRequest } from './server/dashscope.js';
 import { handleAiHoverCueRequest } from './server/hoverCue.js';
-import { handleComputeDataRequest, handleComputeCustomersRequest } from './server/computeApi.js';
+import { handleComputeDataRequest, handleComputeCustomersRequest } from './server/computeDb.js';
 import { handleDashboardDataRequest } from './server/dashboardData.js';
 import { handleMaintenanceImportRequest } from './server/maintenanceImport.js';
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js';

@@ -1,5 +1,10 @@
 # Compute API Integration
 
+更新时间: 2026-07-16 22:04:08 CST
+更新内容: `/api/compute-data` 与 `/api/compute-customers` 改由 `server/computeDb.js` 直读每日同步落库表，
+          页面加载不再实时请求外部算力平台（原先 4 个外部请求 + 客户列表逐页外部拉取，单请求超时 8s，
+          现在本地查询毫秒级返回）；外部接口请求逻辑保留在 `computeApi.js`，仅供 `npm run sync:compute` 使用。
+
 更新时间: 2026-07-16 20:42:00 CST
 更新内容: 算力页经营判断中的高用量、低用量、零用量和低余额客户改为排除免费版、个人版和试用版；
           账号类型筛选与客户明细仍展示全部版本。
@@ -108,13 +113,13 @@ COMPUTE_CUSTOMER_BOARD_PATH
 `COMPUTE_API_BASE_URL` 应指向外部服务的 API base，例如带 `/csrc` 的地址。`COMPUTE_API_TOKEN` 只在 Node 服务端读取，并作为 `x-token` 请求头发送；前端不会直接读取或传递该 token。
 `COMPUTE_PLATFORM_BOARD_PATH` 和 `COMPUTE_CUSTOMER_BOARD_PATH` 可选；如果真实页面 Network 里看到的接口路径与默认值不同，就用这两个变量覆盖。
 
-外部算力数据有两条读取路径：
+算力数据读取路径（2026-07-16 起全部改为直读本地库，外部接口仅由同步脚本调用）：
 
 - `/api/dashboard-data`：只生成本地 MySQL 经营快照，不再实时调用外部算力接口；这是前端首屏的优先读取入口。
-- `/api/compute-data`：只读取外部算力数据并返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（首屏 20 条采样）、`computeResourceHealth`。其中首页开户卡使用的 `computeOverview.monthOpeningCustomers` 与 `computeOverview.yesterdayOpeningCustomers` 来自 `getCustomerBoardList.new_customer_num`，分别使用本月自然月至昨日 23:59:59 窗口和昨日完整日窗口请求。前端在 `/api/dashboard-data` 成功后后台调用该接口；如果用户进入算力页时同步还没完成，算力页会显示骨架屏和同步状态。
-- `/api/compute-customers?page=&pageSize=`：只读取 `getCustomerBoardList` 的某一页客户明细，返回 `{ rows, total, page, pageSize }`。`App` 在 `/api/compute-data` 就绪后，于后台按 `pageSize=200` 从 `page=1` 开始循环调用该接口，每页到达后立即按手机号合并进客户表（不整体替换、不阻塞其它区块渲染），直到某页返回的行数少于 `pageSize` 或已合并数量达到 `total` 为止。该流程不依赖算力页是否已经打开；算力页只展示同步状态和已合并结果。
+- `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的算力表（`fact_compute_platform_period`、`fact_compute_customer_summary_period`、`fact_compute_usage_daily`、`fact_compute_level_deduct_period`、`fact_compute_usage_range_period`、`fact_compute_customer_snapshot`、`fact_opening_account_daily`），返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）、`computeResourceHealth`，SQL 与 `/api/dashboard-data` 的算力段互为镜像，口径一致。首页开户卡使用的 `computeOverview.monthOpeningCustomers`（本月自然月 `SUM(opening_count)`）与 `yesterdayOpeningCustomers`（最新 `stat_date` 行）来自 `fact_opening_account_daily`。前端在 `/api/dashboard-data` 成功后后台调用该接口；本地库尚无算力数据时返回 503 并提示先运行同步脚本。
+- `/api/compute-customers?page=&pageSize=`（`server/computeDb.js`）：直读 `fact_compute_customer_snapshot` 最新快照日分页，返回 `{ rows, total, page, pageSize }`（含 `salesOwner`/`successOwner` 真实负责人）。`App` 在 `/api/compute-data` 就绪后，于后台按 `pageSize=200` 从 `page=1` 开始循环调用该接口，每页到达后立即按手机号合并进客户表（不整体替换、不阻塞其它区块渲染），直到某页返回的行数少于 `pageSize` 或已合并数量达到 `total` 为止。该流程不依赖算力页是否已经打开；算力页只展示同步状态和已合并结果。
 
-如果外部算力接口返回 404、鉴权失败或其它异常，`/api/dashboard-data` 会保留本地 MySQL 生成的快照继续返回，不让 token/算力覆盖失败影响其它模块。此时 `/api/compute-data` 仍会返回对应错误，用于排查外部接口 base/path/token 配置。
+页面数据新鲜度等于最近一次 `npm run sync:compute` 的落库时间（当前按每日执行设计）。外部接口的实时请求逻辑仍保留在 `server/computeApi.js`，仅供同步脚本和排查外部接口配置使用，不再参与页面加载。
 
 ## 外部接口
 
