@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 23:48:00 CST
+// 更新内容: 经营判断小卡使用图标和选中态表达可筛选，不再显示点击提示文案。
 // 更新时间: 2026-07-16 20:58:00 CST
 // 更新内容: 修复经营判断零用量计数引用已移除的 distribution 参数导致算力页崩溃。
 // 更新时间: 2026-07-16 20:42:00 CST
@@ -86,8 +88,16 @@ const HIGH_USAGE_POINTS = 400000;
 const BALANCE_COVERAGE_RISK = 3;
 const CUSTOMER_SEGMENT_FILTER_ALL = 'all';
 const CUSTOMER_SEGMENT_FILTERS = {
+  highUsage: 'high-usage',
   lowBalance: 'low-balance',
   lowUsage: 'low-usage',
+  zeroUsage: 'zero-usage',
+};
+const CUSTOMER_SEGMENT_META = {
+  [CUSTOMER_SEGMENT_FILTERS.highUsage]: { label: '高用量客户', sort: 'usage-desc' },
+  [CUSTOMER_SEGMENT_FILTERS.lowBalance]: { label: '低余额客户', sort: 'balance-asc' },
+  [CUSTOMER_SEGMENT_FILTERS.lowUsage]: { label: '低用量客户', sort: 'usage-asc' },
+  [CUSTOMER_SEGMENT_FILTERS.zeroUsage]: { label: '零用量客户', sort: 'usage-asc' },
 };
 
 function formatInt(value) {
@@ -242,11 +252,17 @@ function filterCustomerRowsByColumnFilters(rows, filters) {
 }
 
 function filterCustomerRowsBySegment(rows, segmentFilter) {
+  if (segmentFilter === CUSTOMER_SEGMENT_FILTERS.highUsage) {
+    return rows.filter((row) => row.isHighUsage);
+  }
   if (segmentFilter === CUSTOMER_SEGMENT_FILTERS.lowBalance) {
     return rows.filter((row) => row.isLowBalance);
   }
   if (segmentFilter === CUSTOMER_SEGMENT_FILTERS.lowUsage) {
     return rows.filter((row) => row.isLowUsage);
+  }
+  if (segmentFilter === CUSTOMER_SEGMENT_FILTERS.zeroUsage) {
+    return rows.filter((row) => row.isZeroUsage);
   }
   return rows;
 }
@@ -367,10 +383,10 @@ function buildExecutiveSnapshot({ overview, trend, customerRows }) {
     metrics: [
       { label: '供需差', value: formatSignedInt(netCapacity) },
       { label: '日峰值', value: formatWan(Math.max(...trend.map((point) => Number(point.usage) || 0), 0)) },
-      { label: '高用量客户', value: formatInt(highUsageCount) },
-      { label: '低余额客户', value: formatInt(lowBalanceCount), interactive: true, hint: '点击筛选客户明细' },
-      { label: '低用量客户', value: formatInt(lowUsageCount) },
-      { label: '零用量分布', value: formatInt(zeroUsage) },
+      { label: '高用量客户', value: formatInt(highUsageCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.highUsage },
+      { label: '低余额客户', value: formatInt(lowBalanceCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.lowBalance },
+      { label: '低用量客户', value: formatInt(lowUsageCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.lowUsage },
+      { label: '零用量客户', value: formatInt(zeroUsage), segmentFilter: CUSTOMER_SEGMENT_FILTERS.zeroUsage },
     ],
   };
 }
@@ -1268,11 +1284,7 @@ export default function ComputeUsagePage({
   const customerRangeStart = customerTotal ? customerStartIndex + 1 : 0;
   const customerPageRows = sortedCustomers.slice(customerStartIndex, customerEndIndex);
   const customerPageNumbers = getCustomerPageNumbers(safeCustomerPage, customerPageCount);
-  const customerFilterLabel = customerSegmentFilter === CUSTOMER_SEGMENT_FILTERS.lowBalance
-    ? '低余额客户'
-    : customerSegmentFilter === CUSTOMER_SEGMENT_FILTERS.lowUsage
-      ? '低用量客户'
-      : '';
+  const customerFilterLabel = CUSTOMER_SEGMENT_META[customerSegmentFilter]?.label ?? '';
   const tableTotalNote = `已同步去重 ${formatInt(customers.length)} 条 · 接口总客户 ${formatInt(overview.customerCount)}`;
 
   function resetCustomerPage() {
@@ -1297,8 +1309,9 @@ export default function ComputeUsagePage({
   }
 
   function applyCustomerSegmentFilter(nextFilter) {
-    setCustomerSegmentFilter(nextFilter);
-    setCustomerSort(nextFilter === CUSTOMER_SEGMENT_FILTERS.lowBalance ? 'balance-asc' : 'usage-asc');
+    const nextSegmentFilter = customerSegmentFilter === nextFilter ? CUSTOMER_SEGMENT_FILTER_ALL : nextFilter;
+    setCustomerSegmentFilter(nextSegmentFilter);
+    setCustomerSort(CUSTOMER_SEGMENT_META[nextSegmentFilter]?.sort ?? 'usage-desc');
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {
@@ -1379,23 +1392,24 @@ export default function ComputeUsagePage({
         </div>
         <div className="cpu-command__metrics" aria-label="算力经营判断指标">
           {executive.metrics.map((metric) => (
-            metric.interactive ? (
+            metric.segmentFilter ? (
               <button
                 type="button"
-                className="cpu-command__metric cpu-command__metric--button"
+                className={`cpu-command__metric cpu-command__metric--button${customerSegmentFilter === metric.segmentFilter ? ' cpu-command__metric--active' : ''}`}
                 key={metric.label}
-                onClick={() => applyCustomerSegmentFilter(CUSTOMER_SEGMENT_FILTERS.lowBalance)}
-                aria-label="筛选低余额客户并跳转到客户明细表"
+                onClick={() => applyCustomerSegmentFilter(metric.segmentFilter)}
+                aria-label={`筛选${metric.label}并跳转到客户明细表`}
               >
+                <span className="cpu-command__metric-icon" aria-hidden="true">
+                  <AppIcon name="filter" size={13} />
+                </span>
                 <b>{metric.value}</b>
                 <em>{metric.label}</em>
-                {metric.hint && <small>{metric.hint}</small>}
               </button>
             ) : (
               <span className="cpu-command__metric" key={metric.label}>
                 <b>{metric.value}</b>
                 <em>{metric.label}</em>
-                {metric.hint && <small>{metric.hint}</small>}
               </span>
             )
           ))}

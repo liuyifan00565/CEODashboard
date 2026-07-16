@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 23:48:00 CST
+// 更新内容: 覆盖算力经营判断小卡用图标和选中态表示可筛选，移除点击提示文字。
 // 更新时间: 2026-07-16 23:32:00 CST
 // 更新内容: 覆盖懒加载页面切换不再显示正在加载页面文字占位。
 // 更新时间: 2026-07-16 20:58:00 CST
@@ -105,15 +107,19 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.doesNotMatch(computePageSource, /highRiskCount = customerRows\.filter\(\(row\) => row\.isHighRisk\)\.length;/);
   assert.doesNotMatch(computePageSource, /label:\s*'低用量客户',\s*value:\s*formatInt\(executive\.lowUsageCount\),\s*sub:\s*'定制\/启航\/至尊\/卓越'/);
   assert.doesNotMatch(computePageSource, /const kpis = \[[\s\S]*?label:\s*'低余额客户'[\s\S]*?\];/);
-  assert.match(computePageSource, /\{ label: '高用量客户', value: formatInt\(highUsageCount\) \}/);
-  assert.match(computePageSource, /\{ label: '低余额客户', value: formatInt\(lowBalanceCount\), interactive: true, hint: '点击筛选客户明细' \}/);
-  assert.match(computePageSource, /\{ label: '低用量客户', value: formatInt\(lowUsageCount\) \}/);
-  assert.match(computePageSource, /\{ label: '零用量分布', value: formatInt\(zeroUsage\) \}/);
-  assert.match(computePageSource, /metric\.interactive \? \(\s*<button[\s\S]*?className="cpu-command__metric cpu-command__metric--button"[\s\S]*?onClick=\{\(\) => applyCustomerSegmentFilter\(CUSTOMER_SEGMENT_FILTERS\.lowBalance\)\}/);
-  assert.match(computePageSource, /\{metric\.hint && <small>\{metric\.hint\}<\/small>\}/);
+  assert.match(computePageSource, /\{ label: '高用量客户', value: formatInt\(highUsageCount\), segmentFilter: CUSTOMER_SEGMENT_FILTERS\.highUsage \}/);
+  assert.match(computePageSource, /\{ label: '低余额客户', value: formatInt\(lowBalanceCount\), segmentFilter: CUSTOMER_SEGMENT_FILTERS\.lowBalance \}/);
+  assert.match(computePageSource, /\{ label: '低用量客户', value: formatInt\(lowUsageCount\), segmentFilter: CUSTOMER_SEGMENT_FILTERS\.lowUsage \}/);
+  assert.match(computePageSource, /\{ label: '零用量客户', value: formatInt\(zeroUsage\), segmentFilter: CUSTOMER_SEGMENT_FILTERS\.zeroUsage \}/);
+  assert.match(computePageSource, /metric\.segmentFilter \? \(\s*<button[\s\S]*?className=\{`cpu-command__metric cpu-command__metric--button\$\{customerSegmentFilter === metric\.segmentFilter \? ' cpu-command__metric--active' : ''\}`\}[\s\S]*?onClick=\{\(\) => applyCustomerSegmentFilter\(metric\.segmentFilter\)\}/);
+  assert.match(computePageSource, /<AppIcon name="filter" size=\{13\} \/>/);
+  assert.doesNotMatch(computePageSource, /点击筛选客户明细|metric\.hint|<small>\{metric\.hint\}<\/small>/);
   assert.doesNotMatch(computePageSource, /label: '高风险客户'/);
-  assert.match(computePageSource, /applyCustomerSegmentFilter\(CUSTOMER_SEGMENT_FILTERS\.lowBalance\)/);
-  assert.match(computePageSource, /setCustomerSegmentFilter\(nextFilter\)/);
+  assert.match(computePageSource, /highUsage: 'high-usage'/);
+  assert.match(computePageSource, /zeroUsage: 'zero-usage'/);
+  assert.match(computePageSource, /\[CUSTOMER_SEGMENT_FILTERS\.lowBalance\]: \{ label: '低余额客户', sort: 'balance-asc' \}/);
+  assert.match(computePageSource, /applyCustomerSegmentFilter\(metric\.segmentFilter\)/);
+  assert.match(computePageSource, /setCustomerSegmentFilter\(nextSegmentFilter\)/);
   assert.match(computePageSource, /customerPanelRef\.current\?\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
   assert.match(computePageSource, /filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\)/);
   assert.match(computePageSource, /已同步去重 \$\{formatInt\(customers\.length\)\} 条 · 接口总客户 \$\{formatInt\(overview\.customerCount\)\}/);
@@ -121,8 +127,11 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.match(computePageSource, /\.\.\.values\.map\(\(value\) => \(\{ value, label: value \}\)\),/);
   assert.doesNotMatch(computePageSource, /非试用低用量客户/);
   assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\);/);
-  assert.match(computePageCss, /\.cpu-command__metrics \{[\s\S]*?grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/);
+  assert.match(computePageCss, /\.cpu-command__metrics \{[\s\S]*?grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);[\s\S]*?grid-auto-rows:\s*minmax\(64px, 1fr\);/);
   assert.match(computePageCss, /\.cpu-command__metric--button/);
+  assert.match(computePageCss, /\.cpu-command__metric-icon/);
+  assert.match(computePageCss, /\.cpu-command__metric--active/);
+  assert.doesNotMatch(computePageCss, /\.cpu-command__metric small/);
   assert.match(computePageCss, /\.cpu-customer-segment/);
 });
 
@@ -677,6 +686,8 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
   assert.match(computePageSource, /className=\{`cpu-command cpu-command--\$\{executive\.tone\}`\}/);
   assert.match(computePageSource, /经营判断 · \{periodLabel\}口径/);
   assert.match(computePageSource, /executive\.metrics\.map\(\(metric\) =>/);
+  assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.highUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isHighUsage\);/);
+  assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.zeroUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isZeroUsage\);/);
   assert.match(computePageSource, /const LOW_BALANCE_POINTS = 1000000;/);
   assert.match(computePageSource, /const HIGH_USAGE_POINTS = 400000;/);
   assert.match(computePageSource, /const LOW_REPLY_RATE = 60;/);
