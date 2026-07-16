@@ -1,3 +1,5 @@
+/* 更新时间: 2026-07-16 23:59:00 CST
+   更新内容: 交付页非点击 KPI 卡片悬浮不再上移，避免误导为可点击入口。 */
 .dlv-panel {
   min-width: 0;
   display: flex;
@@ -135,7 +137,6 @@
 .dlv-kpi--risk::before { background: var(--semantic-risk); opacity: .76; }
 
 .dlv-kpi:hover {
-  transform: translateY(-2px);
   border-color: var(--line-2);
 }
 
