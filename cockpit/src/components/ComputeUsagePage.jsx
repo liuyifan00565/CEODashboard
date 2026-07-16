@@ -1206,7 +1206,7 @@ export default function ComputeUsagePage({
     {
       label: '本期消耗算力',
       value: formatInt(overview.consumedCapacity),
-      sub: `${periodLabel}累计消耗`,
+      sub: '近30天累计消耗',
       meta: `峰值 ${formatWan(executive.peakUsage)} · ${executive.usageDeltaLabel}`,
       tone: 'burn',
       keywords: ['本期消耗算力', '消耗算力', '用量', '趋势'],

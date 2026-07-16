@@ -1,4 +1,8 @@
 /*
+ * 更新时间: 2026-07-16 23:59:00 CST
+ * 更新内容: 锁定总投入可点击卡有上移反馈，普通费比展示卡不使用上移反馈。
+ */
+/*
  * 更新时间: 2026-07-16 14:56:43 CST
  * 更新内容: 锁定 main 同步后仍保留趋势图右侧四张费比卡、卡内左右布局、无顶部标题以及下方独立总投入和广告 ROI 卡。
  */
@@ -11,6 +15,11 @@ const cssSource = readFileSync(new URL('./ChannelExpenseRatioCards.css', import.
 const openingMetricCss = readFileSync(new URL('./OpeningMetricCards.css', import.meta.url), 'utf8');
 const channelSourceCss = readFileSync(new URL('./ChannelSourcePanel.css', import.meta.url), 'utf8');
 const appSource = readFileSync(new URL('../App.jsx', import.meta.url), 'utf8');
+
+function cssRuleBody(source, selector) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return source.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`))?.groups.body ?? '';
+}
 
 test('renders four independent expense ratio cards beside the trend without a visible section heading', () => {
   assert.match(appSource, /className="dash-source-cell dash-channel-cost-cell"[^>]*>[\s\S]*?<ChannelExpenseRatioCards searchTerm={searchTerm} \/>/);
@@ -42,6 +51,8 @@ test('keeps separate total cost and ad ROI cards after moving channel ratios', (
   assert.doesNotMatch(appSource, /dash-cost-overview-card/);
   assert.match(componentSource, /export function ChannelCostSummaryCard/);
   assert.match(cssSource, /\.channel-cost-summary-card\s*{[^}]*display:\s*grid/s);
+  assert.match(cssSource, /\.channel-cost-summary-card:hover,\s*[\s\S]*?\.channel-cost-summary-card:focus-visible\s*\{[\s\S]*?transform:\s*translateY\(-2px\)/);
+  assert.doesNotMatch(cssRuleBody(cssSource, '.channel-cost-card:hover'), /transform:/);
   assert.match(openingMetricCss, /\.opening-metric-card--roi\s*{[^}]*grid-template-rows:\s*auto\s+1\.45fr\s+auto/s);
   assert.match(openingMetricCss, /\.opening-metric-card--roi\s+\.opening-metric-card__main\s*{[^}]*transform:\s*translateY\(-15px\)/s);
   assert.match(openingMetricCss, /\.opening-metric-card--roi\s+\.opening-metric-card__trend\s*{[^}]*flex-direction:\s*row/s);

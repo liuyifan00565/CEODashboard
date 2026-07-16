@@ -1,3 +1,5 @@
+/* 更新时间: 2026-07-16 23:59:00 CST
+   更新内容: 算力页只让可点击 KPI 上移，普通面板和经营判断悬浮仅保留描边和阴影反馈。 */
 /* 更新时间: 2026-07-16 23:48:00 CST
    更新内容: 经营判断小卡用角标图标和选中态表达可筛选，移除点击提示文字占位。 */
 /* 更新时间: 2026-07-16 16:52:00 CST
@@ -1097,8 +1099,8 @@
 }
 
 @media (hover: hover) {
-  .cpu-kpi:hover,
-  .cpu-kpi:focus-within {
+  .cpu-kpi-slot--clickable:hover .cpu-kpi,
+  .cpu-kpi-slot--clickable:focus-within .cpu-kpi {
     transform: translateY(-3px);
     border-color: rgba(255,255,255,.34);
     box-shadow: var(--glass-shadow);
@@ -1106,21 +1108,14 @@
 
   .cpu-command:hover,
   .cpu-command:focus-within {
-    transform: translateY(-3px);
     border-color: rgba(255,255,255,.34);
     box-shadow: var(--glass-shadow);
   }
 
   .cpu-panel:hover,
   .cpu-panel:focus-within {
-    transform: translateY(-3px);
     border-color: rgba(255,255,255,.34);
     box-shadow: var(--glass-shadow);
-  }
-
-  .cpu-panel--pie:hover,
-  .cpu-panel--pie:focus-within {
-    transform: none;
   }
 
 }

@@ -1,4 +1,8 @@
 /*
+ * 更新时间: 2026-07-16 23:59:00 CST
+ * 更新内容: 总投入卡补齐可点击悬浮上移反馈，普通费比展示卡仅保留描边反馈。
+ */
+/*
  * 更新时间: 2026-07-16 14:56:43 CST
  * 更新内容: 同步最新 main 时保留趋势图右侧 2×2 等高费比网格，以及卡内左侧主数字和右侧对齐明细布局。
  */
@@ -83,9 +87,12 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
+  transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease;
 }
 
+.channel-cost-summary-card:hover,
 .channel-cost-summary-card:focus-visible {
+  transform: translateY(-2px);
   border-color: rgba(255,255,255,.34);
   box-shadow: var(--glass-shadow);
   outline: none;
