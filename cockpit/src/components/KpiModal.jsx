@@ -38,7 +38,7 @@ function metricNoun(card, isRenewal = false) {
   if (isRenewal) return '续费率';
   if (card.metric === 'recovered') return '回款金额';
   if (card.metric === 'cost') return '投入金额';
-  if (card.metric === 'todayOpenings' || card.metric === 'monthOpenings') return '开户数量';
+  if (card.metric === 'yesterdayOpenings' || card.metric === 'monthOpenings') return '开户数量';
   return card.title ?? '指标';
 }
 
@@ -55,7 +55,7 @@ function metricLabel(card, dim, isRenewal) {
   if (isRenewal) return `${DIM_COPY[dim] ?? '当前'}续费率`;
   if (card.metric === 'recovered') return `${DIM_COPY[dim] ?? '当前'}回款金额`;
   if (card.metric === 'cost') return '当前筛选投入';
-  if (card.metric === 'todayOpenings' || card.metric === 'monthOpenings') {
+  if (card.metric === 'yesterdayOpenings' || card.metric === 'monthOpenings') {
     return dim === 'day' ? '当日开户数' : dim === 'year' ? '当年开户总数' : '当月开户总数';
   }
   return card.title ?? '当前指标';
@@ -143,7 +143,7 @@ function signedMetricWithUnit(value, unit, decimals = 0) {
 
 function targetLabelForCard(card) {
   if (card.key === 'year') return '年度目标';
-  if (card.metric === 'todayOpenings' || card.metric === 'monthOpenings') return '月度目标';
+  if (card.metric === 'yesterdayOpenings' || card.metric === 'monthOpenings') return '月度目标';
   return '月度目标';
 }
 

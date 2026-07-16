@@ -8,28 +8,28 @@ const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf
 const componentPath = fileURLToPath(new URL('./components/OpeningMetricCards.jsx', import.meta.url));
 const cssPath = fileURLToPath(new URL('./components/OpeningMetricCards.css', import.meta.url));
 
-test('exports month and today opening-account metrics with trend deltas', () => {
+test('exports month and yesterday opening-account metrics with trend deltas', () => {
   assert.match(mockSource, /export const OPENING_ACCOUNT_METRICS = \[/);
   assert.match(mockSource, /title:\s*'本月开户数'/);
-  assert.match(mockSource, /title:\s*'今日开户数'/);
+  assert.match(mockSource, /title:\s*'昨日开户数'/);
   assert.match(mockSource, /metric:\s*'monthOpenings'/);
-  assert.match(mockSource, /metric:\s*'todayOpenings'/);
+  assert.match(mockSource, /metric:\s*'yesterdayOpenings'/);
   assert.match(mockSource, /delta:\s*8\.2/);
 
   const monthMetric = OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings');
-  const todayMetric = OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings');
+  const yesterdayMetric = OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings');
   assert.deepEqual(monthMetric?.keywords, ['开户', '本月开户数']);
-  assert.deepEqual(todayMetric?.keywords, ['开户', '今日开户数']);
+  assert.deepEqual(yesterdayMetric?.keywords, ['开户', '昨日开户数']);
 });
 
 test('keeps opening-account secondary series empty before live detail rows load', () => {
   const monthMetric = OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings');
-  const todayMetric = OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings');
+  const yesterdayMetric = OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings');
 
   assert.equal(monthMetric?.metric, 'monthOpenings');
-  assert.equal(todayMetric?.metric, 'todayOpenings');
+  assert.equal(yesterdayMetric?.metric, 'yesterdayOpenings');
   assert.deepEqual(getKpiSeries(monthMetric.metric, { dim: 'month' }), []);
-  assert.deepEqual(getKpiSeries(todayMetric.metric, { dim: 'day' }), []);
+  assert.deepEqual(getKpiSeries(yesterdayMetric.metric, { dim: 'day' }), []);
 });
 
 test('implements compact horizontal opening-account cards', () => {

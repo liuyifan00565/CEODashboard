@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 17:15:00 CST
+// 更新内容: 首页开户卡把今日开户改为昨日开户，匹配每日 0 点同步完整日数据的口径。
 // 更新时间: 2026-07-16 10:28:55 CST
 // 更新内容: 首页开户卡只使用接口明确的今日与本月开户数字段，避免被客户总数覆盖。
 import { calculateRenewalOverview, getRenewalChannelBreakdown } from '../lib/renewal.js';
@@ -73,16 +75,16 @@ export const OPERATING_OVERVIEW_METRICS = {
 // ===== 开户数趋势（经营总览，单位：户）=====
 export const OPENING_ACCOUNT_METRICS = [
   { key: 'month-openings', title: '本月开户数', metric: 'monthOpenings', value: 126, unit: '户', delta: 8.2, compareLabel: '较上月', keywords: ['开户', '本月开户数'] },
-  { key: 'today-openings', title: '今日开户数', metric: 'todayOpenings', value: 9, unit: '户', delta: 12.5, compareLabel: '较昨日', keywords: ['开户', '今日开户数'] },
+  { key: 'yesterday-openings', title: '昨日开户数', metric: 'yesterdayOpenings', value: 9, unit: '户', delta: 12.5, compareLabel: '较前日', keywords: ['开户', '昨日开户数'] },
 ];
 
 function syncOpeningMetricsFromComputeSnapshot(overview) {
   const monthValue = overview?.monthOpeningCustomers;
-  const todayValue = overview?.todayOpeningCustomers;
-  if (monthValue == null && todayValue == null) return;
+  const yesterdayValue = overview?.yesterdayOpeningCustomers;
+  if (monthValue == null && yesterdayValue == null) return;
   OPENING_ACCOUNT_METRICS.forEach((metric) => {
     if (metric.key === 'month-openings' && monthValue != null) metric.value = round0(monthValue);
-    if (metric.key === 'today-openings' && todayValue != null) metric.value = round0(todayValue);
+    if (metric.key === 'yesterday-openings' && yesterdayValue != null) metric.value = round0(yesterdayValue);
   });
 }
 
@@ -474,7 +476,7 @@ export const COMPUTE_OVERVIEW = {
   newCustomers: 52,
   newStores: 1174,
   monthOpeningCustomers: null,
-  todayOpeningCustomers: null,
+  yesterdayOpeningCustomers: null,
   averageReplyRate: 70,
   totalCustomers: 4905,
 };
@@ -807,7 +809,7 @@ function getKpiDetailSeries({ metric, salesKeys, orderType = 'all', dim = 'month
     return getCostSeries({ salesKeys, dim });
   }
 
-  if (metric === 'monthOpenings' || metric === 'todayOpenings') {
+  if (metric === 'monthOpenings' || metric === 'yesterdayOpenings') {
     return aggregateDetailSeries(LIVE_OPENING_DETAIL_ROWS, { salesKeys, dim, valueField: 'value' });
   }
 
@@ -1525,8 +1527,8 @@ export function applyDashboardDataSnapshot(snapshot) {
     if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'monthOpeningCustomers')) {
       COMPUTE_OVERVIEW.monthOpeningCustomers = null;
     }
-    if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'todayOpeningCustomers')) {
-      COMPUTE_OVERVIEW.todayOpeningCustomers = null;
+    if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'yesterdayOpeningCustomers')) {
+      COMPUTE_OVERVIEW.yesterdayOpeningCustomers = null;
     }
     assignObject(COMPUTE_OVERVIEW, snapshot.computeOverview);
   }

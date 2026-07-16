@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-16 17:15 CST | Update content: 首页开户卡把今日开户数改为昨日开户数；外部算力覆盖字段为 yesterdayOpeningCustomers，窗口为昨日完整日。 -->
 <!-- Update time: 2026-07-16 14:24 CST | Update content: 开户二级趋势由同步脚本逐日写入 fact_opening_account_daily，常规同步补昨日，一次性回填补当前月历史。 -->
 <!-- Update time: 2026-07-16 13:04 CST | Update content: 经营总览日视图禁止使用公司月度汇总伪装日级数据，优先订单日粒度，没有真实日粒度时返回空。 -->
 <!-- Update time: 2026-07-16 12:06 CST | Update content: 首页本月/今日开户数统一使用本月自然月至当前时间与今日至当前时间 getCustomerBoardList.new_customer_num；同步脚本默认窗口同步调整。 -->
@@ -47,12 +48,12 @@
 - 人力成本：`biz_labor_cost_monthly.amount_yuan`。
 - 成本趋势：`costTrend` 按当前业务年份从 `biz_channel_cost_monthly` 聚合各渠道投放成本，并从 `biz_labor_cost_monthly` 聚合人力成本，返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`；其中 `channels` 是渠道投放成本拆分，`totalCost = adCost + laborCost`。
 - 总投入费比二级下钻：全渠道视角展示 `totalCost`；选择单个或多个渠道时，主指标只展示所选渠道投放成本合计，底部同时标明全渠道总投入和广告/人力构成。人力成本不强行分摊到单渠道。副标题额外附加“广告ROI” = 当前筛选范围回款 / 广告投入（`adCost` 为 0 时记为 0）。
-- 开户数：首页“本月开户数”和“今日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
+- 开户数：首页“本月开户数”和“昨日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
   的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部算力数据后，
-  服务端读取 `getCustomerBoardList.new_customer_num`：本月自然月至当前时间窗口作为
-  `computeOverview.monthOpeningCustomers`，今日至当前时间窗口作为 `computeOverview.todayOpeningCustomers`，
+  服务端读取 `getCustomerBoardList.new_customer_num`：本月自然月至昨日 23:59:59 窗口作为
+  `computeOverview.monthOpeningCustomers`，昨日完整日窗口作为 `computeOverview.yesterdayOpeningCustomers`，
   前端只在收到这两个明确字段时覆盖首页开户卡。
-  不再用客户总数、客户记录数或“客户记录数 - 零用量客户数”推导开户数。旧开户表中的本月/今日 `previous`
+  不再用客户总数、客户记录数或“客户记录数 - 零用量客户数”推导开户数。旧开户表中的本月/昨日 `previous`
   仍仅用于算力数据未就绪时的兜底环比。
 - 开户二级趋势：`/api/dashboard-data.detailRows.openings` 来自 `fact_opening_account_daily`，前端只按真实日级行聚合年/月/日，不再使用固定前端开户趋势数组或写死开户目标。`npm run sync:compute` 常规同步会把昨日 `getCustomerBoardList.new_customer_num` 写入该表；一次性历史补数可用 `--backfill-openings` 按日拉取。
 - 算力趋势、客户排行、资源健康：默认来自 `fact_compute_usage_daily`、`fact_compute_customer_daily`、`fact_compute_resource_health_daily` 等算力事实表；外部 token/算力接口对应的建表脚本为 `scripts/create_compute_token_usage_tables.sql`。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，`/api/compute-data` 会通过服务端读取外部算力看板并覆盖运行时算力模块；客户全量明细由 `/api/compute-customers` 分页返回。定时落库使用 `npm run sync:compute -- --page-size=500`，默认写入本月自然月至当前时间窗口的 `fact_compute_platform_period`、`fact_compute_usage_daily`、`fact_compute_customer_summary_period`、`fact_compute_customer_snapshot`、`fact_compute_level_deduct_period` 和 `fact_compute_usage_range_period`；重复执行依赖各表唯一键 upsert 去重。

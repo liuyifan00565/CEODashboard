@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 17:15:00 CST
+// 更新内容: 首页开户卡改为读取本月自然月至昨日和昨日完整日新增客户数，匹配每日 0 点同步口径。
 // 更新时间: 2026-07-16 12:06:00 CST
 // 更新内容: 首页开户卡统一读取本月自然月至当前时间和今日至当前时间新增客户数。
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
@@ -190,15 +192,15 @@ export function buildExternalComputeRequestWindow(now = new Date()) {
 }
 
 export function buildExternalComputeOpeningWindows(now = new Date()) {
-  const end_time = Math.floor(now.getTime() / 1000);
+  const yesterdayEnd = dayStartUnix(now) - 1;
   return {
-    today: {
-      start_time: dayStartUnix(now),
-      end_time,
+    yesterday: {
+      start_time: yesterdayEnd - DAY_SECONDS + 1,
+      end_time: yesterdayEnd,
     },
     month: {
       start_time: monthStartUnix(now),
-      end_time,
+      end_time: yesterdayEnd,
     },
   };
 }
@@ -301,23 +303,23 @@ export async function loadExternalComputeSnapshot({
   const window = buildExternalComputeRequestWindow(now);
   const openingWindows = buildExternalComputeOpeningWindows(now);
   const customerBody = buildCustomerBoardParams(window, { page: 1, pageSize: customerPageSize });
-  const todayOpeningBody = buildCustomerBoardParams(openingWindows.today, { page: 1, pageSize: 1 });
+  const yesterdayOpeningBody = buildCustomerBoardParams(openingWindows.yesterday, { page: 1, pageSize: 1 });
   const monthOpeningBody = buildCustomerBoardParams(openingWindows.month, { page: 1, pageSize: 1 });
 
-  const [platformPayload, customerPayload, todayOpeningPayload, monthOpeningPayload] = await Promise.all([
+  const [platformPayload, customerPayload, yesterdayOpeningPayload, monthOpeningPayload] = await Promise.all([
     getJson({ baseUrl, token, path: platformBoardPath, params: window, fetchImpl }),
     getJson({ baseUrl, token, path: customerBoardPath, params: customerBody, fetchImpl }),
-    getJson({ baseUrl, token, path: customerBoardPath, params: todayOpeningBody, fetchImpl }),
+    getJson({ baseUrl, token, path: customerBoardPath, params: yesterdayOpeningBody, fetchImpl }),
     getJson({ baseUrl, token, path: customerBoardPath, params: monthOpeningBody, fetchImpl }),
   ]);
 
-  const todayOpeningBoard = normalizeApiPayload(todayOpeningPayload, '今日开户数');
+  const yesterdayOpeningBoard = normalizeApiPayload(yesterdayOpeningPayload, '昨日开户数');
   const monthOpeningBoard = normalizeApiPayload(monthOpeningPayload, '本月开户数');
   const snapshot = mapExternalComputeBoards({
     platformBoard: normalizeApiPayload(platformPayload, '平台算力概览'),
     customerBoard: normalizeApiPayload(customerPayload, '客户算力列表'),
   });
-  snapshot.computeOverview.todayOpeningCustomers = round0(todayOpeningBoard.new_customer_num);
+  snapshot.computeOverview.yesterdayOpeningCustomers = round0(yesterdayOpeningBoard.new_customer_num);
   snapshot.computeOverview.monthOpeningCustomers = round0(monthOpeningBoard.new_customer_num);
   return snapshot;
 }

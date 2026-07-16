@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 17:15:00 CST
+// 更新内容: 首页开户数统一使用算力接口本月自然月至昨日和昨日完整日的明确开户字段。
 // 更新时间: 2026-07-16 12:06:00 CST
 // 更新内容: 首页开户数统一使用算力接口本月自然月至当前时间和今日至当前时间的明确开户字段。
 import { test } from 'node:test';
@@ -194,7 +196,7 @@ test('uses explicit compute opening counts for homepage opening cards when compu
           computeOverview: {
             customerCount: 8,
             monthOpeningCustomers: 93,
-            todayOpeningCustomers: 1,
+            yesterdayOpeningCustomers: 1,
           },
         computeUsageDistribution: [
           { name: '算力用量=0', value: 4 },
@@ -205,7 +207,7 @@ test('uses explicit compute opening counts for homepage opening cards when compu
 
   assert.equal(payload.computeOverview.customerCount, 8);
   assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 93);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings')?.value, 1);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings')?.value, 1);
 });
 
 test('keeps dashboard opening metrics when compute overview lacks explicit opening counts', () => {
@@ -213,7 +215,7 @@ test('keeps dashboard opening metrics when compute overview lacks explicit openi
     source: 'mysql',
     openingAccountMetrics: [
       { key: 'month-openings', title: '本月开户数', metric: 'monthOpenings', value: 44, unit: '户', delta: 0, compareLabel: '较上月' },
-      { key: 'today-openings', title: '今日开户数', metric: 'todayOpenings', value: 5, unit: '户', delta: 0, compareLabel: '较昨日' },
+      { key: 'yesterday-openings', title: '昨日开户数', metric: 'yesterdayOpenings', value: 5, unit: '户', delta: 0, compareLabel: '较前日' },
     ],
     computeOverview: {
       customerCount: 8,
@@ -224,7 +226,7 @@ test('keeps dashboard opening metrics when compute overview lacks explicit openi
   });
 
   assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 44);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings')?.value, 5);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings')?.value, 5);
 });
 
 test('requests a specific customer page for background pagination', async () => {

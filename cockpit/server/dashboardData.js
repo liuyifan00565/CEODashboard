@@ -557,7 +557,7 @@ function makeRenewalRows(rows) {
 function makeOpeningMetrics(rows) {
   const byMetric = byKey(rows, 'metric');
   const month = byMetric.get('monthOpenings') ?? {};
-  const today = byMetric.get('todayOpenings') ?? {};
+  const yesterday = byMetric.get('yesterdayOpenings') ?? {};
   return [
     {
       key: 'month-openings',
@@ -570,14 +570,14 @@ function makeOpeningMetrics(rows) {
       keywords: ['开户', '本月开户数'],
     },
     {
-      key: 'today-openings',
-      title: '今日开户数',
-      metric: 'todayOpenings',
-      value: round0(today.value),
+      key: 'yesterday-openings',
+      title: '昨日开户数',
+      metric: 'yesterdayOpenings',
+      value: round0(yesterday.value),
       unit: '户',
-      delta: today.previous ? round1(((num(today.value) - num(today.previous)) / num(today.previous)) * 100) : 0,
-      compareLabel: '较昨日',
-      keywords: ['开户', '今日开户数'],
+      delta: yesterday.previous ? round1(((num(yesterday.value) - num(yesterday.previous)) / num(yesterday.previous)) * 100) : 0,
+      compareLabel: '较前日',
+      keywords: ['开户', '昨日开户数'],
     },
   ];
 }
@@ -1270,7 +1270,7 @@ export async function buildDashboardSnapshot(connection) {
       FROM fact_opening_account_daily
       WHERE DATE_FORMAT(stat_date, '%Y-%m') = ?
       UNION ALL
-      SELECT 'todayOpenings' AS metric, SUM(opening_count) AS value,
+      SELECT 'yesterdayOpenings' AS metric, SUM(opening_count) AS value,
              (SELECT COALESCE(SUM(opening_count), 0) FROM fact_opening_account_daily
               WHERE stat_date = (SELECT MAX(stat_date) FROM fact_opening_account_daily WHERE stat_date < (SELECT MAX(stat_date) FROM fact_opening_account_daily))) AS previous
       FROM fact_opening_account_daily

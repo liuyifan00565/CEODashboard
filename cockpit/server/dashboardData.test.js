@@ -80,7 +80,7 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
     ],
     openingRows: [
       { metric: 'monthOpenings', value: 325, previous: 200 },
-      { metric: 'todayOpenings', value: 12, previous: 10 },
+      { metric: 'yesterdayOpenings', value: 12, previous: 10 },
     ],
   });
 

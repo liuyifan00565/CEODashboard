@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 17:15:00 CST
+// 更新内容: 外部算力开户卡口径改为本月自然月至昨日和昨日完整日。
 // 更新时间: 2026-07-16 12:06:00 CST
 // 更新内容: 外部算力开户卡口径统一为本月自然月至当前时间和今日至当前时间。
 import { test } from 'node:test';
@@ -215,7 +217,7 @@ test('reads external compute endpoint paths from env config', () => {
   });
 });
 
-test('loads opening-account counts from current natural-month and today windows', async () => {
+test('loads opening-account counts from current natural-month and yesterday windows', async () => {
   const calls = [];
   const now = new Date('2026-07-09T10:00:00+08:00');
   const snapshot = await loadExternalComputeSnapshot({
@@ -233,7 +235,7 @@ test('loads opening-account counts from current natural-month and today windows'
       const newCustomerByStart = {
         1780934400: 154,
         1782835200: 93,
-        1783526400: 1,
+        1783440000: 1,
       };
       return {
         ok: true,
@@ -263,11 +265,11 @@ test('loads opening-account counts from current natural-month and today windows'
 
   assert.deepEqual(customerWindows, [
     ['1780934400', '1783526399', '2'],
-    ['1783526400', '1783562400', '1'],
-    ['1782835200', '1783562400', '1'],
+    ['1783440000', '1783526399', '1'],
+    ['1782835200', '1783526399', '1'],
   ]);
   assert.equal(snapshot.computeOverview.newCustomers, 154);
-  assert.equal(snapshot.computeOverview.todayOpeningCustomers, 1);
+  assert.equal(snapshot.computeOverview.yesterdayOpeningCustomers, 1);
   assert.equal(snapshot.computeOverview.monthOpeningCustomers, 93);
 });
 
