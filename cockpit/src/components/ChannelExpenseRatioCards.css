@@ -1,12 +1,56 @@
+/*
+ * 更新时间: 2026-07-16 14:56:43 CST
+ * 更新内容: 同步最新 main 时保留趋势图右侧 2×2 等高费比网格，以及卡内左侧主数字和右侧对齐明细布局。
+ */
 .channel-cost-section {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.channel-cost-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+
+.dash-channel-cost-cell {
+  grid-area: source;
+}
+
+.dash-channel-cost-cell .channel-cost-section {
   height: 100%;
+  min-height: 0;
+}
+
+.dash-channel-cost-cell .channel-cost-cards {
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.dash-channel-cost-cell .search-result-border,
+.dash-channel-cost-cell .search-result-border__content {
+  min-height: 0;
+  height: 100%;
+}
+
+.dash-channel-cost-cell .channel-cost-card {
+  min-height: 0;
+  padding: 12px 14px;
+  gap: 4px;
 }
 
 .channel-cost-card {
   position: relative;
   min-width: 0;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   padding: 14px 16px;
   border: 1px solid var(--dashboard-card-border);
   border-radius: 14px;
@@ -17,79 +61,71 @@
   transition: border-color .22s ease, box-shadow .22s ease;
 }
 
-.channel-cost-card--combined {
-  display: grid;
-  grid-template-columns: minmax(140px, .72fr) 1px minmax(0, 1.68fr);
-  gap: 12px;
-  align-items: stretch;
-  min-height: 132px;
-  overflow: hidden;
-}
-
 .channel-cost-card:hover {
   border-color: rgba(255,255,255,.34);
   box-shadow: var(--glass-shadow);
 }
 
-.channel-cost-summary {
-  min-width: 0;
+.channel-cost-card--warn {
+  border-color: rgba(var(--warn-rgb), .28);
+  background: rgba(var(--warn-rgb), .045);
+}
+
+.channel-cost-summary-card {
+  width: 100%;
+  min-height: 112px;
   display: grid;
   grid-template-rows: auto 1.45fr auto;
   align-items: center;
   gap: 10px;
-  padding: 0;
+  padding: 12px 18px 8px;
   appearance: none;
-  border: 0;
-  background: transparent;
+  color: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.channel-cost-summary:focus-visible {
-  outline: 1px solid rgba(255,255,255,.34);
-  outline-offset: 4px;
-  border-radius: 10px;
+.channel-cost-summary-card:focus-visible {
+  border-color: rgba(255,255,255,.34);
+  box-shadow: var(--glass-shadow);
+  outline: none;
 }
 
-.channel-cost-divider {
-  width: 1px;
-  min-height: 100%;
-  background: linear-gradient(180deg, transparent, rgba(255,255,255,.22) 18%, rgba(255,255,255,.16) 76%, transparent);
-  box-shadow: 0 0 18px rgba(255,255,255,.08);
+.channel-cost-summary-card .channel-cost-card__title {
+  align-self: start;
+  justify-self: start;
+  color: rgba(239,251,255,.88);
+  font-size: 16px;
+  font-weight: 800;
 }
 
-.channel-cost-channel-grid {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+.channel-cost-summary-card .channel-cost-card__main {
+  align-self: center;
+  justify-content: center;
+  gap: 5px;
 }
 
-.channel-cost-channel {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 0 0 2px;
+.channel-cost-summary-card .channel-cost-card__value {
+  font-size: clamp(28px, 2.4vw, 36px);
+  font-weight: 900;
 }
 
-.channel-cost-channel__head {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.channel-cost-summary-card .channel-cost-card__unit {
+  color: rgba(239,251,255,.72);
+  font-size: 18px;
+  font-weight: 760;
 }
 
-.channel-cost-channel__ratio {
-  flex: none;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-}
-
-.channel-cost-channel--warn .channel-cost-card__roi b {
-  color: var(--warn);
+.channel-cost-summary-card__sub {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .channel-cost-card__title {
@@ -99,54 +135,27 @@
   line-height: 1.2;
 }
 
+.channel-cost-card__body {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(54px, .8fr) minmax(0, 1.35fr);
+  align-items: center;
+  gap: 10px;
+}
+
 .channel-cost-card__main {
   display: flex;
   align-items: baseline;
   gap: 4px;
 }
 
-.channel-cost-summary .channel-cost-card__main {
-  justify-content: center;
-  align-self: center;
-  gap: 5px;
-}
-
-.channel-cost-summary .channel-cost-card__title {
-  align-self: start;
-  justify-self: start;
-  color: rgba(239,251,255,.88);
-  font-size: 16px;
-  font-weight: 800;
-}
-
-.channel-cost-channel__head .channel-cost-card__title {
-  color: rgba(239,251,255,.86);
-  font-size: clamp(15px, 1.15vw, 17px);
-  font-weight: 800;
-  line-height: 1.05;
-}
-
 .channel-cost-card__value {
   color: var(--txt);
-  font-size: clamp(24px, 2vw, 34px);
+  font-size: clamp(26px, 2.2vw, 32px);
   font-weight: 850;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-
-.channel-cost-channel__ratio .channel-cost-card__value {
-  font-size: clamp(22px, 1.8vw, 28px);
-  font-weight: 900;
-}
-
-.channel-cost-channel__ratio .channel-cost-card__unit {
-  font-size: 12px;
-}
-
-.channel-cost-summary .channel-cost-card__value {
-  font-size: clamp(38px, 3.5vw, 52px);
-  font-weight: 900;
-  letter-spacing: 0;
 }
 
 .channel-cost-card__unit {
@@ -155,70 +164,53 @@
   font-weight: 700;
 }
 
-.channel-cost-summary .channel-cost-card__unit {
-  color: rgba(239,251,255,.72);
-  font-size: 18px;
-  font-weight: 760;
-}
-
-.channel-cost-summary__sub {
-  justify-self: center;
-  text-align: center;
-  max-width: 100%;
-  color: var(--faint);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.55;
-}
-
-.channel-cost-card__meta {
+.channel-cost-card__details {
   min-width: 0;
+  display: grid;
+  gap: 3px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line-2);
+}
+
+.channel-cost-card__detail {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  color: var(--faint);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.35;
-  font-variant-numeric: tabular-nums;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.25;
 }
 
-.channel-cost-card__meta span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.channel-cost-card__roi {
-  margin-top: auto;
-  padding-top: 4px;
+.channel-cost-card__detail span {
   color: var(--faint);
-  font-size: 12px;
   font-weight: 650;
 }
 
-.channel-cost-card__roi b {
+.channel-cost-card__detail b {
   color: var(--muted);
   font-weight: 800;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 1180px) {
-  .channel-cost-card--combined {
-    grid-template-columns: 1fr;
-    gap: 14px;
-  }
+.channel-cost-card--warn .channel-cost-card__detail--roi b {
+  color: var(--warn);
+}
 
-  .channel-cost-divider {
-    width: 100%;
-    min-height: 1px;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,.2), transparent);
+@media (min-width: 1181px) {
+  .dash-channel-cost-cell {
+    height: var(--dash-secondary-content-height);
+  }
+}
+
+@media (max-width: 1180px) {
+  .channel-cost-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 560px) {
-  .channel-cost-channel-grid {
+  .channel-cost-cards {
     grid-template-columns: 1fr;
   }
 }

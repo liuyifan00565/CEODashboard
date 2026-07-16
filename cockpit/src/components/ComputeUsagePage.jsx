@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+// 更新时间: 2026-07-16 16:58:00 CST
+// 更新内容: 算力页统计判断限定启航版、卓越版、定制版、创世版四类版本，筛选仍展示全部版本。
+import { useMemo, useRef, useState } from 'react';
 
 import AppIcon from './AppIcon';
 import EChart from './EChart';
@@ -14,12 +16,12 @@ import { useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
 
 const SEARCH_KEYWORDS = {
-  overview: ['算力', '总容量', '新增', '消耗', '客户', '回复率', '余额', '利用率', '风险客户', '经营判断'],
+  overview: ['算力', '总容量', '新增', '消耗', '客户', '回复率', '余额', '利用率', '低用量', '低余额', '经营判断'],
   trend: ['趋势', '年', '月', '日', '日期', '自动回复', '商品同步', '容量', '供需', '利用率', '峰值'],
   version: ['版本', '试用版', '企业版', '旗舰版', '卓越版', '创世版', '启航版', '版本效率'],
   distribution: ['分布', '用量', '客户占比', '高消耗', '零用量', '激活'],
   health: ['构成', 'OCR', 'VOC', '视频', '拦截', '对话测试', '组件消耗'],
-  customer: ['客户', '排行', '手机号', '负责人', '平均回复率', '风险', '建议动作', '低余额', '高消耗'],
+  customer: ['客户', '排行', '手机号', '负责人', '平均回复率', '风险', '建议动作', '低余额', '低用量', '高消耗'],
 };
 
 const DIM_TREND_LABELS = {
@@ -67,11 +69,23 @@ const COMPUTE_PIE_LABEL_SLOTS = {
   '1000<算力用量<=5000':  { y: 12,  align: 'left' },
   '5000<算力用量<=10000': { y: 48,  align: 'left' },
 };
-const COMPUTE_STACKED_PIE_LABELS = new Set(['卓越版', '100<算力用量<=1000']);
+const COMPUTE_STACKED_PIE_LABELS = new Set([
+  '卓越版',
+  '100<算力用量<=1000',
+  '1000<算力用量<=5000',
+  '5000<算力用量<=10000',
+]);
 const LOW_REPLY_RATE = 60;
 const LOW_BALANCE_POINTS = 1000000;
+const LOW_USAGE_POINTS = 10000;
 const HIGH_USAGE_POINTS = 400000;
 const BALANCE_COVERAGE_RISK = 3;
+const ACTIONABLE_ACCOUNT_TYPE_KEYWORDS = ['启航版', '卓越版', '定制', '创世版'];
+const CUSTOMER_SEGMENT_FILTER_ALL = 'all';
+const CUSTOMER_SEGMENT_FILTERS = {
+  lowBalance: 'low-balance',
+  lowUsage: 'low-usage',
+};
 
 function formatInt(value) {
   return Number(value).toLocaleString('zh-CN');
@@ -134,17 +148,25 @@ function getCustomerPageNumbers(currentPage, pageCount) {
   return [1, 'ellipsis-start', currentPage - 1, currentPage, currentPage + 1, 'ellipsis-end', pageCount];
 }
 
+function isActionableAccountType(accountType) {
+  const type = String(accountType || '');
+  return ACTIONABLE_ACCOUNT_TYPE_KEYWORDS.some((keyword) => type.includes(keyword));
+}
+
 function buildCustomerRiskProfile(row) {
   const usage = Number(row.usage) || 0;
   const balance = Number(row.balance) || 0;
   const replyRate = Number(row.averageReplyRate) || 0;
-  const lowBalance = balance <= LOW_BALANCE_POINTS || (usage > 0 && balance / usage <= BALANCE_COVERAGE_RISK);
+  const actionableAccount = isActionableAccountType(row.accountType);
+  const lowBalance = actionableAccount && usage > 0 && (balance <= LOW_BALANCE_POINTS || balance / usage <= BALANCE_COVERAGE_RISK);
+  const lowUsage = actionableAccount && usage <= LOW_USAGE_POINTS;
   const highUsage = usage >= HIGH_USAGE_POINTS;
   const lowReply = replyRate > 0 && replyRate < LOW_REPLY_RATE;
   const zeroUsage = usage <= 0;
   const riskTags = [];
 
   if (zeroUsage) riskTags.push({ label: '零用量', tone: 'idle' });
+  if (lowUsage && !zeroUsage) riskTags.push({ label: '低用量', tone: 'idle' });
   if (highUsage) riskTags.push({ label: '高消耗', tone: 'warn' });
   if (lowBalance) riskTags.push({ label: '低余额', tone: 'risk' });
   if (lowReply) riskTags.push({ label: '低回复', tone: 'warn' });
@@ -154,6 +176,8 @@ function buildCustomerRiskProfile(row) {
   let action = '保持观察';
 
   if (zeroUsage) {
+    action = '客成激活';
+  } else if (lowUsage) {
     action = '客成激活';
   } else if (highUsage && lowBalance) {
     action = '销售提醒充值';
@@ -171,6 +195,7 @@ function buildCustomerRiskProfile(row) {
     action,
     isHighRisk: riskTone === 'risk',
     isLowBalance: lowBalance,
+    isLowUsage: lowUsage,
     isLowReply: lowReply,
     isHighUsage: highUsage,
   };
@@ -214,6 +239,16 @@ function filterCustomerRowsByColumnFilters(rows, filters) {
     const selectedValue = filters[field.key] ?? CUSTOMER_COLUMN_FILTER_ALL;
     return selectedValue === CUSTOMER_COLUMN_FILTER_ALL || row[field.key] === selectedValue;
   }));
+}
+
+function filterCustomerRowsBySegment(rows, segmentFilter) {
+  if (segmentFilter === CUSTOMER_SEGMENT_FILTERS.lowBalance) {
+    return rows.filter((row) => row.isLowBalance);
+  }
+  if (segmentFilter === CUSTOMER_SEGMENT_FILTERS.lowUsage) {
+    return rows.filter((row) => row.isLowUsage);
+  }
+  return rows;
 }
 
 function sortCustomerRows(rows, sortKey = 'usage-desc') {
@@ -282,7 +317,7 @@ function buildExecutiveSnapshot({ overview, trend, distribution, customerRows })
   const previous = trend[1] ?? latest;
   const utilizationRate = percentOf(overview.consumedCapacity, overview.totalCapacity);
   const netCapacity = (Number(overview.addedCapacity) || 0) - (Number(overview.consumedCapacity) || 0);
-  const highRiskCount = customerRows.filter((row) => row.isHighRisk).length;
+  const lowUsageCount = customerRows.filter((row) => row.isLowUsage).length;
   const lowBalanceCount = customerRows.filter((row) => row.isLowBalance).length;
   const lowReplyCount = customerRows.filter((row) => row.isLowReply).length;
   const highUsageCount = customerRows.filter((row) => row.isHighUsage).length;
@@ -292,22 +327,23 @@ function buildExecutiveSnapshot({ overview, trend, distribution, customerRows })
   const averageCustomerUsage = Math.round((Number(overview.customerUsage) || 0) / Math.max(Number(overview.customerCount) || 1, 1));
   const activeAccountCount = Math.max((Number(overview.customerCount) || 0) - zeroUsage, 0);
   const activeAccountRate = percentOf(activeAccountCount, overview.customerCount);
+  const lowUsageRate = percentOf(lowUsageCount, customerRows.length);
 
   let status = '健康';
   let tone = 'healthy';
   let cause = `容量消耗率 ${formatPct(utilizationRate)}，当前容量池仍有余量。`;
   let action = '继续观察新增算力与消耗峰值是否同步抬升。';
 
-  if (utilizationRate >= 75 || highRiskCount >= 20) {
+  if (utilizationRate >= 75 || lowUsageRate >= 15 || lowUsageCount >= 50) {
     status = '偏紧';
     tone = 'risk';
-    cause = `高风险客户 ${formatInt(highRiskCount)} 个，低余额 ${formatInt(lowBalanceCount)} 个，容量消耗需要前置管控。`;
-    action = '先处理低余额高消耗客户，再评估是否追加容量池。';
-  } else if (zeroUsage >= 50 || lowReplyCount >= 10) {
+    cause = `低用量客户 ${formatInt(lowUsageCount)} 个，低余额 ${formatInt(lowBalanceCount)} 个，消耗质量需要前置管控。`;
+    action = '先激活非试用低用量客户，再处理低余额账户补充算力。';
+  } else if (lowUsageCount >= 10 || lowReplyCount >= 10) {
     status = '低效待激活';
     tone = 'warn';
-    cause = `零用量分布 ${formatInt(zeroUsage)} 档，低回复客户 ${formatInt(lowReplyCount)} 个，消耗质量仍有提升空间。`;
-    action = '客成优先激活沉默客户，并排查低回复账号配置。';
+    cause = `低用量客户 ${formatInt(lowUsageCount)} 个，低回复客户 ${formatInt(lowReplyCount)} 个，消耗质量仍有提升空间。`;
+    action = '客成优先激活非试用低用量客户，并排查低回复账号配置。';
   }
 
   return {
@@ -317,7 +353,7 @@ function buildExecutiveSnapshot({ overview, trend, distribution, customerRows })
     action,
     utilizationRate,
     netCapacity,
-    highRiskCount,
+    lowUsageCount,
     lowBalanceCount,
     lowReplyCount,
     highUsageCount,
@@ -330,7 +366,9 @@ function buildExecutiveSnapshot({ overview, trend, distribution, customerRows })
     metrics: [
       { label: '供需差', value: formatSignedInt(netCapacity) },
       { label: '日峰值', value: formatWan(Math.max(...trend.map((point) => Number(point.usage) || 0), 0)) },
-      { label: '高消耗客户', value: formatInt(highUsageCount) },
+      { label: '高用量客户', value: formatInt(highUsageCount) },
+      { label: '低余额客户', value: formatInt(lowBalanceCount), interactive: true, hint: '点击筛选客户明细' },
+      { label: '低用量客户', value: formatInt(lowUsageCount) },
       { label: '零用量分布', value: formatInt(zeroUsage) },
     ],
   };
@@ -890,6 +928,7 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
           color: tokens.chartText,
           fontSize: 14,
           lineHeight: 18,
+          overflow: 'none',
           formatter: formatComputePieLabel,
           rich: {
             name: {
@@ -897,6 +936,7 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontSize: 14,
               fontWeight: 820,
               lineHeight: 18,
+              overflow: 'none',
               textShadowColor: 'rgba(0,0,0,.52)',
               textShadowBlur: 8,
             },
@@ -905,6 +945,7 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontSize: 13,
               fontWeight: 780,
               lineHeight: 18,
+              overflow: 'none',
               textShadowColor: 'rgba(0,0,0,.52)',
               textShadowBlur: 8,
             },
@@ -963,9 +1004,26 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
   };
 }
 
-function KpiCard({ label, value, sub, meta, tone, active }) {
+function KpiCard({ label, value, sub, meta, tone, active, onClick, actionLabel }) {
+  const clickable = typeof onClick === 'function';
+
   return (
-    <div className="cpu-kpi-slot" data-anim data-search-match={active ? 'true' : undefined}>
+    <div
+      className={`cpu-kpi-slot${clickable ? ' cpu-kpi-slot--clickable' : ''}`}
+      data-anim
+      data-search-match={active ? 'true' : undefined}
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      aria-label={clickable ? actionLabel : undefined}
+      onClick={onClick}
+      onKeyDown={(event) => {
+        if (!clickable) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick();
+        }
+      }}
+    >
       <article className={`cpu-kpi cpu-kpi--${tone}${active ? ' cpu-kpi--match' : ''}`}>
         <span className="cpu-kpi__label">{label}</span>
         <strong className="cpu-kpi__value">{value}</strong>
@@ -976,9 +1034,10 @@ function KpiCard({ label, value, sub, meta, tone, active }) {
   );
 }
 
-function Panel({ className = '', title, sub, active, animate = true, children }) {
+function Panel({ className = '', title, sub, active, animate = true, panelRef = null, children }) {
   return (
     <section
+      ref={panelRef}
       className={`cpu-panel ${className}${active ? ' cpu-panel--match' : ''}`}
       data-anim={animate ? '' : undefined}
       data-search-match={active ? 'true' : undefined}
@@ -1094,8 +1153,10 @@ export default function ComputeUsagePage({
   customerSyncState = { status: 'idle', total: 0 },
 }) {
   const tokens = useThemeTokens();
+  const customerPanelRef = useRef(null);
   const [customerSort, setCustomerSort] = useState('usage-desc');
   const [customerColumnFilters, setCustomerColumnFilters] = useState(() => buildInitialCustomerColumnFilters());
+  const [customerSegmentFilter, setCustomerSegmentFilter] = useState(CUSTOMER_SEGMENT_FILTER_ALL);
   const [openCustomerColumnFilter, setOpenCustomerColumnFilter] = useState(null);
   const [customerPage, setCustomerPage] = useState(1);
   const [customerPageSize, setCustomerPageSize] = useState(DEFAULT_CUSTOMER_PAGE_SIZE);
@@ -1143,14 +1204,6 @@ export default function ComputeUsagePage({
       keywords: ['算力利用率', '利用率', '供需', '效率'],
     },
     {
-      label: '高风险客户',
-      value: formatInt(executive.highRiskCount),
-      sub: '低余额 / 低回复 / 高消耗',
-      meta: `低余额 ${formatInt(executive.lowBalanceCount)} · 低回复 ${formatInt(executive.lowReplyCount)}`,
-      tone: 'add',
-      keywords: ['高风险客户', '风险客户', '低余额', '低回复', '高消耗'],
-    },
-    {
       label: '在用账户数',
       value: formatInt(executive.activeAccountCount),
       sub: `占总客户 ${formatPct(executive.activeAccountRate)}`,
@@ -1191,9 +1244,13 @@ export default function ComputeUsagePage({
     }), {}),
     [customerRows]
   );
-  const filteredCustomers = useMemo(
+  const columnFilteredCustomers = useMemo(
     () => filterCustomerRowsByColumnFilters(customerRows, customerColumnFilters),
     [customerRows, customerColumnFilters]
+  );
+  const filteredCustomers = useMemo(
+    () => filterCustomerRowsBySegment(columnFilteredCustomers, customerSegmentFilter),
+    [columnFilteredCustomers, customerSegmentFilter]
   );
   const sortedCustomers = useMemo(
     () => sortCustomerRows(filteredCustomers, customerSort),
@@ -1211,6 +1268,12 @@ export default function ComputeUsagePage({
   const customerRangeStart = customerTotal ? customerStartIndex + 1 : 0;
   const customerPageRows = sortedCustomers.slice(customerStartIndex, customerEndIndex);
   const customerPageNumbers = getCustomerPageNumbers(safeCustomerPage, customerPageCount);
+  const customerFilterLabel = customerSegmentFilter === CUSTOMER_SEGMENT_FILTERS.lowBalance
+    ? '低余额客户'
+    : customerSegmentFilter === CUSTOMER_SEGMENT_FILTERS.lowUsage
+      ? '低用量客户'
+      : '';
+  const tableTotalNote = `已同步去重 ${formatInt(customers.length)} 条 · 接口总客户 ${formatInt(overview.customerCount)}`;
 
   function resetCustomerPage() {
     setCustomerPage(1);
@@ -1230,6 +1293,21 @@ export default function ComputeUsagePage({
       [filterKey]: nextValue,
     }));
     setOpenCustomerColumnFilter(null);
+    resetCustomerPage();
+  }
+
+  function applyCustomerSegmentFilter(nextFilter) {
+    setCustomerSegmentFilter(nextFilter);
+    setCustomerSort(nextFilter === CUSTOMER_SEGMENT_FILTERS.lowBalance ? 'balance-asc' : 'usage-asc');
+    setOpenCustomerColumnFilter(null);
+    resetCustomerPage();
+    window.requestAnimationFrame?.(() => {
+      customerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function clearCustomerSegmentFilter() {
+    setCustomerSegmentFilter(CUSTOMER_SEGMENT_FILTER_ALL);
     resetCustomerPage();
   }
 
@@ -1282,6 +1360,8 @@ export default function ComputeUsagePage({
             meta={item.meta}
             tone={item.tone}
             active={matchesTerm(item.keywords, searchTerm)}
+            onClick={item.onClick}
+            actionLabel={item.actionLabel}
           />
         ))}
       </div>
@@ -1299,10 +1379,25 @@ export default function ComputeUsagePage({
         </div>
         <div className="cpu-command__metrics" aria-label="算力经营判断指标">
           {executive.metrics.map((metric) => (
-            <span className="cpu-command__metric" key={metric.label}>
-              <b>{metric.value}</b>
-              <em>{metric.label}</em>
-            </span>
+            metric.interactive ? (
+              <button
+                type="button"
+                className="cpu-command__metric cpu-command__metric--button"
+                key={metric.label}
+                onClick={() => applyCustomerSegmentFilter(CUSTOMER_SEGMENT_FILTERS.lowBalance)}
+                aria-label="筛选低余额客户并跳转到客户明细表"
+              >
+                <b>{metric.value}</b>
+                <em>{metric.label}</em>
+                {metric.hint && <small>{metric.hint}</small>}
+              </button>
+            ) : (
+              <span className="cpu-command__metric" key={metric.label}>
+                <b>{metric.value}</b>
+                <em>{metric.label}</em>
+                {metric.hint && <small>{metric.hint}</small>}
+              </span>
+            )
           ))}
         </div>
       </section>
@@ -1379,10 +1474,18 @@ export default function ComputeUsagePage({
       <Panel
         className="cpu-panel--customers"
         title="客户算力明细排行"
-        sub={`${formatInt(customerTotal)} 条客户记录 · ${selectedSortLabel}`}
+        sub={`${formatInt(customerTotal)} 条客户记录 · ${selectedSortLabel} · ${tableTotalNote}`}
         active={matchesTerm(SEARCH_KEYWORDS.customer, searchTerm)}
+        panelRef={customerPanelRef}
       >
         <div className="cpu-customer-toolbar">
+          {customerFilterLabel && (
+            <button type="button" className="cpu-customer-segment" onClick={clearCustomerSegmentFilter}>
+              <AppIcon name="filter" size={13} />
+              <span>{customerFilterLabel}</span>
+              <b>清除</b>
+            </button>
+          )}
           {customerSyncState.status === 'loading' && (
             <span className="cpu-customer-sync" role="status">
               客户数据同步中 {formatInt(customers.length)}/{formatInt(customerSyncState.total)}

@@ -1,30 +1,24 @@
+/*
+ * 更新时间: 2026-07-16 14:56:43 CST
+ * 更新内容: 同步最新 main 时保留下方四列经营 KPI 排布，为两个开户卡、总投入卡和广告 ROI 卡各留一列。
+ */
 .dash-overview-kpis {
   display: grid;
-  grid-template-columns: minmax(188px, .38fr) minmax(132px, .3fr) minmax(0, 1.32fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   min-width: 0;
 }
 
 .dash-overview-kpis > .opening-metric-cards {
-  display: grid;
-  grid-template-columns: 1fr;
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  min-width: 0;
-  height: 100%;
-}
-
-.dash-overview-kpis > .dash-cost-overview-card {
-  min-width: 0;
+  display: contents;
 }
 
 .dash-overview-kpis > *,
 .dash-overview-kpis .search-result-border,
 .dash-overview-kpis .search-result-border__content,
 .dash-overview-kpis .kpi-card,
-.dash-overview-kpis .opening-metric-card,
-.dash-overview-kpis .channel-cost-section,
-.dash-overview-kpis .channel-cost-card--combined {
+.dash-overview-kpis .channel-cost-summary-card,
+.dash-overview-kpis .opening-metric-card {
   min-width: 0;
   height: 100%;
 }
@@ -375,15 +369,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .dash-overview-kpis > .dash-cost-overview-card {
-    grid-column: span 2;
-  }
-
-  .dash-overview-kpis > .opening-metric-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: 1fr;
-  }
-
   .dash-content .dash-secondary-grid {
     grid-template-areas: "trend" "source";
   }
@@ -396,15 +381,6 @@
 @media (max-width: 760px) {
   .dash-overview-kpis {
     grid-template-columns: 1fr;
-  }
-
-  .dash-overview-kpis > .opening-metric-cards {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto auto;
-  }
-
-  .dash-overview-kpis > .dash-cost-overview-card {
-    grid-column: auto;
   }
 
   .source-detail-overlay {
