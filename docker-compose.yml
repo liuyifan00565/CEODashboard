@@ -19,6 +19,9 @@ services:
       - db_data:/var/lib/mysql
       # 首次启动空卷时自动导入完整库（含表结构 + 真实数据）
       - ./docker/db-init:/docker-entrypoint-initdb.d:ro
+      # 完整库之后补充售前试用结构与本地验收种子；现有数据卷仍需手动执行一次
+      - ./scripts/create_presale_trial_tables.sql:/docker-entrypoint-initdb.d/90_presale_trial_tables.sql:ro
+      - ./scripts/seed_presale_trial_local.sql:/docker-entrypoint-initdb.d/91_presale_trial_local_seed.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
       interval: 5s
@@ -41,7 +44,6 @@ services:
       DB_PASSWORD: ceodashboard
       DB_NAME: ceo_dashboard
       PORT: 5174
-      VITE_ENABLE_PRESALE_TRIAL_DEMO: "false"
     ports:
       - "5174:5174"
     volumes:

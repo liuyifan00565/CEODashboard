@@ -1,5 +1,8 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
+更新时间: 2026-07-16 23:30:00 CST
+更新内容: 交付包新增售前试用生命周期、客户开户、实际购买版本与未知付款空值的幂等迁移，并补充数据库接口验收项。
+
 更新时间: 2026-07-16 11:03:00 CST
 更新内容: 交付包新增算力客户快照版本级 dedup key 迁移；运维可在容器内执行 `npm run sync:compute` 定时同步外部算力 API 到本地库。
 
@@ -67,7 +70,11 @@ deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 - `docker/migrations/20260713_cost_components.sql`：升级时拆分渠道月运营成本与人力成本，并修复渠道月份唯一键
 - `docker/migrations/20260714_self_operated_revenue_tables.sql`：升级时补齐自营收入订单级事实表，用于导入真实 Excel 明细
 - `docker/migrations/20260714_revenue_monthly_tables.sql`：升级时补齐公司级月度回款事实表
-- `docker/migrations/20260714_database_integrity.sql`：在其它建表迁移后执行，建立年度回款选源、公司月度金额守恒分摊、统一退款、父组织优先的有效目标、部门月度覆盖、迁移台账、自然唯一键和应用写入表自增主键
+- `docker/migrations/20260716_compute_usage_daily_upsert_key.sql`：升级时补齐算力日汇总的周期起点唯一键
+- `docker/migrations/20260716_compute_customer_snapshot_level_key.sql`：升级时补齐算力客户快照版本级 dedup key
+- `docker/migrations/20260716_presale_trial_tables.sql`：空库或旧版本升级时建立售前试用生命周期、行为、人员归属与延期流水表
+- `docker/migrations/20260717_presale_trial_customer_fields.sql`：幂等补充客户开户日期与实际购买版本字段、索引和外键，并把实际付款列改为可空；不用意向版本或预计金额回填未知实际值
+- `docker/migrations/20260714_database_integrity.sql`：文件名虽较早，但安装/升级脚本固定在其它迁移之后最后执行；建立年度回款选源、公司月度金额守恒分摊、统一退款、父组织优先的有效目标、部门月度覆盖、迁移台账、自然唯一键和应用写入表自增主键
 
 ## 2.1) 导入真实自营收入 Excel
 
@@ -173,7 +180,9 @@ docker image inspect ceodashboard-cockpit:$(grep '^APP_IMAGE_TAG=' .env | cut -d
 curl -fsS http://127.0.0.1:5174/api/health
 curl -fsS http://127.0.0.1:5174/
 curl -fsS http://127.0.0.1:5174/api/dashboard-data
+curl -fsS 'http://127.0.0.1:5174/api/presale-trials?month=YYYY-MM'
 docker exec ceodashboard-db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT version,applied_at FROM schema_migrations ORDER BY applied_at; SELECT TABLE_NAME,COLUMN_NAME,EXTRA FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND EXTRA LIKE '\''%auto_increment%'\'' ORDER BY TABLE_NAME;"'
+docker exec ceodashboard-db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT COLUMN_NAME,IS_NULLABLE,COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='\''fact_presale_trial'\'' AND COLUMN_NAME IN ('\''account_opened_date'\'','\''purchased_version_id'\'','\''actual_deal_amount_yuan'\'');"'
 ```
 
 健康检查返回 `"aiAvailable":true` 代表 `DASHSCOPE_API_KEY` 已被服务端读取。

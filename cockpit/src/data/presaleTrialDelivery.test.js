@@ -2,222 +2,476 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  DEFAULT_PRESALE_TRIAL_MONTH,
   DELIVERY_CAPACITY_LIMIT,
-  PRESALE_TRIAL_MONTH_OPTIONS,
+  NEAR_DEADLINE_DAYS,
+  PRESALE_TRIAL_VERSION_CATALOG,
   buildComparisonRows,
+  buildPresaleTrialSnapshot,
   calculateConversionRate,
   formatComparisonChange,
-  getStaffLoadState,
   loadPresaleTrialDashboard,
+  saveTrialExtension,
 } from './presaleTrialDelivery.js';
 
+const CHANNELS = [
+  { key: 'east', name: '华东线下', sortOrder: 1 },
+  { key: 'online', name: '线上', sortOrder: 2 },
+  { key: 'agent', name: '代理', sortOrder: 3 },
+];
+const STAFF = [
+  { id: '1', name: '陈晨' },
+  { id: '2', name: '韩宇' },
+  { id: '3', name: '周宁' },
+];
+
+function assignment(staffId, staffName, channelKey, assignedAt, endedAt = null) {
+  return { staffId, staffName, channelKey, channelName: channelKey, assignedAt, endedAt };
+}
+
+function trial(overrides) {
+  const start = overrides.trialStartDate || '2026-07-01';
+  const field = (name, fallback) => Object.prototype.hasOwnProperty.call(overrides, name) ? overrides[name] : fallback;
+  return {
+    id: overrides.id,
+    customerId: overrides.customerId || `customer-${overrides.id}`,
+    customerName: overrides.customerName || `客户${overrides.id}`,
+    channelKey: overrides.channelKey || 'east',
+    channelName: overrides.channelName || '华东线下',
+    configOwnerId: overrides.configOwnerId || null,
+    configOwnerName: overrides.configOwnerName || null,
+    expectedVersionKey: field('expectedVersionKey', 'qihang'),
+    expectedVersionName: field('expectedVersionName', '启航版'),
+    expectedPriceWan: field('expectedPriceWan', 1.68),
+    accountOpenedDate: field('accountOpenedDate', start),
+    purchasedVersionKey: field('purchasedVersionKey', null),
+    purchasedVersionName: field('purchasedVersionName', null),
+    trialStartDate: start,
+    baseExpiryDate: overrides.baseExpiryDate || '2026-08-01',
+    firstLoginAt: field('firstLoginAt', `${start} 09:00:00`),
+    initializationCompletedAt: field('initializationCompletedAt', `${start} 10:00:00`),
+    productSyncCompletedAt: field('productSyncCompletedAt', `${start} 11:00:00`),
+    scriptSupplementCompletedAt: field('scriptSupplementCompletedAt', `${start} 12:00:00`),
+    trialCompletedAt: overrides.trialCompletedAt || null,
+    dealAt: overrides.dealAt || null,
+    cancelledAt: overrides.cancelledAt || null,
+    lostAt: overrides.lostAt || null,
+    actualDealAmountWan: field('actualDealAmountWan', 0),
+    status: overrides.status || 'active',
+    behaviors: overrides.behaviors || [],
+    extensions: overrides.extensions || [],
+    assignments: overrides.assignments || [],
+  };
+}
+
+function buildFixture() {
+  return [
+    trial({
+      id: 'A', trialStartDate: '2026-01-10', baseExpiryDate: '2026-07-21',
+      configOwnerId: '1', configOwnerName: '陈晨',
+      assignments: [assignment('1', '陈晨', 'east', '2026-01-10 09:00:00')],
+      behaviors: [
+        { type: 'trial_usage', at: '2026-07-02 10:00:00' },
+        { type: 'trial_usage', at: '2026-07-03 10:00:00' },
+      ],
+    }),
+    trial({
+      id: 'B', channelKey: 'online', channelName: '线上', trialStartDate: '2026-07-01', baseExpiryDate: '2026-07-16',
+      configOwnerId: '2', configOwnerName: '韩宇', firstLoginAt: null,
+      initializationCompletedAt: null, productSyncCompletedAt: null, scriptSupplementCompletedAt: null,
+      assignments: [assignment('2', '韩宇', 'online', '2026-07-01 09:00:00')],
+      behaviors: [{ type: 'trial_usage', at: '2026-07-04 10:00:00' }],
+    }),
+    trial({
+      id: 'C', trialStartDate: '2026-05-01', baseExpiryDate: '2026-07-15',
+      configOwnerId: '1', configOwnerName: '陈晨',
+      assignments: [assignment('1', '陈晨', 'east', '2026-05-01 09:00:00')],
+    }),
+    trial({
+      id: 'D', trialStartDate: '2026-06-20', baseExpiryDate: '2026-07-08',
+      configOwnerId: '1', configOwnerName: '陈晨', status: 'won',
+      trialCompletedAt: '2026-07-08 10:00:00', dealAt: '2026-07-10 15:00:00', actualDealAmountWan: 1.55,
+      accountOpenedDate: '2026-06-18', purchasedVersionKey: 'qihang', purchasedVersionName: '启航版',
+      assignments: [assignment('1', '陈晨', 'east', '2026-06-20 09:00:00')],
+      behaviors: [{ type: 'trial_usage', at: '2026-07-01 10:00:00' }],
+    }),
+    trial({
+      id: 'E', channelKey: 'online', channelName: '线上', trialStartDate: '2026-07-02', baseExpiryDate: '2026-07-12',
+      configOwnerId: '2', configOwnerName: '韩宇', status: 'completed',
+      trialCompletedAt: '2026-07-12 10:00:00',
+      assignments: [assignment('2', '韩宇', 'online', '2026-07-02 09:00:00')],
+      behaviors: [{ type: 'trial_usage', at: '2026-07-05 10:00:00' }],
+    }),
+    trial({
+      id: 'F', trialStartDate: '2026-07-17', baseExpiryDate: '2026-08-17',
+      assignments: [assignment('1', '陈晨', 'east', '2026-07-17 09:00:00')],
+    }),
+    trial({
+      id: 'G', channelKey: 'agent', channelName: '代理', trialStartDate: '2026-03-01', baseExpiryDate: '2026-07-10',
+      configOwnerId: '3', configOwnerName: '周宁',
+      assignments: [assignment('3', '周宁', 'agent', '2026-03-01 09:00:00')],
+      extensions: [
+        { additionalDays: 14, approvedAt: '2026-07-01 10:00:00' },
+        { additionalDays: 7, approvedAt: '2026-07-20 10:00:00' },
+      ],
+    }),
+    trial({
+      id: 'I', trialStartDate: '2026-07-01', baseExpiryDate: '2026-07-12',
+      configOwnerId: '1', configOwnerName: '陈晨', status: 'won',
+      trialCompletedAt: '2026-07-12 10:00:00', dealAt: '2026-07-16 15:00:00', actualDealAmountWan: 3.66,
+      assignments: [assignment('1', '陈晨', 'east', '2026-07-01 09:00:00')],
+    }),
+  ];
+}
+
+function snapshot(overrides = {}) {
+  return buildPresaleTrialSnapshot({
+    monthKey: '2026-07',
+    asOfDate: '2026-07-16',
+    monthLabel: '2026年7月',
+    previousMonthLabel: '2026年6月',
+    channels: CHANNELS,
+    staff: STAFF,
+    versions: PRESALE_TRIAL_VERSION_CATALOG,
+    trials: buildFixture(),
+    previousMetrics: {},
+    source: 'mysql',
+    canExtend: true,
+    ...overrides,
+  });
+}
+
 function sum(rows, field) {
-  return rows.reduce((total, row) => total + row[field], 0);
+  return rows.reduce((total, row) => total + Number(row[field] || 0), 0);
 }
 
-function byKey(rows, key) {
-  return rows.find((row) => row.key === key);
-}
-
-function flattenStaffLoads(staffLoadsByChannel) {
-  return Object.values(staffLoadsByChannel).flat();
-}
-
-test('exposes July as the default and only offers complete July and June snapshots', () => {
-  assert.equal(DEFAULT_PRESALE_TRIAL_MONTH, '2026-07');
+test('keeps shared thresholds and version standard prices explicit', () => {
   assert.equal(DELIVERY_CAPACITY_LIMIT, 14);
-  assert.deepEqual(PRESALE_TRIAL_MONTH_OPTIONS, [
-    { value: '2026-07', label: '本月' },
-    { value: '2026-06', label: '上月' },
+  assert.equal(NEAR_DEADLINE_DAYS, 5);
+  assert.deepEqual(
+    PRESALE_TRIAL_VERSION_CATALOG.map(({ name, standardPriceWan }) => [name, standardPriceWan]),
+    [['启航版', 1.68], ['卓越版', 3.98], ['至尊版', 9.98], ['定制版', 18.8]],
+  );
+});
+
+test('current trials include every earlier unexpired user and exclude future, overdue and closed rows', () => {
+  const result = snapshot();
+  assert.equal(result.kpis.currentTrials, 3);
+  assert.equal(result.kpis.historicalCarryover, 2);
+  assert.equal(result.kpis.currentMonthActiveTrials, 1);
+  assert.deepEqual(result.extensionCandidates.map((row) => row.id), ['C', 'B', 'A', 'G']);
+  assert.equal(result.extensionCandidates.find((row) => row.id === 'G').expiryDate, '2026-07-24');
+  assert.ok(!result.trials.some((row) => row.id === 'F'));
+});
+
+test('conversion deduplicates repeated usage while requiring both completion and deal by cutoff', () => {
+  const result = snapshot();
+  assert.equal(result.kpis.conversionCohort, 4);
+  assert.equal(result.kpis.convertedCustomers, 1);
+  assert.equal(result.kpis.conversionRate, 25);
+  assert.equal(calculateConversionRate(1, 4), 25);
+  assert.equal(sum(result.channelConversion, 'trialBehaviorUsers'), 4);
+  assert.equal(sum(result.channelConversion, 'closedDeals'), 1);
+  assert.equal(result.channelConversion.find((row) => row.key === 'agent').status, '暂无样本');
+});
+
+test('conversion does not reuse a customer deal that happened before the monthly trial behavior', () => {
+  const customerId = 'repeat-customer';
+  const result = snapshot({
+    trials: [
+      trial({
+        id: 'old-win', customerId, trialStartDate: '2026-05-01', baseExpiryDate: '2026-06-10', status: 'won',
+        trialCompletedAt: '2026-06-09 10:00:00', dealAt: '2026-06-10 15:00:00',
+      }),
+      trial({
+        id: 'new-trial', customerId, trialStartDate: '2026-07-01', baseExpiryDate: '2026-08-01',
+        behaviors: [{ type: 'trial_usage', at: '2026-07-03 10:00:00' }],
+      }),
+    ],
+  });
+  assert.equal(result.kpis.conversionCohort, 1);
+  assert.equal(result.kpis.convertedCustomers, 0);
+  assert.equal(result.kpis.conversionRate, 0);
+});
+
+test('average trial period ends on deal date rather than trial completion date', () => {
+  const result = snapshot();
+  assert.equal(result.kpis.averageTrialCustomerCount, 2);
+  assert.equal(result.kpis.averageTrialDays, 17.5);
+  assert.notEqual(result.kpis.averageTrialDays, 14.5);
+});
+
+test('forecast excludes near and overdue users, uses approved extension cutoff and closes by version and channel', () => {
+  const result = snapshot();
+  assert.equal(result.kpis.nearDeadline, 1);
+  assert.equal(result.kpis.overdue, 1);
+  assert.equal(result.kpis.urgentRisk, 2);
+  assert.equal(result.kpis.pricedForecastUserCount, 2);
+  assert.equal(result.kpis.expectedAmountWan, 3.36);
+  assert.equal(sum(result.distribution, 'count'), result.kpis.currentTrials);
+  assert.equal(
+    result.distribution.flatMap((row) => row.versionBreakdown).reduce((total, row) => total + row.currentTrials, 0),
+    result.kpis.currentTrials,
+  );
+  assert.equal(sum(result.distribution, 'expectedAmountWan'), result.kpis.expectedAmountWan);
+  assert.equal(
+    result.distribution.flatMap((row) => row.versionBreakdown).reduce((total, row) => total + row.expectedAmountWan, 0),
+    result.kpis.expectedAmountWan,
+  );
+});
+
+test('unselected versions never contribute a locked price to forecast amount', () => {
+  const result = snapshot({
+    trials: [trial({
+      id: 'unselected-priced',
+      expectedVersionKey: null,
+      expectedVersionName: null,
+      expectedPriceWan: 9.8,
+      baseExpiryDate: '2026-07-31',
+    })],
+  });
+  const channel = result.distribution.find((row) => row.key === 'east');
+  const unselected = channel.versionBreakdown.find((row) => row.key === 'unselected');
+  assert.equal(result.kpis.forecastUserCount, 1);
+  assert.equal(result.kpis.pricedForecastUserCount, 0);
+  assert.equal(result.kpis.expectedAmountWan, 0);
+  assert.equal(sum(result.distribution, 'expectedAmountWan'), 0);
+  assert.equal(unselected.forecastUsers, 1);
+  assert.equal(unselected.expectedAmountWan, 0);
+});
+
+test('four stages are exclusive, risk overrides configuration and staff loads close by channel', () => {
+  const result = snapshot();
+  assert.deepEqual(result.stages.map(({ key, name }) => [key, name]), [
+    ['pending', '待配置'],
+    ['configuring', '配置中'],
+    ['trial', '试用中'],
+    ['risk-overdue', '风险及超期'],
   ]);
-});
-
-test('July distribution, stages and KPI cohort all reconcile to the locked business totals', async () => {
-  const snapshot = await loadPresaleTrialDashboard();
-
-  assert.equal(snapshot.monthKey, '2026-07');
-  assert.equal(snapshot.previousMonthLabel, '2026年6月');
-  assert.equal(snapshot.updatedAt, '2026-07-14 10:30');
-  assert.equal(snapshot.kpis.currentTrials, 60);
-  assert.equal(sum(snapshot.distribution, 'count'), 60);
-  assert.equal(sum(snapshot.distribution, 'expectedAmountWan'), 82.4);
-  assert.equal(sum(snapshot.stages, 'count'), 60);
-  assert.equal(snapshot.kpis.convertedCustomers, 12);
-  assert.equal(snapshot.kpis.conversionCohort, 26);
-  assert.equal(snapshot.kpis.conversionRate, 46.2);
-  assert.equal(calculateConversionRate(12, 26), 46.2);
-});
-
-test('July channel conversion rows use their own mature cohort and retain given values', async () => {
-  const { conversion } = await loadPresaleTrialDashboard('2026-07');
-
+  assert.equal(sum(result.stages, 'count'), result.kpis.operationalTrials);
+  assert.equal(result.stages.find((row) => row.key === 'risk-overdue').count, 2);
+  const staffRows = Object.values(result.staffLoadsByChannel).flat();
+  assert.equal(sum(staffRows, 'currentAssigned') + result.unassignedOwners, result.kpis.operationalTrials);
+  assert.equal(sum(staffRows, 'riskOverdue'), result.kpis.urgentRisk);
+  assert.ok(staffRows.every((row) => row.configurationCompleted <= row.monthlyTotal));
+  const onlineHan = result.staffLoadsByChannel.online.find((row) => row.name === '韩宇');
+  assert.ok(onlineHan.customers.some((row) => row.customerName === '客户B' && row.accountOpenedDate === '2026-07-01'));
+  assert.equal(onlineHan.customers.find((row) => row.customerName === '客户B').paidAmountWan, null);
+  const eastChen = result.staffLoadsByChannel.east.find((row) => row.name === '陈晨');
   assert.deepEqual(
-    conversion.channel.map(({ name, conversionRate }) => [name, conversionRate]),
-    [['华东', 58.3], ['华南', 30], ['线上直营', 50], ['代理渠道', 16.7]],
+    eastChen.customers.find((row) => row.customerName === '客户D'),
+    {
+      id: 'D', customerName: '客户D', accountOpenedDate: '2026-06-18', trialExpiryDate: '2026-07-08',
+      purchasedVersionName: '启航版', paidAmountWan: 1.55, riskLabel: '正常', riskTone: 'good',
+    },
   );
-  assert.equal(sum(conversion.channel, 'currentTrials'), 60);
-  assert.equal(sum(conversion.channel, 'cohortStarted'), 36);
-  assert.equal(sum(conversion.channel, 'closedDeals'), 15);
-  assert.equal(sum(conversion.channel, 'expectedAmountWan'), 82.4);
 });
 
-test('July comparison changes are calculated with percentage, percentage-point and day units', async () => {
-  const { comparisonRows } = await loadPresaleTrialDashboard('2026-07');
-
-  assert.deepEqual(
-    comparisonRows.map(({ key, changeLabel, status, statusTone }) => ({ key, changeLabel, status, statusTone })),
-    [
-      { key: 'newTrials', changeLabel: '+20.0%', status: '增长', statusTone: 'good' },
-      { key: 'convertedCustomers', changeLabel: '+33.3%', status: '增长', statusTone: 'good' },
-      { key: 'conversionRate', changeLabel: '+7.1pp', status: '改善', statusTone: 'good' },
-      { key: 'expectedAmountWan', changeLabel: '+20.1%', status: '增长', statusTone: 'good' },
-      { key: 'urgentRisk', changeLabel: '-37.5%', status: '改善', statusTone: 'good' },
-      { key: 'averageTrialDays', changeLabel: '-1.6天', status: '改善', statusTone: 'good' },
+test('staff conversion stays inside its channel when one person serves multiple channels', () => {
+  const result = snapshot({
+    trials: [
+      trial({
+        id: 'east-win', channelKey: 'east', channelName: '华东线下', status: 'won',
+        trialCompletedAt: '2026-07-10 10:00:00', dealAt: '2026-07-11 10:00:00',
+        assignments: [assignment('1', '陈晨', 'east', '2026-07-01 09:00:00')],
+      }),
+      trial({
+        id: 'online-win', channelKey: 'online', channelName: '线上', status: 'won',
+        trialCompletedAt: '2026-07-12 10:00:00', dealAt: '2026-07-13 10:00:00',
+        assignments: [assignment('1', '陈晨', 'online', '2026-07-02 09:00:00')],
+      }),
     ],
-  );
-  assert.equal(byKey(comparisonRows, 'conversionRate').currentLabel, '46.2%');
-  assert.equal(byKey(comparisonRows, 'conversionRate').previousLabel, '39.1%');
-  assert.deepEqual(
-    comparisonRows.map(({ key, currentRaw, previousRaw }) => ({ key, currentRaw, previousRaw })),
-    [
-      { key: 'newTrials', currentRaw: 18, previousRaw: 15 },
-      { key: 'convertedCustomers', currentRaw: 12, previousRaw: 9 },
-      { key: 'conversionRate', currentRaw: 46.2, previousRaw: 39.1 },
-      { key: 'expectedAmountWan', currentRaw: 82.4, previousRaw: 68.6 },
-      { key: 'urgentRisk', currentRaw: 5, previousRaw: 8 },
-      { key: 'averageTrialDays', currentRaw: 12.6, previousRaw: 14.2 },
+  });
+  assert.equal(result.staffLoadsByChannel.east.find((row) => row.staffId === '1').converted, 1);
+  assert.equal(result.staffLoadsByChannel.online.find((row) => row.staffId === '1').converted, 1);
+});
+
+test('current staff load and forecast follow the effective assignment channel', () => {
+  const result = snapshot({
+    trials: [trial({
+      id: 'cross-channel-active',
+      channelKey: 'online',
+      channelName: '线上',
+      baseExpiryDate: '2026-07-31',
+      assignments: [assignment('1', '陈晨', 'east', '2026-07-01 09:00:00')],
+    })],
+  });
+  const eastChen = result.staffLoadsByChannel.east.find((row) => row.staffId === '1');
+  const onlineChen = result.staffLoadsByChannel.online.find((row) => row.staffId === '1');
+  assert.equal(eastChen.currentAssigned, 1);
+  assert.equal(eastChen.expectedAmountWan, 1.68);
+  assert.ok(eastChen.customers.some((row) => row.id === 'cross-channel-active'));
+  assert.equal(onlineChen, undefined);
+});
+
+test('configuration completion requires all three steps inside the assignment window', () => {
+  const result = snapshot({
+    trials: [trial({
+      id: 'split-completion',
+      initializationCompletedAt: '2026-07-04 10:00:00',
+      productSyncCompletedAt: '2026-07-06 11:00:00',
+      scriptSupplementCompletedAt: '2026-07-07 12:00:00',
+      assignments: [assignment('1', '陈晨', 'east', '2026-07-05 09:00:00')],
+    })],
+  });
+  const eastChen = result.staffLoadsByChannel.east.find((row) => row.staffId === '1');
+  assert.equal(eastChen.monthlyTotal, 1);
+  assert.equal(eastChen.configurationCompleted, 0);
+});
+
+test('same-day conversion belongs to the owner active at the exact deal time', () => {
+  const result = snapshot({
+    trials: [trial({
+      id: 'same-day-transfer',
+      channelKey: 'online',
+      channelName: '线上',
+      status: 'won',
+      trialCompletedAt: '2026-07-10 09:00:00',
+      dealAt: '2026-07-10 10:00:00',
+      assignments: [
+        assignment('1', '陈晨', 'online', '2026-07-01 09:00:00', '2026-07-10 15:00:00'),
+        assignment('2', '韩宇', 'east', '2026-07-10 15:00:00'),
+      ],
+    })],
+  });
+  assert.equal(result.staffLoadsByChannel.online.find((row) => row.staffId === '1').converted, 1);
+  assert.equal(result.staffLoadsByChannel.east.find((row) => row.staffId === '2').converted, 0);
+});
+
+test('unknown payment remains null for a won customer detail row', () => {
+  const result = snapshot({
+    trials: [trial({
+      id: 'unknown-payment',
+      status: 'won',
+      trialCompletedAt: '2026-07-10 09:00:00',
+      dealAt: '2026-07-10 10:00:00',
+      actualDealAmountWan: null,
+      purchasedVersionKey: 'qihang',
+      purchasedVersionName: '启航版',
+      assignments: [assignment('1', '陈晨', 'east', '2026-07-01 09:00:00')],
+    })],
+  });
+  const customer = result.staffLoadsByChannel.east
+    .find((row) => row.staffId === '1')
+    .customers.find((row) => row.id === 'unknown-payment');
+  assert.equal(customer.paidAmountWan, null);
+});
+
+test('customer detail keeps purchase data when the same customer starts a new active trial', () => {
+  const customerId = 'repeat-after-win';
+  const result = snapshot({
+    trials: [
+      trial({
+        id: 'repeat-win',
+        customerId,
+        trialStartDate: '2026-06-20',
+        baseExpiryDate: '2026-07-10',
+        status: 'won',
+        trialCompletedAt: '2026-07-09 09:00:00',
+        dealAt: '2026-07-10 10:00:00',
+        actualDealAmountWan: 3.66,
+        purchasedVersionKey: 'zhuoyue',
+        purchasedVersionName: '卓越版',
+        assignments: [assignment('1', '陈晨', 'east', '2026-06-20 09:00:00')],
+      }),
+      trial({
+        id: 'repeat-active',
+        customerId,
+        trialStartDate: '2026-07-12',
+        baseExpiryDate: '2026-08-12',
+        assignments: [assignment('1', '陈晨', 'east', '2026-07-12 09:00:00')],
+      }),
     ],
-  );
+  });
+  const customers = result.staffLoadsByChannel.east.find((row) => row.staffId === '1').customers;
+  assert.equal(customers.length, 1);
+  assert.equal(customers[0].id, 'repeat-active');
+  assert.equal(customers[0].purchasedVersionName, '卓越版');
+  assert.equal(customers[0].paidAmountWan, 3.66);
 });
 
-test('June comparison is generated dynamically from the May-only baseline', async () => {
-  const snapshot = await loadPresaleTrialDashboard('2026-06');
-
-  assert.equal(snapshot.kpis.currentTrials, 52);
-  assert.equal(snapshot.previousMonthLabel, '2026年5月');
-  assert.equal(snapshot.updatedAt, '2026-07-14 10:30');
-  assert.equal(sum(snapshot.distribution, 'count'), 52);
-  assert.equal(sum(snapshot.distribution, 'expectedAmountWan'), 68.6);
-  assert.equal(sum(snapshot.stages, 'count'), 52);
-  assert.deepEqual(
-    snapshot.comparisonRows.map((row) => row.changeLabel),
-    ['+15.4%', '+28.6%', '+4.1pp', '+12.1%', '-20.0%', '-0.9天'],
-  );
-  assert.ok(snapshot.comparisonRows.every((row) => row.statusTone === 'good'));
+test('historical staff ownership never falls back to a future assignment', () => {
+  const result = snapshot({
+    trials: [trial({
+      id: 'future-owner', configOwnerId: '1', configOwnerName: '陈晨',
+      assignments: [assignment('1', '陈晨', 'east', '2026-07-17 09:00:00')],
+    })],
+  });
+  assert.equal(result.kpis.operationalTrials, 1);
+  assert.equal(result.unassignedOwners, 1);
+  assert.deepEqual(result.staffLoadsByChannel.east, []);
 });
 
-test('comparison helpers judge direction by metric meaning rather than numeric sign alone', () => {
+test('overlapping open lifecycles count the newest customer trial instead of an older overdue row', () => {
+  const customerId = 'overlap-customer';
+  const result = snapshot({
+    trials: [
+      trial({ id: 'older', customerId, trialStartDate: '2026-01-01', baseExpiryDate: '2026-07-10' }),
+      trial({ id: 'newer', customerId, trialStartDate: '2026-07-01', baseExpiryDate: '2026-08-01' }),
+    ],
+  });
+  assert.equal(result.kpis.operationalTrials, 1);
+  assert.equal(result.kpis.currentTrials, 1);
+  assert.equal(result.kpis.urgentRisk, 0);
+  assert.deepEqual(result.extensionCandidates.map((row) => row.id), ['newer']);
+});
+
+test('snapshot remains visible when current trials are zero but closed or overdue business data exists', () => {
+  const onlyClosed = buildFixture().filter((row) => ['D', 'E', 'I'].includes(row.id));
+  const result = snapshot({ trials: onlyClosed });
+  assert.equal(result.kpis.currentTrials, 0);
+  assert.equal(result.hasData, true);
+  assert.equal(result.kpis.averageTrialCustomerCount, 2);
+});
+
+test('comparison helpers judge improvement by business direction', () => {
   assert.deepEqual(formatComparisonChange('urgentRisk', 5, 8), {
-    changeLabel: '-37.5%',
-    status: '改善',
-    statusTone: 'good',
+    changeLabel: '-37.5%', status: '改善', statusTone: 'good',
   });
   assert.deepEqual(formatComparisonChange('conversionRate', 39.1, 46.2), {
-    changeLabel: '-7.1pp',
-    status: '恶化',
-    statusTone: 'risk',
+    changeLabel: '-7.1pp', status: '恶化', statusTone: 'risk',
   });
-  assert.deepEqual(formatComparisonChange('newTrials', 5, 0), {
-    changeLabel: '—',
-    status: '增长',
-    statusTone: 'good',
-  });
-
   const rows = buildComparisonRows(
     { newTrials: 10, convertedCustomers: 5, conversionRate: 40, expectedAmountWan: 20, urgentRisk: 3, averageTrialDays: 10 },
     { newTrials: 10, convertedCustomers: 5, conversionRate: 40, expectedAmountWan: 20, urgentRisk: 3, averageTrialDays: 10 },
   );
   assert.ok(rows.every((row) => row.status === '持平' && row.statusTone === 'neutral'));
-  assert.ok(rows.every((row) => row.currentRaw === row.previousRaw));
 });
 
-test('staff load states are derived from the 14-customer capacity threshold', async () => {
-  const snapshot = await loadPresaleTrialDashboard('2026-07');
-  const staffLoads = flattenStaffLoads(snapshot.staffLoadsByChannel);
-
-  assert.deepEqual(
-    staffLoads.map(({ name, loadRatio, loadStatus, loadTone }) => ({ name, loadRatio, loadStatus, loadTone })),
-    [
-      { name: '陈晨', loadRatio: 71.4, loadStatus: '正常', loadTone: 'good' },
-      { name: '秦佳', loadRatio: 50, loadStatus: '正常', loadTone: 'good' },
-      { name: '赵晴', loadRatio: 100, loadStatus: '偏高', loadTone: 'warn' },
-      { name: '韩宇', loadRatio: 121.4, loadStatus: '超负荷', loadTone: 'risk' },
-      { name: '周宁', loadRatio: 71.4, loadStatus: '正常', loadTone: 'good' },
-    ],
-  );
-  assert.deepEqual(getStaffLoadState(14), { loadRatio: 100, loadStatus: '偏高', loadTone: 'warn' });
-  assert.deepEqual(getStaffLoadState(15), { loadRatio: 107.1, loadStatus: '超负荷', loadTone: 'risk' });
-});
-
-test('assigned staff plus unassigned owners reconcile to all current July trials', async () => {
-  const snapshot = await loadPresaleTrialDashboard('2026-07');
-  const staffLoads = flattenStaffLoads(snapshot.staffLoadsByChannel);
-
-  assert.equal(sum(staffLoads, 'currentAssigned'), 58);
-  assert.equal(snapshot.unassignedOwners, 2);
-  assert.equal(sum(staffLoads, 'currentAssigned') + snapshot.unassignedOwners, snapshot.kpis.currentTrials);
-  assert.equal(sum(staffLoads, 'converted'), 12);
-  assert.equal(sum(staffLoads, 'overdue'), 5);
-});
-
-test('staff loads use the exact fixed channel snapshots and reconcile each channel', async () => {
-  const expectedByMonth = {
-    '2026-07': {
-      east: [['陈晨', 10, 18, 3, 1, 16.2], ['秦佳', 7, 15, 2, 1, 9.9]],
-      south: [['赵晴', 14, 21, 3, 1, 18.9]],
-      direct: [['韩宇', 17, 22, 2, 2, 19.6]],
-      agency: [['周宁', 10, 17, 2, 0, 14.6]],
-    },
-    '2026-06': {
-      east: [['陈晨', 9, 16, 2, 1, 13.8], ['秦佳', 6, 12, 1, 1, 7.7]],
-      south: [['赵晴', 12, 18, 2, 1, 15.6]],
-      direct: [['韩宇', 14, 19, 2, 2, 16.4]],
-      agency: [['周宁', 9, 14, 2, 0, 12.2]],
-    },
+test('database loader builds current and comparable previous snapshots from one API payload', async () => {
+  const calls = [];
+  const payload = {
+    source: 'mysql', containsSeedData: true, currentMonthKey: '2026-07',
+    monthKey: '2026-07', asOfDate: '2026-07-16', previousMonthKey: '2026-06', previousAsOfDate: '2026-06-16',
+    monthLabel: '2026年7月', previousMonthLabel: '2026年6月', updatedAt: '2026-07-16 21:00:00',
+    monthOptions: [{ value: '2026-07', label: '本月' }, { value: '2026-06', label: '上月' }],
+    channels: CHANNELS, staff: STAFF, versions: PRESALE_TRIAL_VERSION_CATALOG, trials: buildFixture(), canExtend: true,
   };
-
-  for (const [monthKey, expectedGroups] of Object.entries(expectedByMonth)) {
-    const snapshot = await loadPresaleTrialDashboard(monthKey);
-    assert.deepEqual(Object.keys(snapshot.staffLoadsByChannel), ['east', 'south', 'direct', 'agency']);
-    assert.deepEqual(
-      Object.fromEntries(
-        Object.entries(snapshot.staffLoadsByChannel).map(([channelKey, rows]) => [
-          channelKey,
-          rows.map((row) => [
-            row.name,
-            row.currentAssigned,
-            row.monthlyTotal,
-            row.converted,
-            row.overdue,
-            row.expectedAmountWan,
-          ]),
-        ]),
-      ),
-      expectedGroups,
-    );
-
-    snapshot.distribution.forEach((channel) => {
-      const assigned = sum(snapshot.staffLoadsByChannel[channel.key], 'currentAssigned');
-      assert.equal(assigned + channel.unassignedOwners, channel.count, `${monthKey} ${channel.name}人数未闭合`);
-    });
-    assert.equal(sum(snapshot.distribution, 'unassignedOwners'), snapshot.unassignedOwners);
-    assert.equal(
-      sum(flattenStaffLoads(snapshot.staffLoadsByChannel), 'currentAssigned') + snapshot.unassignedOwners,
-      snapshot.kpis.currentTrials,
-    );
-  }
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    return { ok: true, status: 200, json: async () => structuredClone(payload) };
+  };
+  const result = await loadPresaleTrialDashboard('2026-07', fetchImpl);
+  assert.deepEqual(calls, ['/api/presale-trials?month=2026-07']);
+  assert.equal(result.source, 'mysql');
+  assert.equal(result.containsSeedData, true);
+  assert.equal(result.kpis.currentTrials, 3);
+  assert.equal(result.comparisonRows.length, 6);
 });
 
-test('loader returns isolated snapshots and exposes missing months as an empty state', async () => {
-  const first = await loadPresaleTrialDashboard('2026-07');
-  first.kpis.currentTrials = 999;
-  first.distribution[0].count = 999;
-  first.staffLoadsByChannel.east[0].currentAssigned = 999;
-
-  const second = await loadPresaleTrialDashboard('2026-07');
-  assert.equal(second.kpis.currentTrials, 60);
-  assert.equal(second.distribution[0].count, 18);
-  assert.equal(second.staffLoadsByChannel.east[0].currentAssigned, 10);
-  assert.equal(await loadPresaleTrialDashboard('2026-05'), null);
+test('extension saver posts an idempotent database request and returns the updated expiry', async () => {
+  let request;
+  const fetchImpl = async (url, options) => {
+    request = { url, options, body: JSON.parse(options.body) };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, extension: { trialId: '7', expiryDate: '2026-07-31' } }),
+    };
+  };
+  const result = await saveTrialExtension({ trialId: '7', additionalDays: 7, requestKey: 'trial-extension:test-0001' }, fetchImpl);
+  assert.equal(request.url, '/api/presale-trial-extensions');
+  assert.equal(request.options.method, 'POST');
+  assert.equal(request.body.additionalDays, 7);
+  assert.equal(request.body.requestKey, 'trial-extension:test-0001');
+  assert.equal(result.extension.expiryDate, '2026-07-31');
 });

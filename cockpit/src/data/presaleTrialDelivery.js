@@ -1,245 +1,202 @@
 /** @typedef {'good' | 'risk' | 'neutral'} ComparisonTone */
-/** @typedef {'good' | 'warn' | 'risk'} BusinessStatusTone */
-/** @typedef {'neutral' | 'info' | 'primary' | 'warn' | 'risk'} StageTone */
-/** @typedef {'neutral' | 'warn' | 'risk'} RiskTone */
-/** @typedef {'newTrials' | 'convertedCustomers' | 'conversionRate' | 'expectedAmountWan' | 'urgentRisk' | 'averageTrialDays'} ComparisonMetricKey */
+/** @typedef {'good' | 'warn' | 'risk' | 'neutral'} BusinessStatusTone */
 
-/**
- * @typedef {Object} PresaleTrialMonthOption
- * @property {string} value 月份键，格式为 YYYY-MM。
- * @property {string} label 选择器显示文案。
- */
-
-/**
- * @typedef {Object} PresaleTrialKpis
- * @property {number} currentTrials 当前试用客户数。
- * @property {number} newTrials 本月新增试用客户数。
- * @property {number} convertedCustomers 同批试用客户中的已成交数。
- * @property {number} conversionCohort 同批进入试用并完成观察窗的客户数。
- * @property {number} conversionRate 同批试用转化率，单位为百分数。
- * @property {number} expectedAmountWan 预计成交金额，单位为万元。
- * @property {number} closedAmountWan 已成交金额，单位为万元。
- * @property {number} urgentRisk 需要重点介入的风险及超期客户数。
- * @property {number} nearDeadline 三天内临近试用周期上限的客户数。
- * @property {number} priorityOverdue 需要重点介入的超期客户数。
- * @property {number} averageTrialDays 平均试用周期，单位为天。
- */
-
-/**
- * @typedef {Object} PresaleTrialDistributionRow
- * @property {string} key 渠道唯一键。
- * @property {string} name 渠道名称。
- * @property {number} count 当前试用客户数。
- * @property {number} expectedAmountWan 预计成交金额，单位为万元。
- * @property {number} unassignedOwners 该渠道尚未配置负责人的客户数。
- */
-
-/**
- * @typedef {Object} PresaleTrialStageRow
- * @property {string} key 阶段唯一键。
- * @property {string} name 阶段名称。
- * @property {number} count 当前处于该阶段的客户数。
- * @property {StageTone} tone 阶段视觉语义。
- */
-
-/**
- * @typedef {Object} PresaleTrialRiskAlert
- * @property {string} key 风险唯一键。
- * @property {string} text 风险提醒文案。
- * @property {RiskTone} tone 风险视觉语义。
- */
-
-/**
- * @typedef {Object} PresaleTrialComparisonMetrics
- * @property {number} newTrials 新增试用客户数。
- * @property {number} convertedCustomers 完成成交客户数。
- * @property {number} conversionRate 试用转化率，单位为百分数。
- * @property {number} expectedAmountWan 预计成交金额，单位为万元。
- * @property {number} urgentRisk 风险及超期客户数。
- * @property {number} averageTrialDays 平均试用周期，单位为天。
- */
-
-/**
- * @typedef {Object} PresaleTrialComparisonRow
- * @property {ComparisonMetricKey} key 指标唯一键。
- * @property {string} label 指标名称。
- * @property {number} currentRaw 当前月份原始值。
- * @property {number} previousRaw 上一月份原始值。
- * @property {string} currentLabel 当前月份格式化值。
- * @property {string} previousLabel 上一月份格式化值。
- * @property {string} changeLabel 格式化变化值，转化率使用 pp。
- * @property {string} status 业务含义状态。
- * @property {ComparisonTone} statusTone 状态视觉语义。
- */
-
-/**
- * @typedef {Object} PresaleTrialConversionRow
- * @property {string} key 行唯一键。
- * @property {string} channelKey 对应渠道筛选键。
- * @property {string} name 渠道或团队名称。
- * @property {number} currentTrials 当前试用客户数。
- * @property {number} cohortStarted 上期启动且已完成观察窗的客户数。
- * @property {number} closedDeals 该成熟队列中的已成交客户数。
- * @property {number} conversionRate 成熟队列转化率，单位为百分数。
- * @property {number} expectedAmountWan 预计成交金额，单位为万元。
- * @property {'正常' | '关注' | '风险'} status 业务状态。
- * @property {BusinessStatusTone} statusTone 状态视觉语义。
- */
-
-/**
- * @typedef {Object} PresaleTrialStaffLoad
- * @property {string} key 人员唯一键。
- * @property {string} name 配置人员姓名。
- * @property {number} currentAssigned 当前负责客户数。
- * @property {number} monthlyTotal 本月累计负责客户数。
- * @property {number} converted 本月已转化客户数。
- * @property {number} overdue 当前超期客户数。
- * @property {number} expectedAmountWan 预计成交金额，单位为万元。
- * @property {number} loadRatio 当前负责客户数占建议上限的百分数。
- * @property {'正常' | '偏高' | '超负荷'} loadStatus 负载状态。
- * @property {BusinessStatusTone} loadTone 负载视觉语义。
- */
-
-/**
- * @typedef {Object} PresaleTrialStaffLoadsByChannel
- * @property {PresaleTrialStaffLoad[]} east 华东配置人员。
- * @property {PresaleTrialStaffLoad[]} south 华南配置人员。
- * @property {PresaleTrialStaffLoad[]} direct 线上直营配置人员。
- * @property {PresaleTrialStaffLoad[]} agency 代理渠道配置人员。
- */
-
-/**
- * @typedef {Omit<PresaleTrialConversionRow, 'conversionRate'>} PresaleTrialConversionSourceRow
- */
-
-/**
- * @typedef {Omit<PresaleTrialStaffLoad, 'loadRatio' | 'loadStatus' | 'loadTone'>} PresaleTrialStaffLoadSource
- */
-
-/**
- * @typedef {Object} PresaleTrialStaffLoadSourcesByChannel
- * @property {PresaleTrialStaffLoadSource[]} east 华东配置人员源数据。
- * @property {PresaleTrialStaffLoadSource[]} south 华南配置人员源数据。
- * @property {PresaleTrialStaffLoadSource[]} direct 线上直营配置人员源数据。
- * @property {PresaleTrialStaffLoadSource[]} agency 代理渠道配置人员源数据。
- */
-
-/**
- * @typedef {Object} PresaleTrialSnapshotSource
- * @property {string} monthKey 月份键。
- * @property {string} monthLabel 月份显示名称。
- * @property {string} previousMonthLabel 上一月份显示名称。
- * @property {string} updatedAt 数据更新时间。
- * @property {Omit<PresaleTrialKpis, 'conversionRate'>} kpis 未派生转化率的核心指标。
- * @property {PresaleTrialDistributionRow[]} distribution 渠道分布。
- * @property {PresaleTrialStageRow[]} stages 阶段分布。
- * @property {PresaleTrialRiskAlert[]} riskAlerts 风险提醒。
- * @property {{channel: PresaleTrialConversionSourceRow[], team: PresaleTrialConversionSourceRow[]}} conversion 未派生成熟队列转化率的渠道与团队数据。
- * @property {PresaleTrialStaffLoadSourcesByChannel} staffLoadsByChannel 按渠道分组且未派生负载状态的人员数据。
- */
-
-/**
- * @typedef {Object} PresaleTrialSnapshot
- * @property {string} monthKey 月份键，格式为 YYYY-MM。
- * @property {string} monthLabel 月份显示名称。
- * @property {string} previousMonthLabel 上一月份显示名称。
- * @property {string} updatedAt 数据更新时间，格式为 YYYY-MM-DD HH:mm。
- * @property {PresaleTrialKpis} kpis 核心指标。
- * @property {PresaleTrialDistributionRow[]} distribution 当前试用客户渠道分布。
- * @property {PresaleTrialStageRow[]} stages 当前试用阶段分布。
- * @property {PresaleTrialRiskAlert[]} riskAlerts 风险提醒。
- * @property {PresaleTrialComparisonRow[]} comparisonRows 本月与上月比较行。
- * @property {{channel: PresaleTrialConversionRow[], team: PresaleTrialConversionRow[]}} conversion 渠道及团队成熟队列转化数据。
- * @property {PresaleTrialStaffLoadsByChannel} staffLoadsByChannel 按渠道分组的配置人员负载数据。
- * @property {number} unassignedOwners 尚未配置负责人的客户数。
- * @property {number} capacityLimit 单人建议容量上限。
- */
-
-/**
- * @typedef {Object} ComparisonChange
- * @property {string} changeLabel 格式化变化值。
- * @property {string} status 业务含义状态。
- * @property {ComparisonTone} statusTone 状态视觉语义。
- */
-
-export const DEFAULT_PRESALE_TRIAL_MONTH = '2026-07';
 export const DELIVERY_CAPACITY_LIMIT = 14;
+export const NEAR_DEADLINE_DAYS = 5;
 
-/** @type {ReadonlyArray<Readonly<PresaleTrialMonthOption>>} */
+const CHINA_TIME_ZONE = 'Asia/Shanghai';
+
+function chinaTodayYMD(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CHINA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${byType.year}-${byType.month}-${byType.day}`;
+}
+
+function previousMonthKey(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+}
+
+export const DEFAULT_PRESALE_TRIAL_MONTH = chinaTodayYMD().slice(0, 7);
 export const PRESALE_TRIAL_MONTH_OPTIONS = Object.freeze([
-  Object.freeze({ value: '2026-07', label: '本月' }),
-  Object.freeze({ value: '2026-06', label: '上月' }),
+  Object.freeze({ value: DEFAULT_PRESALE_TRIAL_MONTH, label: '本月' }),
+  Object.freeze({ value: previousMonthKey(DEFAULT_PRESALE_TRIAL_MONTH), label: '上月' }),
+]);
+
+export const PRESALE_TRIAL_VERSION_CATALOG = Object.freeze([
+  Object.freeze({ key: 'qihang', name: '启航版', standardPriceWan: 1.68, sortOrder: 10 }),
+  Object.freeze({ key: 'zhuoyue', name: '卓越版', standardPriceWan: 3.98, sortOrder: 20 }),
+  Object.freeze({ key: 'zhizun', name: '至尊版', standardPriceWan: 9.98, sortOrder: 30 }),
+  Object.freeze({ key: 'custom', name: '定制版', standardPriceWan: 18.8, sortOrder: 40 }),
 ]);
 
 const COMPARISON_DEFINITIONS = Object.freeze({
-  newTrials: {
-    label: '新增试用客户',
-    mode: 'percent',
-    favorableDirection: 'up',
-    positiveStatus: '增长',
-    negativeStatus: '下降',
-    valueSuffix: '个',
-    decimals: 0,
-  },
-  convertedCustomers: {
-    label: '完成成交客户',
-    mode: 'percent',
-    favorableDirection: 'up',
-    positiveStatus: '增长',
-    negativeStatus: '下降',
-    valueSuffix: '个',
-    decimals: 0,
-  },
-  conversionRate: {
-    label: '试用转化率',
-    mode: 'pp',
-    favorableDirection: 'up',
-    positiveStatus: '改善',
-    negativeStatus: '恶化',
-    valueSuffix: '%',
-    decimals: 1,
-  },
-  expectedAmountWan: {
-    label: '预计成交金额',
-    mode: 'percent',
-    favorableDirection: 'up',
-    positiveStatus: '增长',
-    negativeStatus: '下降',
-    valueSuffix: '万',
-    decimals: 1,
-  },
-  urgentRisk: {
-    label: '风险及超期客户',
-    mode: 'percent',
-    favorableDirection: 'down',
-    positiveStatus: '改善',
-    negativeStatus: '恶化',
-    valueSuffix: '个',
-    decimals: 0,
-  },
-  averageTrialDays: {
-    label: '平均试用周期',
-    mode: 'days',
-    favorableDirection: 'down',
-    positiveStatus: '改善',
-    negativeStatus: '恶化',
-    valueSuffix: '天',
-    decimals: 1,
-  },
+  newTrials: { label: '新增试用用户', mode: 'percent', favorableDirection: 'up', positiveStatus: '增长', negativeStatus: '下降', valueSuffix: '个', decimals: 0 },
+  convertedCustomers: { label: '完成成交用户', mode: 'percent', favorableDirection: 'up', positiveStatus: '增长', negativeStatus: '下降', valueSuffix: '个', decimals: 0 },
+  conversionRate: { label: '试用转化率', mode: 'pp', favorableDirection: 'up', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '%', decimals: 1 },
+  expectedAmountWan: { label: '总预计成交金额', mode: 'percent', favorableDirection: 'up', positiveStatus: '增长', negativeStatus: '下降', valueSuffix: '万', decimals: 1 },
+  urgentRisk: { label: '风险及超期用户', mode: 'percent', favorableDirection: 'down', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '个', decimals: 0 },
+  averageTrialDays: { label: '平均试用周期', mode: 'days', favorableDirection: 'down', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '天', decimals: 1 },
 });
 
-/** @type {ComparisonMetricKey[]} */
-const COMPARISON_KEYS = [
-  'newTrials',
-  'convertedCustomers',
-  'conversionRate',
-  'expectedAmountWan',
-  'urgentRisk',
-  'averageTrialDays',
-];
+const COMPARISON_KEYS = Object.freeze(Object.keys(COMPARISON_DEFINITIONS));
 
 function roundToOne(value) {
-  return Math.round((value + Number.EPSILON) * 10) / 10;
+  return Math.round((Number(value) + Number.EPSILON) * 10) / 10;
+}
+
+function roundToTwo(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+function dateOnly(value) {
+  return value ? String(value).slice(0, 10) : '';
+}
+
+function endOfDate(value) {
+  return `${dateOnly(value)} 23:59:59`;
+}
+
+function cutoffTimestamp(value) {
+  const normalized = String(value || '');
+  return normalized.length > 10 ? normalized : endOfDate(normalized);
+}
+
+function parseDate(dateString) {
+  const [year, month, day] = String(dateString).split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function addDays(dateString, days) {
+  const date = parseDate(dateString);
+  date.setUTCDate(date.getUTCDate() + Number(days || 0));
+  return date.toISOString().slice(0, 10);
+}
+
+function differenceInDays(fromDate, toDate) {
+  return Math.round((parseDate(dateOnly(toDate)) - parseDate(dateOnly(fromDate))) / 86400000);
+}
+
+function monthKeyOf(value) {
+  return dateOnly(value).slice(0, 7);
+}
+
+function toMonthLabel(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+  return `${year}年${month}月`;
+}
+
+function customerKey(trial) {
+  return String(trial.customerId || trial.id);
+}
+
+function uniqueByCustomer(trials, compare = (left, right) => `${left.trialStartDate}-${left.id}`.localeCompare(`${right.trialStartDate}-${right.id}`)) {
+  const seen = new Set();
+  return [...trials]
+    .sort(compare)
+    .filter((trial) => {
+      const key = customerKey(trial);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function eventOccurredBy(value, asOfDate) {
+  return Boolean(value && String(value) <= endOfDate(asOfDate));
+}
+
+function getExtensionDaysAsOf(trial, asOfDate) {
+  return (trial.extensions || []).reduce((sum, extension) => (
+    eventOccurredBy(extension.approvedAt, asOfDate)
+      ? sum + Number(extension.additionalDays || 0)
+      : sum
+  ), 0);
+}
+
+function getEffectiveExpiryDate(trial, asOfDate) {
+  return addDays(trial.baseExpiryDate, getExtensionDaysAsOf(trial, asOfDate));
+}
+
+function resolveAssignment(trial, asOfValue) {
+  const cutoff = cutoffTimestamp(asOfValue);
+  const assignmentHistory = trial.assignments || [];
+  const assignments = assignmentHistory
+    .filter((assignment) => assignment.assignedAt <= cutoff && (!assignment.endedAt || assignment.endedAt > cutoff))
+    .sort((left, right) => right.assignedAt.localeCompare(left.assignedAt));
+  if (assignments[0]) return assignments[0];
+  if (assignmentHistory.length) return null;
+  if (!trial.configOwnerId) return null;
+  return {
+    staffId: String(trial.configOwnerId),
+    staffName: trial.configOwnerName || '未命名人员',
+    channelKey: trial.channelKey,
+    channelName: trial.channelName,
+    assignedAt: `${trial.trialStartDate} 00:00:00`,
+    endedAt: null,
+  };
+}
+
+function isConfigurationComplete(trial, asOfDate) {
+  return [
+    trial.initializationCompletedAt,
+    trial.productSyncCompletedAt,
+    trial.scriptSupplementCompletedAt,
+  ].every((value) => eventOccurredBy(value, asOfDate));
+}
+
+function isOpenAsOf(trial, asOfDate) {
+  if (!trial.trialStartDate || trial.trialStartDate > asOfDate) return false;
+  return ![
+    trial.trialCompletedAt,
+    trial.dealAt,
+    trial.cancelledAt,
+    trial.lostAt,
+  ].some((value) => eventOccurredBy(value, asOfDate));
+}
+
+function isWonAsOf(trial, asOfDate) {
+  return eventOccurredBy(trial.trialCompletedAt, asOfDate) && eventOccurredBy(trial.dealAt, asOfDate);
+}
+
+function getRiskState(trial, asOfDate) {
+  if (!trial.isOpen) return '';
+  const daysRemaining = differenceInDays(asOfDate, trial.effectiveExpiryDate);
+  if (daysRemaining < 0) return 'overdue';
+  if (daysRemaining < NEAR_DEADLINE_DAYS) return 'near';
+  return '';
+}
+
+function getStageKey(trial, asOfDate) {
+  if (trial.riskState) return 'risk-overdue';
+  if (!eventOccurredBy(trial.firstLoginAt, asOfDate)) return 'pending';
+  if (!isConfigurationComplete(trial, asOfDate)) return 'configuring';
+  return 'trial';
+}
+
+function isForecastEligible(trial, monthKey, asOfDate) {
+  if (!trial.isOpen) return false;
+  return monthKeyOf(trial.effectiveExpiryDate) === monthKey
+    && differenceInDays(asOfDate, trial.effectiveExpiryDate) >= NEAR_DEADLINE_DAYS;
+}
+
+function enrichTrial(trial, asOfDate) {
+  const enriched = {
+    ...trial,
+    effectiveExpiryDate: getEffectiveExpiryDate(trial, asOfDate),
+    extensionDaysAsOf: getExtensionDaysAsOf(trial, asOfDate),
+    owner: resolveAssignment(trial, asOfDate),
+    isOpen: isOpenAsOf(trial, asOfDate),
+    isWon: isWonAsOf(trial, asOfDate),
+  };
+  enriched.riskState = getRiskState(enriched, asOfDate);
+  enriched.stageKey = getStageKey(enriched, asOfDate);
+  return enriched;
 }
 
 function formatSigned(value, suffix) {
@@ -249,344 +206,444 @@ function formatSigned(value, suffix) {
 }
 
 function formatMetricValue(value, definition) {
-  return `${value.toFixed(definition.decimals)}${definition.valueSuffix}`;
+  return `${Number(value).toFixed(definition.decimals)}${definition.valueSuffix}`;
 }
 
-/**
- * 按成熟队列计算转化率，避免使用当前存量客户作为分母。
- * @param {number} closedDeals 已成交客户数。
- * @param {number} cohortStarted 同批启动并完成观察窗的客户数。
- * @returns {number} 一位小数的百分数；无有效分母时返回 0。
- */
-export function calculateConversionRate(closedDeals, cohortStarted) {
-  if (!Number.isFinite(cohortStarted) || cohortStarted <= 0) return 0;
-  return roundToOne((closedDeals / cohortStarted) * 100);
+export function calculateConversionRate(closedDeals, behaviorUsers) {
+  if (!Number.isFinite(behaviorUsers) || behaviorUsers <= 0) return 0;
+  return roundToOne((closedDeals / behaviorUsers) * 100);
 }
 
-/**
- * 计算并格式化单项月度变化，同时按指标含义判断改善或恶化。
- * @param {ComparisonMetricKey} metricKey 指标键。
- * @param {number} currentValue 本月值。
- * @param {number} previousValue 上月值。
- * @returns {ComparisonChange}
- */
 export function formatComparisonChange(metricKey, currentValue, previousValue) {
   const definition = COMPARISON_DEFINITIONS[metricKey];
   if (!definition) throw new Error(`未知的交付比较指标：${metricKey}`);
-
-  const difference = currentValue - previousValue;
+  const difference = Number(currentValue || 0) - Number(previousValue || 0);
   let changeLabel;
   if (definition.mode === 'percent') {
-    changeLabel = previousValue === 0
-      ? '—'
-      : formatSigned((difference / previousValue) * 100, '%');
+    changeLabel = Number(previousValue || 0) === 0 ? '—' : formatSigned((difference / previousValue) * 100, '%');
   } else if (definition.mode === 'pp') {
     changeLabel = formatSigned(difference, 'pp');
   } else {
     changeLabel = formatSigned(difference, '天');
   }
-
-  if (Math.abs(difference) < Number.EPSILON) {
-    return { changeLabel, status: '持平', statusTone: 'neutral' };
-  }
-
-  const isFavorable = definition.favorableDirection === 'up'
-    ? difference > 0
-    : difference < 0;
+  if (Math.abs(difference) < Number.EPSILON) return { changeLabel, status: '持平', statusTone: 'neutral' };
+  const favorable = definition.favorableDirection === 'up' ? difference > 0 : difference < 0;
   return {
     changeLabel,
-    status: isFavorable ? definition.positiveStatus : definition.negativeStatus,
-    statusTone: isFavorable ? 'good' : 'risk',
+    status: favorable ? definition.positiveStatus : definition.negativeStatus,
+    statusTone: favorable ? 'good' : 'risk',
   };
 }
 
-/**
- * 由两个月的原始指标生成比较表，所有变化均在运行时计算。
- * @param {PresaleTrialComparisonMetrics} currentMetrics 本月指标。
- * @param {PresaleTrialComparisonMetrics} previousMetrics 上月指标。
- * @returns {PresaleTrialComparisonRow[]}
- */
 export function buildComparisonRows(currentMetrics, previousMetrics) {
   return COMPARISON_KEYS.map((key) => {
-    const definition = COMPARISON_DEFINITIONS[key];
-    const currentValue = currentMetrics[key];
-    const previousValue = previousMetrics[key];
+    const current = Number(currentMetrics?.[key] || 0);
+    const previous = Number(previousMetrics?.[key] || 0);
     return {
       key,
-      label: definition.label,
-      currentRaw: currentValue,
-      previousRaw: previousValue,
-      currentLabel: formatMetricValue(currentValue, definition),
-      previousLabel: formatMetricValue(previousValue, definition),
-      ...formatComparisonChange(key, currentValue, previousValue),
+      label: COMPARISON_DEFINITIONS[key].label,
+      currentLabel: formatMetricValue(current, COMPARISON_DEFINITIONS[key]),
+      previousLabel: formatMetricValue(previous, COMPARISON_DEFINITIONS[key]),
+      currentRaw: current,
+      previousRaw: previous,
+      ...formatComparisonChange(key, current, previous),
     };
   });
 }
 
-/**
- * 根据 14 单建议上限计算人员负载状态。
- * @param {number} currentAssigned 当前负责客户数。
- * @param {number} [capacityLimit=DELIVERY_CAPACITY_LIMIT] 建议容量上限。
- * @returns {{loadRatio: number, loadStatus: '正常' | '偏高' | '超负荷', loadTone: BusinessStatusTone}}
- */
-export function getStaffLoadState(currentAssigned, capacityLimit = DELIVERY_CAPACITY_LIMIT) {
-  if (!Number.isFinite(capacityLimit) || capacityLimit <= 0) {
-    throw new Error('配置人员建议容量上限必须大于 0。');
-  }
-  const loadRatio = roundToOne((currentAssigned / capacityLimit) * 100);
-  if (loadRatio > 100) {
-    return { loadRatio, loadStatus: '超负荷', loadTone: 'risk' };
-  }
-  if (loadRatio >= 80) {
-    return { loadRatio, loadStatus: '偏高', loadTone: 'warn' };
-  }
-  return { loadRatio, loadStatus: '正常', loadTone: 'good' };
+function buildChannelStatus(conversionRate, sampleSize) {
+  if (sampleSize <= 0) return { status: '暂无样本', statusTone: 'neutral' };
+  if (conversionRate >= 45) return { status: '正常', statusTone: 'good' };
+  if (conversionRate >= 30) return { status: '关注', statusTone: 'warn' };
+  return { status: '风险', statusTone: 'risk' };
 }
 
-/**
- * @param {PresaleTrialKpis} kpis 核心指标。
- * @returns {PresaleTrialComparisonMetrics}
- */
+function getStaffLoadState(currentAssigned, capacityLimit) {
+  const ratio = capacityLimit > 0 ? currentAssigned / capacityLimit : 0;
+  if (ratio > 1) return { loadStatus: '超负荷', loadTone: 'risk' };
+  if (ratio >= 0.8) return { loadStatus: '偏高', loadTone: 'warn' };
+  return { loadStatus: '正常', loadTone: 'good' };
+}
+
 function toComparisonMetrics(kpis) {
-  return {
-    newTrials: kpis.newTrials,
-    convertedCustomers: kpis.convertedCustomers,
-    conversionRate: kpis.conversionRate,
-    expectedAmountWan: kpis.expectedAmountWan,
-    urgentRisk: kpis.urgentRisk,
-    averageTrialDays: kpis.averageTrialDays,
-  };
+  return Object.fromEntries(COMPARISON_KEYS.map((key) => [key, kpis[key]]));
 }
 
-/**
- * @param {PresaleTrialConversionSourceRow[]} rows 未派生转化率的行。
- * @returns {PresaleTrialConversionRow[]}
- */
-function buildConversionRows(rows) {
-  return rows.map((row) => ({
-    ...row,
-    conversionRate: calculateConversionRate(row.closedDeals, row.cohortStarted),
-  }));
+function versionPrice(trial, versionByKey) {
+  if (Number(trial.expectedPriceWan) > 0) return Number(trial.expectedPriceWan);
+  return Number(versionByKey.get(trial.expectedVersionKey)?.standardPriceWan || 0);
 }
 
-/**
- * @param {PresaleTrialStaffLoadSource[]} rows 未派生负载状态的人员行。
- * @param {number} capacityLimit 建议容量上限。
- * @returns {PresaleTrialStaffLoad[]}
- */
-function buildStaffLoadsByChannel(groups, capacityLimit) {
-  return Object.fromEntries(
-    Object.entries(groups).map(([channelKey, rows]) => [
-      channelKey,
-      rows.map((row) => ({
-        ...row,
-        ...getStaffLoadState(row.currentAssigned, capacityLimit),
-      })),
-    ]),
+function buildBehaviorCohort(trials, monthKey, asOfDate) {
+  const monthStart = `${monthKey}-01`;
+  const entries = trials.flatMap((trial) => {
+    const firstBehavior = (trial.behaviors || [])
+      .filter((behavior) => behavior.type === 'trial_usage')
+      .map((behavior) => dateOnly(behavior.at))
+      .filter((date) => date >= monthStart && date <= asOfDate)
+      .sort()[0];
+    return firstBehavior ? [{ trial, behaviorAt: firstBehavior }] : [];
+  }).sort((left, right) => `${left.behaviorAt}-${left.trial.id}`.localeCompare(`${right.behaviorAt}-${right.trial.id}`));
+  const seen = new Set();
+  return entries.filter((entry) => {
+    const key = customerKey(entry.trial);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function buildDynamicCatalog(sourceRows, trials, keyField, nameField) {
+  const byKey = new Map(sourceRows.map((row) => [row.key, { ...row }]));
+  trials.forEach((trial) => {
+    const key = trial[keyField];
+    if (key && !byKey.has(key)) byKey.set(key, { key, name: trial[nameField] || key, sortOrder: byKey.size });
+  });
+  return [...byKey.values()].sort((left, right) => Number(left.sortOrder || 0) - Number(right.sortOrder || 0));
+}
+
+function assignmentEventsForStaff(trial, staffId, channelKey, monthKey, asOfDate) {
+  const cutoff = endOfDate(asOfDate);
+  return (trial.assignments || []).filter((assignment) => (
+    String(assignment.staffId) === String(staffId)
+    && assignment.channelKey === channelKey
+    && monthKeyOf(assignment.assignedAt) === monthKey
+    && assignment.assignedAt <= cutoff
+  ));
+}
+
+function configurationCompletedAfterAssignment(trial, assignment, asOfDate) {
+  if (!assignment) return false;
+  const completionTimes = [
+    trial.initializationCompletedAt,
+    trial.productSyncCompletedAt,
+    trial.scriptSupplementCompletedAt,
+  ];
+  return completionTimes.every((completedAt) => (
+    eventOccurredBy(completedAt, asOfDate)
+    && completedAt >= assignment.assignedAt
+    && (!assignment.endedAt || completedAt < assignment.endedAt)
+  ));
+}
+
+export function buildPresaleTrialSnapshot({
+  monthKey,
+  asOfDate,
+  updatedAt = '',
+  monthLabel = toMonthLabel(monthKey),
+  previousMonthLabel = toMonthLabel(previousMonthKey(monthKey)),
+  channels = [],
+  staff = [],
+  versions = PRESALE_TRIAL_VERSION_CATALOG,
+  trials = [],
+  previousMetrics = {},
+  source = 'mysql',
+  containsSeedData = false,
+  canExtend = false,
+  monthOptions = PRESALE_TRIAL_MONTH_OPTIONS,
+}) {
+  const preparedTrials = trials
+    .filter((trial) => trial.trialStartDate && trial.trialStartDate <= asOfDate)
+    .map((trial) => enrichTrial(trial, asOfDate));
+  const allTrialsByCustomer = new Map();
+  preparedTrials.forEach((trial) => {
+    const key = customerKey(trial);
+    if (!allTrialsByCustomer.has(key)) allTrialsByCustomer.set(key, []);
+    allTrialsByCustomer.get(key).push(trial);
+  });
+  const operationalTrials = uniqueByCustomer(
+    preparedTrials.filter((trial) => trial.isOpen),
+    (left, right) => right.trialStartDate.localeCompare(left.trialStartDate) || String(right.id).localeCompare(String(left.id)),
   );
-}
-
-const MAY_COMPARISON_BASELINE = Object.freeze({
-  newTrials: 13,
-  convertedCustomers: 7,
-  conversionRate: 35,
-  expectedAmountWan: 61.2,
-  urgentRisk: 10,
-  averageTrialDays: 15.1,
-});
-
-/** @type {PresaleTrialSnapshotSource} */
-const JULY_SOURCE = {
-  monthKey: '2026-07',
-  monthLabel: '2026年7月',
-  previousMonthLabel: '2026年6月',
-  updatedAt: '2026-07-14 10:30',
-  kpis: {
-    currentTrials: 60,
-    newTrials: 18,
-    convertedCustomers: 12,
-    conversionCohort: 26,
-    expectedAmountWan: 82.4,
-    closedAmountWan: 31.6,
-    urgentRisk: 5,
-    nearDeadline: 3,
-    priorityOverdue: 2,
-    averageTrialDays: 12.6,
-  },
-  distribution: [
-    { key: 'east', name: '华东', count: 18, expectedAmountWan: 26.4, unassignedOwners: 1 },
-    { key: 'south', name: '华南', count: 15, expectedAmountWan: 21.8, unassignedOwners: 1 },
-    { key: 'direct', name: '线上直营', count: 17, expectedAmountWan: 19.6, unassignedOwners: 0 },
-    { key: 'agency', name: '代理渠道', count: 10, expectedAmountWan: 14.6, unassignedOwners: 0 },
-  ],
-  stages: [
-    { key: 'pending', name: '待配置', count: 6, tone: 'neutral' },
-    { key: 'configuring', name: '配置中', count: 14, tone: 'info' },
-    { key: 'trial', name: '试用中', count: 26, tone: 'primary' },
-    { key: 'review', name: '待复盘', count: 9, tone: 'warn' },
-    { key: 'overdue', name: '已超期', count: 5, tone: 'risk' },
-  ],
-  riskAlerts: [
-    { key: 'near-deadline', text: '3个客户将在3天内超过试用周期', tone: 'warn' },
-    { key: 'unassigned', text: '2个客户尚未配置负责人', tone: 'risk' },
-    { key: 'missing-amount', text: '3个客户预计成交金额未填写', tone: 'neutral' },
-  ],
-  conversion: {
-    channel: [
-      { key: 'east', channelKey: 'east', name: '华东', currentTrials: 18, cohortStarted: 12, closedDeals: 7, expectedAmountWan: 26.4, status: '正常', statusTone: 'good' },
-      { key: 'south', channelKey: 'south', name: '华南', currentTrials: 15, cohortStarted: 10, closedDeals: 3, expectedAmountWan: 21.8, status: '关注', statusTone: 'warn' },
-      { key: 'direct', channelKey: 'direct', name: '线上直营', currentTrials: 17, cohortStarted: 8, closedDeals: 4, expectedAmountWan: 19.6, status: '正常', statusTone: 'good' },
-      { key: 'agency', channelKey: 'agency', name: '代理渠道', currentTrials: 10, cohortStarted: 6, closedDeals: 1, expectedAmountWan: 14.6, status: '风险', statusTone: 'risk' },
-    ],
-    team: [
-      { key: 'east-team', channelKey: 'east', name: '华东战区', currentTrials: 16, cohortStarted: 10, closedDeals: 6, expectedAmountWan: 23.2, status: '正常', statusTone: 'good' },
-      { key: 'south-team', channelKey: 'south', name: '华南战区', currentTrials: 14, cohortStarted: 9, closedDeals: 3, expectedAmountWan: 20.4, status: '关注', statusTone: 'warn' },
-      { key: 'direct-team', channelKey: 'direct', name: '线上销售部', currentTrials: 20, cohortStarted: 11, closedDeals: 5, expectedAmountWan: 25.1, status: '正常', statusTone: 'good' },
-      { key: 'agency-team', channelKey: 'agency', name: '代理渠道部', currentTrials: 10, cohortStarted: 6, closedDeals: 1, expectedAmountWan: 13.7, status: '风险', statusTone: 'risk' },
-    ],
-  },
-  staffLoadsByChannel: {
-    east: [
-      { key: 'chen-chen', name: '陈晨', currentAssigned: 10, monthlyTotal: 18, converted: 3, overdue: 1, expectedAmountWan: 16.2 },
-      { key: 'qin-jia', name: '秦佳', currentAssigned: 7, monthlyTotal: 15, converted: 2, overdue: 1, expectedAmountWan: 9.9 },
-    ],
-    south: [
-      { key: 'zhao-qing', name: '赵晴', currentAssigned: 14, monthlyTotal: 21, converted: 3, overdue: 1, expectedAmountWan: 18.9 },
-    ],
-    direct: [
-      { key: 'han-yu', name: '韩宇', currentAssigned: 17, monthlyTotal: 22, converted: 2, overdue: 2, expectedAmountWan: 19.6 },
-    ],
-    agency: [
-      { key: 'zhou-ning', name: '周宁', currentAssigned: 10, monthlyTotal: 17, converted: 2, overdue: 0, expectedAmountWan: 14.6 },
-    ],
-  },
-};
-
-/** @type {PresaleTrialSnapshotSource} */
-const JUNE_SOURCE = {
-  monthKey: '2026-06',
-  monthLabel: '2026年6月',
-  previousMonthLabel: '2026年5月',
-  updatedAt: '2026-07-14 10:30',
-  kpis: {
-    currentTrials: 52,
-    newTrials: 15,
-    convertedCustomers: 9,
-    conversionCohort: 23,
-    expectedAmountWan: 68.6,
-    closedAmountWan: 23.8,
-    urgentRisk: 8,
-    nearDeadline: 4,
-    priorityOverdue: 4,
-    averageTrialDays: 14.2,
-  },
-  distribution: [
-    { key: 'east', name: '华东', count: 16, expectedAmountWan: 21.8, unassignedOwners: 1 },
-    { key: 'south', name: '华南', count: 13, expectedAmountWan: 18.2, unassignedOwners: 1 },
-    { key: 'direct', name: '线上直营', count: 14, expectedAmountWan: 16.4, unassignedOwners: 0 },
-    { key: 'agency', name: '代理渠道', count: 9, expectedAmountWan: 12.2, unassignedOwners: 0 },
-  ],
-  stages: [
-    { key: 'pending', name: '待配置', count: 6, tone: 'neutral' },
-    { key: 'configuring', name: '配置中', count: 12, tone: 'info' },
-    { key: 'trial', name: '试用中', count: 22, tone: 'primary' },
-    { key: 'review', name: '待复盘', count: 7, tone: 'warn' },
-    { key: 'overdue', name: '已超期', count: 5, tone: 'risk' },
-  ],
-  riskAlerts: [
-    { key: 'near-deadline', text: '4个客户将在3天内超过试用周期', tone: 'warn' },
-    { key: 'unassigned', text: '2个客户尚未配置负责人', tone: 'risk' },
-    { key: 'missing-amount', text: '4个客户预计成交金额未填写', tone: 'neutral' },
-  ],
-  conversion: {
-    channel: [
-      { key: 'east', channelKey: 'east', name: '华东', currentTrials: 16, cohortStarted: 11, closedDeals: 5, expectedAmountWan: 21.8, status: '正常', statusTone: 'good' },
-      { key: 'south', channelKey: 'south', name: '华南', currentTrials: 13, cohortStarted: 9, closedDeals: 3, expectedAmountWan: 18.2, status: '关注', statusTone: 'warn' },
-      { key: 'direct', channelKey: 'direct', name: '线上直营', currentTrials: 14, cohortStarted: 7, closedDeals: 3, expectedAmountWan: 16.4, status: '正常', statusTone: 'good' },
-      { key: 'agency', channelKey: 'agency', name: '代理渠道', currentTrials: 9, cohortStarted: 5, closedDeals: 1, expectedAmountWan: 12.2, status: '风险', statusTone: 'risk' },
-    ],
-    team: [
-      { key: 'east-team', channelKey: 'east', name: '华东战区', currentTrials: 14, cohortStarted: 10, closedDeals: 5, expectedAmountWan: 19.5, status: '正常', statusTone: 'good' },
-      { key: 'south-team', channelKey: 'south', name: '华南战区', currentTrials: 12, cohortStarted: 8, closedDeals: 2, expectedAmountWan: 17, status: '关注', statusTone: 'warn' },
-      { key: 'direct-team', channelKey: 'direct', name: '线上销售部', currentTrials: 17, cohortStarted: 9, closedDeals: 4, expectedAmountWan: 20.5, status: '正常', statusTone: 'good' },
-      { key: 'agency-team', channelKey: 'agency', name: '代理渠道部', currentTrials: 9, cohortStarted: 5, closedDeals: 1, expectedAmountWan: 11.6, status: '风险', statusTone: 'risk' },
-    ],
-  },
-  staffLoadsByChannel: {
-    east: [
-      { key: 'chen-chen', name: '陈晨', currentAssigned: 9, monthlyTotal: 16, converted: 2, overdue: 1, expectedAmountWan: 13.8 },
-      { key: 'qin-jia', name: '秦佳', currentAssigned: 6, monthlyTotal: 12, converted: 1, overdue: 1, expectedAmountWan: 7.7 },
-    ],
-    south: [
-      { key: 'zhao-qing', name: '赵晴', currentAssigned: 12, monthlyTotal: 18, converted: 2, overdue: 1, expectedAmountWan: 15.6 },
-    ],
-    direct: [
-      { key: 'han-yu', name: '韩宇', currentAssigned: 14, monthlyTotal: 19, converted: 2, overdue: 2, expectedAmountWan: 16.4 },
-    ],
-    agency: [
-      { key: 'zhou-ning', name: '周宁', currentAssigned: 9, monthlyTotal: 14, converted: 2, overdue: 0, expectedAmountWan: 12.2 },
-    ],
-  },
-};
-
-/**
- * @param {PresaleTrialSnapshotSource} source 完整月份源数据。
- * @param {PresaleTrialComparisonMetrics} previousMetrics 上月比较基线。
- * @returns {PresaleTrialSnapshot}
- */
-function buildSnapshot(source, previousMetrics) {
+  const currentTrials = operationalTrials.filter((trial) => differenceInDays(asOfDate, trial.effectiveExpiryDate) >= 0);
+  const behaviorCohort = buildBehaviorCohort(preparedTrials, monthKey, asOfDate);
+  const convertedCohort = behaviorCohort.filter((entry) => (
+    allTrialsByCustomer.get(customerKey(entry.trial))?.some((trial) => (
+      trial.isWon
+      && dateOnly(trial.trialCompletedAt) >= entry.behaviorAt
+      && dateOnly(trial.dealAt) >= entry.behaviorAt
+    ))
+  ));
+  const forecastTrials = currentTrials.filter((trial) => isForecastEligible(trial, monthKey, asOfDate));
+  const versionCatalog = buildDynamicCatalog(versions, preparedTrials, 'expectedVersionKey', 'expectedVersionName');
+  const versionByKey = new Map(versionCatalog.map((version) => [version.key, version]));
+  const pricedForecastTrials = forecastTrials.filter((trial) => trial.expectedVersionKey && versionPrice(trial, versionByKey) > 0);
+  const nearDeadlineTrials = operationalTrials.filter((trial) => trial.riskState === 'near');
+  const overdueTrials = operationalTrials.filter((trial) => trial.riskState === 'overdue');
+  const wonThisMonth = uniqueByCustomer(preparedTrials.filter((trial) => (
+    trial.isWon && monthKeyOf(trial.dealAt) === monthKey && dateOnly(trial.dealAt) <= asOfDate
+  )));
+  const validCycleTrials = wonThisMonth.filter((trial) => differenceInDays(trial.trialStartDate, trial.dealAt) >= 0);
+  const averageTrialDays = validCycleTrials.length
+    ? roundToOne(validCycleTrials.reduce((sum, trial) => sum + differenceInDays(trial.trialStartDate, trial.dealAt), 0) / validCycleTrials.length)
+    : 0;
+  const expectedAmountWan = roundToTwo(pricedForecastTrials.reduce((sum, trial) => sum + versionPrice(trial, versionByKey), 0));
+  const currentMonthActiveTrials = currentTrials.filter((trial) => monthKeyOf(trial.trialStartDate) === monthKey);
+  const historicalCarryover = currentTrials.length - currentMonthActiveTrials.length;
+  const newTrials = uniqueByCustomer(preparedTrials.filter((trial) => monthKeyOf(trial.trialStartDate) === monthKey)).length;
   const kpis = {
-    ...source.kpis,
-    conversionRate: calculateConversionRate(
-      source.kpis.convertedCustomers,
-      source.kpis.conversionCohort,
-    ),
+    currentTrials: currentTrials.length,
+    currentMonthActiveTrials: currentMonthActiveTrials.length,
+    historicalCarryover,
+    newTrials,
+    convertedCustomers: convertedCohort.length,
+    conversionCohort: behaviorCohort.length,
+    conversionRate: calculateConversionRate(convertedCohort.length, behaviorCohort.length),
+    forecastUserCount: forecastTrials.length,
+    pricedForecastUserCount: pricedForecastTrials.length,
+    expectedAmountWan,
+    closedAmountWan: roundToTwo(wonThisMonth.reduce((sum, trial) => sum + Number(trial.actualDealAmountWan || 0), 0)),
+    urgentRisk: nearDeadlineTrials.length + overdueTrials.length,
+    nearDeadline: nearDeadlineTrials.length,
+    overdue: overdueTrials.length,
+    averageTrialDays,
+    averageTrialCustomerCount: validCycleTrials.length,
+    operationalTrials: operationalTrials.length,
   };
-  const unassignedOwners = source.distribution
-    .reduce((sum, channel) => sum + Number(channel.unassignedOwners || 0), 0);
+
+  const channelCatalog = buildDynamicCatalog(channels, preparedTrials, 'channelKey', 'channelName');
+  const distribution = channelCatalog.map((channel) => {
+    const channelForecastTrials = forecastTrials.filter((trial) => trial.channelKey === channel.key);
+    const channelPricedForecastTrials = pricedForecastTrials.filter((trial) => trial.channelKey === channel.key);
+    const channelCurrentTrials = currentTrials.filter((trial) => trial.channelKey === channel.key);
+    const channelOperationalTrials = operationalTrials.filter((trial) => trial.channelKey === channel.key);
+    const versionsWithUnselected = [...versionCatalog, { key: 'unselected', name: '未选择版本', standardPriceWan: 0, sortOrder: 999 }];
+    const versionBreakdown = versionsWithUnselected.map((version) => {
+      const matches = (trial) => (trial.expectedVersionKey || 'unselected') === version.key;
+      const currentVersionTrials = channelCurrentTrials.filter(matches);
+      const forecastVersionTrials = channelForecastTrials.filter(matches);
+      const pricedForecastVersionTrials = channelPricedForecastTrials.filter(matches);
+      return {
+        key: version.key,
+        name: version.name,
+        currentTrials: currentVersionTrials.length,
+        forecastUsers: forecastVersionTrials.length,
+        standardPriceWan: Number(version.standardPriceWan || 0),
+        expectedAmountWan: roundToTwo(pricedForecastVersionTrials.reduce((sum, trial) => sum + versionPrice(trial, versionByKey), 0)),
+      };
+    }).filter((row) => row.currentTrials > 0 || row.forecastUsers > 0);
+    return {
+      key: channel.key,
+      name: channel.name,
+      count: channelCurrentTrials.length,
+      currentTrials: channelCurrentTrials.length,
+      openTrials: channelOperationalTrials.length,
+      expectedAmountWan: roundToTwo(channelPricedForecastTrials.reduce((sum, trial) => sum + versionPrice(trial, versionByKey), 0)),
+      unassignedOwners: channelOperationalTrials.filter((trial) => !trial.owner).length,
+      versionBreakdown,
+    };
+  });
+
+  const stages = [
+    { key: 'pending', name: '待配置', tone: 'neutral' },
+    { key: 'configuring', name: '配置中', tone: 'info' },
+    { key: 'trial', name: '试用中', tone: 'primary' },
+    { key: 'risk-overdue', name: '风险及超期', tone: 'risk' },
+  ].map((stage) => ({ ...stage, count: operationalTrials.filter((trial) => trial.stageKey === stage.key).length }));
+
+  const riskAlerts = [
+    { key: 'near-deadline', text: `${nearDeadlineTrials.length}个用户距离试用到期不足${NEAR_DEADLINE_DAYS}天`, tone: 'warn' },
+    { key: 'overdue', text: `${overdueTrials.length}个用户已超过试用期`, tone: 'risk' },
+    { key: 'missing-version', text: `${operationalTrials.filter((trial) => !trial.expectedVersionKey).length}个在办用户尚未选择意向版本`, tone: 'neutral' },
+  ];
+
+  const channelConversion = distribution.map((channel) => {
+    const channelBehavior = behaviorCohort.filter((entry) => entry.trial.channelKey === channel.key);
+    const closedDeals = convertedCohort.filter((entry) => entry.trial.channelKey === channel.key).length;
+    const conversionRate = calculateConversionRate(closedDeals, channelBehavior.length);
+    return {
+      key: channel.key,
+      channelKey: channel.key,
+      name: channel.name,
+      currentTrials: channel.currentTrials,
+      trialBehaviorUsers: channelBehavior.length,
+      closedDeals,
+      conversionRate,
+      expectedAmountWan: channel.expectedAmountWan,
+      ...buildChannelStatus(conversionRate, channelBehavior.length),
+    };
+  });
+
+  const staffById = new Map(staff.map((row) => [String(row.id), row]));
+  preparedTrials.forEach((trial) => (trial.assignments || []).forEach((assignment) => {
+    if (!staffById.has(String(assignment.staffId))) {
+      staffById.set(String(assignment.staffId), { id: String(assignment.staffId), name: assignment.staffName });
+    }
+  }));
+  const staffLoadsByChannel = Object.fromEntries(distribution.map((channel) => {
+    const candidateIds = new Set();
+    preparedTrials.forEach((trial) => (trial.assignments || []).forEach((assignment) => {
+      if (assignment.channelKey === channel.key && assignment.assignedAt <= endOfDate(asOfDate)) candidateIds.add(String(assignment.staffId));
+    }));
+    operationalTrials.forEach((trial) => {
+      if (trial.owner?.channelKey === channel.key && trial.owner?.staffId) candidateIds.add(String(trial.owner.staffId));
+    });
+    const staffRows = [...candidateIds].map((staffId) => {
+      const staffRow = staffById.get(staffId) || { id: staffId, name: `人员${staffId}` };
+      const activeAssigned = operationalTrials.filter((trial) => (
+        String(trial.owner?.staffId || '') === staffId && trial.owner?.channelKey === channel.key
+      ));
+      const monthlyAssignments = preparedTrials.flatMap((trial) => assignmentEventsForStaff(trial, staffId, channel.key, monthKey, asOfDate)
+        .map((assignment) => ({ trial, assignment })));
+      const uniqueMonthlyAssignments = [];
+      const seenCustomers = new Set();
+      monthlyAssignments.sort((left, right) => left.assignment.assignedAt.localeCompare(right.assignment.assignedAt)).forEach((entry) => {
+        const key = customerKey(entry.trial);
+        if (!seenCustomers.has(key)) {
+          seenCustomers.add(key);
+          uniqueMonthlyAssignments.push(entry);
+        }
+      });
+      const configurationCompleted = uniqueMonthlyAssignments.filter(({ trial, assignment }) => (
+        configurationCompletedAfterAssignment(trial, assignment, asOfDate)
+      )).length;
+      const convertedTrials = wonThisMonth.filter((trial) => {
+        const dealOwner = resolveAssignment(trial, trial.dealAt);
+        return dealOwner?.channelKey === channel.key && String(dealOwner.staffId || '') === staffId;
+      });
+      const converted = convertedTrials.length;
+      const riskOverdue = activeAssigned.filter((trial) => Boolean(trial.riskState)).length;
+      const staffForecastTrials = pricedForecastTrials.filter((trial) => (
+        String(trial.owner?.staffId || '') === staffId && trial.owner?.channelKey === channel.key
+      ));
+      const handledCustomers = new Map();
+      const addHandledTrial = (trial) => {
+        const key = customerKey(trial);
+        const existing = handledCustomers.get(key);
+        if (!existing) {
+          handledCustomers.set(key, {
+            primaryTrial: trial,
+            purchaseTrial: trial.isWon ? trial : null,
+          });
+          return;
+        }
+        if (!existing.purchaseTrial && trial.isWon) existing.purchaseTrial = trial;
+      };
+      activeAssigned.forEach(addHandledTrial);
+      uniqueMonthlyAssignments.forEach(({ trial }) => addHandledTrial(trial));
+      convertedTrials.forEach(addHandledTrial);
+      const customers = [...handledCustomers.values()].map(({ primaryTrial: trial, purchaseTrial }) => {
+        const daysRemaining = differenceInDays(asOfDate, trial.effectiveExpiryDate);
+        const accountOpenedDate = trial.accountOpenedDate || purchaseTrial?.accountOpenedDate || null;
+        const riskLabel = trial.riskState === 'overdue'
+          ? `已超期 ${Math.abs(daysRemaining)} 天`
+          : trial.riskState === 'near'
+            ? `临期 · 剩余 ${daysRemaining} 天`
+            : '正常';
+        return {
+          id: trial.id,
+          customerName: trial.customerName,
+          accountOpenedDate: accountOpenedDate && accountOpenedDate <= asOfDate ? accountOpenedDate : null,
+          trialExpiryDate: trial.effectiveExpiryDate,
+          purchasedVersionName: purchaseTrial?.purchasedVersionName || null,
+          paidAmountWan: purchaseTrial?.actualDealAmountWan != null ? Number(purchaseTrial.actualDealAmountWan) : null,
+          riskLabel,
+          riskTone: trial.riskState === 'overdue' ? 'risk' : trial.riskState === 'near' ? 'warn' : 'good',
+        };
+      }).sort((left, right) => (
+        left.trialExpiryDate.localeCompare(right.trialExpiryDate)
+        || left.customerName.localeCompare(right.customerName, 'zh-CN')
+      ));
+      return {
+        key: `${channel.key}-staff-${staffId}`,
+        staffId,
+        name: staffRow.name,
+        currentAssigned: activeAssigned.length,
+        monthlyTotal: uniqueMonthlyAssignments.length,
+        configurationCompleted,
+        completionRate: calculateConversionRate(configurationCompleted, uniqueMonthlyAssignments.length),
+        converted,
+        riskOverdue,
+        expectedAmountWan: roundToTwo(staffForecastTrials.reduce((sum, trial) => sum + versionPrice(trial, versionByKey), 0)),
+        customers,
+        ...getStaffLoadState(activeAssigned.length, DELIVERY_CAPACITY_LIMIT),
+      };
+    }).filter((row) => row.currentAssigned > 0 || row.monthlyTotal > 0 || row.converted > 0)
+      .sort((left, right) => right.riskOverdue - left.riskOverdue || right.currentAssigned - left.currentAssigned || left.name.localeCompare(right.name, 'zh-CN'));
+    return [channel.key, staffRows];
+  }));
+
+  const extensionCandidates = operationalTrials.map((trial) => ({
+    id: trial.id,
+    customerName: trial.customerName,
+    channelKey: trial.channelKey,
+    channelName: trial.channelName || trial.channelKey,
+    configOwner: trial.owner?.staffName || null,
+    expectedVersionName: trial.expectedVersionName || versionByKey.get(trial.expectedVersionKey)?.name || '未选择',
+    standardPriceWan: versionPrice(trial, versionByKey),
+    baseExpiryDate: trial.baseExpiryDate,
+    expiryDate: trial.effectiveExpiryDate,
+    extensionDays: trial.extensionDaysAsOf,
+    daysRemaining: differenceInDays(asOfDate, trial.effectiveExpiryDate),
+    riskState: trial.riskState,
+    forecastEligible: isForecastEligible(trial, monthKey, asOfDate),
+  })).sort((left, right) => left.expiryDate.localeCompare(right.expiryDate) || left.customerName.localeCompare(right.customerName, 'zh-CN'));
+
   return {
-    monthKey: source.monthKey,
-    monthLabel: source.monthLabel,
-    previousMonthLabel: source.previousMonthLabel,
-    updatedAt: source.updatedAt,
+    source,
+    containsSeedData,
+    canExtend,
+    hasData: preparedTrials.length > 0,
+    monthKey,
+    monthLabel,
+    previousMonthLabel,
+    asOfDate,
+    updatedAt,
+    monthOptions,
     kpis,
-    distribution: source.distribution,
-    stages: source.stages,
-    riskAlerts: source.riskAlerts,
+    distribution,
+    stages,
+    riskAlerts,
     comparisonRows: buildComparisonRows(toComparisonMetrics(kpis), previousMetrics),
-    conversion: {
-      channel: buildConversionRows(source.conversion.channel),
-      team: buildConversionRows(source.conversion.team),
-    },
-    staffLoadsByChannel: buildStaffLoadsByChannel(source.staffLoadsByChannel, DELIVERY_CAPACITY_LIMIT),
-    unassignedOwners,
+    channelConversion,
+    staffLoadsByChannel,
+    extensionCandidates,
+    trials: preparedTrials,
+    unassignedOwners: operationalTrials.filter((trial) => !trial.owner).length,
     capacityLimit: DELIVERY_CAPACITY_LIMIT,
   };
 }
 
-const juneSnapshot = buildSnapshot(JUNE_SOURCE, MAY_COMPARISON_BASELINE);
-
-/** @type {Record<string, PresaleTrialSnapshot>} */
-const SNAPSHOTS = {
-  '2026-07': buildSnapshot(JULY_SOURCE, toComparisonMetrics(juneSnapshot.kpis)),
-  '2026-06': juneSnapshot,
-};
-
-/**
- * @param {PresaleTrialSnapshot} snapshot 源快照。
- * @returns {PresaleTrialSnapshot}
- */
-function cloneSnapshot(snapshot) {
-  return JSON.parse(JSON.stringify(snapshot));
+async function fetchJson(fetchImpl, url, options) {
+  const response = await fetchImpl(url, options);
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) throw new Error(payload?.error || `请求失败（HTTP ${response.status}）`);
+  return payload;
 }
 
-/**
- * 异步加载指定月份的售前试用交付快照。当前实现读取集中演示数据，接口形态可直接替换为后端请求。
- * @param {string} [monthKey=DEFAULT_PRESALE_TRIAL_MONTH] 月份键，格式为 YYYY-MM。
- * @returns {Promise<PresaleTrialSnapshot | null>}
- */
-export async function loadPresaleTrialDashboard(monthKey = DEFAULT_PRESALE_TRIAL_MONTH) {
-  await Promise.resolve();
-  const snapshot = SNAPSHOTS[monthKey];
-  return snapshot ? cloneSnapshot(snapshot) : null;
+export async function loadPresaleTrialDashboard(monthKey = DEFAULT_PRESALE_TRIAL_MONTH, fetchImpl = globalThis.fetch) {
+  if (typeof fetchImpl !== 'function') throw new Error('当前环境不支持加载售前试用数据库数据。');
+  const payload = await fetchJson(fetchImpl, `/api/presale-trials?month=${encodeURIComponent(monthKey)}`);
+  const previousSnapshot = buildPresaleTrialSnapshot({
+    ...payload,
+    monthKey: payload.previousMonthKey,
+    asOfDate: payload.previousAsOfDate,
+    monthLabel: payload.previousMonthLabel,
+    previousMonthLabel: toMonthLabel(previousMonthKey(payload.previousMonthKey)),
+    canExtend: false,
+    previousMetrics: {},
+  });
+  return buildPresaleTrialSnapshot({
+    ...payload,
+    previousMetrics: toComparisonMetrics(previousSnapshot.kpis),
+  });
+}
+
+function createRequestKey() {
+  if (globalThis.crypto?.randomUUID) return `trial-extension:${globalThis.crypto.randomUUID()}`;
+  return `trial-extension:${Date.now()}:${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export async function saveTrialExtension({ trialId, additionalDays, reason = '', requestKey = createRequestKey() }, fetchImpl = globalThis.fetch) {
+  if (typeof fetchImpl !== 'function') throw new Error('当前环境不支持保存试用延期。');
+  return fetchJson(fetchImpl, '/api/presale-trial-extensions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trialId, additionalDays, reason, requestKey }),
+  });
 }
