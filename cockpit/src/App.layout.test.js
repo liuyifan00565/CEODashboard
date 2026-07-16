@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 16:28:00 CST
-// 更新内容: 覆盖算力页低余额客户卡片、移除顶部低用量卡片、圆环图标签完整且不固定宽度。
+// 更新时间: 2026-07-16 16:58:00 CST
+// 更新内容: 覆盖算力页统计判断限定启航、卓越、定制、创世四类，账号筛选仍展示全部版本。
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -87,7 +87,7 @@ test('uses neutral dark glass backgrounds without BorderGlow sweep for top compu
 
 test('uses low-usage health logic and a low-balance customer card in compute overview', () => {
   assert.match(computePageSource, /const LOW_USAGE_POINTS = 10000;/);
-  assert.match(computePageSource, /const ACTIONABLE_ACCOUNT_TYPE_KEYWORDS = \['定制', '启航版', '至尊版', '卓越版'\];/);
+  assert.match(computePageSource, /const ACTIONABLE_ACCOUNT_TYPE_KEYWORDS = \['启航版', '卓越版', '定制', '创世版'\];/);
   assert.match(computePageSource, /function isActionableAccountType\(accountType\)/);
   assert.match(computePageSource, /ACTIONABLE_ACCOUNT_TYPE_KEYWORDS\.some\(\(keyword\) => type\.includes\(keyword\)\)/);
   assert.match(computePageSource, /const actionableAccount = isActionableAccountType\(row\.accountType\);/);
@@ -97,15 +97,24 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.doesNotMatch(computePageSource, /highRiskCount = customerRows\.filter\(\(row\) => row\.isHighRisk\)\.length;/);
   assert.doesNotMatch(computePageSource, /label:\s*'低用量客户',\s*value:\s*formatInt\(executive\.lowUsageCount\),\s*sub:\s*'定制\/启航\/至尊\/卓越'/);
-  assert.match(computePageSource, /label: '低余额客户'/);
+  assert.doesNotMatch(computePageSource, /const kpis = \[[\s\S]*?label:\s*'低余额客户'[\s\S]*?\];/);
+  assert.match(computePageSource, /\{ label: '高用量客户', value: formatInt\(highUsageCount\) \}/);
+  assert.match(computePageSource, /\{ label: '低余额客户', value: formatInt\(lowBalanceCount\), interactive: true, hint: '点击筛选客户明细' \}/);
+  assert.match(computePageSource, /\{ label: '低用量客户', value: formatInt\(lowUsageCount\) \}/);
+  assert.match(computePageSource, /\{ label: '零用量分布', value: formatInt\(zeroUsage\) \}/);
+  assert.match(computePageSource, /metric\.interactive \? \(\s*<button[\s\S]*?className="cpu-command__metric cpu-command__metric--button"[\s\S]*?onClick=\{\(\) => applyCustomerSegmentFilter\(CUSTOMER_SEGMENT_FILTERS\.lowBalance\)\}/);
+  assert.match(computePageSource, /\{metric\.hint && <small>\{metric\.hint\}<\/small>\}/);
   assert.doesNotMatch(computePageSource, /label: '高风险客户'/);
   assert.match(computePageSource, /applyCustomerSegmentFilter\(CUSTOMER_SEGMENT_FILTERS\.lowBalance\)/);
   assert.match(computePageSource, /setCustomerSegmentFilter\(nextFilter\)/);
   assert.match(computePageSource, /customerPanelRef\.current\?\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
   assert.match(computePageSource, /filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\)/);
   assert.match(computePageSource, /已同步去重 \$\{formatInt\(customers\.length\)\} 条 · 接口总客户 \$\{formatInt\(overview\.customerCount\)\}/);
-  assert.match(computePageSource, /field === 'accountType'\s*\? values\.filter\(\(value\) => isActionableAccountType\(value\)\)\s*:\s*values;/);
-  assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\);/);
+  assert.doesNotMatch(computePageSource, /field === 'accountType'\s*\? values\.filter\(\(value\) => isActionableAccountType\(value\)\)\s*:\s*values;/);
+  assert.match(computePageSource, /\.\.\.values\.map\(\(value\) => \(\{ value, label: value \}\)\),/);
+  assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\);/);
+  assert.match(computePageCss, /\.cpu-command__metrics \{[\s\S]*?grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/);
+  assert.match(computePageCss, /\.cpu-command__metric--button/);
   assert.match(computePageCss, /\.cpu-customer-segment/);
 });
 

@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 16:28:00 CST
-// 更新内容: 算力页圆环图标签去掉固定宽度，保留完整百分比并避免引导线错乱。
+// 更新时间: 2026-07-16 16:58:00 CST
+// 更新内容: 算力页统计判断限定启航版、卓越版、定制版、创世版四类版本，筛选仍展示全部版本。
 import { useMemo, useRef, useState } from 'react';
 
 import AppIcon from './AppIcon';
@@ -80,7 +80,7 @@ const LOW_BALANCE_POINTS = 1000000;
 const LOW_USAGE_POINTS = 10000;
 const HIGH_USAGE_POINTS = 400000;
 const BALANCE_COVERAGE_RISK = 3;
-const ACTIONABLE_ACCOUNT_TYPE_KEYWORDS = ['定制', '启航版', '至尊版', '卓越版'];
+const ACTIONABLE_ACCOUNT_TYPE_KEYWORDS = ['启航版', '卓越版', '定制', '创世版'];
 const CUSTOMER_SEGMENT_FILTER_ALL = 'all';
 const CUSTOMER_SEGMENT_FILTERS = {
   lowBalance: 'low-balance',
@@ -227,13 +227,10 @@ function buildInitialCustomerColumnFilters() {
 function buildCustomerColumnFilterOptions(rows, field) {
   const values = [...new Set(rows.map((row) => row[field]).filter(Boolean))]
     .sort((a, b) => String(a).localeCompare(String(b), 'zh-CN'));
-  const filteredValues = field === 'accountType'
-    ? values.filter((value) => isActionableAccountType(value))
-    : values;
 
   return [
     { value: CUSTOMER_COLUMN_FILTER_ALL, label: '全部' },
-    ...filteredValues.map((value) => ({ value, label: value })),
+    ...values.map((value) => ({ value, label: value })),
   ];
 }
 
@@ -369,6 +366,8 @@ function buildExecutiveSnapshot({ overview, trend, distribution, customerRows })
     metrics: [
       { label: '供需差', value: formatSignedInt(netCapacity) },
       { label: '日峰值', value: formatWan(Math.max(...trend.map((point) => Number(point.usage) || 0), 0)) },
+      { label: '高用量客户', value: formatInt(highUsageCount) },
+      { label: '低余额客户', value: formatInt(lowBalanceCount), interactive: true, hint: '点击筛选客户明细' },
       { label: '低用量客户', value: formatInt(lowUsageCount) },
       { label: '零用量分布', value: formatInt(zeroUsage) },
     ],
@@ -1205,16 +1204,6 @@ export default function ComputeUsagePage({
       keywords: ['算力利用率', '利用率', '供需', '效率'],
     },
     {
-      label: '低余额客户',
-      value: formatInt(executive.lowBalanceCount),
-      sub: `四类账号 · ≤${formatInt(LOW_BALANCE_POINTS)} 点或覆盖≤${BALANCE_COVERAGE_RISK}倍`,
-      meta: '点击筛选客户明细',
-      tone: 'reply',
-      keywords: ['低余额客户', '低余额', '余额预警', '客户明细'],
-      onClick: () => applyCustomerSegmentFilter(CUSTOMER_SEGMENT_FILTERS.lowBalance),
-      actionLabel: '筛选低余额客户并跳转到客户明细表',
-    },
-    {
       label: '在用账户数',
       value: formatInt(executive.activeAccountCount),
       sub: `占总客户 ${formatPct(executive.activeAccountRate)}`,
@@ -1390,10 +1379,25 @@ export default function ComputeUsagePage({
         </div>
         <div className="cpu-command__metrics" aria-label="算力经营判断指标">
           {executive.metrics.map((metric) => (
-            <span className="cpu-command__metric" key={metric.label}>
-              <b>{metric.value}</b>
-              <em>{metric.label}</em>
-            </span>
+            metric.interactive ? (
+              <button
+                type="button"
+                className="cpu-command__metric cpu-command__metric--button"
+                key={metric.label}
+                onClick={() => applyCustomerSegmentFilter(CUSTOMER_SEGMENT_FILTERS.lowBalance)}
+                aria-label="筛选低余额客户并跳转到客户明细表"
+              >
+                <b>{metric.value}</b>
+                <em>{metric.label}</em>
+                {metric.hint && <small>{metric.hint}</small>}
+              </button>
+            ) : (
+              <span className="cpu-command__metric" key={metric.label}>
+                <b>{metric.value}</b>
+                <em>{metric.label}</em>
+                {metric.hint && <small>{metric.hint}</small>}
+              </span>
+            )
           ))}
         </div>
       </section>
