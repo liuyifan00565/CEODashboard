@@ -9,7 +9,8 @@ function formatNumber(value) {
 }
 
 function getSparklinePoints(metric) {
-  return getKpiSeries(metric.metric, { dim: 'day' }).slice(-7);
+  const dim = metric.metric === 'monthOpenings' ? 'month' : 'day';
+  return getKpiSeries(metric.metric, { dim }).slice(-7);
 }
 
 function sparklinePath(points, width = 200, height = 32, padding = 3) {
@@ -31,6 +32,7 @@ function sparklinePath(points, width = 200, height = 32, padding = 3) {
 function Sparkline({ metric }) {
   const points = getSparklinePoints(metric);
   const path = sparklinePath(points);
+  const periodLabel = metric.metric === 'monthOpenings' ? '近 7 月' : '近 7 日';
 
   return (
     <svg
@@ -38,7 +40,7 @@ function Sparkline({ metric }) {
       viewBox="0 0 200 32"
       preserveAspectRatio="none"
       role="img"
-      aria-label={`${metric.title}近 7 日开户趋势`}
+      aria-label={`${metric.title}${periodLabel}开户趋势`}
       focusable="false"
     >
       <path className="opening-metric-card__sparkline-base" d={path} />

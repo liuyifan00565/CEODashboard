@@ -44,7 +44,8 @@ test('implements compact horizontal opening-account cards', () => {
   assert.match(componentSource, /import \{ matchesSearchTerm \} from '\.\.\/lib\/searchMatch';/);
   assert.match(componentSource, /import SearchResultBorder from '\.\/SearchResultBorder';/);
   assert.match(componentSource, /function getSparklinePoints\(metric\)/);
-  assert.match(componentSource, /getKpiSeries\(metric\.metric, \{ dim: 'day' \}\)\.slice\(-7\)/);
+  assert.match(componentSource, /metric\.metric === 'monthOpenings' \? 'month' : 'day'/);
+  assert.match(componentSource, /getKpiSeries\(metric\.metric, \{ dim \}\)\.slice\(-7\)/);
   assert.match(componentSource, /function Sparkline\(\{ metric \}\)/);
   assert.match(componentSource, /className="opening-metric-cards"/);
   assert.match(componentSource, /export default function OpeningMetricCards\(\{ searchTerm = '', onOpenSecondary \}\)/);
@@ -56,7 +57,7 @@ test('implements compact horizontal opening-account cards', () => {
   assert.match(componentSource, /style=\{\{ color: deltaColor\(metric\.delta\) \}\}/);
   assert.match(componentSource, /<Sparkline metric=\{metric\} \/>/);
   assert.match(componentSource, /className="opening-metric-card__sparkline"/);
-  assert.match(componentSource, /aria-label=\{`\$\{metric\.title\}近 7 日开户趋势`\}/);
+  assert.match(componentSource, /aria-label=\{`\$\{metric\.title\}\$\{periodLabel\}开户趋势`\}/);
   assert.match(componentSource, /<div className="opening-metric-card__hint">点击展开二级 ▸<\/div>/);
   assert.match(componentSource, /\{fmtDelta\(metric\.delta\)\}/);
   assert.doesNotMatch(componentSource, /▲ \{formatDelta\(metric\.delta\)\}/);
