@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 16:58:00 CST
-// 更新内容: 覆盖算力页统计判断限定启航、卓越、定制、创世四类，账号筛选仍展示全部版本。
+// 更新时间: 2026-07-16 18:55:00 CST
+// 更新内容: 覆盖算力页高低用量和低余额全版本统计，并锁定趋势滑动条15天窗口。
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -87,12 +87,11 @@ test('uses neutral dark glass backgrounds without BorderGlow sweep for top compu
 
 test('uses low-usage health logic and a low-balance customer card in compute overview', () => {
   assert.match(computePageSource, /const LOW_USAGE_POINTS = 10000;/);
-  assert.match(computePageSource, /const ACTIONABLE_ACCOUNT_TYPE_KEYWORDS = \['启航版', '卓越版', '定制', '创世版'\];/);
-  assert.match(computePageSource, /function isActionableAccountType\(accountType\)/);
-  assert.match(computePageSource, /ACTIONABLE_ACCOUNT_TYPE_KEYWORDS\.some\(\(keyword\) => type\.includes\(keyword\)\)/);
-  assert.match(computePageSource, /const actionableAccount = isActionableAccountType\(row\.accountType\);/);
-  assert.match(computePageSource, /const lowBalance = actionableAccount && usage > 0 && \(balance <= LOW_BALANCE_POINTS \|\| balance \/ usage <= BALANCE_COVERAGE_RISK\);/);
-  assert.match(computePageSource, /const lowUsage = actionableAccount && usage <= LOW_USAGE_POINTS;/);
+  assert.doesNotMatch(computePageSource, /ACTIONABLE_ACCOUNT_TYPE_KEYWORDS/);
+  assert.doesNotMatch(computePageSource, /function isActionableAccountType\(accountType\)/);
+  assert.doesNotMatch(computePageSource, /const actionableAccount =/);
+  assert.match(computePageSource, /const lowBalance = usage > 0 && \(balance <= LOW_BALANCE_POINTS \|\| balance \/ usage <= BALANCE_COVERAGE_RISK\);/);
+  assert.match(computePageSource, /const lowUsage = usage <= LOW_USAGE_POINTS;/);
   assert.match(computePageSource, /isLowUsage: lowUsage,/);
   assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.doesNotMatch(computePageSource, /highRiskCount = customerRows\.filter\(\(row\) => row\.isHighRisk\)\.length;/);
@@ -112,6 +111,7 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.match(computePageSource, /已同步去重 \$\{formatInt\(customers\.length\)\} 条 · 接口总客户 \$\{formatInt\(overview\.customerCount\)\}/);
   assert.doesNotMatch(computePageSource, /field === 'accountType'\s*\? values\.filter\(\(value\) => isActionableAccountType\(value\)\)\s*:\s*values;/);
   assert.match(computePageSource, /\.\.\.values\.map\(\(value\) => \(\{ value, label: value \}\)\),/);
+  assert.doesNotMatch(computePageSource, /非试用低用量客户/);
   assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\);/);
   assert.match(computePageCss, /\.cpu-command__metrics \{[\s\S]*?grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/);
   assert.match(computePageCss, /\.cpu-command__metric--button/);
@@ -557,26 +557,28 @@ test('uses GlassSelect for maintenance and import dropdown controls', () => {
   assert.match(maintenanceImportDialogSource, /aria-label="选择工作表" options=\{sheetOptions\}/);
 });
 
-test('uses full-width compute trend sliders that resize from 3 to 15 bars', () => {
-  assert.match(computePageSource, /const MIN_VISIBLE_TREND_BARS = 3;/);
-  assert.match(computePageSource, /const MAX_VISIBLE_TREND_BARS = 15;/);
-  assert.match(computePageSource, /const showSlider = days\.length > MAX_VISIBLE_TREND_BARS;/);
+test('uses fixed 15-day compute trend sliders that only pan left and right', () => {
+  assert.doesNotMatch(computePageSource, /const MIN_VISIBLE_TREND_BARS = 3;/);
+  assert.match(computePageSource, /const DEFAULT_VISIBLE_TREND_DAYS = 15;/);
+  assert.match(computePageSource, /const showSlider = days\.length > DEFAULT_VISIBLE_TREND_DAYS;/);
   assert.match(computePageSource, /function getTrendZoomRange\(pointCount\) \{/);
   assert.match(computePageSource, /const lastIndex = Math\.max\(0, pointCount - 1\);/);
-  assert.match(computePageSource, /const maxValueSpan = Math\.min\(MAX_VISIBLE_TREND_BARS - 1, lastIndex\);/);
-  assert.match(computePageSource, /const sliderStartValue = Math\.max\(0, lastIndex - maxValueSpan\);/);
+  assert.match(computePageSource, /const sliderValueSpan = Math\.min\(DEFAULT_VISIBLE_TREND_DAYS - 1, lastIndex\);/);
+  assert.match(computePageSource, /const sliderStartValue = Math\.max\(0, lastIndex - sliderValueSpan\);/);
   assert.match(computePageSource, /const sliderEndValue = lastIndex;/);
-  assert.match(computePageSource, /minValueSpan:\s*Math\.min\(MIN_VISIBLE_TREND_BARS - 1, maxValueSpan\)/);
-  assert.match(computePageSource, /maxValueSpan,/);
-  assert.match(computePageSource, /const \{ sliderStartValue, sliderEndValue, minValueSpan, maxValueSpan \} = getTrendZoomRange\(days\.length\);/);
+  assert.match(computePageSource, /sliderValueSpan,/);
+  assert.match(computePageSource, /const \{ sliderStartValue, sliderEndValue, sliderValueSpan \} = getTrendZoomRange\(days\.length\);/);
   assert.equal((computePageSource.match(/getTrendZoomRange\(days\.length\)/g) ?? []).length, 2);
-  assert.equal((computePageSource.match(/zoomLock:\s*false/g) ?? []).length, 4);
+  assert.equal((computePageSource.match(/zoomLock:\s*true/g) ?? []).length, 4);
   assert.match(computePageSource, /dataZoom: showSlider \? \[/);
   assert.equal((computePageSource.match(/startValue:\s*sliderStartValue/g) ?? []).length, 4);
   assert.match(computePageSource, /endValue:\s*sliderEndValue/);
-  assert.match(computePageSource, /minValueSpan,\s*\n\s*maxValueSpan,\s*\n\s*zoomLock:\s*false/);
+  assert.equal((computePageSource.match(/minValueSpan:\s*sliderValueSpan/g) ?? []).length, 4);
+  assert.equal((computePageSource.match(/maxValueSpan:\s*sliderValueSpan/g) ?? []).length, 4);
+  assert.doesNotMatch(computePageSource, /maxValueSpan,/);
+  assert.doesNotMatch(computePageSource, /minValueSpan,\s*\n\s*maxValueSpan,\s*\n\s*zoomLock:\s*false/);
   assert.doesNotMatch(computePageSource, /sliderWindowSpan/);
-  assert.doesNotMatch(computePageSource, /zoomLock:\s*true/);
+  assert.doesNotMatch(computePageSource, /zoomLock:\s*false/);
   assert.match(computePageSource, /realtime:\s*true/);
   assert.match(computePageSource, /borderColor:\s*'rgba\(184,156,255,\.30\)'/);
   assert.match(computePageSource, /fillerColor:\s*'rgba\(201,169,107,\.16\)'/);

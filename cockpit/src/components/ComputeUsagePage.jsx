@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 16:58:00 CST
-// 更新内容: 算力页统计判断限定启航版、卓越版、定制版、创世版四类版本，筛选仍展示全部版本。
+// 更新时间: 2026-07-16 18:55:00 CST
+// 更新内容: 算力页高低用量和低余额按全部版本统计，两个趋势滑动条固定15天窗口仅支持左右查看。
 import { useMemo, useRef, useState } from 'react';
 
 import AppIcon from './AppIcon';
@@ -29,8 +29,7 @@ const DIM_TREND_LABELS = {
   month: '月度',
   year: '年度',
 };
-const MIN_VISIBLE_TREND_BARS = 3;
-const MAX_VISIBLE_TREND_BARS = 15;
+const DEFAULT_VISIBLE_TREND_DAYS = 15;
 const CUSTOMER_SORT_FIELDS = [
   { key: 'usage', label: '算力用量', getValue: (row) => row.usage },
   { key: 'balance', label: '算力余额', getValue: (row) => row.balance },
@@ -80,7 +79,6 @@ const LOW_BALANCE_POINTS = 1000000;
 const LOW_USAGE_POINTS = 10000;
 const HIGH_USAGE_POINTS = 400000;
 const BALANCE_COVERAGE_RISK = 3;
-const ACTIONABLE_ACCOUNT_TYPE_KEYWORDS = ['启航版', '卓越版', '定制', '创世版'];
 const CUSTOMER_SEGMENT_FILTER_ALL = 'all';
 const CUSTOMER_SEGMENT_FILTERS = {
   lowBalance: 'low-balance',
@@ -148,18 +146,12 @@ function getCustomerPageNumbers(currentPage, pageCount) {
   return [1, 'ellipsis-start', currentPage - 1, currentPage, currentPage + 1, 'ellipsis-end', pageCount];
 }
 
-function isActionableAccountType(accountType) {
-  const type = String(accountType || '');
-  return ACTIONABLE_ACCOUNT_TYPE_KEYWORDS.some((keyword) => type.includes(keyword));
-}
-
 function buildCustomerRiskProfile(row) {
   const usage = Number(row.usage) || 0;
   const balance = Number(row.balance) || 0;
   const replyRate = Number(row.averageReplyRate) || 0;
-  const actionableAccount = isActionableAccountType(row.accountType);
-  const lowBalance = actionableAccount && usage > 0 && (balance <= LOW_BALANCE_POINTS || balance / usage <= BALANCE_COVERAGE_RISK);
-  const lowUsage = actionableAccount && usage <= LOW_USAGE_POINTS;
+  const lowBalance = usage > 0 && (balance <= LOW_BALANCE_POINTS || balance / usage <= BALANCE_COVERAGE_RISK);
+  const lowUsage = usage <= LOW_USAGE_POINTS;
   const highUsage = usage >= HIGH_USAGE_POINTS;
   const lowReply = replyRate > 0 && replyRate < LOW_REPLY_RATE;
   const zeroUsage = usage <= 0;
@@ -338,12 +330,12 @@ function buildExecutiveSnapshot({ overview, trend, distribution, customerRows })
     status = '偏紧';
     tone = 'risk';
     cause = `低用量客户 ${formatInt(lowUsageCount)} 个，低余额 ${formatInt(lowBalanceCount)} 个，消耗质量需要前置管控。`;
-    action = '先激活非试用低用量客户，再处理低余额账户补充算力。';
+    action = '先激活低用量客户，再处理低余额账户补充算力。';
   } else if (lowUsageCount >= 10 || lowReplyCount >= 10) {
     status = '低效待激活';
     tone = 'warn';
     cause = `低用量客户 ${formatInt(lowUsageCount)} 个，低回复客户 ${formatInt(lowReplyCount)} 个，消耗质量仍有提升空间。`;
-    action = '客成优先激活非试用低用量客户，并排查低回复账号配置。';
+    action = '客成优先激活低用量客户，并排查低回复账号配置。';
   }
 
   return {
@@ -468,14 +460,13 @@ function buildChronologicalTrendPoints(trend) {
 
 function getTrendZoomRange(pointCount) {
   const lastIndex = Math.max(0, pointCount - 1);
-  const maxValueSpan = Math.min(MAX_VISIBLE_TREND_BARS - 1, lastIndex);
-  const sliderStartValue = Math.max(0, lastIndex - maxValueSpan);
+  const sliderValueSpan = Math.min(DEFAULT_VISIBLE_TREND_DAYS - 1, lastIndex);
+  const sliderStartValue = Math.max(0, lastIndex - sliderValueSpan);
   const sliderEndValue = lastIndex;
   return {
     sliderStartValue,
     sliderEndValue,
-    minValueSpan: Math.min(MIN_VISIBLE_TREND_BARS - 1, maxValueSpan),
-    maxValueSpan,
+    sliderValueSpan,
   };
 }
 
@@ -483,8 +474,8 @@ function buildTrendOption({ trend, tokens }) {
   const buckets = buildChronologicalTrendPoints(trend);
   const days = buckets.map((point) => point.label);
   const usage = buckets.map((point) => point.usage);
-  const showSlider = days.length > MAX_VISIBLE_TREND_BARS;
-  const { sliderStartValue, sliderEndValue, minValueSpan, maxValueSpan } = getTrendZoomRange(days.length);
+  const showSlider = days.length > DEFAULT_VISIBLE_TREND_DAYS;
+  const { sliderStartValue, sliderEndValue, sliderValueSpan } = getTrendZoomRange(days.length);
   const txt = tokens.chartText;
   const faint = tokens.chartMuted;
   const line = tokens.chartGrid;
@@ -546,9 +537,9 @@ function buildTrendOption({ trend, tokens }) {
         xAxisIndex: 0,
         startValue: sliderStartValue,
         endValue: sliderEndValue,
-        minValueSpan,
-        maxValueSpan,
-        zoomLock: false,
+        minValueSpan: sliderValueSpan,
+        maxValueSpan: sliderValueSpan,
+        zoomLock: true,
         realtime: true,
       },
       {
@@ -558,9 +549,9 @@ function buildTrendOption({ trend, tokens }) {
         bottom: 8,
         startValue: sliderStartValue,
         endValue: sliderEndValue,
-        minValueSpan,
-        maxValueSpan,
-        zoomLock: false,
+        minValueSpan: sliderValueSpan,
+        maxValueSpan: sliderValueSpan,
+        zoomLock: true,
         realtime: true,
         borderColor: 'rgba(184,156,255,.30)',
         backgroundColor: 'rgba(255,255,255,.045)',
@@ -678,8 +669,8 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
   const capacity = buckets.map((point) => Math.round(point.capacity * capacityScale / 10000));
   const usage = buckets.map((point) => Number(point.usage) || 0);
   const utilization = buckets.map((point, index) => percentOf(usage[index], capacity[index]));
-  const showSlider = days.length > MAX_VISIBLE_TREND_BARS;
-  const { sliderStartValue, sliderEndValue, minValueSpan, maxValueSpan } = getTrendZoomRange(days.length);
+  const showSlider = days.length > DEFAULT_VISIBLE_TREND_DAYS;
+  const { sliderStartValue, sliderEndValue, sliderValueSpan } = getTrendZoomRange(days.length);
   const txt = tokens.chartText;
   const faint = tokens.chartMuted;
   const line = tokens.chartGrid;
@@ -724,9 +715,9 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
         xAxisIndex: 0,
         startValue: sliderStartValue,
         endValue: sliderEndValue,
-        minValueSpan,
-        maxValueSpan,
-        zoomLock: false,
+        minValueSpan: sliderValueSpan,
+        maxValueSpan: sliderValueSpan,
+        zoomLock: true,
         realtime: true,
       },
       {
@@ -736,9 +727,9 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
         bottom: 8,
         startValue: sliderStartValue,
         endValue: sliderEndValue,
-        minValueSpan,
-        maxValueSpan,
-        zoomLock: false,
+        minValueSpan: sliderValueSpan,
+        maxValueSpan: sliderValueSpan,
+        zoomLock: true,
         realtime: true,
         borderColor: 'rgba(126,167,255,.34)',
         backgroundColor: 'rgba(255,255,255,.045)',
