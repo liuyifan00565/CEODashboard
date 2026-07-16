@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 13:05:00 CST
-// 更新内容: 覆盖算力页低用量/低余额客户卡片、低余额联动筛选与客户表去重总数提示。
+// 更新时间: 2026-07-16 14:25:00 CST
+// 更新内容: 覆盖算力页低用量/低余额客户卡片、低余额联动筛选、客户表去重总数提示与账号类型范围。
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -87,7 +87,12 @@ test('uses neutral dark glass backgrounds without BorderGlow sweep for top compu
 
 test('uses low-usage and low-balance customer cards in compute overview', () => {
   assert.match(computePageSource, /const LOW_USAGE_POINTS = 10000;/);
-  assert.match(computePageSource, /isTrialAccount\(row\.accountType\)/);
+  assert.match(computePageSource, /const ACTIONABLE_ACCOUNT_TYPE_KEYWORDS = \['定制', '启航版', '至尊版', '卓越版'\];/);
+  assert.match(computePageSource, /function isActionableAccountType\(accountType\)/);
+  assert.match(computePageSource, /ACTIONABLE_ACCOUNT_TYPE_KEYWORDS\.some\(\(keyword\) => type\.includes\(keyword\)\)/);
+  assert.match(computePageSource, /const actionableAccount = isActionableAccountType\(row\.accountType\);/);
+  assert.match(computePageSource, /const lowBalance = actionableAccount && usage > 0 && \(balance <= LOW_BALANCE_POINTS \|\| balance \/ usage <= BALANCE_COVERAGE_RISK\);/);
+  assert.match(computePageSource, /const lowUsage = actionableAccount && usage <= LOW_USAGE_POINTS;/);
   assert.match(computePageSource, /isLowUsage: lowUsage,/);
   assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.doesNotMatch(computePageSource, /highRiskCount = customerRows\.filter\(\(row\) => row\.isHighRisk\)\.length;/);
@@ -99,6 +104,7 @@ test('uses low-usage and low-balance customer cards in compute overview', () => 
   assert.match(computePageSource, /customerPanelRef\.current\?\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
   assert.match(computePageSource, /filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\)/);
   assert.match(computePageSource, /已同步去重 \$\{formatInt\(customers\.length\)\} 条 · 接口总客户 \$\{formatInt\(overview\.customerCount\)\}/);
+  assert.match(computePageSource, /field === 'accountType'\s*\? values\.filter\(\(value\) => isActionableAccountType\(value\)\)\s*:\s*values;/);
   assert.match(computePageCss, /\.cpu-customer-segment/);
 });
 

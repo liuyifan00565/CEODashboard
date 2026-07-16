@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 12:42:00 CST
-// 更新内容: 算力页客户风险卡改为低用量/低余额口径，并支持低余额卡片联动筛选客户明细。
+// 更新时间: 2026-07-16 14:25:00 CST
+// 更新内容: 算力页账号类型筛选与低余额/低用量卡片统一限定为定制、启航、至尊、卓越四类客户。
 import { useMemo, useRef, useState } from 'react';
 
 import AppIcon from './AppIcon';
@@ -75,6 +75,7 @@ const LOW_BALANCE_POINTS = 1000000;
 const LOW_USAGE_POINTS = 10000;
 const HIGH_USAGE_POINTS = 400000;
 const BALANCE_COVERAGE_RISK = 3;
+const ACTIONABLE_ACCOUNT_TYPE_KEYWORDS = ['定制', '启航版', '至尊版', '卓越版'];
 const CUSTOMER_SEGMENT_FILTER_ALL = 'all';
 const CUSTOMER_SEGMENT_FILTERS = {
   lowBalance: 'low-balance',
@@ -142,16 +143,18 @@ function getCustomerPageNumbers(currentPage, pageCount) {
   return [1, 'ellipsis-start', currentPage - 1, currentPage, currentPage + 1, 'ellipsis-end', pageCount];
 }
 
-function isTrialAccount(accountType) {
-  return String(accountType || '').includes('试用版');
+function isActionableAccountType(accountType) {
+  const type = String(accountType || '');
+  return ACTIONABLE_ACCOUNT_TYPE_KEYWORDS.some((keyword) => type.includes(keyword));
 }
 
 function buildCustomerRiskProfile(row) {
   const usage = Number(row.usage) || 0;
   const balance = Number(row.balance) || 0;
   const replyRate = Number(row.averageReplyRate) || 0;
-  const lowBalance = balance <= LOW_BALANCE_POINTS || (usage > 0 && balance / usage <= BALANCE_COVERAGE_RISK);
-  const lowUsage = usage <= LOW_USAGE_POINTS && !isTrialAccount(row.accountType);
+  const actionableAccount = isActionableAccountType(row.accountType);
+  const lowBalance = actionableAccount && usage > 0 && (balance <= LOW_BALANCE_POINTS || balance / usage <= BALANCE_COVERAGE_RISK);
+  const lowUsage = actionableAccount && usage <= LOW_USAGE_POINTS;
   const highUsage = usage >= HIGH_USAGE_POINTS;
   const lowReply = replyRate > 0 && replyRate < LOW_REPLY_RATE;
   const zeroUsage = usage <= 0;
@@ -219,10 +222,13 @@ function buildInitialCustomerColumnFilters() {
 function buildCustomerColumnFilterOptions(rows, field) {
   const values = [...new Set(rows.map((row) => row[field]).filter(Boolean))]
     .sort((a, b) => String(a).localeCompare(String(b), 'zh-CN'));
+  const filteredValues = field === 'accountType'
+    ? values.filter((value) => isActionableAccountType(value))
+    : values;
 
   return [
     { value: CUSTOMER_COLUMN_FILTER_ALL, label: '全部' },
-    ...values.map((value) => ({ value, label: value })),
+    ...filteredValues.map((value) => ({ value, label: value })),
   ];
 }
 
@@ -1193,7 +1199,7 @@ export default function ComputeUsagePage({
     {
       label: '低用量客户',
       value: formatInt(executive.lowUsageCount),
-      sub: '排除试用版',
+      sub: '定制/启航/至尊/卓越',
       meta: `≤${formatInt(LOW_USAGE_POINTS)} 点 · 需激活`,
       tone: 'add',
       keywords: ['低用量客户', '低用量', '零用量', '激活'],
@@ -1201,7 +1207,7 @@ export default function ComputeUsagePage({
     {
       label: '低余额客户',
       value: formatInt(executive.lowBalanceCount),
-      sub: `≤${formatInt(LOW_BALANCE_POINTS)} 点或覆盖≤${BALANCE_COVERAGE_RISK}倍`,
+      sub: `四类账号 · ≤${formatInt(LOW_BALANCE_POINTS)} 点或覆盖≤${BALANCE_COVERAGE_RISK}倍`,
       meta: '点击筛选客户明细',
       tone: 'reply',
       keywords: ['低余额客户', '低余额', '余额预警', '客户明细'],
