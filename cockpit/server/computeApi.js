@@ -1,3 +1,6 @@
+// 更新时间: 2026-07-16 20:21:37 CST
+// 更新内容: 导出 percentValue 和 buildResourceHealth，供 dashboardData.js 的本地库回退路径复用，
+//          保证 DB 路径与实时外部接口路径的回复率归一化和资源健康推导口径完全一致。
 // 更新时间: 2026-07-16 17:15:00 CST
 // 更新内容: 首页开户卡改为读取本月自然月至昨日和昨日完整日新增客户数，匹配每日 0 点同步口径。
 // 更新时间: 2026-07-16 12:06:00 CST
@@ -33,7 +36,7 @@ function round1(value) {
   return Math.round(num(value) * 10) / 10;
 }
 
-function percentValue(value) {
+export function percentValue(value) {
   const numericValue = num(value);
   return round1(numericValue > 0 && numericValue <= 1 ? numericValue * 100 : numericValue);
 }
@@ -93,7 +96,7 @@ function formatPointState(value) {
   return `${round0(value).toLocaleString('zh-CN')} 点`;
 }
 
-function buildResourceHealth(platformBoard, customerBoard) {
+export function buildResourceHealth(platformBoard, customerBoard) {
   const total = Math.max(num(platformBoard.deduct), num(customerBoard.deduct), 1);
   const rows = [
     { key: 'ocr', name: 'OCR识别', value: sumByField(platformBoard.last_30_day_details, 'ocr_deduct'), color: '#8E86FF' },

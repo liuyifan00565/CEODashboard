@@ -1,4 +1,5 @@
 import mysql from 'mysql2/promise';
+import { buildResourceHealth, percentValue } from './computeApi.js';
 
 const DB_DEFAULTS = {
   host: '127.0.0.1',
@@ -593,7 +594,7 @@ function makeComputeOverview(rows) {
     customerBalance: round0(overview.customer_balance),
     newCustomers: round0(overview.new_customers),
     newStores: round0(overview.new_stores),
-    averageReplyRate: round1(overview.average_reply_rate),
+    averageReplyRate: percentValue(overview.average_reply_rate),
     totalCustomers: round0(overview.total_customers),
   };
 }
@@ -605,8 +606,40 @@ function makeComputeTrend(rows) {
     usage: round0(num(row.usage_points) / 10000),
     addOn: round0(num(row.added_points) / 10000),
     capacity: round0(num(row.capacity_points) / 10000),
-    target: round0(num(row.target_points) / 10000),
   }));
+}
+
+function makeComputeCustomerRows(rows) {
+  return (rows.computeCustomerRows ?? []).map((row) => ({
+    ...row,
+    usage: round0(row.usage),
+    balance: round0(row.balance),
+    averageReplyRate: percentValue(row.averageReplyRate),
+    videoUsage: round0(row.videoUsage),
+    vocUsage: round0(row.vocUsage),
+  }));
+}
+
+// 与实时外部接口路径共用 buildResourceHealth，本地库回退时资源健康推导口径一致。
+function makeComputeResourceHealth(rows) {
+  const agg = rows.computeResourceAgg;
+  if (!agg) return [];
+  return buildResourceHealth({
+    deduct: num(agg.platform_deduct),
+    reply_intercept_deduct: num(agg.reply_intercept_deduct),
+    dialogue_test_deduct: num(agg.dialogue_test_deduct),
+    last_30_day_details: [{
+      ocr_deduct: num(agg.ocr_deduct),
+      voc_deduct: num(agg.voc_deduct),
+      video_deduct: num(agg.video_deduct),
+      reply_intercept_deduct: num(agg.daily_reply_intercept_deduct),
+      dialogue_test_deduct: num(agg.daily_dialogue_test_deduct),
+    }],
+  }, {
+    deduct: num(agg.customer_deduct),
+    voc_deduct: num(agg.customer_voc_deduct),
+    video_deduct: num(agg.customer_video_deduct),
+  });
 }
 
 function makeDeliveryRows(rows) {
@@ -762,10 +795,10 @@ export function mapDashboardRowsToSnapshot(rows) {
     openingAccountMetrics: makeOpeningMetrics(rows.openingRows ?? []),
     computeOverview: makeComputeOverview(rows),
     computeUsageTrend: makeComputeTrend(rows),
-    computeVersionConsumption: rows.computeVersionConsumption ?? [],
-    computeUsageDistribution: rows.computeUsageDistribution ?? [],
-    computeCustomerRows: rows.computeCustomerRows ?? [],
-    computeResourceHealth: rows.computeResourceHealth ?? [],
+    computeVersionConsumption: (rows.computeVersionConsumption ?? []).map((row) => ({ name: row.name, value: round0(row.value) })),
+    computeUsageDistribution: (rows.computeUsageDistribution ?? []).map((row) => ({ name: row.name, value: round0(row.value) })),
+    computeCustomerRows: makeComputeCustomerRows(rows),
+    computeResourceHealth: makeComputeResourceHealth(rows),
     deliveryRows,
     detailRows: {
       revenue: rows.revenueDetailRows ?? [],
@@ -885,7 +918,7 @@ export async function buildDashboardSnapshot(connection) {
     computeVersionConsumption,
     computeUsageDistribution,
     computeCustomerRows,
-    computeResourceHealth,
+    computeResourceAggRows,
     deliveryRows,
     channelSourceBreakdown,
     revenueDetailRows,
@@ -1278,66 +1311,66 @@ export async function buildDashboardSnapshot(connection) {
     `, [previousMonth, latestMonth]),
     queryRows(connection, `
       SELECT
-        SUM(usage_points) AS consumed_capacity,
-        SUM(added_points) AS added_capacity,
-        MAX(capacity_points) AS total_capacity,
-        (SELECT COUNT(DISTINCT customer_phone_masked) FROM fact_compute_customer_daily WHERE stat_date = (SELECT MAX(stat_date) FROM fact_compute_customer_daily)) AS customer_count,
-        (SELECT COALESCE(SUM(usage_points), 0) FROM fact_compute_customer_daily WHERE stat_date = (SELECT MAX(stat_date) FROM fact_compute_customer_daily)) AS customer_usage,
-        (SELECT COALESCE(SUM(balance_points), 0) FROM fact_compute_customer_daily WHERE stat_date = (SELECT MAX(stat_date) FROM fact_compute_customer_daily)) AS customer_balance,
-        (SELECT COUNT(DISTINCT customer_phone_masked) FROM fact_compute_customer_daily) AS total_customers,
-        (SELECT COUNT(*) FROM fact_compute_customer_daily latest
-         WHERE latest.stat_date = (SELECT MAX(stat_date) FROM fact_compute_customer_daily)
-           AND latest.customer_phone_masked IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM fact_compute_customer_daily earlier
-             WHERE earlier.customer_phone_masked = latest.customer_phone_masked
-               AND earlier.stat_date < latest.stat_date
-           )) AS new_customers,
-        (SELECT COUNT(DISTINCT latest.customer_name) FROM fact_compute_customer_daily latest
-         WHERE latest.stat_date = (SELECT MAX(stat_date) FROM fact_compute_customer_daily)
-           AND latest.customer_name IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM fact_compute_customer_daily earlier
-             WHERE earlier.customer_name = latest.customer_name
-               AND earlier.stat_date < latest.stat_date
-           )) AS new_stores,
-        (SELECT ROUND(AVG(average_reply_rate), 1) FROM fact_compute_customer_daily WHERE stat_date = (SELECT MAX(stat_date) FROM fact_compute_customer_daily)) AS average_reply_rate
-      FROM fact_compute_usage_daily
+        (SELECT p.total_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS total_capacity,
+        (SELECT p.incr_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS added_capacity,
+        (SELECT p.deduct_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS consumed_capacity,
+        s.customer_num AS customer_count,
+        s.deduct_points AS customer_usage,
+        s.pool_points AS customer_balance,
+        s.customer_total AS total_customers,
+        s.new_customer_num AS new_customers,
+        s.new_shop_num AS new_stores,
+        s.avg_ai_reply_rate AS average_reply_rate
+      FROM fact_compute_customer_summary_period s
+      ORDER BY s.end_time DESC
+      LIMIT 1
     `),
     queryRows(connection, `
-      SELECT stat_date, usage_points, added_points, capacity_points, target_points
+      SELECT stat_date, usage_points, added_points, capacity_points
       FROM fact_compute_usage_daily
       ORDER BY stat_date
     `),
     queryRows(connection, `
-      SELECT version_name AS name, consumption_weight AS value
-      FROM fact_compute_version_consumption_daily
-      WHERE stat_date = (SELECT MAX(stat_date) FROM fact_compute_version_consumption_daily)
-      ORDER BY consumption_weight DESC
+      SELECT l.level_name AS name, d.deduct_points AS value
+      FROM fact_compute_level_deduct_period d
+      JOIN dim_compute_level l ON l.level = d.level
+      WHERE d.end_time = (SELECT MAX(end_time) FROM fact_compute_level_deduct_period)
+        AND d.level <> 1
+      ORDER BY d.deduct_points DESC
     `),
     queryRows(connection, `
-      SELECT b.bucket_name AS name, d.customer_weight AS value
-      FROM fact_compute_usage_distribution_daily d
-      JOIN dim_compute_usage_bucket b ON b.bucket_key = d.bucket_key
-      WHERE d.stat_date = (SELECT MAX(stat_date) FROM fact_compute_usage_distribution_daily)
-      ORDER BY b.sort_order
+      SELECT usage_range AS name, customer_count AS value
+      FROM fact_compute_usage_range_period
+      WHERE end_time = (SELECT MAX(end_time) FROM fact_compute_usage_range_period)
+      ORDER BY usage_range
     `),
     queryRows(connection, `
-      SELECT customer_phone_masked AS phone, customer_name AS owner, account_type AS accountType,
-             usage_points AS \`usage\`, balance_points AS balance, average_reply_rate AS averageReplyRate,
-             '' AS salesOwner, '' AS successOwner
-      FROM fact_compute_customer_daily
-      WHERE stat_date = (SELECT MAX(stat_date) FROM fact_compute_customer_daily)
-      ORDER BY usage_points DESC
+      SELECT s.phone AS phone, s.nick_name AS owner,
+             COALESCE(l.level_name, '') AS accountType,
+             s.deduct_points AS \`usage\`, s.pool_points AS balance, s.avg_ai_reply_rate AS averageReplyRate,
+             COALESCE(s.sales_manager, '') AS salesOwner, COALESCE(s.customer_manager, '') AS successOwner,
+             s.video_deduct_points AS videoUsage, s.voc_deduct_points AS vocUsage
+      FROM fact_compute_customer_snapshot s
+      LEFT JOIN dim_compute_level l ON l.level = s.level
+      WHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
+      ORDER BY s.deduct_points DESC
       LIMIT 20
     `),
     queryRows(connection, `
-      SELECT h.resource_key AS \`key\`, r.resource_name AS name, h.usage_rate AS \`usage\`,
-             h.trend_text AS trend, h.state_text AS state, h.tone, r.resource_color AS color
-      FROM fact_compute_resource_health_daily h
-      JOIN dim_compute_resource r ON r.resource_key = h.resource_key
-      WHERE h.stat_date = (SELECT MAX(stat_date) FROM fact_compute_resource_health_daily)
-      ORDER BY h.usage_rate DESC
+      SELECT
+        (SELECT p.deduct_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS platform_deduct,
+        (SELECT p.reply_intercept_deduct_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS reply_intercept_deduct,
+        (SELECT p.dialogue_test_deduct_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS dialogue_test_deduct,
+        (SELECT c.deduct_points FROM fact_compute_customer_summary_period c ORDER BY c.end_time DESC LIMIT 1) AS customer_deduct,
+        (SELECT c.voc_deduct_points FROM fact_compute_customer_summary_period c ORDER BY c.end_time DESC LIMIT 1) AS customer_voc_deduct,
+        (SELECT c.video_deduct_points FROM fact_compute_customer_summary_period c ORDER BY c.end_time DESC LIMIT 1) AS customer_video_deduct,
+        SUM(d.ocr_deduct_points) AS ocr_deduct,
+        SUM(d.voc_deduct_points) AS voc_deduct,
+        SUM(d.video_deduct_points) AS video_deduct,
+        SUM(d.reply_intercept_deduct_points) AS daily_reply_intercept_deduct,
+        SUM(d.dialogue_test_deduct_points) AS daily_dialogue_test_deduct
+      FROM fact_compute_usage_daily d
+      WHERE d.stat_date >= DATE_SUB((SELECT MAX(stat_date) FROM fact_compute_usage_daily), INTERVAL 29 DAY)
     `),
     queryRows(connection, `
       SELECT d.engineer_id, COALESCE(s.staff_name, CONCAT('工程师', d.engineer_id)) AS engineer_name,
@@ -1542,7 +1575,7 @@ export async function buildDashboardSnapshot(connection) {
     computeVersionConsumption,
     computeUsageDistribution,
     computeCustomerRows,
-    computeResourceHealth,
+    computeResourceAgg: computeResourceAggRows[0],
     deliveryRows,
     channelSourceBreakdown,
     revenueDetailRows,

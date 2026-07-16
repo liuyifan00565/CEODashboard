@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 20:21:37 CST
+// 更新内容: 移除日表 target_points 的写死 0 写入——该字段无外部数据源且页面不消费，交由表默认值 0 处理。
 // 更新时间: 2026-07-16 14:24:00 CST
 // 更新内容: 同步脚本新增真实日级开户数拉取，默认写入昨日开户，并支持本月逐日回填。
 // 更新时间: 2026-07-16 12:06:00 CST
@@ -326,9 +328,9 @@ async function upsertUsageDaily(connection, platformBoard) {
     const pool = poolByDate.get(statDate);
     await connection.execute(`
       INSERT INTO fact_compute_usage_daily
-        (stat_date, usage_points, added_points, capacity_points, target_points, deduct_points, incr_points, pool_points,
+        (stat_date, usage_points, added_points, capacity_points, deduct_points, incr_points, pool_points,
          ocr_deduct_points, voc_deduct_points, video_deduct_points, reply_intercept_deduct_points, dialogue_test_deduct_points)
-      VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         usage_points = VALUES(usage_points),
         added_points = VALUES(added_points),
