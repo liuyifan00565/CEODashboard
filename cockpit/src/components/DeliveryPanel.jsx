@@ -478,7 +478,10 @@ function StaffCustomerModal({ staff, channelName, returnFocusElement, onClose })
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable.at(-1);
-      if (event.shiftKey && document.activeElement === first) {
+      if (!cardRef.current?.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -497,8 +500,8 @@ function StaffCustomerModal({ staff, channelName, returnFocusElement, onClose })
 
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <div className="dlv-staff-modal" role="dialog" aria-modal="true" aria-labelledby="delivery-staff-customer-title">
-      <button className="dlv-staff-modal__mask" type="button" aria-label="关闭客户明细" onClick={onClose} />
+    <div className="dlv-staff-modal" id="delivery-staff-customer-dialog" role="dialog" aria-modal="true" aria-labelledby="delivery-staff-customer-title">
+      <button className="dlv-staff-modal__mask" type="button" tabIndex={-1} aria-hidden="true" onClick={onClose} />
       <section className="dlv-staff-modal__card" ref={cardRef}>
         <header className="dlv-staff-modal__head">
           <div>
@@ -637,7 +640,6 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER }) 
   }
 
   const conversionRows = snapshot?.channelConversion ?? [];
-  const staffChannelOptions = conversionRows.map((row) => ({ value: row.channelKey, label: row.name }));
   const selectedStaffChannelRow = snapshot?.distribution?.find((item) => item.key === staffChannel);
   const selectedStaffChannelName = selectedStaffChannelRow?.name
     ?? conversionRows.find((item) => item.channelKey === staffChannel)?.name
@@ -843,17 +845,29 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER }) 
                 <header className="dlv-operation-pane-head">
                   <div>
                     <h4 id="delivery-conversion-title">按渠道试用转化率</h4>
-                    <p>本月有试用行为用户完成成交 {formatInt(conversionClosedTotal)} / {formatInt(conversionBehaviorTotal)}个</p>
+                    <p>本月有试用行为用户完成成交 {formatInt(conversionClosedTotal)} / {formatInt(conversionBehaviorTotal)}个 · 点击渠道查看配置人员</p>
                   </div>
                 </header>
 
                 {conversionRows.length ? (
-                  <div className="dlv-conversion-list" aria-label="按渠道试用行为转化明细">
+                  <div className="dlv-conversion-list" role="list" aria-label="按渠道试用行为转化明细">
                     {conversionRows.map((row) => (
                       <article
-                        className="dlv-conversion-row"
+                        className={`dlv-conversion-row${row.channelKey === staffChannel ? ' is-selected' : ''}`}
+                        role="listitem"
                         key={row.key}
                       >
+                        <button
+                          className="dlv-row-hit"
+                          type="button"
+                          aria-pressed={row.channelKey === staffChannel}
+                          aria-controls="delivery-staff-pane"
+                          aria-label={`${row.name}渠道，查看配置人员完成情况`}
+                          onClick={() => {
+                            setStaffChannel((current) => current === row.channelKey ? '' : row.channelKey);
+                            setStaffModal(null);
+                          }}
+                        />
                         <div className="dlv-detail-row__top">
                           <div className="dlv-detail-row__identity">
                             <b>{row.name}</b>
@@ -872,47 +886,32 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER }) 
                 ) : <EmptyBlock text="当前筛选下暂无转化数据" />}
               </section>
 
-              <section className="dlv-operation-pane dlv-operation-pane--staff" aria-labelledby="delivery-staff-title">
+              <section className="dlv-operation-pane dlv-operation-pane--staff" id="delivery-staff-pane" aria-labelledby="delivery-staff-title" aria-live="polite">
                 <header className="dlv-operation-pane-head">
                   <div>
                     <h4 id="delivery-staff-title">配置人员完成情况</h4>
                     <p>
                       {selectedStaffChannelName
                         ? `${selectedStaffChannelName} · 在办已分配 ${formatInt(selectedAssignedCount)}个 · 未分配人员 ${formatInt(selectedUnassignedOwners)}个`
-                        : '渠道默认不选；选择后仅更新本区人员完成情况'}
+                        : '由左侧渠道联动 · 默认不选择'}
                     </p>
-                  </div>
-                  <div className="dlv-staff-channel-control">
-                    <GlassSelect
-                      value={staffChannel}
-                      onChange={(value) => {
-                        setStaffChannel(value);
-                        setStaffModal(null);
-                      }}
-                      options={staffChannelOptions}
-                      placeholder="选择渠道"
-                      aria-label="选择配置人员完成情况渠道"
-                      align="end"
-                      className="dlv-staff-channel-select"
-                    />
-                    {staffChannel && (
-                      <button className="dlv-filter-chip" type="button" onClick={() => {
-                        setStaffChannel('');
-                        setStaffModal(null);
-                      }} aria-label={`清除${selectedStaffChannelName}人员筛选`}>
-                        清除<span aria-hidden="true">×</span>
-                      </button>
-                    )}
                   </div>
                 </header>
 
                 {!staffChannel ? (
-                  <EmptyBlock text="请选择渠道查看对应人员完成情况" />
+                  <EmptyBlock text="请点击左侧渠道查看对应人员完成情况" />
                 ) : selectedStaffLoads.length ? (
                   <>
                     <div className="dlv-staff-list" role="list" aria-label="配置人员完成情况明细">
                       {selectedStaffLoads.map((row) => (
                         <article className="dlv-staff-row" role="listitem" key={row.key}>
+                          <button
+                            className="dlv-row-hit"
+                            type="button"
+                            aria-haspopup="dialog"
+                            aria-label={`查看${row.name}负责的${formatInt(row.customers.length)}个客户`}
+                            onClick={(event) => setStaffModal({ staff: row, returnFocusElement: event.currentTarget })}
+                          />
                           <div className="dlv-detail-row__top">
                             <div className="dlv-detail-row__identity">
                               <b>{row.name}</b>
@@ -920,13 +919,7 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER }) 
                             </div>
                             <div className="dlv-staff-row__actions">
                               <strong>{formatInt(row.configurationCompleted)} / {formatInt(row.monthlyTotal)} 本月接手完成</strong>
-                              <button
-                                type="button"
-                                aria-haspopup="dialog"
-                                onClick={(event) => setStaffModal({ staff: row, returnFocusElement: event.currentTarget })}
-                              >
-                                查看客户 {formatInt(row.customers.length)}<AppIcon name="chevronRight" size={13} />
-                              </button>
+                              <span className="dlv-staff-row__customer-cue">{formatInt(row.customers.length)}个客户<AppIcon name="chevronRight" size={13} /></span>
                             </div>
                           </div>
                           <div
