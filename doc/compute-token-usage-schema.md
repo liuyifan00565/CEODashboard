@@ -3,6 +3,9 @@
 更新时间: 2026-07-09 18:26:37 CST
 更新内容: 根据外部 token/算力接口建表说明新增本地 MySQL 落库表结构，并说明与现有算力页展示表的兼容关系。
 
+更新时间: 2026-07-16 11:03:00 CST
+更新内容: 新增外部算力 API 定时落库脚本说明；客户快照唯一键加入 `level`，缺失版本等级按 0 落库，避免重复同步和试用/正式版本合并误判。
+
 ## 建表脚本
 
 建表脚本位于 `scripts/create_compute_token_usage_tables.sql`，可在 `ceo_dashboard` 库重复执行。
@@ -29,7 +32,7 @@
 - `fact_compute_platform_period` 使用 `(start_time, end_time)` 作为周期唯一键。
 - `fact_compute_usage_daily` 新库使用 `stat_date` 唯一键；旧库如果已存在该表，脚本只补字段和索引，不强制重建数据。
 - `fact_compute_customer_summary_period` 使用 `(start_time, end_time)` 作为周期唯一键。
-- `fact_compute_customer_snapshot` 使用 `(snapshot_date, phone, nick_name)` 做客户快照唯一键，兼容手机号已脱敏但客户名可区分的场景。
+- `fact_compute_customer_snapshot` 使用 `(snapshot_date, phone, nick_name, level)` 做客户快照唯一键，兼容手机号已脱敏但客户名可区分的场景，同时保留同一客户在试用版和正式版之间的合法差异；接口未返回 `level` 时统一写入 0，避免唯一键中的 `NULL` 失效。
 - `fact_compute_level_deduct_period` 使用 `(start_time, end_time, level)` 作为唯一键。
 - `fact_compute_usage_range_period` 使用 `(start_time, end_time, usage_range)` 作为唯一键。
 
@@ -49,3 +52,13 @@
 - `pool_points` 与 `capacity_points`
 
 这样可以让新接口原始字段和现有算力页展示同时可用。`avg_ai_reply_rate` 在新周期/快照表中保留接口原始值；若接口返回 0 到 1 的小数，展示层统一乘以 100。
+
+## 定时同步脚本
+
+服务端配置好 `COMPUTE_API_BASE_URL`、`COMPUTE_API_TOKEN`、数据库连接变量后，可在 `cockpit/` 目录执行：
+
+```bash
+npm run sync:compute -- --page-size=500
+```
+
+脚本默认读取北京时间近 30 个完整日窗口，写入上述周期、日级、客户快照、版本消耗和用量区间表。所有写入均使用唯一键 upsert，重复执行同一窗口不会重复插入同一条业务记录。

@@ -1,5 +1,8 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
+更新时间: 2026-07-16 11:03:00 CST
+更新内容: 交付包新增算力客户快照版本级 dedup key 迁移；运维可在容器内执行 `npm run sync:compute` 定时同步外部算力 API 到本地库。
+
 更新时间: 2026-07-14 18:55:42 CST
 更新内容: 完整性迁移同步建立年度回款选源、公司月度分摊、统一退款和有效目标视图；保持 MySQL 就绪、停止旧 cockpit、迁移、再启动应用的顺序。
 
@@ -144,11 +147,19 @@ bash update.sh /opt/ceodashboard
 - 校验 `.env` 必填项，禁止示例密码上线。
 - 只启动 MySQL，并等待 `mysqladmin ping` 就绪。
 - 停止旧 `cockpit` 容器，确保迁移期间没有本项目应用继续写库。
-- 先按文件名顺序执行其它 `docker/migrations/*.sql`，最后执行 `20260714_database_integrity.sql`，不删除 MySQL 数据卷；数据库完整性迁移可重复执行并记录到 `schema_migrations`。
+- 先按文件名顺序执行其它 `docker/migrations/*.sql`，最后执行 `20260714_database_integrity.sql`，不删除 MySQL 数据卷；数据库完整性迁移可重复执行并记录到 `schema_migrations`。算力客户快照 dedup key 迁移 `20260716_compute_customer_snapshot_level_key.sql` 会随包一起执行。
 - 数据库迁移成功后再启动或切换到新版 `cockpit` 容器。
 - 等待 `http://127.0.0.1:${COCKPIT_PORT}/api/health` 最多 120 秒。
 
 MySQL 数据使用 Docker named volume `ceodashboard_db_data` 持久化；升级不会删除卷。
+
+外部算力 API 定时落库可在应用容器内执行：
+
+```bash
+docker exec ceodashboard-cockpit npm run sync:compute -- --page-size=500
+```
+
+该命令写入近 30 个完整日窗口，重复执行依赖唯一键 upsert 去重；客户快照按日期、手机号、客户名和版本等级去重。
 
 ## 5) 运维验收
 

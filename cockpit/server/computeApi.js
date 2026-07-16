@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 10:28:55 CST
-// 更新内容: 外部算力接口按今日与本月时间窗读取新增开户数，供首页开户卡使用。
+// 更新时间: 2026-07-16 11:03:00 CST
+// 更新内容: 首页开户卡跟随算力看板口径，读取近 30 个完整日和最新完整日新增客户数。
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
 const DAY_SECONDS = 24 * 60 * 60;
@@ -39,12 +39,6 @@ function percentValue(value) {
 function dayStartUnix(date) {
   const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
   const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate());
-  return Math.floor((utcStart - BEIJING_OFFSET_MS) / 1000);
-}
-
-function monthStartUnix(date) {
-  const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
-  const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1);
   return Math.floor((utcStart - BEIJING_OFFSET_MS) / 1000);
 }
 
@@ -190,14 +184,10 @@ export function buildExternalComputeRequestWindow(now = new Date()) {
 }
 
 export function buildExternalComputeOpeningWindows(now = new Date()) {
-  const end_time = Math.floor(now.getTime() / 1000);
+  const end_time = dayStartUnix(now) - 1;
   return {
-    today: {
-      start_time: dayStartUnix(now),
-      end_time,
-    },
-    month: {
-      start_time: monthStartUnix(now),
+    latestCompleteDay: {
+      start_time: end_time - DAY_SECONDS + 1,
       end_time,
     },
   };
@@ -301,24 +291,21 @@ export async function loadExternalComputeSnapshot({
   const window = buildExternalComputeRequestWindow(now);
   const openingWindows = buildExternalComputeOpeningWindows(now);
   const customerBody = buildCustomerBoardParams(window, { page: 1, pageSize: customerPageSize });
-  const todayOpeningBody = buildCustomerBoardParams(openingWindows.today, { page: 1, pageSize: 1 });
-  const monthOpeningBody = buildCustomerBoardParams(openingWindows.month, { page: 1, pageSize: 1 });
+  const latestDayOpeningBody = buildCustomerBoardParams(openingWindows.latestCompleteDay, { page: 1, pageSize: 1 });
 
-  const [platformPayload, customerPayload, todayOpeningPayload, monthOpeningPayload] = await Promise.all([
+  const [platformPayload, customerPayload, latestDayOpeningPayload] = await Promise.all([
     getJson({ baseUrl, token, path: platformBoardPath, params: window, fetchImpl }),
     getJson({ baseUrl, token, path: customerBoardPath, params: customerBody, fetchImpl }),
-    getJson({ baseUrl, token, path: customerBoardPath, params: todayOpeningBody, fetchImpl }),
-    getJson({ baseUrl, token, path: customerBoardPath, params: monthOpeningBody, fetchImpl }),
+    getJson({ baseUrl, token, path: customerBoardPath, params: latestDayOpeningBody, fetchImpl }),
   ]);
 
-  const todayOpeningBoard = normalizeApiPayload(todayOpeningPayload, '今日开户数');
-  const monthOpeningBoard = normalizeApiPayload(monthOpeningPayload, '本月开户数');
+  const latestDayOpeningBoard = normalizeApiPayload(latestDayOpeningPayload, '最新完整日开户数');
   const snapshot = mapExternalComputeBoards({
     platformBoard: normalizeApiPayload(platformPayload, '平台算力概览'),
     customerBoard: normalizeApiPayload(customerPayload, '客户算力列表'),
   });
-  snapshot.computeOverview.todayOpeningCustomers = round0(todayOpeningBoard.new_customer_num);
-  snapshot.computeOverview.monthOpeningCustomers = round0(monthOpeningBoard.new_customer_num);
+  snapshot.computeOverview.todayOpeningCustomers = round0(latestDayOpeningBoard.new_customer_num);
+  snapshot.computeOverview.monthOpeningCustomers = snapshot.computeOverview.newCustomers;
   return snapshot;
 }
 

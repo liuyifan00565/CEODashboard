@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 10:28:55 CST
-// 更新内容: 增加首页开户数只使用接口明确开户字段的回归测试。
+// 更新时间: 2026-07-16 11:03:00 CST
+// 更新内容: 首页开户数使用算力接口近 30 个完整日和最新完整日的明确开户字段。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -193,8 +193,8 @@ test('uses explicit compute opening counts for homepage opening cards when compu
         source: 'mysql',
         computeOverview: {
           customerCount: 8,
-          monthOpeningCustomers: 93,
-          todayOpeningCustomers: 1,
+          monthOpeningCustomers: 154,
+          todayOpeningCustomers: 5,
         },
         computeUsageDistribution: [
           { name: '算力用量=0', value: 4 },
@@ -204,8 +204,8 @@ test('uses explicit compute opening counts for homepage opening cards when compu
   });
 
   assert.equal(payload.computeOverview.customerCount, 8);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 93);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings')?.value, 1);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 154);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings')?.value, 5);
 });
 
 test('keeps dashboard opening metrics when compute overview lacks explicit opening counts', () => {

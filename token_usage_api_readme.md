@@ -3,6 +3,9 @@
 更新时间: 2026-07-09 19:52:00 CST
 更新内容: 记录外部 token/算力接口的请求参数、返回字段和建议落库拆表方向，供 SQL 建表使用。
 
+更新时间: 2026-07-16 11:03:00 CST
+更新内容: 新增 `npm run sync:compute` 定时落库入口与客户快照 dedup key：`snapshot_date + phone + nick_name + level`。
+
 ## 接口概览
 
 外部 token/算力数据来自两个接口：
@@ -127,7 +130,7 @@ last_30_day_pool[].pool: 当日容量池/余额
 }
 ```
 
-实时看板目前只拉 `page_size=20` 的客户排行样本，避免页面等待。后续完整客户数据建议由数据库同步任务增量拉取。
+实时看板目前只拉 `page_size=20` 的客户排行样本，避免页面等待。完整客户数据由数据库同步任务分页拉取，可在 `cockpit/` 目录执行 `npm run sync:compute -- --page-size=500`。
 
 返回 `data` 示例：
 
@@ -291,7 +294,7 @@ fact_compute_usage_range_period
 
 ```text
 1. platform daily/summary 每次按时间窗 upsert。
-2. customer snapshot 初期可分页全量同步，之后按可用的更新时间/新增客户逻辑做增量。
+2. customer snapshot 初期可分页全量同步，之后按可用的更新时间/新增客户逻辑做增量；dedup key 使用 `(snapshot_date, phone, nick_name, level)`，接口未返回 `level` 时落 0。
 3. 看板实时接口只取少量排行；完整排行、筛选、历史趋势应优先查本地数据库。
 4. 回复率字段入库可保留原始小数，同时增加展示百分比派生字段或在查询层统一乘以 100。
 ```

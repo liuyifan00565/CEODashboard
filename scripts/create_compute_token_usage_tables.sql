@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS `fact_compute_customer_snapshot` (
   `snapshot_date` date NOT NULL COMMENT '快照日期',
   `phone` varchar(50) NOT NULL DEFAULT '' COMMENT '客户手机号/账号标识；可能已脱敏',
   `nick_name` varchar(200) NOT NULL DEFAULT '' COMMENT '客户/店铺/账号名称',
-  `level` tinyint unsigned DEFAULT NULL COMMENT '版本等级枚举',
+  `level` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '版本等级枚举；0 表示接口未返回',
   `sales_manager` varchar(80) DEFAULT NULL COMMENT '销售负责人',
   `customer_manager` varchar(80) DEFAULT NULL COMMENT '客成负责人',
   `deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '客户周期内消耗',
@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS `fact_compute_customer_snapshot` (
   `voc_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '客户 VOC 消耗',
   `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_snapshot_customer` (`snapshot_date`, `phone`, `nick_name`),
+  UNIQUE KEY `uniq_snapshot_customer_level` (`snapshot_date`, `phone`, `nick_name`, `level`),
   KEY `idx_snapshot_date_deduct` (`snapshot_date`, `deduct_points`),
   KEY `idx_level` (`level`),
   KEY `idx_sales_manager` (`sales_manager`),
@@ -172,6 +172,90 @@ CALL `ensure_compute_column`('fact_compute_usage_daily', 'reply_intercept_deduct
 CALL `ensure_compute_column`('fact_compute_usage_daily', 'dialogue_test_deduct_points', '`dialogue_test_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT ''当日对话测试消耗'' AFTER `reply_intercept_deduct_points`');
 CALL `ensure_compute_column`('fact_compute_usage_daily', 'synced_at', '`synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT ''同步时间'' AFTER `dialogue_test_deduct_points`');
 CALL `ensure_compute_index`('fact_compute_usage_daily', 'idx_synced_at', 'KEY `idx_synced_at` (`synced_at`)');
+CALL `ensure_compute_column`('fact_compute_customer_snapshot', 'level', '`level` tinyint unsigned NOT NULL DEFAULT 0 COMMENT ''版本等级枚举；0 表示接口未返回'' AFTER `nick_name`');
+
+DROP PROCEDURE IF EXISTS `ensure_compute_usage_daily_upsert_key`;
+
+DELIMITER //
+
+CREATE PROCEDURE `ensure_compute_usage_daily_upsert_key`()
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'fact_compute_usage_daily'
+  ) THEN
+    ALTER TABLE `fact_compute_usage_daily`
+      MODIFY COLUMN `id` bigint NOT NULL AUTO_INCREMENT COMMENT '记录ID';
+
+    IF NOT EXISTS (
+      SELECT 1
+      FROM INFORMATION_SCHEMA.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'fact_compute_usage_daily'
+        AND INDEX_NAME = 'uniq_stat_date'
+    ) THEN
+      ALTER TABLE `fact_compute_usage_daily`
+        ADD UNIQUE KEY `uniq_stat_date` (`stat_date`);
+    END IF;
+  END IF;
+END//
+
+DELIMITER ;
+
+CALL `ensure_compute_usage_daily_upsert_key`();
+
+DROP PROCEDURE IF EXISTS `ensure_compute_usage_daily_upsert_key`;
+
+DROP PROCEDURE IF EXISTS `ensure_compute_snapshot_level_key`;
+
+DELIMITER //
+
+CREATE PROCEDURE `ensure_compute_snapshot_level_key`()
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'fact_compute_customer_snapshot'
+  ) THEN
+    UPDATE `fact_compute_customer_snapshot`
+    SET `level` = 0
+    WHERE `level` IS NULL;
+
+    ALTER TABLE `fact_compute_customer_snapshot`
+      MODIFY COLUMN `level` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '版本等级枚举；0 表示接口未返回';
+
+    IF EXISTS (
+      SELECT 1
+      FROM INFORMATION_SCHEMA.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'fact_compute_customer_snapshot'
+        AND INDEX_NAME = 'uniq_snapshot_customer'
+    ) THEN
+      ALTER TABLE `fact_compute_customer_snapshot`
+        DROP INDEX `uniq_snapshot_customer`;
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1
+      FROM INFORMATION_SCHEMA.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'fact_compute_customer_snapshot'
+        AND INDEX_NAME = 'uniq_snapshot_customer_level'
+    ) THEN
+      ALTER TABLE `fact_compute_customer_snapshot`
+        ADD UNIQUE KEY `uniq_snapshot_customer_level` (`snapshot_date`, `phone`, `nick_name`, `level`);
+    END IF;
+  END IF;
+END//
+
+DELIMITER ;
+
+CALL `ensure_compute_snapshot_level_key`();
+
+DROP PROCEDURE IF EXISTS `ensure_compute_snapshot_level_key`;
 
 DROP PROCEDURE IF EXISTS `ensure_compute_index`;
 DROP PROCEDURE IF EXISTS `ensure_compute_column`;

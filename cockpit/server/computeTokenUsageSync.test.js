@@ -1,0 +1,167 @@
+// 更新时间: 2026-07-16 11:03:00 CST
+// 更新内容: 增加算力接口落库脚本的分页读取与版本级去重回归测试。
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  buildComputeSyncWindow,
+  loadExternalComputeTokenUsageSnapshot,
+  persistComputeTokenUsage,
+} from './computeTokenUsageSync.js';
+
+function makeConnection() {
+  const events = [];
+  const statements = [];
+  return {
+    events,
+    statements,
+    async beginTransaction() {
+      events.push('begin');
+    },
+    async commit() {
+      events.push('commit');
+    },
+    async rollback() {
+      events.push('rollback');
+    },
+    async execute(sql, params = []) {
+      statements.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+      return [{ affectedRows: 1 }];
+    },
+  };
+}
+
+test('buildComputeSyncWindow uses the previous 30 complete Beijing days', () => {
+  assert.deepEqual(buildComputeSyncWindow(new Date('2026-07-16T10:00:00+08:00')), {
+    start_time: 1781539200,
+    end_time: 1784131199,
+    snapshot_date: '2026-07-15',
+  });
+});
+
+test('loadExternalComputeTokenUsageSnapshot reads every customer page once', async () => {
+  const calls = [];
+  const snapshot = await loadExternalComputeTokenUsageSnapshot({
+    baseUrl: 'https://pre.zhihuige.cc/csrc/',
+    token: 'secret-token',
+    platformBoardPath: '/csrc/api/v1/customer-management/getPlatformBoard',
+    customerBoardPath: '/csrc/api/v1/customer-management/getCustomerBoardList',
+    customerPageSize: 2,
+    now: new Date('2026-07-16T10:00:00+08:00'),
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      const parsedUrl = new URL(url);
+      const isPlatform = parsedUrl.pathname.endsWith('/getPlatformBoard');
+      const page = Number(parsedUrl.searchParams.get('page') || 0);
+      const customerRowsByPage = {
+        1: [
+          { phone: '1', nick_name: '一号', level: 9, deduct: 30, pool: 300 },
+          { phone: '2', nick_name: '二号', level: 2, deduct: 20, pool: 200 },
+        ],
+        2: [
+          { phone: '3', nick_name: '三号', level: 6, deduct: 10, pool: 100 },
+        ],
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status_code: 200,
+          data: isPlatform
+            ? {
+              total: 100,
+              incr: 5,
+              deduct: 10,
+              last_30_day_details: [{ date: 20260715, deduct: 10, incr: 5 }],
+              last_30_day_pool: [{ date: 20260715, pool: 100 }],
+            }
+            : {
+              customer_num: 3,
+              new_customer_num: 154,
+              customer_list: {
+                total: 3,
+                list: customerRowsByPage[page] ?? [],
+              },
+              level_deduct_details: { details: [{ level: 9, deduct: 30 }] },
+              range_customer_details: { details: [{ range: '算力用量=0', num: 1 }] },
+            },
+        }),
+      };
+    },
+  });
+
+  const customerPages = calls
+    .filter((call) => new URL(call.url).pathname.endsWith('/getCustomerBoardList'))
+    .map((call) => new URL(call.url).searchParams.get('page'));
+  assert.deepEqual(customerPages, ['1', '2']);
+  assert.equal(calls.every((call) => call.options.headers['x-token'] === 'secret-token'), true);
+  assert.equal(snapshot.customerRows.length, 3);
+  assert.equal(snapshot.customerBoard.new_customer_num, 154);
+  assert.deepEqual(snapshot.window, {
+    start_time: 1781539200,
+    end_time: 1784131199,
+    snapshot_date: '2026-07-15',
+  });
+});
+
+test('persistComputeTokenUsage upserts customer snapshots without merging different levels', async () => {
+  const connection = makeConnection();
+  const result = await persistComputeTokenUsage(connection, {
+    window: {
+      start_time: 1781539200,
+      end_time: 1784131199,
+      snapshot_date: '2026-07-15',
+    },
+    platformBoard: {
+      total: 1000,
+      incr: 200,
+      deduct: 300,
+      reply_intercept_deduct: 9,
+      dialogue_test_deduct: 7,
+      last_30_day_details: [
+        { date: 20260715, deduct: 30, incr: 20, ocr_deduct: 3, voc_deduct: 4, video_deduct: 5, reply_intercept_deduct: 6, dialogue_test_deduct: 7 },
+      ],
+      last_30_day_pool: [
+        { date: 20260715, pool: 1000 },
+      ],
+    },
+    customerBoard: {
+      customer_num: 2,
+      deduct: 300,
+      pool: 1000,
+      avg_ai_reply_rate: 0.8,
+      new_customer_num: 154,
+      new_shop_num: 4751,
+      video_deduct: 50,
+      voc_deduct: 60,
+      customer_list: { total: 2, list: [] },
+      level_deduct_details: { details: [{ level: 2, deduct: 12 }, { level: 9, deduct: 34 }] },
+      range_customer_details: { details: [{ range: '算力用量=0', num: 1 }] },
+    },
+    customerRows: [
+      { phone: '138****0000', nick_name: '同名客户', level: 2, sales_manager: '销售A', customer_manager: '客成A', deduct: 0, pool: 100, avg_ai_reply_rate: 0.6 },
+      { phone: '138****0000', nick_name: '同名客户', level: 2, sales_manager: '销售A', customer_manager: '客成A', deduct: 5, pool: 150, avg_ai_reply_rate: 0.65 },
+      { phone: '138****0000', nick_name: '同名客户', level: 9, sales_manager: '销售A', customer_manager: '客成A', deduct: 10, pool: 200, avg_ai_reply_rate: 0.7 },
+      { phone: '139****0000', nick_name: '缺版本客户', sales_manager: '销售B', customer_manager: '客成B', deduct: 10, pool: 200, avg_ai_reply_rate: 0.7 },
+    ],
+  });
+
+  assert.deepEqual(connection.events, ['begin', 'commit']);
+  assert.deepEqual(result, {
+    platformPeriods: 1,
+    usageDays: 1,
+    customerSummaries: 1,
+    customerSnapshots: 3,
+    levelPeriods: 2,
+    usageRanges: 1,
+  });
+  const customerInserts = connection.statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_compute_customer_snapshot'));
+  assert.equal(customerInserts.length, 3);
+  assert.match(customerInserts[0].sql, /snapshot_date, phone, nick_name, level/);
+  assert.match(customerInserts[0].sql, /ON DUPLICATE KEY UPDATE/);
+  assert.deepEqual(customerInserts.map((entry) => entry.params.slice(0, 4)), [
+    ['2026-07-15', '138****0000', '同名客户', 2],
+    ['2026-07-15', '138****0000', '同名客户', 9],
+    ['2026-07-15', '139****0000', '缺版本客户', 0],
+  ]);
+});

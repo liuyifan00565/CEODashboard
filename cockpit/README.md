@@ -1,3 +1,6 @@
+更新时间: 2026-07-16 11:03 CST
+更新内容: 新增 `npm run sync:compute` 外部算力 API 定时落库脚本；客户快照按日期、手机号、客户名和版本等级去重。
+
 更新时间: 2026-07-15 15:25 CST
 更新内容: 清理停用的 ReactBits/3D 演示组件，并将 mascot authoring 资产移出 public 部署目录。
 
@@ -236,7 +239,7 @@ DB_NAME=ceo_dashboard
 
 当前首页回款文案保持“回款”，实际值优先来自 `fact_revenue_daily.recovered_amount_yuan`，按月份和渠道扣减 `biz_channel_cost_monthly.refund_amount_yuan` 后聚合；当日级回款表没有数据时，才回退到 `fact_sales_member_monthly.recovered_amount_yuan`。`/api/dashboard-data` 会返回 `kpi.monthRefund` 和 `kpi.yearRefund`，用于展示本月和年度累计退款额。月目标、年度目标和渠道目标统一来自 `biz_target_monthly.target_amount_yuan`，且只统计 `staff_id IS NULL` 的部门级目标；渠道目标直接按 `biz_target_monthly.channel_id` 关联 `dim_channel` 汇总。部门级目标继续参与渠道和公司汇总，但渠道人员下钻只使用 `fact_revenue_order` 或 `fact_sales_member_monthly` 中带 `staff_id` 的真实人员业绩；无人员事实时显示空状态，不把“线上销售部”等部门名称当作人员。导入完整数据库后，年度累计实际会按当年 1 月到当前月的日级净回款累计，不再只等于单月销售人员月表回款，也不会显示旧 mock。
 
-渠道完成的实际回款优先来自 `dim_channel` + `fact_revenue_daily`，渠道投入来自 `biz_channel_cost_monthly`，人力成本来自 `biz_labor_cost_monthly`。`/api/dashboard-data` 同时返回 `costTrend`，按月输出 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`；总投入费比二级下钻中，全渠道视角展示 `totalCost`，单渠道视角只展示该渠道投放成本，并在底部补充全渠道总投入与广告/人力构成，人力成本不分摊到单渠道。版本销售先按 `fact_version_sales_daily` 聚合版本套数和回款，续费数据先按 `fact_renewal_daily.version_id` 聚合后再关联版本销售，避免一对多 JOIN 放大销售金额。开户和算力模块分别读取 `fact_opening_account_daily` 与算力事实表；`/api/dashboard-data.deliveryRows` 继续保留 `fact_delivery_order` / `biz_delivery_target_monthly` 的旧聚合以兼容既有消费者，但新的售前试用交付看板不混用该数据。
+渠道完成的实际回款优先来自 `dim_channel` + `fact_revenue_daily`，渠道投入来自 `biz_channel_cost_monthly`，人力成本来自 `biz_labor_cost_monthly`。`/api/dashboard-data` 同时返回 `costTrend`，按月输出 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`；总投入费比二级下钻中，全渠道视角展示 `totalCost`，单渠道视角只展示该渠道投放成本，并在底部补充全渠道总投入与广告/人力构成，人力成本不分摊到单渠道。版本销售先按 `fact_version_sales_daily` 聚合版本套数和回款，续费数据先按 `fact_renewal_daily.version_id` 聚合后再关联版本销售，避免一对多 JOIN 放大销售金额。开户和算力模块分别读取 `fact_opening_account_daily` 与算力事实表；外部算力 API 定时落库可执行 `npm run sync:compute -- --page-size=500`，重复执行依赖唯一键 upsert 去重。`/api/dashboard-data.deliveryRows` 继续保留 `fact_delivery_order` / `biz_delivery_target_monthly` 的旧聚合以兼容既有消费者，但新的售前试用交付看板不混用该数据。
 
 数据维护页内保存支持新增组织和渠道大类：前端临时 ID 会在后端先落 `dim_department` / `dim_channel`，再映射给人员或来源；组织保存与目标导入新增销售时会按组织编码自动维护 `dim_staff.channel_key`，渠道来源的“启用”按 `is_excluded` 的反向视图保存。
 
