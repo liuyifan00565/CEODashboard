@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 20:58:00 CST
+// 更新内容: 覆盖算力页零用量经营判断不再引用 distribution 参数，并移除回款内联目标文字。
 // 更新时间: 2026-07-16 20:42:00 CST
 // 更新内容: 覆盖算力页经营判断排除免费版、个人版和试用版，并锁定回款目标内联显示。
 // 更新时间: 2026-07-16 18:55:00 CST
@@ -658,6 +660,8 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
   assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.match(computePageSource, /低用量客户 \$\{formatInt\(lowUsageCount\)\} 个/);
   assert.match(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)/);
+  assert.match(computePageSource, /const zeroUsage = customerRows\.filter\(\(row\) => row\.isZeroUsage\)\.length;/);
+  assert.doesNotMatch(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)[\s\S]*?getDistributionValue\(distribution/);
   assert.match(computePageSource, /className=\{`cpu-command cpu-command--\$\{executive\.tone\}`\}/);
   assert.match(computePageSource, /经营判断 · \{periodLabel\}口径/);
   assert.match(computePageSource, /executive\.metrics\.map\(\(metric\) =>/);
@@ -888,8 +892,9 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /const ANNUAL_STRUCTURE_META = \{[\s\S]*?seriesName: '回款结构'/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-summary-label">年度累计回款<\/span>/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-summary-label">本月回款<\/span>/);
-  assert.match(operatingOverviewSource, /<div className="op-month-primary-value-row op-annual-primary-value-row">[\s\S]*?<b>\{formatWan\(KPI\.yearRecovered\)\}万<\/b>[\s\S]*?<span className="op-primary-target-inline">\/ 目标 \{formatWan\(KPI\.yearTarget\)\}万<\/span>/);
-  assert.match(operatingOverviewSource, /<div className="op-month-primary-value-row">[\s\S]*?<b>\{formatWan\(KPI\.monthRecovered\)\}万<\/b>[\s\S]*?<span className="op-primary-target-inline">\/ 目标 \{formatWan\(KPI\.monthTarget\)\}万<\/span>/);
+  assert.match(operatingOverviewSource, /<div className="op-month-primary-value-row op-annual-primary-value-row">[\s\S]*?<b>\{formatWan\(KPI\.yearRecovered\)\}万<\/b>[\s\S]*?<span className="op-primary-target-inline">\/ \{formatWan\(KPI\.yearTarget\)\}万<\/span>/);
+  assert.match(operatingOverviewSource, /<div className="op-month-primary-value-row">[\s\S]*?<b>\{formatWan\(KPI\.monthRecovered\)\}万<\/b>[\s\S]*?<span className="op-primary-target-inline">\/ \{formatWan\(KPI\.monthTarget\)\}万<\/span>/);
+  assert.doesNotMatch(operatingOverviewSource, /op-primary-target-inline">\/ 目标/);
   assert.match(operatingOverviewCss, /\.op-primary-target-inline\s*\{[\s\S]*?color:\s*rgba\(247,248,252,\.52\);/);
   assert.match(operatingOverviewSource, /年度完成率/);
   assert.doesNotMatch(operatingOverviewSource, /年度缺口/);
@@ -952,8 +957,8 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /radius:\s*\['45%', '76%'\]/);
   assert.match(operatingOverviewSource, /center:\s*\['49\.5%', '68%'\]/);
   assert.match(operatingOverviewSource, /overflow:\s*'none'/);
-  assert.match(operatingOverviewSource, /name:\s*\{[\s\S]*?fontSize:\s*11,[\s\S]*?fontWeight:\s*760/);
-  assert.match(operatingOverviewSource, /percent:\s*\{[\s\S]*?fontSize:\s*10,[\s\S]*?fontWeight:\s*760/);
+  assert.match(operatingOverviewSource, /name:\s*\{[\s\S]*?fontSize:\s*11,[\s\S]*?fontWeight:\s*850[\s\S]*?textShadowBlur:\s*7/);
+  assert.match(operatingOverviewSource, /percent:\s*\{[\s\S]*?fontSize:\s*10,[\s\S]*?fontWeight:\s*850[\s\S]*?textShadowBlur:\s*7/);
   assert.match(operatingOverviewSource, /borderRadius:\s*8,/);
   assert.match(operatingOverviewSource, /borderColor:\s*'rgba\(255, 255, 255, \.11\)'/);
   assert.match(operatingOverviewSource, /shadowColor:\s*'rgba\(184, 156, 255, \.08\)'/);

@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-16 20:58:00 CST
+// 更新内容: 修复经营判断零用量计数引用已移除的 distribution 参数导致算力页崩溃。
 // 更新时间: 2026-07-16 20:42:00 CST
 // 更新内容: 算力页高低用量、零用量和低余额经营判断排除免费版、个人版和试用版。
 // 更新时间: 2026-07-16 18:55:00 CST
@@ -319,7 +321,7 @@ function buildExecutiveSnapshot({ overview, trend, customerRows }) {
   const lowBalanceCount = customerRows.filter((row) => row.isLowBalance).length;
   const lowReplyCount = customerRows.filter((row) => row.isLowReply).length;
   const highUsageCount = customerRows.filter((row) => row.isHighUsage).length;
-  const zeroUsage = getDistributionValue(distribution, (name) => name.includes('=0'));
+  const zeroUsage = customerRows.filter((row) => row.isZeroUsage).length;
   const usageDelta = (Number(latest.usage) || 0) - (Number(previous.usage) || 0);
   const usageDeltaRate = percentOf(usageDelta, previous.usage || latest.usage);
   const averageCustomerUsage = Math.round((Number(overview.customerUsage) || 0) / Math.max(Number(overview.customerCount) || 1, 1));

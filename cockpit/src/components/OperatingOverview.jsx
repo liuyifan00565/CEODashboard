@@ -308,14 +308,18 @@ function channelStructureOption(structure, periodMeta, tokens) {
             name: {
               color: tokens.chartText,
               fontSize: 11,
-              fontWeight: 760,
+              fontWeight: 850,
               lineHeight: 17,
+              textShadowColor: 'rgba(0,0,0,.36)',
+              textShadowBlur: 7,
             },
             percent: {
               color: tokens.chartText,
               fontSize: 10,
-              fontWeight: 760,
+              fontWeight: 850,
               lineHeight: 15,
+              textShadowColor: 'rgba(0,0,0,.38)',
+              textShadowBlur: 7,
             },
           },
         },
@@ -538,7 +542,7 @@ export default function OperatingOverview({ searchTerm = '', monthKpiCard, yearK
                 <div className="op-annual-primary">
                   <div className="op-month-primary-value-row op-annual-primary-value-row">
                     <b>{formatWan(KPI.yearRecovered)}万</b>
-                    <span className="op-primary-target-inline">/ 目标 {formatWan(KPI.yearTarget)}万</span>
+                    <span className="op-primary-target-inline">/ {formatWan(KPI.yearTarget)}万</span>
                   </div>
                   <div className="op-month-primary-meta-row">
                     <span className="op-summary-sub op-month-refund-note">退款{formatWan(KPI.yearRefund ?? 0)}万</span>
@@ -599,7 +603,7 @@ export default function OperatingOverview({ searchTerm = '', monthKpiCard, yearK
             <div className="op-month-primary">
               <div className="op-month-primary-value-row">
                 <b>{formatWan(KPI.monthRecovered)}万</b>
-                <span className="op-primary-target-inline">/ 目标 {formatWan(KPI.monthTarget)}万</span>
+                <span className="op-primary-target-inline">/ {formatWan(KPI.monthTarget)}万</span>
               </div>
               <div className="op-month-primary-meta-row">
                 <span className="op-summary-sub op-month-refund-note">退款{formatWan(KPI.monthRefund ?? 0)}万</span>
