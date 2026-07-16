@@ -15,7 +15,8 @@
 - This repo has other concurrent agent sessions (Claude Code, Codex) editing it at the same time. Before staging, diff each modified file against HEAD to confirm the changes are yours — don't `git add -A` blindly. Never revert or overwrite unstaged changes you didn't make.
 - Start each new task in its own `git worktree` (`git worktree add ../<name> -b <branch>`) rather than sharing the main working directory — isolates file edits and branches per session/task, avoiding interleaved-edit and branch-collision problems.
 - After a focused feature commit, push the feature branch and create/update one PR for that branch unless the user says not to; later commits update the same PR.
-- Prefer GitHub PR merge after explicit user approval (`merge`, `ship it`, etc.); if PR creation/merge is unavailable, fall back to local branch merge.
+- For small, obvious, low-risk edits, direct local merge into `main` is okay when the user approves it.
+- Prefer GitHub PR merge for normal feature work after explicit user approval (`merge`, `ship it`, etc.); if PR creation/merge is unavailable, fall back to local branch merge.
 - Before PR update or merge, fetch latest `main`, integrate it into the feature branch, resolve conflicts, and rerun relevant verification.
 - After merge and push, remove the worktree and delete the merged branch locally and remotely. Never force-push `main` or any shared branch.
 - If a task is abandoned or superseded, remove its clean worktree immediately; delete its branch only after confirming no needed work remains.
