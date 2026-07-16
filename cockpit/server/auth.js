@@ -1,3 +1,7 @@
+/*
+ * 更新时间: 2026-07-16 19:09:00 CST
+ * 更新内容: 恢复 lyf 账号的数据维护查看权限，避免旧角色权限字段为 0 时隐藏数据维护入口。
+ */
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
@@ -10,6 +14,7 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 天
 const SKIP_AUTO_LOGIN_COOKIE = 'ceo_skip_auto_login';
 const SKIP_AUTO_LOGIN_TTL_SECONDS = 60 * 60; // 退出后 1 小时内停用自动登录，方便测试其它账号
 const SCRYPT_KEYLEN = 64;
+const MAINTENANCE_ACCESS_ACCOUNT_OVERRIDES = new Set(['lyf']);
 
 export async function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
@@ -125,13 +130,15 @@ function readJsonBody(req, limitBytes = 64 * 1024) {
 }
 
 function toUserPayload(row) {
+  const hasAccountOverride = MAINTENANCE_ACCESS_ACCOUNT_OVERRIDES.has(String(row.username || '').toLowerCase())
+    || MAINTENANCE_ACCESS_ACCOUNT_OVERRIDES.has(String(row.role || '').toLowerCase());
   return {
     id: row.user_id,
     username: row.username,
     displayName: row.display_name,
     role: row.role,
     permissions: {
-      canAccessMaintenance: Number(row.can_access_maintenance ?? 1) === 1,
+      canAccessMaintenance: hasAccountOverride || Number(row.can_access_maintenance ?? 1) === 1,
     },
   };
 }

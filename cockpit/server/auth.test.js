@@ -1,3 +1,7 @@
+/*
+ * 更新时间: 2026-07-16 19:08:00 CST
+ * 更新内容: 恢复 lyf 账号查看数据维护权限的回归测试。
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -86,7 +90,7 @@ test('createSession inserts a session row and returns a token usable by getSessi
   });
 });
 
-test('getSessionUser maps the lyf role maintenance permission to false', async () => {
+test('getSessionUser restores maintenance access for the lyf account', async () => {
   const { conn } = makeConn({
     userRow: { user_id: 3, username: 'lyf', display_name: 'lyf', role: 'lyf', can_access_maintenance: 0, is_enabled: 1 },
   });
@@ -98,9 +102,9 @@ test('getSessionUser maps the lyf role maintenance permission to false', async (
     username: 'lyf',
     displayName: 'lyf',
     role: 'lyf',
-    permissions: { canAccessMaintenance: false },
+    permissions: { canAccessMaintenance: true },
   });
-  assert.equal(hasMaintenanceAccess(user), false);
+  assert.equal(hasMaintenanceAccess(user), true);
 });
 
 test('hasMaintenanceAccess defaults legacy users to allowed', () => {
