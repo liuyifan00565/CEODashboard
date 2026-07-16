@@ -1,3 +1,7 @@
+/*
+ * 更新时间: 2026-07-16 14:56:43 CST
+ * 更新内容: 同步最新 main 时保留费比界面，将四张渠道费比卡放在趋势图右侧，并在下方保留独立总投入和广告 ROI 卡。
+ */
 import { lazy, Suspense, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
 import gsap from 'gsap';
 
@@ -10,8 +14,8 @@ import MonthlyTrend from './components/MonthlyTrend';
 import VersionFinancePanel from './components/VersionFinancePanel';
 import OpeningMetricCards from './components/OpeningMetricCards';
 import AdRoiCard from './components/AdRoiCard';
-import ChannelExpenseRatioCards from './components/ChannelExpenseRatioCards';
-import ChannelSourcePanel from './components/ChannelSourcePanel';
+import ChannelExpenseRatioCards, { ChannelCostSummaryCard } from './components/ChannelExpenseRatioCards';
+import './components/ChannelSourcePanel.css';
 import OperatingOverview from './components/OperatingOverview';
 
 import {
@@ -504,20 +508,23 @@ export default function App() {
                     </SearchResultBorder>
                   </div>
 
-                  <div className="dash-source-cell" data-anim>
-                    <ChannelSourcePanel channelKey={activeChannelKey} />
+                  <div className="dash-source-cell dash-channel-cost-cell" data-anim>
+                    <ChannelExpenseRatioCards searchTerm={searchTerm} />
                   </div>
                 </div>
 
                 <div className="dash-overview-kpis" data-anim>
                   <OpeningMetricCards searchTerm={searchTerm} onOpenSecondary={handleOpenCard} />
                   {financeKpiCards.map((card) => (
-                    <AdRoiCard searchTerm={searchTerm} onOpen={handleOpenCard} costCard={card} key={`${card.key}-roi`} />
+                    <ChannelCostSummaryCard
+                      searchTerm={searchTerm}
+                      costCard={card}
+                      onOpen={handleOpenCard}
+                      key={card.key}
+                    />
                   ))}
                   {financeKpiCards.map((card) => (
-                    <div className="dash-cost-overview-card" key={card.key}>
-                      <ChannelExpenseRatioCards searchTerm={searchTerm} costCard={card} onOpen={handleOpenCard} />
-                    </div>
+                    <AdRoiCard searchTerm={searchTerm} onOpen={handleOpenCard} costCard={card} key={`${card.key}-roi`} />
                   ))}
                 </div>
 
