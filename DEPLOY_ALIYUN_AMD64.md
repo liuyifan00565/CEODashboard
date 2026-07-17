@@ -1,5 +1,9 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
+更新时间: 2026-07-17 10:32:43 CST
+更新内容: `cockpit` 容器内置算力同步定时器，每天北京时间 00:10 自动执行外部算力 API 落库并回填本月逐日
+          开户数，部署后无需宿主机 crontab；手动 `npm run sync:compute` 保留用于首次初始化和跨月补数。
+
 更新时间: 2026-07-16 23:30:00 CST
 更新内容: 交付包新增售前试用生命周期、客户开户、实际购买版本与未知付款空值的幂等迁移，并补充数据库接口验收项。
 
@@ -163,7 +167,11 @@ bash update.sh /opt/ceodashboard
 
 MySQL 数据使用 Docker named volume `ceodashboard_db_data` 持久化；升级不会删除卷。
 
-外部算力 API 定时落库可在应用容器内执行：
+外部算力 API 定时落库已内置在 `cockpit` 容器中：`server.js` 启动后每天北京时间 00:10 自动同步一次
+（含本月 1 日至昨日的逐日开户数回填，停机漏跑的日子会在下一次运行时自动补齐），无需配置宿主机 crontab。
+未配置 `COMPUTE_API_BASE_URL`/`COMPUTE_API_TOKEN` 时自动跳过。
+
+首次部署后如不想等到次日凌晨，可手动执行一次初始化同步（也可用于跨月开户数补数）：
 
 ```bash
 docker exec ceodashboard-cockpit npm run sync:compute -- --page-size=500

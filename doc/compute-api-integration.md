@@ -1,5 +1,10 @@
 # Compute API Integration
 
+更新时间: 2026-07-17 10:32:43 CST
+更新内容: 生产服务内置算力同步定时器（server/computeSyncScheduler.js，每天北京时间 00:10，失败 30 分钟重试
+          一次），定时运行含本月逐日开户数回填实现停机自愈；`npm run sync:compute` 保留用于手动初始化与
+          跨月补数。已按 2026-06-01 至 2026-07-16 完成一次开户数历史回填（覆盖当月合计与上月环比所需范围）。
+
 更新时间: 2026-07-16 22:04:08 CST
 更新内容: `/api/compute-data` 与 `/api/compute-customers` 改由 `server/computeDb.js` 直读每日同步落库表，
           页面加载不再实时请求外部算力平台（原先 4 个外部请求 + 客户列表逐页外部拉取，单请求超时 8s，
@@ -138,7 +143,13 @@ GET /api/v1/customer-management/getCustomerBoardList
 
 ## 定时落库脚本
 
-服务器配置好外部算力接口和数据库环境变量后，可定时执行：
+生产环境（`node server.js`，含阿里云容器）已内置定时器（`server/computeSyncScheduler.js`）：
+服务启动后每天北京时间 00:10 自动执行同步，等价于 `npm run sync:compute --backfill-openings` 的本月范围——
+除常规落库外，还按本月 1 日至昨日逐日回填开户数，停机漏跑的日子会在下一次运行时自动补齐
+（跨月缺口仍需手动 `--opening-start/--opening-end` 补数）。失败后 30 分钟重试一次；
+未配置 `COMPUTE_API_BASE_URL`/`COMPUTE_API_TOKEN` 时自动跳过。开发环境（vite）不启动定时器。
+
+手动/初始化同步仍可随时执行：
 
 ```bash
 npm run sync:compute -- --page-size=500

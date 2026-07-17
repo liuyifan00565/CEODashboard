@@ -14,6 +14,7 @@ import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, r
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
 import { loadLocalEnv } from './server/env.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
+import { startComputeSyncScheduler } from './server/computeSyncScheduler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const projectRoot = path.dirname(__filename);
@@ -209,6 +210,8 @@ export async function startServer() {
   await verifyDatabaseSchema();
   server.listen(port, '0.0.0.0', () => {
     console.log(`CEO cockpit server listening on http://127.0.0.1:${port}`);
+    // 生产容器内置算力同步定时器：每天北京时间 00:10 自动落库，部署后无需宿主机 crontab。
+    startComputeSyncScheduler();
   });
 }
 
