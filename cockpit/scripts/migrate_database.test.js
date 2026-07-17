@@ -50,6 +50,7 @@ test('uses the shared dependency order and includes the account-system migration
       'runtime:20260715_runtime_schema',
       'maintenance:20260717_operating_maintenance_health',
       'maintenance:20260717_revenue_reporting_cutoff',
+      'maintenance:20260717_target_effective_nonzero_ancestor',
       'compute:20260716_compute_usage_daily_upsert_key',
       'compute:20260716_compute_customer_snapshot_level_key',
       'presale:20260716_presale_trial_lifecycle',
@@ -68,4 +69,15 @@ test('account-system migration defines roles, forced password changes, foreign k
   assert.match(source, /must_change_password/);
   assert.match(source, /FOREIGN KEY \(role\) REFERENCES dim_role/);
   assert.match(source, /CREATE TABLE IF NOT EXISTS admin_audit_log/);
+});
+
+test('registers the non-zero ancestor target view migration with meaningful override guard', () => {
+  const migration = MIGRATIONS.find((item) => item.version === '20260717_target_effective_nonzero_ancestor');
+  assert.ok(migration, 'migration should be registered');
+  const sql = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
+  // 只有金额/开户/订单目标任一非 0 的父组织行才覆盖后代目标
+  assert.match(sql, /CREATE OR REPLACE SQL SECURITY INVOKER VIEW v_target_monthly_effective/);
+  assert.match(sql, /ancestor_target\.target_amount_yuan <> 0/);
+  assert.match(sql, /ancestor_target\.target_opening_count <> 0/);
+  assert.match(sql, /ancestor_target\.target_order_count <> 0/);
 });

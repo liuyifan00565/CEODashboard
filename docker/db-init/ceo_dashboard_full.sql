@@ -1204,6 +1204,9 @@ WHERE `target_row`.`staff_id` IS NULL
      AND `closure`.`depth` > 0
     WHERE `ancestor_target`.`year_month` = `target_row`.`year_month`
       AND `ancestor_target`.`staff_id` IS NULL
+      AND (`ancestor_target`.`target_amount_yuan` <> 0
+        OR `ancestor_target`.`target_opening_count` <> 0
+        OR `ancestor_target`.`target_order_count` <> 0)
   );
 
 CREATE SQL SECURITY INVOKER VIEW `v_revenue_monthly_effective_override` AS
