@@ -96,13 +96,7 @@
   border: 1px solid var(--line);
 }
 
-.ch-member-row--warn {
-  background: rgba(var(--warn-rgb), 0.09);
-  border-color: rgba(var(--warn-rgb), 0.24);
-}
-
-.ch-member-main,
-.ch-member-progress {
+.ch-member-main {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -110,7 +104,6 @@
 
 .ch-member-main {
   justify-content: space-between;
-  margin-bottom: 9px;
 }
 
 .ch-member-name {
@@ -126,28 +119,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 人员回款条形：相对榜首缩放的平涂品牌紫条 */
 .ch-member-bar {
-  position: relative;
-  flex: 1;
-  height: 8px;
-  border-radius: 99px;
+  margin-top: 8px;
+  height: 6px;
+  border-radius: 999px;
   background: var(--bar-track);
+  border: 1px solid var(--bar-track-border);
   overflow: hidden;
 }
 
-.ch-member-bar span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 99px;
-}
-
-.ch-member-progress b {
-  flex: none;
-  min-width: 48px;
-  text-align: right;
-  color: var(--txt);
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
+.ch-member-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-mid);
 }
 
 @media (max-width: 640px) {

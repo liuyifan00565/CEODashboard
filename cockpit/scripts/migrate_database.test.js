@@ -51,6 +51,7 @@ test('uses the shared dependency order and includes the account-system migration
       'maintenance:20260717_operating_maintenance_health',
       'maintenance:20260717_revenue_reporting_cutoff',
       'maintenance:20260717_target_effective_nonzero_ancestor',
+      'maintenance:20260717_remove_staff_targets',
       'compute:20260716_compute_usage_daily_upsert_key',
       'compute:20260716_compute_customer_snapshot_level_key',
       'presale:20260716_presale_trial_lifecycle',

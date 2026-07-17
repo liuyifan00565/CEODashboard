@@ -113,7 +113,7 @@ DROP TABLE IF EXISTS `biz_delivery_target_monthly`;
 CREATE TABLE `biz_delivery_target_monthly` (
   `delivery_target_id` bigint NOT NULL COMMENT '交付目标ID',
   `year_month` char(7) NOT NULL COMMENT '月份；目标月份',
-  `engineer_id` bigint DEFAULT NULL COMMENT '实施工程师ID；人员目标',
+  `engineer_id` bigint DEFAULT NULL COMMENT '实施工程师ID；旧交付目标归属',
   `target_count` int NOT NULL DEFAULT '15' COMMENT '目标单数；交付完成率分母',
   PRIMARY KEY (`delivery_target_id`),
   KEY `idx_year_month` (`year_month`),
@@ -172,7 +172,7 @@ CREATE TABLE `biz_target_monthly` (
   `target_id` bigint NOT NULL COMMENT '目标ID',
   `year_month` char(7) NOT NULL COMMENT '月份；目标月份',
   `department_id` bigint DEFAULT NULL COMMENT '组织ID；组织目标',
-  `staff_id` bigint DEFAULT NULL COMMENT '人员ID；人员目标',
+  `staff_id` bigint DEFAULT NULL COMMENT '历史兼容字段；人员目标已停用，必须为 NULL',
   `channel_id` bigint DEFAULT NULL COMMENT '渠道ID；渠道目标',
   `version_id` bigint DEFAULT NULL COMMENT '版本ID；版本目标',
   `target_amount_yuan` decimal(18,2) NOT NULL DEFAULT '0.00' COMMENT '回款目标；目标完成率分母',
@@ -800,14 +800,13 @@ CREATE TABLE `fact_sales_member_monthly` (
   `year_month` char(7) NOT NULL COMMENT '月份；统计月份',
   `staff_id` bigint NOT NULL COMMENT '销售人员ID；人员维度',
   `channel_id` bigint NOT NULL COMMENT '渠道ID；销售分组',
-  `target_amount_yuan` decimal(18,2) NOT NULL DEFAULT '0.00' COMMENT '目标金额；人员目标',
   `recovered_amount_yuan` decimal(18,2) NOT NULL DEFAULT '0.00' COMMENT '回款金额；人员完成金额',
   PRIMARY KEY (`id`),
   KEY `idx_year_month` (`year_month`),
   KEY `idx_staff_id` (`staff_id`),
   KEY `idx_channel_id` (`channel_id`),
   CONSTRAINT `fk_fact_sales_member_monthly_staff_id` FOREIGN KEY (`staff_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='销售人员月度完成表；销售人员目标、回款、完成率排行；渠道完成二级人员明细';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='销售人员月度完成表；人员回款排行；渠道完成二级人员明细';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -816,7 +815,7 @@ CREATE TABLE `fact_sales_member_monthly` (
 
 LOCK TABLES `fact_sales_member_monthly` WRITE;
 /*!40000 ALTER TABLE `fact_sales_member_monthly` DISABLE KEYS */;
-INSERT INTO `fact_sales_member_monthly` VALUES (904000,'2026-06',2001,3001,1280000.00,1368000.00),(904001,'2026-06',2002,3001,1120000.00,1072000.00),(904002,'2026-06',2003,3002,1100000.00,980000.00),(904003,'2026-06',2004,3003,1200000.00,860000.00),(904004,'2026-06',2005,3004,1100000.00,920000.00);
+INSERT INTO `fact_sales_member_monthly` VALUES (904000,'2026-06',2001,3001,1368000.00),(904001,'2026-06',2002,3001,1072000.00),(904002,'2026-06',2003,3002,980000.00),(904003,'2026-06',2004,3003,860000.00),(904004,'2026-06',2005,3004,920000.00);
 /*!40000 ALTER TABLE `fact_sales_member_monthly` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1598,6 +1597,9 @@ VALUES ('20260717_operating_maintenance_health', '退款 NULL 覆盖语义、收
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260717_revenue_reporting_cutoff', '权威收入与退款视图统一北京时间 D-1 截止并排除超前实际');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260717_remove_staff_targets', '移除人员级目标口径');
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260714_database_integrity', '统一年度回款来源、月度事实完整性、渠道分摊、退款聚合、部门覆盖、自然唯一键及自增主键');

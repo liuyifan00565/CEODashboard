@@ -129,9 +129,18 @@ test('buildCostSnapshot builds channel costs plus derived sales and independent 
   const channels = [
     { channel_id: 3001, channel_name: '线上', parent_id: null, is_enabled: 1 },
     { channel_id: 3002, channel_name: '华南线下', parent_id: null, is_enabled: 1 },
+    { channel_id: 3003, channel_name: '华东线下', parent_id: null, is_enabled: 1 },
   ];
-  const costs = [{ year_month: '2026-01', channel_id: 3001, operations_amount_yuan: 500000, labor_amount_yuan: 200000, refund_amount_yuan: 120000 }];
-  const revenue = [{ ym: '2026-01', channel_id: 3001, amt: 1050000, deals: 5 }];
+  const costs = [
+    { year_month: '2026-01', channel_id: 3001, operations_amount_yuan: 500000, labor_amount_yuan: 200000, refund_amount_yuan: 120000 },
+    { year_month: '2026-01', channel_id: 3002, operations_amount_yuan: 180000, labor_amount_yuan: 80000, refund_amount_yuan: 10000 },
+    { year_month: '2026-01', channel_id: 3003, operations_amount_yuan: 220000, labor_amount_yuan: 120000, refund_amount_yuan: 20000 },
+  ];
+  const revenue = [
+    { ym: '2026-01', channel_id: 3001, amt: 1050000, deals: 5 },
+    { ym: '2026-01', channel_id: 3002, amt: 300000, deals: 2 },
+    { ym: '2026-01', channel_id: 3003, amt: 400000, deals: 3 },
+  ];
   const labor = [
     { year_month: '2026-01', cost_type: 'sales', amount_yuan: 540000 },
     { year_month: '2026-01', cost_type: 'marketing', amount_yuan: 270000 },
@@ -139,8 +148,10 @@ test('buildCostSnapshot builds channel costs plus derived sales and independent 
   const { channels: nav, rows, laborRows } = buildCostSnapshot({ channels, costs, revenue, labor });
 
   assert.equal(nav[0].id, 'all');
-  assert.equal(nav[1].id, '3001');
-  assert.equal(nav[1].kind, '明细');
+  assert.equal(nav[1].id, 'offline');
+  assert.equal(nav[1].kind, '合计');
+  assert.equal(nav.find((row) => row.id === '3002').parentId, 'offline');
+  assert.equal(nav.find((row) => row.id === '3003').parentId, 'offline');
 
   const ch = rows.find((r) => r.id === '3001');
   assert.equal(ch.type, 'channel');
@@ -156,16 +167,23 @@ test('buildCostSnapshot builds channel costs plus derived sales and independent 
 
   const all = rows.find((r) => r.id === 'summary-all');
   assert.equal(all.type, 'group');
-  assert.equal(all.periods.m01.operations, 50);
-  assert.equal(all.periods.m01.labor, 54);
-  assert.equal(all.periods.m01.totalCost, 104);
-  assert.equal(all.periods.m01.refund, 12);
+  assert.equal(all.periods.m01.operations, 90);
+  assert.equal(all.periods.m01.labor, 40);
+  assert.equal(all.periods.m01.totalCost, 130);
+  assert.equal(all.periods.m01.refund, 15);
+
+  const offline = rows.find((r) => r.id === 'offline');
+  assert.equal(offline.type, 'group');
+  assert.equal(offline.periods.m01.operations, 40);
+  assert.equal(offline.periods.m01.labor, 20);
+  assert.equal(offline.periods.m01.actual, 70);
+  assert.equal(offline.periods.m01.deals, 5);
 
   const sales = laborRows.find((row) => row.costType === 'sales');
   const marketing = laborRows.find((row) => row.costType === 'marketing');
   assert.equal(sales.name, '销售部人力成本');
   assert.equal(sales.editable, false);
-  assert.equal(sales.periods.m01.cost, 54);
+  assert.equal(sales.periods.m01.cost, 40);
   assert.equal(marketing.name, '市场部人力成本');
   assert.equal(marketing.editable, true);
   assert.equal(marketing.periods.m01.cost, 27);

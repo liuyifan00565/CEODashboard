@@ -33,6 +33,7 @@ test('manifest includes compute, runtime, maintenance, presale, and account migr
     '20260717_operating_maintenance_health',
     '20260717_revenue_reporting_cutoff',
     '20260717_target_effective_nonzero_ancestor',
+    '20260717_remove_staff_targets',
     '20260716_compute_usage_daily_upsert_key',
     '20260716_compute_customer_snapshot_level_key',
     '20260716_presale_trial_lifecycle',

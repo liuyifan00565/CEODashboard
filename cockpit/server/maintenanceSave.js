@@ -301,7 +301,6 @@ async function channelHasFactReferences(connection, channelId) {
       EXISTS(SELECT 1 FROM fact_opening_account_daily WHERE channel_id = ? LIMIT 1)
       OR EXISTS(SELECT 1 FROM fact_renewal_daily WHERE channel_id = ? LIMIT 1)
       OR EXISTS(SELECT 1 FROM fact_revenue_daily WHERE channel_id = ? LIMIT 1)
-      OR EXISTS(SELECT 1 FROM fact_sales_member_monthly WHERE channel_id = ? LIMIT 1)
       OR EXISTS(SELECT 1 FROM fact_version_sales_daily WHERE channel_id = ? LIMIT 1)
       OR EXISTS(SELECT 1 FROM fact_revenue_monthly_override WHERE channel_id = ? LIMIT 1)
       OR EXISTS(SELECT 1 FROM fact_revenue_channel_monthly WHERE channel_id = ? LIMIT 1)
@@ -314,7 +313,7 @@ async function channelHasFactReferences(connection, channelId) {
         LIMIT 1
       )
     ) AS is_referenced
-  `, Array(9).fill(channelId));
+  `, Array(8).fill(channelId));
   return Number(rows[0]?.is_referenced || 0) === 1;
 }
 

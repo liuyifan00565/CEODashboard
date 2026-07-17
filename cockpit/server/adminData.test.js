@@ -123,11 +123,11 @@ function mockConnection({
   };
 }
 
-test('template contains exactly 21 required sheets with a valid version marker and empty headers', () => {
+test('template contains exactly 20 required sheets with a valid version marker and empty headers', () => {
   const buffer = createAdminDataTemplateBuffer({ generatedAt: '2026-07-17T00:00:00.000Z' });
   const workbook = XLSX.read(buffer, { type: 'buffer' });
   assert.deepEqual(workbook.SheetNames, ADMIN_DATA_SHEET_NAMES);
-  assert.equal(workbook.SheetNames.length, 21);
+  assert.equal(workbook.SheetNames.length, 20);
 
   const parsed = parseAdminDataWorkbook(buffer);
   assert.equal(parsed.valid, true);
@@ -351,8 +351,8 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
   assert.ok(connection.calls.some((call) => call.sql.includes("'bulk_import'") || call.params.includes('bulk_import')));
   assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
   for (const legacyTable of [
-    'fact_sales_member_monthly',
     'fact_delivery_order',
+    'fact_sales_member_monthly',
     'biz_delivery_target_monthly',
     'biz_compute_target_monthly',
   ]) {
