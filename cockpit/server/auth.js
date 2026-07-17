@@ -1,6 +1,6 @@
 /*
- * 更新时间: 2026-07-16 19:09:00 CST
- * 更新内容: 恢复 lyf 账号的数据维护查看权限，避免旧角色权限字段为 0 时隐藏数据维护入口。
+ * 更新时间: 2026-07-17 18:00:00 CST
+ * 更新内容: 引入超级管理员、管理员、员工三级权限，生产禁用自动登录并增加强制改密门禁。
  */
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -10,11 +10,22 @@ import { createDbConnection, queryRows } from './db.js';
 const scrypt = promisify(scryptCallback);
 
 const SESSION_COOKIE = 'ceo_session';
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 天
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SKIP_AUTO_LOGIN_COOKIE = 'ceo_skip_auto_login';
-const SKIP_AUTO_LOGIN_TTL_SECONDS = 60 * 60; // 退出后 1 小时内停用自动登录，方便测试其它账号
+const SKIP_AUTO_LOGIN_TTL_SECONDS = 60 * 60;
 const SCRYPT_KEYLEN = 64;
-const MAINTENANCE_ACCESS_ACCOUNT_OVERRIDES = new Set(['lyf']);
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_LENGTH = 128;
+
+export const ACCOUNT_ROLES = Object.freeze(['super_admin', 'admin', 'employee']);
+
+const EMPTY_PERMISSIONS = Object.freeze({
+  canWriteBusinessData: false,
+  canAccessMaintenance: false,
+  canManageAccounts: false,
+  canBulkImport: false,
+  canClearData: false,
+});
 
 export async function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
@@ -31,6 +42,17 @@ export async function verifyPassword(password, storedHash) {
   return timingSafeEqual(stored, derived);
 }
 
+export function validatePassword(password) {
+  const value = String(password || '');
+  if (value.length < PASSWORD_MIN_LENGTH || value.length > PASSWORD_MAX_LENGTH) {
+    const error = new Error(`密码长度必须为 ${PASSWORD_MIN_LENGTH}–${PASSWORD_MAX_LENGTH} 位`);
+    error.statusCode = 400;
+    error.code = 'INVALID_PASSWORD_LENGTH';
+    throw error;
+  }
+  return value;
+}
+
 export function parseCookies(req) {
   const header = req.headers?.cookie;
   const map = new Map();
@@ -45,8 +67,10 @@ export function parseCookies(req) {
   return map;
 }
 
-function isHttps(req) {
-  return req.headers?.['x-forwarded-proto'] === 'https';
+export function isSecureRequest(req, env = process.env) {
+  if (String(env.NODE_ENV || '').toLowerCase() === 'production') return true;
+  const forwardedProto = String(req.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return forwardedProto === 'https' || req.socket?.encrypted === true;
 }
 
 function appendSetCookie(res, cookieValue) {
@@ -67,13 +91,13 @@ function setSessionCookie(req, res, token, maxAgeSeconds) {
     'SameSite=Lax',
     `Max-Age=${maxAgeSeconds}`,
   ];
-  if (isHttps(req)) attrs.push('Secure');
+  if (isSecureRequest(req)) attrs.push('Secure');
   appendSetCookie(res, attrs.join('; '));
 }
 
 function clearSessionCookie(req, res) {
   const attrs = [`${SESSION_COOKIE}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
-  if (isHttps(req)) attrs.push('Secure');
+  if (isSecureRequest(req)) attrs.push('Secure');
   appendSetCookie(res, attrs.join('; '));
 }
 
@@ -85,29 +109,29 @@ function setSkipAutoLoginCookie(req, res) {
     'SameSite=Lax',
     `Max-Age=${SKIP_AUTO_LOGIN_TTL_SECONDS}`,
   ];
-  if (isHttps(req)) attrs.push('Secure');
+  if (isSecureRequest(req)) attrs.push('Secure');
   appendSetCookie(res, attrs.join('; '));
 }
 
 function clearSkipAutoLoginCookie(req, res) {
   const attrs = [`${SKIP_AUTO_LOGIN_COOKIE}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
-  if (isHttps(req)) attrs.push('Secure');
+  if (isSecureRequest(req)) attrs.push('Secure');
   appendSetCookie(res, attrs.join('; '));
 }
 
-function sendJson(res, status, payload) {
+export function sendJson(res, status, payload) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(payload));
 }
 
-function readJsonBody(req, limitBytes = 64 * 1024) {
+export function readJsonBody(req, limitBytes = 64 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', (chunk) => {
       size += chunk.length;
       if (size > limitBytes) {
-        reject(new Error('请求体过大'));
+        reject(Object.assign(new Error('请求体过大'), { statusCode: 413, code: 'PAYLOAD_TOO_LARGE' }));
         req.destroy();
         return;
       }
@@ -122,37 +146,69 @@ function readJsonBody(req, limitBytes = 64 * 1024) {
       try {
         resolve(JSON.parse(raw));
       } catch {
-        reject(new Error('请求体不是合法 JSON'));
+        reject(Object.assign(new Error('请求体不是合法 JSON'), { statusCode: 400, code: 'INVALID_JSON' }));
       }
     });
     req.on('error', reject);
   });
 }
 
-function toUserPayload(row) {
-  const hasAccountOverride = MAINTENANCE_ACCESS_ACCOUNT_OVERRIDES.has(String(row.username || '').toLowerCase())
-    || MAINTENANCE_ACCESS_ACCOUNT_OVERRIDES.has(String(row.role || '').toLowerCase());
+function isKnownRole(role) {
+  return ACCOUNT_ROLES.includes(String(role || ''));
+}
+
+export function permissionsFromRow(row) {
+  if (!isKnownRole(row?.role)) return { ...EMPTY_PERMISSIONS };
   return {
-    id: row.user_id,
+    canWriteBusinessData: Number(row.can_write_business_data) === 1,
+    canAccessMaintenance: Number(row.can_access_maintenance) === 1,
+    canManageAccounts: Number(row.can_manage_accounts) === 1,
+    canBulkImport: Number(row.can_bulk_import) === 1,
+    canClearData: Number(row.can_clear_data) === 1,
+  };
+}
+
+export function toUserPayload(row) {
+  return {
+    id: Number(row.user_id),
     username: row.username,
     displayName: row.display_name,
     role: row.role,
-    permissions: {
-      canAccessMaintenance: hasAccountOverride || Number(row.can_access_maintenance ?? 1) === 1,
-    },
+    mustChangePassword: Number(row.must_change_password) === 1,
+    permissions: permissionsFromRow(row),
   };
 }
 
 export function hasMaintenanceAccess(user) {
-  return user?.permissions?.canAccessMaintenance !== false;
+  return hasPermission(user, 'canAccessMaintenance');
+}
+
+export function hasPermission(user, permissionKey) {
+  return user?.permissions?.[permissionKey] === true;
+}
+
+export function authenticationGateError(user) {
+  if (!user) return { status: 401, payload: { error: '请先登录' } };
+  if (user.mustChangePassword === true) {
+    return {
+      status: 428,
+      payload: { error: '请先修改临时密码', code: 'PASSWORD_CHANGE_REQUIRED' },
+    };
+  }
+  return null;
+}
+
+export function isDevAutoLoginEnabled(env = process.env) {
+  return String(env.NODE_ENV || '').toLowerCase() !== 'production'
+    && String(env.AUTH_DEV_AUTO_LOGIN || '').toLowerCase() === 'true';
 }
 
 export function getAutoLoginProfile(env = process.env) {
   return {
-    username: env.DEFAULT_AUTO_LOGIN_USERNAME || 'admin',
-    password: env.DEFAULT_AUTO_LOGIN_PASSWORD || '12345678',
-    displayName: env.DEFAULT_AUTO_LOGIN_DISPLAY_NAME || '管理员',
-    role: env.DEFAULT_AUTO_LOGIN_ROLE || 'admin',
+    username: env.AUTH_DEV_AUTO_LOGIN_USERNAME || 'admin',
+    password: env.AUTH_DEV_AUTO_LOGIN_PASSWORD || '12345678',
+    displayName: env.AUTH_DEV_AUTO_LOGIN_DISPLAY_NAME || '开发超管',
+    role: env.AUTH_DEV_AUTO_LOGIN_ROLE || 'super_admin',
   };
 }
 
@@ -164,7 +220,8 @@ async function findUserByUsername(connection, username) {
   const rows = await queryRows(
     connection,
     `SELECT u.user_id, u.username, u.password_hash, u.display_name, u.role, u.is_enabled,
-            COALESCE(r.can_access_maintenance, 1) AS can_access_maintenance
+            u.must_change_password, r.can_write_business_data, r.can_access_maintenance,
+            r.can_manage_accounts, r.can_bulk_import, r.can_clear_data
      FROM dim_user u
      LEFT JOIN dim_role r ON r.role_key = u.role
      WHERE u.username = ?
@@ -177,11 +234,14 @@ async function findUserByUsername(connection, username) {
 export async function ensureAutoLoginUser(connection, profile = getAutoLoginProfile()) {
   let user = await findUserByUsername(connection, profile.username);
   if (!user) {
+    const role = isKnownRole(profile.role) ? profile.role : 'employee';
     const passwordHash = await hashPassword(profile.password);
     await connection.execute(
-      `INSERT INTO dim_user (username, password_hash, display_name, role, is_enabled)
-       VALUES (?, ?, ?, ?, 1)`,
-      [profile.username, passwordHash, profile.displayName, profile.role],
+      `INSERT INTO dim_user (
+         username, password_hash, display_name, role, is_enabled,
+         must_change_password, password_changed_at
+       ) VALUES (?, ?, ?, ?, 1, 0, NOW())`,
+      [profile.username, passwordHash, profile.displayName, role],
     );
     user = await findUserByUsername(connection, profile.username);
   }
@@ -204,7 +264,8 @@ export async function getSessionUser(connection, token) {
   const rows = await queryRows(
     connection,
     `SELECT u.user_id, u.username, u.display_name, u.role, u.is_enabled,
-            COALESCE(r.can_access_maintenance, 1) AS can_access_maintenance
+            u.must_change_password, r.can_write_business_data, r.can_access_maintenance,
+            r.can_manage_accounts, r.can_bulk_import, r.can_clear_data
      FROM user_session s
      JOIN dim_user u ON u.user_id = s.user_id
      LEFT JOIN dim_role r ON r.role_key = u.role
@@ -222,13 +283,74 @@ export async function deleteSession(connection, token) {
   await connection.execute('DELETE FROM user_session WHERE session_token = ?', [token]);
 }
 
+function authError(message, statusCode, code) {
+  return Object.assign(new Error(message), { statusCode, code });
+}
+
+export async function changeCurrentUserPassword(connection, {
+  userId,
+  currentSessionToken,
+  currentPassword,
+  newPassword,
+}) {
+  const password = validatePassword(newPassword);
+  await connection.beginTransaction();
+  try {
+    const rows = await queryRows(
+      connection,
+      `SELECT user_id, password_hash, is_enabled
+       FROM dim_user
+       WHERE user_id = ?
+       FOR UPDATE`,
+      [userId],
+    );
+    const user = rows[0];
+    if (!user || Number(user.is_enabled) !== 1) {
+      throw authError('当前账号不可用', 401, 'ACCOUNT_UNAVAILABLE');
+    }
+    if (!(await verifyPassword(currentPassword, user.password_hash))) {
+      throw authError('当前密码错误', 400, 'CURRENT_PASSWORD_INVALID');
+    }
+
+    const passwordHash = await hashPassword(password);
+    await connection.execute(
+      `UPDATE dim_user
+       SET password_hash = ?, must_change_password = 0,
+           password_changed_at = NOW(), updated_at = NOW()
+       WHERE user_id = ?`,
+      [passwordHash, userId],
+    );
+    await connection.execute(
+      'DELETE FROM user_session WHERE user_id = ? AND session_token <> ?',
+      [userId, currentSessionToken],
+    );
+    await connection.execute(
+      `INSERT INTO admin_audit_log (
+         actor_user_id, target_user_id, action_type, status,
+         target_type, target_id, metadata_json, error_summary
+       ) VALUES (?, ?, 'self_password_changed', 'success', 'account', ?, ?, NULL)`,
+      [
+        userId,
+        userId,
+        String(userId),
+        JSON.stringify({ invalidatedOtherSessions: true }),
+      ],
+    );
+    await connection.commit();
+    return { ok: true };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  }
+}
+
 /** POST /api/auth/login { username, password } */
 export async function handleAuthLoginRequest(req, res) {
   let body;
   try {
     body = await readJsonBody(req);
-  } catch (err) {
-    sendJson(res, 400, { error: err.message });
+  } catch (error) {
+    sendJson(res, error.statusCode || 400, { error: error.message, code: error.code });
     return;
   }
 
@@ -242,12 +364,7 @@ export async function handleAuthLoginRequest(req, res) {
   const connection = await createDbConnection();
   try {
     const user = await findUserByUsername(connection, username);
-    if (!user || Number(user.is_enabled) !== 1) {
-      sendJson(res, 401, { error: '账号或密码错误' });
-      return;
-    }
-    const ok = await verifyPassword(password, user.password_hash);
-    if (!ok) {
+    if (!user || Number(user.is_enabled) !== 1 || !(await verifyPassword(password, user.password_hash))) {
       sendJson(res, 401, { error: '账号或密码错误' });
       return;
     }
@@ -284,7 +401,7 @@ export async function handleAuthMeRequest(req, res) {
       sendJson(res, 200, { user });
       return;
     }
-    if (shouldSkipAutoLogin(req)) {
+    if (!isDevAutoLoginEnabled(process.env) || shouldSkipAutoLogin(req)) {
       sendJson(res, 401, { user: null });
       return;
     }
@@ -302,10 +419,44 @@ export async function handleAuthMeRequest(req, res) {
   }
 }
 
-/**
- * 供后续接入权限体系时复用：包一层 session 校验，未登录直接 401，已登录把 user 挂到 req.user 再调用 handler。
- * 本次未接入既有业务接口。
- */
+/** POST /api/auth/change-password */
+export async function handleAuthChangePasswordRequest(req, res) {
+  const token = parseCookies(req).get(SESSION_COOKIE);
+  if (!token) {
+    sendJson(res, 401, { error: '请先登录' });
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (error) {
+    sendJson(res, error.statusCode || 400, { error: error.message, code: error.code });
+    return;
+  }
+
+  const connection = await createDbConnection();
+  try {
+    const user = await getSessionUser(connection, token);
+    if (!user) {
+      sendJson(res, 401, { error: '请先登录' });
+      return;
+    }
+    await changeCurrentUserPassword(connection, {
+      userId: user.id,
+      currentSessionToken: token,
+      currentPassword: String(body?.currentPassword || ''),
+      newPassword: body?.newPassword,
+    });
+    const updatedUser = await getSessionUser(connection, token);
+    sendJson(res, 200, { ok: true, user: updatedUser });
+  } catch (error) {
+    sendJson(res, error.statusCode || 500, { error: error.message, code: error.code });
+  } finally {
+    await connection.end();
+  }
+}
+
 export function requireAuth(handler) {
   return async function wrapped(req, res) {
     const token = parseCookies(req).get(SESSION_COOKIE);
@@ -316,21 +467,56 @@ export function requireAuth(handler) {
     } finally {
       await connection.end();
     }
-    if (!user) {
-      sendJson(res, 401, { error: '请先登录' });
-      return;
+    const gateError = authenticationGateError(user);
+    if (gateError) {
+      sendJson(res, gateError.status, gateError.payload);
+      return undefined;
     }
     req.user = user;
     return handler(req, res);
   };
 }
 
-export function requireMaintenanceAccess(handler) {
+function requirePermission(permissionKey, message, handler) {
   return requireAuth((req, res) => {
-    if (!hasMaintenanceAccess(req.user)) {
-      sendJson(res, 403, { error: '当前账号无数据维护权限' });
+    if (!hasPermission(req.user, permissionKey)) {
+      sendJson(res, 403, { error: message });
       return undefined;
     }
     return handler(req, res);
   });
+}
+
+export function requireWriteBusinessData(handler) {
+  return requirePermission('canWriteBusinessData', '当前账号无业务数据写入权限', handler);
+}
+
+export function requireMaintenanceAccess(handler) {
+  return requirePermission('canAccessMaintenance', '当前账号无数据维护权限', handler);
+}
+
+export function requireMaintenanceWriteAccess(handler) {
+  return requireAuth((req, res) => {
+    if (!hasPermission(req.user, 'canAccessMaintenance')) {
+      sendJson(res, 403, { error: '当前账号无数据维护权限' });
+      return undefined;
+    }
+    if (!hasPermission(req.user, 'canWriteBusinessData')) {
+      sendJson(res, 403, { error: '当前账号无业务数据写入权限' });
+      return undefined;
+    }
+    return handler(req, res);
+  });
+}
+
+export function requireAccountManagement(handler) {
+  return requirePermission('canManageAccounts', '当前账号无账户管理权限', handler);
+}
+
+export function requireBulkImportAccess(handler) {
+  return requirePermission('canBulkImport', '当前账号无全量导入权限', handler);
+}
+
+export function requireClearDataAccess(handler) {
+  return requirePermission('canClearData', '当前账号无清空数据权限', handler);
 }

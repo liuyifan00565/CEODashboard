@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { MIGRATIONS, splitSqlStatements } from './migrate_database.mjs';
@@ -35,4 +36,24 @@ test('includes compute token usage tables and level-aware snapshot dedup migrati
       '20260716_compute_customer_snapshot_level_key',
     ],
   );
+});
+
+test('registers the account-system migration after the runtime authentication schema', () => {
+  const runtimeIndex = MIGRATIONS.findIndex((migration) => migration.version === '20260715_runtime_schema');
+  const presaleIndex = MIGRATIONS.findIndex((migration) => migration.version === '20260716_presale_trial_lifecycle');
+  const presaleFieldsIndex = MIGRATIONS.findIndex((migration) => migration.version === '20260717_presale_trial_customer_fields');
+  const accountIndex = MIGRATIONS.findIndex((migration) => migration.version === '20260717_account_system');
+  assert.ok(runtimeIndex >= 0);
+  assert.ok(presaleIndex > runtimeIndex);
+  assert.ok(presaleFieldsIndex > presaleIndex);
+  assert.ok(accountIndex > presaleFieldsIndex);
+
+  const source = readFileSync(
+    new URL('../../scripts/migrations/20260717_account_system.sql', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /'super_admin',[\s\S]*'admin',[\s\S]*'employee'/);
+  assert.match(source, /must_change_password/);
+  assert.match(source, /FOREIGN KEY \(role\) REFERENCES dim_role/);
+  assert.match(source, /CREATE TABLE IF NOT EXISTS admin_audit_log/);
 });

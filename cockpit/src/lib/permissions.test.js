@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  buildDashboardMenu,
+  buildMaintenanceMenu,
+  canOpenMaintenancePage,
+  hasPermission,
+  PERMISSIONS,
+} from './permissions.js';
+
+const dashboardMenu = [
+  { key: 'overview', name: '经营总览' },
+  { key: 'delivery', name: '交付' },
+];
+const maintenanceMenu = [{ key: 'target-maintenance', name: '目标维护' }];
+
+function user(role, permissions) {
+  return { role, permissions };
+}
+
+test('权限判断仅接受严格 true，未知角色默认无权限', () => {
+  assert.equal(hasPermission(user('employee', { canAccessMaintenance: false }), PERMISSIONS.ACCESS_MAINTENANCE), false);
+  assert.equal(hasPermission(user('employee', { canAccessMaintenance: 1 }), PERMISSIONS.ACCESS_MAINTENANCE), false);
+  assert.equal(hasPermission(user('unknown', {}), PERMISSIONS.ACCESS_MAINTENANCE), false);
+  assert.equal(hasPermission(user('unknown', { canAccessMaintenance: true }), PERMISSIONS.ACCESS_MAINTENANCE), false);
+  assert.equal(hasPermission(user('admin', { canAccessMaintenance: true }), PERMISSIONS.ACCESS_MAINTENANCE), true);
+});
+
+test('员工只显示看板菜单，管理员显示数据维护', () => {
+  const employee = user('employee', {
+    canAccessMaintenance: false,
+    canManageAccounts: false,
+    canBulkImport: false,
+    canClearData: false,
+  });
+  const admin = user('admin', { canAccessMaintenance: true });
+
+  assert.deepEqual(buildDashboardMenu(dashboardMenu, employee).map((item) => item.key), ['overview', 'delivery']);
+  assert.deepEqual(buildDashboardMenu(dashboardMenu, admin).map((item) => item.key), ['overview', 'delivery', 'data-maintenance']);
+  assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, employee).map((item) => item.key), ['dashboard-home']);
+});
+
+test('超管维护侧栏包含全量数据与账户管理', () => {
+  const superAdmin = user('super_admin', {
+    canAccessMaintenance: true,
+    canManageAccounts: true,
+    canBulkImport: true,
+    canClearData: true,
+  });
+  const keys = buildMaintenanceMenu(maintenanceMenu, superAdmin).map((item) => item.key);
+
+  assert.deepEqual(keys, ['dashboard-home', 'target-maintenance', 'admin-data', 'admin-accounts']);
+  assert.equal(canOpenMaintenancePage(superAdmin, 'admin-data'), true);
+  assert.equal(canOpenMaintenancePage(superAdmin, 'admin-accounts'), true);
+});
+
+test('普通管理员不能打开超管页', () => {
+  const admin = user('admin', {
+    canAccessMaintenance: true,
+    canManageAccounts: false,
+    canBulkImport: false,
+    canClearData: false,
+  });
+
+  assert.equal(canOpenMaintenancePage(admin, 'target-maintenance'), true);
+  assert.equal(canOpenMaintenancePage(admin, 'admin-data'), false);
+  assert.equal(canOpenMaintenancePage(admin, 'admin-accounts'), false);
+});

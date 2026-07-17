@@ -1,3 +1,9 @@
+更新时间: 2026-07-17 14:50 CST
+更新内容: 完整初始化补齐外部算力周期汇总、客户快照和用量分布终态表；结构检查新增算力迁移版本与运行时列，确保新库和清空后看板可渲染合法空态。
+
+更新时间: 2026-07-17 12:15 CST
+更新内容: 登录体系升级为超级管理员、管理员、员工三角色，增加强制改密、账户生命周期、显式能力位和管理审计；生产环境默认关闭自动登录。
+
 更新时间: 2026-07-15 16:25 CST
 更新内容: 数据库结构改为统一迁移命令管理；生产、开发和导入请求不再执行 DDL，启动前校验迁移版本。
 
@@ -68,19 +74,21 @@
 
 ## 登录角色权限
 
-`dim_role` 保存登录角色权限，主键为 `role_key`。当前只落一项页面级权限：
+`dim_role` 保存固定角色和显式能力位，主键为 `role_key`。运行时只允许 `super_admin`、`admin`、`employee` 三种角色：
 
-- `can_access_maintenance = 1`：允许看到数据维护入口，并允许调用数据维护读、导入、保存接口。
-- `can_access_maintenance = 0`：登录后只看经营驾驶舱，不显示数据维护入口；直接请求维护接口返回 403。
+- `super_admin`：可写业务数据、进入数据维护、管理账户、完整导入和清空业务数据。
+- `admin`：可写业务数据并进入现有数据维护页面，不可管理账户或执行完整导入、清空。
+- `employee`：可读取经营、算力和交付看板，不可写业务数据或进入维护页面。
 
-迁移 `scripts/migrations/20260715_runtime_schema.sql` 建表 `dim_role`、`dim_user`、`user_session`，并写入默认角色：
+权限通过 `can_write_business_data`、`can_access_maintenance`、`can_manage_accounts`、`can_bulk_import`、`can_clear_data` 五个字段返回。应用只接受显式真值；角色缺失、未知或权限行无法关联时全部默认拒绝，不再使用 `COALESCE(..., 1)` 兼容放行。
 
-- `admin`：`can_access_maintenance = 1`
-- `lyf`：`can_access_maintenance = 0`
+账号继续存放在 `dim_user`，并通过外键关联 `dim_role`。`must_change_password` 标记临时密码或迁移后的首次改密状态，`password_changed_at` 与 `updated_at` 记录密码和账号更新时间。`user_session.user_id` 关联账号并在账号删除时级联清理；应用层不提供物理删除账号，只通过 `is_enabled` 停用和恢复。
 
-账号仍存放在 `dim_user`，通过 `dim_user.role = dim_role.role_key` 读取权限。`server/seedAuthUser.js` 可创建或更新账号与角色权限，例如 `node server/seedAuthUser.js lyf 12345678 lyf lyf false`。
+迁移 `20260717_account_system` 只把用户名为 `admin` 的账号提升为 `super_admin`，其它原管理员仍为 `admin`；`lyf` 和其它未知旧角色统一迁为 `employee`。所有存量账号首次登录必须修改密码。新建或重置账号由服务端生成只显示一次的临时密码，角色、状态或管理员设置密码后会注销目标账号已有会话。
 
-前端启动调用 `/api/auth/me` 时，如果没有有效会话，后端会自动创建并登录默认有权限账号 `admin / 12345678`（可用环境变量 `DEFAULT_AUTO_LOGIN_USERNAME`、`DEFAULT_AUTO_LOGIN_PASSWORD`、`DEFAULT_AUTO_LOGIN_DISPLAY_NAME`、`DEFAULT_AUTO_LOGIN_ROLE` 覆盖）。点击退出登录后会写入 1 小时跳过自动登录的 Cookie，此时会停在登录页，便于手动输入 `lyf / 12345678` 等其它账号进行权限测试；手动登录成功后该跳过标记会被清除。
+生产环境没有无会话自动登录。只有非生产环境显式配置 `AUTH_DEV_AUTO_LOGIN=true` 时，才创建并自动登录开发用超级管理员账号；生产环境配置该值会被拒绝。`server/seedAuthUser.js` 只接受三种固定角色，可用于空生产库一次性创建首位超级管理员。
+
+`admin_audit_log` 关联当前 `dim_user`，记录账户管理、完整导入和清空等管理操作的操作者、动作、状态和结构化元数据。审计不得记录密码或临时密码明文。
 
 ## 主键与唯一键
 
@@ -111,6 +119,7 @@
 6. 将退款精度统一为 `DECIMAL(18,2)`。
 7. 写入 `schema_migrations` 版本 `20260714_database_integrity`。
 8. 创建登录角色表 `dim_role`（含 `admin`/`lyf` 预置角色）、账号表 `dim_user` 与会话表 `user_session`，补齐订单导入兼容列，并写入 `20260715_runtime_schema`。
+9. 将登录体系升级为三固定角色，增加显式能力位、首次改密字段、角色/会话外键和 `admin_audit_log`，迁移旧角色并写入 `20260717_account_system`。
 
 完整初始化 SQL 会在创建视图前补齐 `fact_revenue_order` 和 `fact_revenue_channel_monthly`，保证空库仅执行 `docker/db-init/ceo_dashboard_full.sql` 也能得到最终结构。现有数据卷必须先执行订单表和公司月度表迁移，再最后执行本完整性迁移。
 

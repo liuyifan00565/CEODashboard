@@ -17,6 +17,9 @@ export const MIGRATIONS = Object.freeze([
   { version: '20260715_runtime_schema', file: 'scripts/migrations/20260715_runtime_schema.sql' },
   { version: '20260716_compute_usage_daily_upsert_key', file: 'scripts/migrations/20260716_compute_usage_daily_upsert_key.sql' },
   { version: '20260716_compute_customer_snapshot_level_key', file: 'scripts/migrations/20260716_compute_customer_snapshot_level_key.sql' },
+  { version: '20260716_presale_trial_lifecycle', file: 'scripts/create_presale_trial_tables.sql' },
+  { version: '20260717_presale_trial_customer_fields', file: 'scripts/migrate_presale_trial_customer_fields.sql' },
+  { version: '20260717_account_system', file: 'scripts/migrations/20260717_account_system.sql' },
 ]);
 
 const MIGRATION_TABLE_SQL = `
