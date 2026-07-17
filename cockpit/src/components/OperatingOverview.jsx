@@ -55,14 +55,14 @@ const CHANNEL_STRUCTURE_STYLES = {
   online: { color: '#8A63F5', swatch: '#8A63F5' },
   south: { color: '#2E9BDE', swatch: '#2E9BDE' },
   east: { color: '#C93FA5', swatch: '#C93FA5' },
-  agent: { color: '#2FA36B', swatch: '#2FA36B' },
+  agent: { color: '#4F5BE8', swatch: '#4F5BE8' },
   special: { color: '#8B93A7', swatch: '#8B93A7' },
 };
 const CHANNEL_STRUCTURE_STYLES_LIGHT = {
   online: { color: '#6D3AE3', swatch: '#6D3AE3' },
   south: { color: '#0C74AB', swatch: '#0C74AB' },
   east: { color: '#B72E92', swatch: '#B72E92' },
-  agent: { color: '#1C7F4F', swatch: '#1C7F4F' },
+  agent: { color: '#4338CA', swatch: '#4338CA' },
   special: { color: '#64748B', swatch: '#64748B' },
 };
 const INCOMPLETE_STRUCTURE_STYLE = {

@@ -56,11 +56,11 @@ const COMPUTE_RING_COLORS = [
   '#8A63F5',
   '#2E9BDE',
   '#C93FA5',
-  '#2FA36B',
+  '#4F5BE8',
   'rgba(148, 163, 184, .18)',
-  '#5B62F0',
-  '#38BDF8',
-  '#F43F5E',
+  '#9B7BFF',
+  '#3B82F6',
+  '#8B93A7',
 ];
 const COMPUTE_PIE_LABEL_SLOTS = {
   '试用版': { side: 'right', y: -82, align: 'left' },

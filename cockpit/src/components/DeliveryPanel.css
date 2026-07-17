@@ -1338,7 +1338,7 @@
 }
 
 .dlv-version-group:nth-child(4n) .dlv-version-group__swatch {
-  background: var(--semantic-goal);
+  background: var(--brand-purple-2);
 }
 
 .dlv-version-group__head h4 {

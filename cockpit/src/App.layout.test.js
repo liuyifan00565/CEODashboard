@@ -659,7 +659,7 @@ test('adds a linked full-width compute supply-demand card below usage trend', ()
 });
 
 test('uses the overview half-ring palette for compute donut charts', () => {
-  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#8A63F5'[\s\S]*?'#2E9BDE'[\s\S]*?'#C93FA5'[\s\S]*?'#2FA36B'[\s\S]*?'rgba\(148, 163, 184, \.18\)'[\s\S]*?'#5B62F0'[\s\S]*?'#38BDF8'[\s\S]*?'#F43F5E'/);
+  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#8A63F5'[\s\S]*?'#2E9BDE'[\s\S]*?'#C93FA5'[\s\S]*?'#4F5BE8'[\s\S]*?'rgba\(148, 163, 184, \.18\)'[\s\S]*?'#9B7BFF'[\s\S]*?'#3B82F6'[\s\S]*?'#8B93A7'/);
   assert.doesNotMatch(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#9EDCFF'[\s\S]*?\];/);
   assert.match(computePageSource, /function applyComputeRingPalette\(data\)/);
   assert.match(computePageSource, /sort\(\(a, b\) => b\.value - a\.value\)/);
@@ -976,7 +976,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /online: \{ color: '#8A63F5', swatch: '#8A63F5' \}/);
   assert.match(operatingOverviewSource, /south: \{ color: '#2E9BDE', swatch: '#2E9BDE' \}/);
   assert.match(operatingOverviewSource, /east: \{ color: '#C93FA5', swatch: '#C93FA5' \}/);
-  assert.match(operatingOverviewSource, /agent: \{ color: '#2FA36B', swatch: '#2FA36B' \}/);
+  assert.match(operatingOverviewSource, /agent: \{ color: '#4F5BE8', swatch: '#4F5BE8' \}/);
   assert.match(operatingOverviewSource, /animationDuration:\s*900/);
   assert.match(operatingOverviewSource, /radius:\s*\['45%', '76%'\]/);
   assert.match(operatingOverviewSource, /center:\s*\['49\.5%', '68%'\]/);

@@ -10,20 +10,20 @@ import './ChannelSourcePanel.css';
 const SOURCE_RING_COLORS = [
   '#8A63F5',
   '#2E9BDE',
-  '#2FA36B',
   '#C93FA5',
-  '#14B8A6',
-  '#5B62F0',
+  '#4F5BE8',
+  '#9B7BFF',
+  '#3B82F6',
   '#8B93A7',
   '#68748A',
 ];
 const SOURCE_RING_COLORS_LIGHT = [
   '#6D3AE3',
   '#0C74AB',
-  '#1C7F4F',
   '#B72E92',
-  '#0F766E',
-  '#4C47E8',
+  '#4338CA',
+  '#8455F0',
+  '#1D4ED8',
   '#64748B',
   '#94A3B8',
 ];
