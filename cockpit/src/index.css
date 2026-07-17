@@ -28,10 +28,11 @@
   --brand-ice:#47BFFF;
   --accent-gold:#E0A45C;
   --accent-gold-soft:#EDC08A;
-  /* 卡片：深蓝紫半玻璃面更通透；浅紫白描边再柔；顶部冷紫内高光 + 内层冷紫氛围 + 双层软扩散阴影，轻盈不实。 */
-  --dashboard-card-bg:rgba(152, 160, 220, 0.05);
-  --dashboard-card-border:rgba(217, 209, 255, 0.10);
-  --dashboard-card-shadow:0 8px 24px rgba(6, 9, 20, 0.22), 0 24px 64px -12px rgba(6, 9, 20, 0.34), 0 0 40px rgba(124, 77, 239, 0.04), inset 0 1px 0 rgba(217, 209, 255, 0.12), inset 0 12px 30px -12px rgba(124, 77, 239, 0.05);
+  /* 卡片：中性白玻璃面（不再偏蓝紫），描边中性白；悬浮描边统一走 --card-hover-border。 */
+  --dashboard-card-bg:rgba(255,255,255,.05);
+  --dashboard-card-border:rgba(255,255,255,.10);
+  --card-hover-border:rgba(255,255,255,.34);
+  --dashboard-card-shadow:0 8px 24px rgba(6, 9, 20, 0.22), 0 24px 64px -12px rgba(6, 9, 20, 0.34), inset 0 1px 0 rgba(255,255,255,.10);
   --dashboard-card-blur:blur(28px) saturate(150%);
   --panel:rgba(255,255,255,.055);
   --panel-2:rgba(255,255,255,.072);
@@ -108,15 +109,21 @@
 }
 :root[data-theme="light"]{
   --color-scheme-value:light;
-  --bg:#F3F6FA;
-  --panel:rgba(255,255,255,.64);
-  --panel-2:rgba(255,255,255,.74);
-  --line:rgba(31,42,68,.12);
-  --line-2:rgba(31,42,68,.22);
-  --glass-cell:rgba(255,255,255,.48);
+  --bg:#F5F4F9;
+  /* 卡片：不透明白卡 + 深墨描边；悬浮描边加深（--card-hover-border）。底色带一点品牌紫灰。 */
+  --dashboard-card-bg:rgba(255,255,255,.85);
+  --dashboard-card-border:rgba(23,20,44,.10);
+  --card-hover-border:rgba(23,20,44,.34);
+  --dashboard-card-shadow:0 10px 30px rgba(23,20,44,.07), 0 24px 60px -18px rgba(23,20,44,.10), inset 0 1px 0 rgba(255,255,255,.92);
+  --dashboard-card-blur:blur(24px) saturate(130%);
+  --panel:rgba(255,255,255,.74);
+  --panel-2:rgba(255,255,255,.88);
+  --line:rgba(23,20,44,.10);
+  --line-2:rgba(23,20,44,.18);
+  --glass-cell:rgba(255,255,255,.6);
   --glass-cell-hover:rgba(109,58,227,.08);
-  --glass-shadow:0 18px 52px rgba(31,42,68,.12), inset 0 1px 0 rgba(255,255,255,.76), inset 0 -1px 0 rgba(31,42,68,.04);
-  --glass-blur:blur(22px) saturate(145%);
+  --glass-shadow:0 16px 44px rgba(23,20,44,.10), inset 0 1px 0 rgba(255,255,255,.8), inset 0 -1px 0 rgba(23,20,44,.04);
+  --glass-blur:blur(22px) saturate(130%);
   --txt:#111318;
   --muted:#38445A;
   --faint:#667085;
@@ -134,7 +141,7 @@
   --chart-cyan:#0C74AB;
   --chart-actual-bar-top:#6D3AE3;
   --chart-actual-bar-bottom:#6D3AE3;
-  --chart-target-bar:rgba(31,42,68,.13);
+  --chart-target-bar:rgba(23,20,44,.13);
   --chart-rate-line:#4A21B8;
   --chart-risk-point:#C92D55;
   --chart-goal-line:#A56A16;
@@ -154,8 +161,8 @@
   --down-rgb:201,45,85;
   --good-rgb:22,104,67;
   --warn-rgb:201,45,85;
-  --bar-track:rgba(31,42,68,.13);
-  --bar-track-border:rgba(31,42,68,.18);
+  --bar-track:rgba(23,20,44,.13);
+  --bar-track-border:rgba(23,20,44,.18);
   --bar-good:#6D3AE3;
   --bar-good-glow:inset 0 1px 0 rgba(255,255,255,.38),0 0 14px rgba(109,58,227,.18);
   --bar-warn:#C92D55;
@@ -163,19 +170,19 @@
   --bar-gold:#A56A16;
   --bar-gold-glow:0 0 14px rgba(165,106,22,.14);
   /* 背景：雾白蓝灰底 + 极淡品牌紫/青补光，与暗主题同构 */
-  --bg-base-1:#F8FAFD;
-  --bg-base-2:#F3F6FA;
-  --bg-base-3:#E9EEF6;
+  --bg-base-1:#F8F7FB;
+  --bg-base-2:#F5F4F9;
+  --bg-base-3:#ECEAF4;
   --bg-radial-a:rgba(109,58,227,.07);
   --bg-radial-b:rgba(12,116,171,.035);
-  --bg-radial-c:rgba(31,42,68,.035);
+  --bg-radial-c:rgba(23,20,44,.035);
   --bg-radial-d:rgba(109,58,227,.045);
   --bg-vignette:
     linear-gradient(90deg,rgba(255,255,255,.48),transparent 18%,transparent 82%,rgba(255,255,255,.36)),
-    radial-gradient(circle at center,transparent 0%,rgba(31,42,68,.055) 100%);
-  --bg-grid-line:rgba(31,42,68,.026);
-  --bg-grid-line-strong:rgba(31,42,68,.018);
-  --bg-dot:rgba(31,42,68,.024);
+    radial-gradient(circle at center,transparent 0%,rgba(23,20,44,.055) 100%);
+  --bg-grid-line:rgba(23,20,44,.026);
+  --bg-grid-line-strong:rgba(23,20,44,.018);
+  --bg-dot:rgba(23,20,44,.024);
   --bg-noise-opacity:.025;
   --brand-dot-shadow:0 0 12px rgba(109,58,227,.16);
   --control-hover:rgba(109,58,227,.08);
@@ -186,26 +193,26 @@
   --control-solid-text:#FFFFFF;
   --chart-text:#111318;
   --chart-muted:#38445A;
-  --chart-grid:rgba(31,42,68,.14);
-  --chart-axis:rgba(31,42,68,.30);
+  --chart-grid:rgba(23,20,44,.14);
+  --chart-axis:rgba(23,20,44,.30);
   --chart-bar:#6D3AE3;
   --chart-bar-current:#6D3AE3;
   --chart-bar-muted:rgba(109,58,227,.22);
-  --chart-bar-faint:rgba(31,42,68,.13);
+  --chart-bar-faint:rgba(23,20,44,.13);
   --chart-bar-faint-current:rgba(109,58,227,.14);
-  --chart-tooltip-bg:rgba(248,250,253,.96);
-  --chart-tooltip-border:rgba(31,42,68,.18);
+  --chart-tooltip-bg:rgba(252,251,254,.97);
+  --chart-tooltip-border:rgba(23,20,44,.18);
   --chart-pointer:rgba(109,58,227,.08);
-  --chart-point-border:#F3F6FA;
+  --chart-point-border:#F5F4F9;
   --progress-mid:#6D3AE3;
   --progress-gold:#7D5313;
-  --ai-card-bg:#F8FAFD;
+  --ai-card-bg:#F8F7FB;
   --ai-orb-text:#111318;
   --ai-ring-text:rgba(17,19,24,.76);
   --ai-label-text:#111318;
   --ai-ring-shadow:0 0 8px rgba(255,255,255,.55),0 0 16px rgba(109,58,227,.14);
   --ai-label-shadow:0 1px 3px rgba(255,255,255,.7),0 0 16px rgba(183,46,146,.08);
-  --ai-chip-bg:rgba(31,42,68,.06);
+  --ai-chip-bg:rgba(23,20,44,.06);
   --ai-chip-hover:rgba(109,58,227,.10);
   color-scheme:var(--color-scheme-value);
 }

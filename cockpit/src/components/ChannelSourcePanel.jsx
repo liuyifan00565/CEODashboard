@@ -6,7 +6,7 @@ import EChart from './EChart';
 import { useThemeTokens } from '../lib/theme';
 import './ChannelSourcePanel.css';
 
-// 平涂系列色：品牌紫/青/绿/品红/琥珀/靛蓝，尾部两档中性灰收纳长尾与"其他"（固定顺序，已过 CVD 校验）
+// 平涂系列色：品牌紫/青/绿/品红/琥珀/靛蓝，尾部两档中性灰收纳长尾与"其他"（固定顺序，双主题各配一档，已过 CVD 校验）
 const SOURCE_RING_COLORS = [
   '#8A63F5',
   '#2E9BDE',
@@ -16,6 +16,16 @@ const SOURCE_RING_COLORS = [
   '#5B62F0',
   '#8B93A7',
   '#68748A',
+];
+const SOURCE_RING_COLORS_LIGHT = [
+  '#6D3AE3',
+  '#0C74AB',
+  '#1C7F4F',
+  '#B72E92',
+  '#A56A16',
+  '#4C47E8',
+  '#64748B',
+  '#94A3B8',
 ];
 
 function formatWan(value) {
@@ -79,7 +89,7 @@ export default function ChannelSourcePanel({ channelKey = 'all' }) {
 
   const option = useMemo(() => ({
     animationDuration: 650,
-    color: SOURCE_RING_COLORS,
+    color: tokens.theme === 'light' ? SOURCE_RING_COLORS_LIGHT : SOURCE_RING_COLORS,
     tooltip: {
       trigger: 'item',
       confine: true,

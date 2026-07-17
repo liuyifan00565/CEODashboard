@@ -382,8 +382,8 @@ function buildExecutiveSnapshot({ overview, trend, customerRows }) {
     activeAccountRate,
     usageDeltaLabel: `${usageDelta >= 0 ? '较前期 +' : '较前期 '}${formatPct(usageDeltaRate)}`,
     metrics: [
-      { label: '供需差', value: formatSignedInt(netCapacity) },
-      { label: '日峰值', value: formatWan(Math.max(...trend.map((point) => Number(point.usage) || 0), 0)) },
+      { label: '供需差', value: formatSignedInt(netCapacity), icon: 'compute' },
+      { label: '日峰值', value: formatWan(Math.max(...trend.map((point) => Number(point.usage) || 0), 0)), icon: 'monitor' },
       { label: '高用量客户', value: formatInt(highUsageCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.highUsage },
       { label: '低余额客户', value: formatInt(lowBalanceCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.lowBalance },
       { label: '低用量客户', value: formatInt(lowUsageCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.lowUsage },
@@ -518,7 +518,8 @@ function buildTrendOption({ trend, tokens }) {
     ],
   };
   const usagePeakLineColor = tokens.semanticGoal;
-  const usagePeakLabelColor = '#F7F8FC';
+  const usagePeakLabelColor = tokens.chartText;
+  const usePlainChartText = tokens.theme === 'light';
   const maxUsage = Math.max(...usage);
   const usagePeakLineData = usage.map((value) => ({
     value,
@@ -530,10 +531,10 @@ function buildTrendOption({ trend, tokens }) {
       fontSize: 12,
       fontWeight: 780,
       formatter: (params) => formatWan(params.value),
-      textBorderColor: 'rgba(13,0,22,.82)',
-      textBorderWidth: 2,
-      textShadowColor: 'rgba(0,0,0,.82)',
-      textShadowBlur: 6,
+      textBorderColor: usePlainChartText ? 'transparent' : 'rgba(13,0,22,.82)',
+      textBorderWidth: usePlainChartText ? 0 : 2,
+      textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.82)',
+      textShadowBlur: usePlainChartText ? 0 : 6,
     },
   }));
 
@@ -551,8 +552,8 @@ function buildTrendOption({ trend, tokens }) {
         color: txt,
         fontSize: 18,
         fontWeight: 850,
-        textShadowColor: 'rgba(0,0,0,.55)',
-        textShadowBlur: 8,
+        textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.55)',
+        textShadowBlur: usePlainChartText ? 0 : 8,
       },
       data: ['算力用量'],
     },
@@ -703,6 +704,7 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
   const capacityColor = tokens.semanticCapacity;
   const usageColor = tokens.chartActualBarBottom;
   const utilizationColor = tokens.semanticGoal;
+  const usePlainChartText = tokens.theme === 'light';
   const usageBarColor = {
     type: 'linear',
     x: 0,
@@ -729,8 +731,8 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
         color: txt,
         fontSize: 18,
         fontWeight: 850,
-        textShadowColor: 'rgba(0,0,0,.55)',
-        textShadowBlur: 8,
+        textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.55)',
+        textShadowBlur: usePlainChartText ? 0 : 8,
       },
       data: ['算力总容量', '算力用量', '利用率'],
     },
@@ -895,6 +897,7 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
 
 function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false }) {
   const colors = data.map((item) => item.color);
+  const usePlainChartText = tokens.theme === 'light';
 
   return {
     backgroundColor: 'transparent',
@@ -954,8 +957,8 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontWeight: 820,
               lineHeight: 18,
               overflow: 'none',
-              textShadowColor: 'rgba(0,0,0,.52)',
-              textShadowBlur: 8,
+              textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.52)',
+              textShadowBlur: usePlainChartText ? 0 : 8,
             },
             value: {
               color: tokens.chartText,
@@ -963,8 +966,8 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontWeight: 780,
               lineHeight: 18,
               overflow: 'none',
-              textShadowColor: 'rgba(0,0,0,.52)',
-              textShadowBlur: 8,
+              textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.52)',
+              textShadowBlur: usePlainChartText ? 0 : 8,
             },
           },
         },
@@ -1409,6 +1412,9 @@ export default function ComputeUsagePage({
               </button>
             ) : (
               <span className="cpu-command__metric" key={metric.label}>
+                <span className="cpu-command__metric-icon" aria-hidden="true">
+                  <AppIcon name={metric.icon ?? 'monitor'} size={13} />
+                </span>
                 <b>{metric.value}</b>
                 <em>{metric.label}</em>
               </span>

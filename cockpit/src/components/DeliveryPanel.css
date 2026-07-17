@@ -1210,9 +1210,8 @@
 .dlv-skeleton {
   display: block;
   border: 1px solid var(--dashboard-card-border);
-  background: linear-gradient(100deg, rgba(255,255,255,.03) 18%, rgba(255,255,255,.075) 42%, rgba(255,255,255,.03) 66%);
-  background-size: 220% 100%;
-  animation: skeleton-shimmer 1.7s linear infinite;
+  background: var(--glass-cell);
+  animation: none;
 }
 
 .dlv-skeleton--kpi { min-height: 112px; border-radius: 16px; }

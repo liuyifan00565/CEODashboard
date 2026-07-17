@@ -24,15 +24,13 @@
   overflow: auto;
   padding: 26px 28px 24px;
   border-radius: 28px;
-  background:
-    linear-gradient(180deg, rgba(28, 28, 42, 0.78), rgba(12, 12, 20, 0.72)),
-    rgba(10, 10, 18, 0.72);
+  background: rgba(13, 14, 24, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.10);
   backdrop-filter: blur(32px) saturate(145%);
   -webkit-backdrop-filter: blur(32px) saturate(145%);
   box-shadow:
     0 32px 96px rgba(0, 0, 0, 0.52),
-    0 0 0 1px rgba(155, 140, 255, 0.08),
+    0 0 0 1px rgba(255, 255, 255, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
 
@@ -353,7 +351,7 @@
 
 .km-summary-value em {
   margin-left: 10px;
-  color: #a99bff;
+  color: #C9BAFF;
   font-size: 13px;
   font-style: normal;
   font-weight: 720;
@@ -364,7 +362,8 @@
 }
 
 .km-summary-cell--positive .km-summary-value {
-  color: var(--up);
+  /* 模态是常驻深色玻璃面，浅色主题下也要用深底配色，不跟随主题变量 */
+  color: #5BC08A;
 }
 
 .km-summary-cell--neutral .km-summary-value {

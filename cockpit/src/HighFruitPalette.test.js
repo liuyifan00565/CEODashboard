@@ -84,8 +84,7 @@ test('keeps capacity blue only in compute capacity semantics and removes teal as
 });
 
 test('maintenance selected and focus states stay glassy without pure violet overlays', () => {
-  assert.match(maintenanceCss, /--glass-cell-hover:\s*rgba\(155,\s*123,\s*255,\s*\.12\);/);
-  assert.match(maintenanceCss, /--mnt-selected-bg:\s*rgba\(155,\s*123,\s*255,\s*\.10\);/);
-  assert.match(maintenanceCss, /--mnt-selected-border:\s*rgba\(155,\s*123,\s*255,\s*\.24\);/);
+  assert.match(maintenanceCss, /--mnt-selected-bg:\s*var\(--glass-cell-hover\);/);
+  assert.match(maintenanceCss, /--mnt-selected-border:\s*var\(--line-2\);/);
   assert.doesNotMatch(maintenanceCss, /rgba\(96,\s*0,\s*255/);
 });

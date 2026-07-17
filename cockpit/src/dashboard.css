@@ -37,14 +37,8 @@
 .cpu-skeleton-card,
 .cpu-skeleton-panel{
   border:1px solid var(--dashboard-card-border);
-  background:linear-gradient(
-    100deg,
-    rgba(255,255,255,.04) 40%,
-    rgba(255,255,255,.09) 50%,
-    rgba(255,255,255,.04) 60%
-  );
-  background-size:200% 100%;
-  animation:skeleton-shimmer 1.6s ease-in-out infinite;
+  background:var(--glass-cell);
+  animation:none;
 }
 
 @keyframes skeleton-shimmer{
@@ -78,18 +72,6 @@
   color:var(--muted);font-size:14px;font-weight:500;line-height:1;
 }
 .search-wrap--sidebar .search-input{font-size:13px}
-/* 主题切换：与侧栏搜索同列的玻璃行按钮，复用现有玻璃变量 */
-.dash-theme-toggle{
-  flex:none;display:flex;align-items:center;gap:10px;width:100%;
-  padding:10px 14px;border-radius:12px;
-  border:1px solid var(--line-2);background:transparent;
-  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
-  box-shadow:var(--glass-shadow);
-  color:var(--muted);font-size:14px;font-weight:500;line-height:1;cursor:pointer;
-  transition:background .2s,color .2s,border-color .2s;
-}
-.dash-theme-toggle:hover{background:var(--control-hover);color:var(--txt)}
-.dash-theme-toggle:focus-visible{outline:2px solid var(--focus-outline);outline-offset:2px}
 .search-wrap--sidebar .search-count{min-width:40px;height:26px;padding:0 7px}
 
 .dash-main{
@@ -232,7 +214,7 @@
 .dash-secondary-cell .mt-panel:focus-within,
 .dash-version-row .vf-panel:hover,
 .dash-version-row .vf-panel:focus-within{
-  border-color:rgba(255,255,255,.34);
+  border-color:var(--card-hover-border);
   box-shadow:var(--glass-shadow);
 }
 .dash-secondary-cell .mt-title{font-size:16px;color:var(--txt)}
@@ -262,7 +244,7 @@
   }
   .dash-secondary-cell:hover::after,
   .dash-secondary-cell:focus-within::after{
-    border-color:rgba(255,255,255,.34);
+    border-color:var(--card-hover-border);
   }
   /* .dash-secondary-cell::after 是横跨整个单元格底部的装饰描边，:hover 会随鼠标落在单元格内任意子元素
      上而整条一起变亮。趋势图是单一可悬浮面板，这样没问题；但财务区现在拆成 4 张独立小卡，悬浮任意一张都会

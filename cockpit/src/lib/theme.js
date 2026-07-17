@@ -133,9 +133,5 @@ export function useDashboardTheme() {
     }
   }, [theme]);
 
-  function toggleTheme() {
-    setTheme((current) => (current === 'light' ? 'dark' : 'light'));
-  }
-
-  return { theme, toggleTheme };
+  return { theme, setTheme };
 }

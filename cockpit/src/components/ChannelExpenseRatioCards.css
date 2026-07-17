@@ -66,7 +66,7 @@
 }
 
 .channel-cost-card:hover {
-  border-color: rgba(255,255,255,.34);
+  border-color: var(--card-hover-border);
   box-shadow: var(--glass-shadow);
 }
 
@@ -93,7 +93,7 @@
 .channel-cost-summary-card:hover,
 .channel-cost-summary-card:focus-visible {
   transform: translateY(-2px);
-  border-color: rgba(255,255,255,.34);
+  border-color: var(--card-hover-border);
   box-shadow: var(--glass-shadow);
   outline: none;
 }

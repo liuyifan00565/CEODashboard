@@ -50,7 +50,7 @@ const ANNUAL_STRUCTURE_META = {
   targetLabel: '年度目标',
   centerLabel: '年目标完成率',
 };
-// 平涂系列色：品牌紫/青/品红/琥珀 + 中性灰（固定顺序，已过 CVD 校验）
+// 平涂系列色：品牌紫/青/品红/琥珀 + 中性灰（固定顺序，双主题各配一档，已过 CVD 校验）
 const CHANNEL_STRUCTURE_STYLES = {
   online: { color: '#8A63F5', swatch: '#8A63F5' },
   south: { color: '#2E9BDE', swatch: '#2E9BDE' },
@@ -58,9 +58,20 @@ const CHANNEL_STRUCTURE_STYLES = {
   agent: { color: '#C9822E', swatch: '#C9822E' },
   special: { color: '#8B93A7', swatch: '#8B93A7' },
 };
+const CHANNEL_STRUCTURE_STYLES_LIGHT = {
+  online: { color: '#6D3AE3', swatch: '#6D3AE3' },
+  south: { color: '#0C74AB', swatch: '#0C74AB' },
+  east: { color: '#B72E92', swatch: '#B72E92' },
+  agent: { color: '#A56A16', swatch: '#A56A16' },
+  special: { color: '#64748B', swatch: '#64748B' },
+};
 const INCOMPLETE_STRUCTURE_STYLE = {
   color: 'rgba(255,255,255,.055)',
   swatch: 'rgba(255,255,255,.28)',
+};
+const INCOMPLETE_STRUCTURE_STYLE_LIGHT = {
+  color: 'rgba(23,20,44,.08)',
+  swatch: 'rgba(23,20,44,.30)',
 };
 function formatWan(value) {
   return Number(value).toLocaleString('zh-CN');
@@ -74,11 +85,16 @@ function safeRatioPercent(value, total) {
   return total ? +((Number(value) || 0) / total * 100).toFixed(1) : 0;
 }
 
-function channelStyle(key) {
-  return CHANNEL_STRUCTURE_STYLES[key] ?? CHANNEL_STRUCTURE_STYLES.online;
+function channelStyle(key, tokens) {
+  const styles = tokens.theme === 'light' ? CHANNEL_STRUCTURE_STYLES_LIGHT : CHANNEL_STRUCTURE_STYLES;
+  return styles[key] ?? styles.online;
 }
 
-function buildChannelStructure(rows, structureRows = []) {
+function incompleteStyle(tokens) {
+  return tokens.theme === 'light' ? INCOMPLETE_STRUCTURE_STYLE_LIGHT : INCOMPLETE_STRUCTURE_STYLE;
+}
+
+function buildChannelStructure(rows, structureRows = [], tokens) {
   const totalRecovered = rows.reduce((sum, row) => sum + (Number(row.recovered) || 0), 0);
   const rawStructureRecovered = structureRows.reduce((sum, row) => sum + Math.max(0, Number(row.recovered) || 0), 0);
   const structureRecovered = Math.min(rawStructureRecovered, Math.max(0, totalRecovered));
@@ -90,7 +106,7 @@ function buildChannelStructure(rows, structureRows = []) {
   const incompleteGap = Math.max(0, totalTarget - totalRecovered);
   const structureTotal = totalRecovered + incompleteGap;
   const channelItems = rows.map((row) => {
-    const style = channelStyle(row.key);
+    const style = channelStyle(row.key, tokens);
     const recovered = Number(row.recovered) || 0;
     const pieRecovered = Math.max(0, recovered * channelDisplayScale);
     const rowCompletion = Number(row.completion) || 0;
@@ -110,7 +126,7 @@ function buildChannelStructure(rows, structureRows = []) {
     };
   });
   const structureItems = structureRows.map((row) => {
-    const style = channelStyle(row.key);
+    const style = channelStyle(row.key, tokens);
     const recovered = Number(row.recovered) || 0;
     const pieRecovered = Math.max(0, recovered * structureDisplayScale);
     return {
@@ -134,9 +150,9 @@ function buildChannelStructure(rows, structureRows = []) {
       share: safeRatioPercent(incompleteGap, Math.max(structureTotal, 1)),
       name: '未完成',
       isIncomplete: true,
-      swatch: INCOMPLETE_STRUCTURE_STYLE.swatch,
+      swatch: incompleteStyle(tokens).swatch,
       itemStyle: {
-        color: INCOMPLETE_STRUCTURE_STYLE.color,
+        color: incompleteStyle(tokens).color,
         opacity: .34,
         borderColor: 'rgba(255,255,255,.08)',
         borderWidth: 1,
@@ -179,9 +195,9 @@ function buildChannelStructure(rows, structureRows = []) {
       share: 0,
       name: '暂无回款',
       isEmpty: true,
-      swatch: INCOMPLETE_STRUCTURE_STYLE.swatch,
+      swatch: incompleteStyle(tokens).swatch,
       itemStyle: {
-        color: INCOMPLETE_STRUCTURE_STYLE.color,
+        color: incompleteStyle(tokens).color,
         opacity: .42,
         borderColor: 'rgba(255,255,255,.08)',
         borderWidth: 1,
@@ -226,7 +242,7 @@ function channelStructureTooltipPosition(point, params, dom, rect, size) {
 
 function channelStructureOption(structure, periodMeta, tokens) {
   return {
-    color: Object.values(CHANNEL_STRUCTURE_STYLES).map((style) => style.color),
+    color: Object.values(tokens.theme === 'light' ? CHANNEL_STRUCTURE_STYLES_LIGHT : CHANNEL_STRUCTURE_STYLES).map((style) => style.color),
     tooltip: {
       trigger: 'item',
       confine: true,
@@ -435,8 +451,8 @@ export default function OperatingOverview({ searchTerm = '', monthKpiCard, yearK
   const progressKeywords = [progressTitle, ...PROGRESS_KEYWORDS_BASE];
   const monthChannelRows = getChannelCompletionRows('month');
   const annualChannelRows = getChannelCompletionRows('year');
-  const monthlyStructure = useMemo(() => buildChannelStructure(monthChannelRows, REVENUE_STRUCTURE.month), [monthChannelRows]);
-  const annualStructure = useMemo(() => buildChannelStructure(annualChannelRows, REVENUE_STRUCTURE.year), [annualChannelRows]);
+  const monthlyStructure = useMemo(() => buildChannelStructure(monthChannelRows, REVENUE_STRUCTURE.month, tokens), [monthChannelRows, tokens]);
+  const annualStructure = useMemo(() => buildChannelStructure(annualChannelRows, REVENUE_STRUCTURE.year, tokens), [annualChannelRows, tokens]);
   const monthlyStructureOption = useMemo(() => channelStructureOption(monthlyStructure, MONTH_STRUCTURE_META, tokens), [monthlyStructure, tokens]);
   const annualStructureOption = useMemo(() => channelStructureOption(annualStructure, ANNUAL_STRUCTURE_META, tokens), [annualStructure, tokens]);
   const monthlyChartEvents = useMemo(() => ({

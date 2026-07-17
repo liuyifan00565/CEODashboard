@@ -86,8 +86,9 @@ test('uses a static graphite grid and dot background instead of Color Bends', ()
   assert.match(darkThemeBlock(), /--bg-base-2:#0B1020;/);
   assert.match(darkThemeBlock(), /--bg-base-3:#070B14;/);
   // 卡片：深蓝紫半玻璃 + 浅紫白低对比描边，不是纯白玻璃。
-  assert.match(darkThemeBlock(), /--dashboard-card-bg:rgba\(152,\s*160,\s*220,\s*0\.05\);/);
-  assert.match(darkThemeBlock(), /--dashboard-card-border:rgba\(217,\s*209,\s*255,\s*0\.10\);/);
+  assert.match(darkThemeBlock(), /--dashboard-card-bg:rgba\(255,255,255,\.05\);/);
+  assert.match(darkThemeBlock(), /--dashboard-card-border:rgba\(255,255,255,\.10\);/);
+  assert.match(darkThemeBlock(), /--card-hover-border:rgba\(255,255,255,\.34\);/);
 
   // 冷紫-蓝雾化渐变只做远处极轻环境光，透明更低、扩散更大，不能成为视觉主角。
   assert.match(darkThemeBlock(), /--bg-radial-a:rgba\(124,77,239,\.11\);/);

@@ -35,7 +35,7 @@ test('tracks the native pointer with a passive non-interactive halo', () => {
   assert.doesNotMatch(cursorSource, /cursor:\s*'none'|cursor\s*=\s*['"]none/);
 });
 
-test('uses one blurred white light plane without concentric gradient layers', () => {
+test('uses one blurred theme-aware light plane without concentric gradient layers', () => {
   assert.match(cursorCss, /\.glass-cursor-halo\s*\{/);
   assert.match(cursorCss, /position:\s*fixed;/);
   assert.match(cursorCss, /top:\s*-320px;/);
@@ -44,7 +44,9 @@ test('uses one blurred white light plane without concentric gradient layers', ()
   assert.match(cursorCss, /height:\s*176px;/);
   assert.match(cursorCss, /pointer-events:\s*none;/);
   assert.match(cursorCss, /z-index:\s*30;/);
-  assert.match(cursorCss, /background:\s*rgba\(255,255,255,\.16\);/);
+  assert.match(cursorCss, /background:\s*rgba\(0,0,0,\.18\);/);
+  assert.match(cursorCss, /:root\[data-theme="dark"\]\s+\.glass-cursor-halo\s*\{[\s\S]*?background:\s*rgba\(255,255,255,\.16\);/);
+  assert.match(cursorCss, /:root\[data-theme="light"\]\s+\.glass-cursor-halo\s*\{[\s\S]*?background:\s*rgba\(0,0,0,\.18\);/);
   assert.match(cursorCss, /filter:\s*blur\(64px\);/);
   assert.match(cursorCss, /\.glass-cursor-halo\.is-active\s*\{[\s\S]*?opacity:\s*var\(--glass-cursor-edge-opacity\);/);
   assert.match(cursorCss, /@media \(pointer:\s*coarse\), \(prefers-reduced-motion:\s*reduce\)/);

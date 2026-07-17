@@ -13,7 +13,6 @@
 import { lazy, Suspense, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
 import gsap from 'gsap';
 
-import AppIcon from './components/AppIcon';
 import Sidebar from './components/Sidebar';
 import LoginPage from './components/LoginPage';
 import ExpandableSearch from './components/ExpandableSearch';
@@ -81,7 +80,7 @@ function canAccessMaintenance(user) {
 }
 
 export default function App() {
-  const { theme, toggleTheme } = useDashboardTheme();
+  const { theme, setTheme } = useDashboardTheme();
   const [activeMenu, setActiveMenu] = useState('overview');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [activeMaintenanceMenu, setActiveMaintenanceMenu] = useState(DEFAULT_MAINTENANCE_MENU);
@@ -470,6 +469,8 @@ export default function App() {
             brandMeta={sidebarBrandMeta}
             accountLabel={sidebarAccountLabel}
             onLogout={handleLogout}
+            theme={theme}
+            onThemeChange={setTheme}
           />
           <div className="dash-sidebar-search">
             <ExpandableSearch
@@ -480,16 +481,6 @@ export default function App() {
               onNext={jumpToNextSearchResult}
             />
           </div>
-          <button
-            type="button"
-            className="dash-theme-toggle"
-            onClick={toggleTheme}
-            aria-label={theme === 'light' ? '切换到深色主题' : '切换到浅色主题'}
-            title={theme === 'light' ? '切换到深色主题' : '切换到浅色主题'}
-          >
-            <AppIcon name={theme === 'light' ? 'moon' : 'sun'} size={15} />
-            <span>{theme === 'light' ? '深色主题' : '浅色主题'}</span>
-          </button>
           <Suspense fallback={null}>
             <AIAnalysisWidget
               activeMenu={activeMenu}

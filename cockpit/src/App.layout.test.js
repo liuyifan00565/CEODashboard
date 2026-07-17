@@ -154,14 +154,14 @@ test('keeps only compute usage in the compute trend chart with clear non-fluores
   assert.match(computePageSource, /itemWidth:\s*18/);
   assert.match(computePageSource, /itemHeight:\s*12/);
   assert.match(computePageSource, /itemGap:\s*22/);
-  assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*8,[\s\S]*?\}/);
+  assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
   assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'bar'/);
   assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
   assert.match(computePageSource, /const usagePeakLineColor = tokens\.semanticGoal;/);
-  assert.match(computePageSource, /const usagePeakLabelColor = '#F7F8FC';/);
+  assert.match(computePageSource, /const usagePeakLabelColor = tokens\.chartText;/);
   assert.match(computePageSource, /const maxUsage = Math\.max\(\.\.\.usage\);/);
   assert.match(computePageSource, /const usagePeakLineData = usage\.map\(\(value\) => \(\{/);
-  assert.match(computePageSource, /label:\s*\{[\s\S]*?show:\s*true[\s\S]*?color:\s*usagePeakLabelColor,[\s\S]*?fontWeight:\s*780,[\s\S]*?formatter:\s*\(params\) => formatWan\(params\.value\)[\s\S]*?textBorderColor:\s*'rgba\(13,0,22,\.82\)'[\s\S]*?textBorderWidth:\s*2[\s\S]*?textShadowColor:\s*'rgba\(0,0,0,\.82\)'[\s\S]*?textShadowBlur:\s*6/);
+  assert.match(computePageSource, /label:\s*\{[\s\S]*?show:\s*true[\s\S]*?color:\s*usagePeakLabelColor,[\s\S]*?fontWeight:\s*780,[\s\S]*?formatter:\s*\(params\) => formatWan\(params\.value\)[\s\S]*?textBorderColor:\s*usePlainChartText \? 'transparent' : 'rgba\(13,0,22,\.82\)'[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.82\)'/);
   assert.doesNotMatch(computePageSource, /label:\s*value === maxUsage \?/);
   assert.doesNotMatch(computePageSource, /textShadowColor:\s*'rgba\(255,74,255,\.78\)'/);
   assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(224,164,92,\.26\)'/);
@@ -248,7 +248,8 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(sidebarSource, /<span className="sb-brand-logo" aria-hidden="true">[\s\S]*?<MetallicPaint[\s\S]*?imageSrc="\/logo-black\.png"[\s\S]*?\/>[\s\S]*?<\/span>/);
   assert.match(sidebarSource, /<b>\{brandTitle\}<\/b>/);
   assert.match(sidebarSource, /\{brandMeta && <small>\{brandMeta\}<\/small>\}/);
-  assert.match(sidebarSource, /<div className="sb-account" aria-label=\{`当前账号 \$\{accountLabel\}`\}>/);
+  assert.match(sidebarSource, /<div className="sb-account" aria-label=\{accountLabel \? `账号 \$\{accountLabel\}` : '账号操作'\}>/);
+  assert.match(sidebarSource, /className=\{`sb-account-theme sb-account-theme--\$\{theme === 'light' \? 'moon' : 'sun'\}`\}/);
   assert.match(sidebarSource, /className="sb-account-logout"[\s\S]*?aria-label="退出登录"[\s\S]*?<AppIcon name="logout"/);
   assert.match(sidebarBrandBlock, /min-height:\s*48px;/);
   assert.doesNotMatch(sidebarBrandBlock, /border-bottom:/);
@@ -260,8 +261,8 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(sidebarTitleBlock, /font-weight:\s*760;/);
   assert.match(sidebarMetaBlock, /display:\s*block;/);
   assert.match(sidebarMetaBlock, /text-align:\s*left;/);
-  assert.match(sidebarAccountBlock, /grid-template-columns:\s*28px minmax\(0,1fr\) 30px;/);
-  assert.match(sidebarAccountBlock, /border-bottom:\s*1px solid rgba\(255,255,255,\.055\);/);
+  assert.match(sidebarAccountBlock, /grid-template-columns:\s*34px minmax\(0,1fr\) 30px;/);
+  assert.match(sidebarAccountBlock, /border-bottom:\s*1px solid var\(--line\);/);
   assert.match(sidebarLogoutBlock, /width:\s*30px;/);
   assert.match(sidebarLogoutBlock, /background:\s*transparent;/);
   assert.match(mainBlock, /padding:\s*18px clamp\(12px,2vw,28px\) 24px;/);
@@ -368,7 +369,7 @@ test('uses a 220px icon and text management sidebar with restrained hierarchy', 
   assert.match(sidebarSectionBlock, /letter-spacing:\s*\.08em;/);
   assert.match(sidebarCss, /\.sb-icon\s*\{[\s\S]*?width:\s*16px;[\s\S]*?height:\s*16px;/);
   assert.match(sidebarCss, /\.sb-item--active\s*\{[\s\S]*?background:\s*rgba\(255,255,255,\.065\);[\s\S]*?border-color:\s*rgba\(255,255,255,\.08\);/);
-  assert.match(sidebarCss, /\.sb-item--active::before\s*\{[\s\S]*?width:\s*3px;[\s\S]*?height:\s*18px;[\s\S]*?background:\s*linear-gradient\(180deg,#A994FF,#7F6BFF\);/);
+  assert.match(sidebarCss, /\.sb-item--active::before\s*\{[\s\S]*?width:\s*3px;[\s\S]*?height:\s*18px;[\s\S]*?background:\s*var\(--accent-mid\);/);
   assert.doesNotMatch(sidebarNameBlock, /position:\s*absolute/);
   assert.doesNotMatch(sidebarNameBlock, /opacity:\s*0/);
   assert.doesNotMatch(sidebarSource, /<div className="sb-title">导航<\/div>/);
@@ -552,9 +553,9 @@ test('keeps cost maintenance sticky first columns opaque while horizontally scro
   const sharedFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix th:first-child,');
   const costFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix--cost th:first-child,');
 
-  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*#[0-9a-fA-F]{6};/);
+  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*rgba\(0,0,0,\.14\);/);
   assert.ok(costFirstColumnIndex > sharedFirstColumnIndex);
-  assert.match(maintenancePageCss, /\.mnt-matrix--cost th:first-child,\s*[\s\S]*?\.mnt-matrix--labor td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-bg\);[\s\S]*?backdrop-filter:\s*none;/);
+  assert.match(maintenancePageCss, /\.mnt-matrix--cost th:first-child,\s*[\s\S]*?\.mnt-matrix--labor td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-bg\);[\s\S]*?backdrop-filter:\s*blur\(14px\);/);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost tbody tr:hover td:first-child,\s*[\s\S]*?\.mnt-matrix--labor tbody tr:hover td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-hover-bg\);/);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost tbody tr\.mnt-row--selected td:first-child,\s*[\s\S]*?\.mnt-matrix--labor tbody tr\.mnt-row--selected td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-selected-bg\);/);
 });
@@ -911,7 +912,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-eyebrow">年度经营进度<\/span>/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-eyebrow">年度节奏<\/span>/);
   assert.match(operatingOverviewSource, /const annualChannelRows = getChannelCompletionRows\('year'\);/);
-  assert.match(operatingOverviewSource, /const annualStructure = useMemo\(\(\) => buildChannelStructure\(annualChannelRows, REVENUE_STRUCTURE\.year\), \[annualChannelRows\]\);/);
+  assert.match(operatingOverviewSource, /const annualStructure = useMemo\(\(\) => buildChannelStructure\(annualChannelRows, REVENUE_STRUCTURE\.year, tokens\), \[annualChannelRows, tokens\]\);/);
   assert.match(operatingOverviewSource, /const ANNUAL_STRUCTURE_META = \{[\s\S]*?seriesName: '回款结构'/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-summary-label">年度累计回款<\/span>/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-summary-label">本月回款<\/span>/);
@@ -947,7 +948,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewSource, /CHANNEL_PERIOD_OPTIONS/);
   assert.doesNotMatch(operatingOverviewSource, /<Segmented/);
   assert.match(operatingOverviewSource, /<EChart[\s\S]*?className="op-channel-chart"[\s\S]*?option=\{option\}[\s\S]*?onEvents=\{chartEvents\}[\s\S]*?onBlankClick=\{onBlankClick\}[\s\S]*?style=\{\{ height: '100%' \}\}/);
-  assert.match(operatingOverviewSource, /buildChannelStructure\(monthChannelRows, REVENUE_STRUCTURE\.month\)/);
+  assert.match(operatingOverviewSource, /buildChannelStructure\(monthChannelRows, REVENUE_STRUCTURE\.month, tokens\)/);
   assert.match(operatingOverviewSource, /isStructureOnly:\s*true/);
   assert.match(operatingOverviewSource, /!params\.data\.isStructureOnly/);
   assert.match(operatingOverviewSource, /\.\.\.channelItems\.map\(\(row\) => \(\{[\s\S]*?key:\s*row\.key,/);
@@ -1008,7 +1009,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewCss, /\.op-annual-capsule\s*\{/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-annual-chart\s*\{/);
   assert.match(operatingOverviewCss, /\.op-month-grid\s*\{[\s\S]*?grid-template-columns:\s*minmax\(330px, 1\.02fr\) minmax\(340px, \.8fr\) minmax\(330px, 1\.08fr\);/);
-  assert.match(operatingOverviewCss, /\.op-recovery-structure\s*\{[\s\S]*?border-left:\s*1px solid rgba\(255,255,255,\.035\);[\s\S]*?border-right:\s*1px solid rgba\(255,255,255,\.035\);/);
+  assert.match(operatingOverviewCss, /\.op-recovery-structure\s*\{[\s\S]*?border-left:\s*1px solid var\(--line\);[\s\S]*?border-right:\s*1px solid var\(--line\);/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-channel-center/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-panel--channel/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-search-result--channel/);
@@ -1034,7 +1035,7 @@ test('places a collapsed annual recovery summary above monthly operating progres
   assert.match(operatingOverviewCss, /\.op-panel--annual\.is-expanded \.op-annual-details\s*\{[\s\S]*?grid-template-rows:\s*1fr;[\s\S]*?opacity:\s*1;/);
   assert.match(operatingOverviewCss, /\.op-annual-summary-progress\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) auto;/);
   assert.match(operatingOverviewCss, /\.op-annual-progress-track\s*\{[\s\S]*?height:\s*14px;[\s\S]*?border-radius:\s*999px;[\s\S]*?background:\s*var\(--bar-track\);/);
-  assert.match(operatingOverviewCss, /\.op-annual-fill\s*\{[\s\S]*?background:\s*rgba\(124,77,239,\.78\);/);
+  assert.match(operatingOverviewCss, /\.op-annual-fill\s*\{[\s\S]*?background:\s*var\(--bar-good\);/);
   assert.doesNotMatch(operatingOverviewSource, /op-annual-progress-footer/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-annual-progress-meta\s*\{/);
   assert.doesNotMatch(operatingOverviewSource, /overviewMetrics\.annualTimeProgress/);
@@ -1145,16 +1146,16 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
 
 test('gives the version panel the same hover halo as the monthly trend panel without styling the delivery page root', () => {
   assert.match(dashboardCss, /\.dash-secondary-cell \.mt-panel,\s*[\s\S]*?\.dash-version-row \.vf-panel\s*\{[\s\S]*?isolation:isolate;[\s\S]*?transition:border-color \.22s ease, box-shadow \.22s ease;/);
-  assert.match(dashboardCss, /\.dash-secondary-cell \.mt-panel:hover,\s*[\s\S]*?\.dash-version-row \.vf-panel:hover,\s*[\s\S]*?\.dash-version-row \.vf-panel:focus-within\s*\{[\s\S]*?border-color:rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:var\(--glass-shadow\);/);
+  assert.match(dashboardCss, /\.dash-secondary-cell \.mt-panel:hover,\s*[\s\S]*?\.dash-version-row \.vf-panel:hover,\s*[\s\S]*?\.dash-version-row \.vf-panel:focus-within\s*\{[\s\S]*?border-color:var\(--card-hover-border\);[\s\S]*?box-shadow:var\(--glass-shadow\);/);
   assert.doesNotMatch(dashboardCss, /\.dash-secondary-delivery \.dlv-panel:(?:hover|focus-within)/);
 });
 
 test('gives every dashboard card the shared hover halo', () => {
   assert.match(operatingOverviewCss, /\.op-panel\s*\{[\s\S]*?transition:\s*border-color \.22s ease, box-shadow \.22s ease;/);
-  assert.match(operatingOverviewCss, /\.op-panel:hover,\s*[\s\S]*?\.op-panel:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
-  assert.match(openingMetricCardsCss, /\.opening-metric-card:hover,\s*[\s\S]*?\.opening-metric-card:focus-visible\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
-  assert.match(computePageCss, /\.cpu-kpi-slot--clickable:hover \.cpu-kpi,\s*[\s\S]*?\.cpu-kpi-slot--clickable:focus-within \.cpu-kpi\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
-  assert.match(computePageCss, /\.cpu-panel:hover,\s*[\s\S]*?\.cpu-panel:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(operatingOverviewCss, /\.op-panel:hover,\s*[\s\S]*?\.op-panel:focus-within\s*\{[\s\S]*?border-color:\s*var\(--card-hover-border\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(openingMetricCardsCss, /\.opening-metric-card:hover,\s*[\s\S]*?\.opening-metric-card:focus-visible\s*\{[\s\S]*?border-color:\s*var\(--card-hover-border\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(computePageCss, /\.cpu-kpi-slot--clickable:hover \.cpu-kpi,\s*[\s\S]*?\.cpu-kpi-slot--clickable:focus-within \.cpu-kpi\s*\{[\s\S]*?border-color:\s*var\(--card-hover-border\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(computePageCss, /\.cpu-panel:hover,\s*[\s\S]*?\.cpu-panel:focus-within\s*\{[\s\S]*?border-color:\s*var\(--card-hover-border\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
 });
 
 test('keeps search result boxes highlighted with persistent edge borders', () => {

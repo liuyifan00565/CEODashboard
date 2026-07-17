@@ -22,9 +22,13 @@ const VERSION_DETAIL_MODES = [
   { value: 'amount', label: '金额', field: 'recovered', unit: '万' },
   { value: 'count', label: '套数', field: 'units', unit: '套' },
 ];
-// 平涂系列色：品牌紫/青/品红/琥珀，固定顺序（双主题同序，已过 CVD 校验）
+// 平涂系列色：品牌紫/青/品红/琥珀，固定顺序（双主题各配一档，已过 CVD 校验）
 const VERSION_RING_COLORS = ['#8A63F5', '#2E9BDE', '#C93FA5', '#C9822E'];
-const VERSION_DOT_COLORS = VERSION_RING_COLORS;
+const VERSION_RING_COLORS_LIGHT = ['#6D3AE3', '#0C74AB', '#B72E92', '#A56A16'];
+
+function versionPalette(tokens) {
+  return tokens.theme === 'light' ? VERSION_RING_COLORS_LIGHT : VERSION_RING_COLORS;
+}
 const SALES_FILTER_OPTS = [
   { value: 'online', label: '线上' },
   { value: 'south', label: '华南线下' },
@@ -144,16 +148,18 @@ function versionShare(version, totalUnits) {
   return totalUnits ? +(units / totalUnits * 100).toFixed(2) : 0;
 }
 
-function versionDotColor(index) {
-  return VERSION_DOT_COLORS[index] ?? VERSION_DOT_COLORS[0];
+function versionDotColor(index, tokens) {
+  const colors = versionPalette(tokens);
+  return colors[index] ?? colors[0];
 }
 
 function versionHalfRingOption(versions, mode, tokens) {
   const modeMeta = getModeMeta(mode);
   const total = versions.reduce((sum, version) => sum + (Number(version[modeMeta.field]) || 0), 0);
+  const colors = versionPalette(tokens);
 
   return {
-    color: VERSION_RING_COLORS,
+    color: colors,
     tooltip: {
       trigger: 'item',
       confine: true,
@@ -245,7 +251,7 @@ function versionHalfRingOption(versions, mode, tokens) {
             value,
             rawValue: Number(version[modeMeta.field]) || 0,
             name: version.name,
-            itemStyle: { color: VERSION_RING_COLORS[index] },
+            itemStyle: { color: colors[index] },
             label: {
               show: true,
             },
@@ -468,7 +474,7 @@ export default function VersionFinancePanel({ channelKey = 'all' }) {
   const tableRows = versions.map((version, index) => ({
     ...version,
     share: versionShare(version, countTotal),
-    dotColor: versionDotColor(index),
+    dotColor: versionDotColor(index, tokens),
   }));
   const channelName = channelKey === 'all' ? '' : getChannelRows(channelKey)[0]?.name;
 
