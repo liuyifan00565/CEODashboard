@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
 
 import { queryRows } from './db.js';
+import { withBusinessWriteLock } from './businessWriteLock.js';
 
 const MONTH_SHEETS = ['1月', '2月', '3月', '4月'];
 const COMBINED_SHEET = '1-4月';
@@ -309,9 +310,10 @@ async function ensureVersions(connection, rawNames) {
 }
 
 export async function persistSelfOperatedRevenue(connection, parsed, { replaceExisting = true, replaceDemoData = false } = {}) {
-  await assertImportSchema(connection);
-  await connection.beginTransaction();
-  try {
+  return withBusinessWriteLock(connection, async () => {
+    await assertImportSchema(connection);
+    await connection.beginTransaction();
+    try {
     const affectedYears = datedYears(parsed.rows);
     const clearedDemoTables = replaceDemoData ? await clearDemoData(connection) : [];
     if (replaceExisting) await connection.execute('DELETE FROM fact_revenue_order');
@@ -360,8 +362,9 @@ export async function persistSelfOperatedRevenue(connection, parsed, { replaceEx
 
     await connection.commit();
     return { batchId, importedRows: parsed.rows.length, clearedDemoTables, ...parsed.summary };
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  }
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    }
+  });
 }

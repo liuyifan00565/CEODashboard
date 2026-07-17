@@ -813,6 +813,10 @@
   transition: background .16s ease;
 }
 
+.dlv-extension-row--readonly {
+  grid-template-columns: minmax(210px, 1.2fr) minmax(150px, .8fr) auto;
+}
+
 .dlv-extension-row:hover { background: var(--glass-cell-hover); }
 
 .dlv-extension-row__identity,

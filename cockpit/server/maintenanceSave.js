@@ -1,6 +1,7 @@
 import { createDbConnection, queryRows } from './db.js';
 import { WAN_TO_YUAN, readJsonBody, sendJson, resolveDepartmentChannelId } from './maintenanceImport.js';
 import { buildDepartmentChannelKeyMap } from './departmentChannel.js';
+import { withBusinessWriteLock } from './businessWriteLock.js';
 
 function isTempId(value, prefix) {
   return String(value || '').startsWith(prefix);
@@ -425,25 +426,29 @@ export async function persistSave(pageKey, body) {
   }
   const connection = await createDbConnection();
   try {
-    await connection.beginTransaction();
-    const result = await saver(connection, body || {});
-    await connection.commit();
-    return {
-      written: result.written,
-      skipped: result.skipped,
-      deleted: result.deleted || 0,
-      errors: result.errors,
-      summary: `已写入 ${result.written} 行，跳过 ${result.skipped} 行，删除 ${result.deleted || 0} 行。`,
-    };
-  } catch (err) {
-    await connection.rollback();
-    return {
-      written: 0,
-      skipped: 0,
-      deleted: 0,
-      errors: [{ field: '', message: `保存失败已回滚：${err.message}` }],
-      summary: `保存失败已回滚：${err.message}`,
-    };
+    return await withBusinessWriteLock(connection, async () => {
+      try {
+        await connection.beginTransaction();
+        const result = await saver(connection, body || {});
+        await connection.commit();
+        return {
+          written: result.written,
+          skipped: result.skipped,
+          deleted: result.deleted || 0,
+          errors: result.errors,
+          summary: `已写入 ${result.written} 行，跳过 ${result.skipped} 行，删除 ${result.deleted || 0} 行。`,
+        };
+      } catch (err) {
+        await connection.rollback();
+        return {
+          written: 0,
+          skipped: 0,
+          deleted: 0,
+          errors: [{ field: '', message: `保存失败已回滚：${err.message}` }],
+          summary: `保存失败已回滚：${err.message}`,
+        };
+      }
+    });
   } finally {
     await connection.end();
   }
@@ -473,7 +478,16 @@ export async function handleMaintenanceSaveRequest(req, res) {
     return;
   }
 
-  const result = await persistSave(pageKey, body);
+  let result;
+  try {
+    result = await persistSave(pageKey, body);
+  } catch (error) {
+    if (error?.statusCode === 409) {
+      sendJson(res, 409, { error: error.message, code: error.code });
+      return;
+    }
+    throw error;
+  }
   sendJson(res, 200, {
     pageKey,
     year: year ?? null,

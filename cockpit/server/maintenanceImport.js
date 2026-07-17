@@ -2,6 +2,7 @@ import { getImportConfig } from '../src/lib/maintenanceImportConfig.js';
 import { mapAndValidate } from '../src/lib/excelImport.js';
 import { createDbConnection, queryRows } from './db.js';
 import { resolveDepartmentChannelKey } from './departmentChannel.js';
+import { withBusinessWriteLock } from './businessWriteLock.js';
 
 export function readJsonBody(req, limitBytes = 5 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -310,29 +311,33 @@ export async function persistImport(pageKey, rows, options = {}) {
   }
   const connection = await createDbConnection();
   try {
-    await connection.beginTransaction();
-    const result = await persister(connection, rows, options);
-    await connection.commit();
-    return {
-      dryRun: false,
-      written: result.written,
-      skipped: result.skipped,
-      createdStaff: result.createdStaff ?? 0,
-      pendingNewStaff: result.pendingNewStaff ?? [],
-      errors: result.errors,
-      note: `已写入 ${result.written} 行到 ${pageKey} 对应表，跳过 ${result.skipped} 行。`,
-    };
-  } catch (err) {
-    await connection.rollback();
-    return {
-      dryRun: false,
-      written: 0,
-      skipped: rows.length,
-      createdStaff: 0,
-      pendingNewStaff: [],
-      errors: [{ row: null, field: '', message: `写库失败已回滚：${err.message}` }],
-      note: `写库失败已回滚：${err.message}`,
-    };
+    return await withBusinessWriteLock(connection, async () => {
+      try {
+        await connection.beginTransaction();
+        const result = await persister(connection, rows, options);
+        await connection.commit();
+        return {
+          dryRun: false,
+          written: result.written,
+          skipped: result.skipped,
+          createdStaff: result.createdStaff ?? 0,
+          pendingNewStaff: result.pendingNewStaff ?? [],
+          errors: result.errors,
+          note: `已写入 ${result.written} 行到 ${pageKey} 对应表，跳过 ${result.skipped} 行。`,
+        };
+      } catch (err) {
+        await connection.rollback();
+        return {
+          dryRun: false,
+          written: 0,
+          skipped: rows.length,
+          createdStaff: 0,
+          pendingNewStaff: [],
+          errors: [{ row: null, field: '', message: `写库失败已回滚：${err.message}` }],
+          note: `写库失败已回滚：${err.message}`,
+        };
+      }
+    });
   } finally {
     await connection.end();
   }
@@ -350,8 +355,16 @@ export async function handleMaintenanceImportRequest(req, res) {
   const { pageKey, options = {} } = body || {};
   if (Array.isArray(body?.imports)) {
     const results = [];
-    for (const item of body.imports) {
-      results.push(await handleOneImportPayload(item, options));
+    try {
+      for (const item of body.imports) {
+        results.push(await handleOneImportPayload(item, options));
+      }
+    } catch (error) {
+      if (error?.statusCode === 409) {
+        sendJson(res, 409, { error: error.message, code: error.code });
+        return;
+      }
+      throw error;
     }
     const allErrors = results.flatMap((item) => item.errors || []);
     sendJson(res, 200, {
@@ -378,7 +391,16 @@ export async function handleMaintenanceImportRequest(req, res) {
     return;
   }
 
-  const single = await handleOneImportPayload(body, options);
+  let single;
+  try {
+    single = await handleOneImportPayload(body, options);
+  } catch (error) {
+    if (error?.statusCode === 409) {
+      sendJson(res, 409, { error: error.message, code: error.code });
+      return;
+    }
+    throw error;
+  }
   sendJson(res, 200, {
     dryRun: single.dryRun,
     pageKey,

@@ -11,8 +11,7 @@ import {
   buildOpeningBackfillRange,
   loadExternalComputeTokenUsageSnapshot,
   loadExternalOpeningDailyRows,
-  persistComputeTokenUsage,
-  persistOpeningDailyRows,
+  persistComputeSync,
 } from './computeTokenUsageSync.js';
 
 function parsePositiveIntArg(name, fallback) {
@@ -38,19 +37,18 @@ async function main() {
     ...config,
     customerPageSize: parsePositiveIntArg('page-size', 200),
   });
+  let openingRows = null;
+  if (hasFlag('backfill-openings')) {
+    const fallbackRange = buildOpeningBackfillRange();
+    openingRows = await loadExternalOpeningDailyRows({
+      ...config,
+      startDate: argValue('opening-start') || fallbackRange.startDate,
+      endDate: argValue('opening-end') || fallbackRange.endDate,
+    });
+  }
   const connection = await createDbConnection();
   try {
-    const result = await persistComputeTokenUsage(connection, snapshot);
-    let openingBackfill = null;
-    if (hasFlag('backfill-openings')) {
-      const fallbackRange = buildOpeningBackfillRange();
-      const openingRows = await loadExternalOpeningDailyRows({
-        ...config,
-        startDate: argValue('opening-start') || fallbackRange.startDate,
-        endDate: argValue('opening-end') || fallbackRange.endDate,
-      });
-      openingBackfill = await persistOpeningDailyRows(connection, openingRows);
-    }
+    const { openingBackfill, ...result } = await persistComputeSync(connection, snapshot, openingRows);
     console.log(JSON.stringify({
       window: snapshot.window,
       ...result,

@@ -6,6 +6,7 @@ import {
   getMaintenancePageMeta,
 } from '../data/mock';
 import { fetchMaintenanceData } from '../data/maintenanceLiveData.js';
+import { authAwareFetch } from '../lib/auth.js';
 import './MaintenancePage.css';
 import { getImportConfig } from '../lib/maintenanceImportConfig.js';
 import { downloadTemplate } from '../lib/excelImport.js';
@@ -1540,7 +1541,7 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
     setSaving(true);
     setSaveError('');
     try {
-      const resp = await fetch('/api/maintenance/save', {
+      const resp = await authAwareFetch('/api/maintenance/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

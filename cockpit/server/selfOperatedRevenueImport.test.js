@@ -41,6 +41,14 @@ test('recalculates dated online order refunds in the database without overwritin
     execute: async (sql, params = []) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push({ sql: normalized, params });
+      if (normalized.includes('GET_LOCK')) {
+        events.push('get-lock');
+        return [[{ acquired: 1 }]];
+      }
+      if (normalized.includes('RELEASE_LOCK')) {
+        events.push('release-lock');
+        return [[{ released: 1 }]];
+      }
       if (normalized.includes("TABLE_NAME = 'fact_revenue_order'") && normalized.includes('INFORMATION_SCHEMA.COLUMNS')) {
         return [[
           { COLUMN_NAME: 'stat_date', IS_NULLABLE: 'YES' },
@@ -107,7 +115,7 @@ test('recalculates dated online order refunds in the database without overwritin
   const result = await persistSelfOperatedRevenue(connection, parsed, { replaceExisting: false });
 
   assert.equal(result.batchId, '9401');
-  assert.deepEqual(events, ['begin', 'commit']);
+  assert.deepEqual(events, ['get-lock', 'begin', 'commit', 'release-lock']);
   assert.equal(statements.some((entry) => /nextId|COALESCE\(MAX/i.test(entry.sql)), false);
   assert.equal(statements.some((entry) => /CREATE TABLE|ALTER TABLE/i.test(entry.sql)), false);
   const reset = statements.find((entry) => entry.sql.startsWith('UPDATE biz_channel_cost_monthly'));

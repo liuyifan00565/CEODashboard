@@ -532,6 +532,8 @@ test('queries self-operated order revenue when the real Excel detail table is av
   assert.match(source, /versionName/);
   assert.match(source, /orderNo/);
   assert.match(source, /SUM\(o\.sales_amount_yuan\)/);
+  assert.doesNotMatch(source, /LEFT JOIN fact_sales_member_monthly/);
+  assert.match(source, /FROM biz_target_monthly[\s\S]*WHERE staff_id IS NOT NULL[\s\S]*GROUP BY \\`year_month\\`, staff_id/);
   assert.match(source, /FROM v_revenue_refund_canonical/);
   assert.match(source, /salesAmount/);
   assert.match(source, /otherNote/);

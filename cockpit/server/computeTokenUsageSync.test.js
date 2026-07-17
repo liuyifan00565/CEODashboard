@@ -11,9 +11,11 @@ import {
   loadExternalComputeTokenUsageSnapshot,
   loadExternalOpeningDailyRows,
   persistComputeTokenUsage,
+  persistComputeSync,
+  persistOpeningDailyRows,
 } from './computeTokenUsageSync.js';
 
-function makeConnection() {
+function makeConnection({ lockAcquired = true } = {}) {
   const events = [];
   const statements = [];
   return {
@@ -29,7 +31,16 @@ function makeConnection() {
       events.push('rollback');
     },
     async execute(sql, params = []) {
-      statements.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      if (normalized.includes('GET_LOCK')) {
+        events.push('get-lock');
+        return [[{ acquired: lockAcquired ? 1 : 0 }]];
+      }
+      if (normalized.includes('RELEASE_LOCK')) {
+        events.push('release-lock');
+        return [[{ released: 1 }]];
+      }
+      statements.push({ sql: normalized, params });
       return [{ affectedRows: 1 }];
     },
   };
@@ -194,7 +205,7 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
     ],
   });
 
-  assert.deepEqual(connection.events, ['begin', 'commit']);
+  assert.deepEqual(connection.events, ['get-lock', 'begin', 'commit', 'release-lock']);
   assert.deepEqual(result, {
     platformPeriods: 1,
     usageDays: 1,
@@ -224,4 +235,41 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
   ]);
   assert.deepEqual(openingDeletes.map((entry) => entry.params), [['2026-07-15']]);
   assert.deepEqual(openingInserts.map((entry) => entry.params.slice(1)), [['2026-07-15', 13]]);
+});
+
+test('persistComputeTokenUsage returns 409 without starting a transaction when the business write lock is busy', async () => {
+  const connection = makeConnection({ lockAcquired: false });
+  await assert.rejects(
+    persistComputeTokenUsage(connection, { window: {} }),
+    (error) => error.code === 'BUSINESS_WRITE_LOCKED' && error.statusCode === 409,
+  );
+  assert.deepEqual(connection.events, ['get-lock']);
+  assert.deepEqual(connection.statements, []);
+});
+
+test('persistOpeningDailyRows holds the business write lock for its whole transaction', async () => {
+  const connection = makeConnection();
+  const result = await persistOpeningDailyRows(connection, [{ date: '2026-07-15', openingCount: 13 }]);
+  assert.deepEqual(result, { openingDays: 1 });
+  assert.deepEqual(connection.events, ['get-lock', 'begin', 'commit', 'release-lock']);
+  assert.equal(connection.statements.some((entry) => entry.sql.startsWith('DELETE FROM fact_opening_account_daily')), true);
+  assert.equal(connection.statements.some((entry) => entry.sql.startsWith('INSERT INTO fact_opening_account_daily')), true);
+});
+
+test('persistComputeSync keeps snapshot and opening backfill in one lock and one transaction', async () => {
+  const connection = makeConnection();
+  const snapshot = {
+    window: { start_time: 1, end_time: 2, snapshot_date: '2026-07-15' },
+    platformBoard: {},
+    customerBoard: {},
+    customerRows: [],
+    openingDailyRows: [],
+  };
+  const result = await persistComputeSync(connection, snapshot, [
+    { date: '2026-07-14', openingCount: 11 },
+  ]);
+  assert.deepEqual(connection.events, ['get-lock', 'begin', 'commit', 'release-lock']);
+  assert.deepEqual(result.openingBackfill, { openingDays: 1 });
+  assert.equal(connection.events.filter((event) => event === 'get-lock').length, 1);
+  assert.equal(connection.events.filter((event) => event === 'begin').length, 1);
 });

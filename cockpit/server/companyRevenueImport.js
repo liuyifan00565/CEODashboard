@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
 
 import { queryRows } from './db.js';
+import { withBusinessWriteLock } from './businessWriteLock.js';
 
 const DETAIL_SHEET = '福客2026年4-6月业绩';
 const CHANNELS = {
@@ -195,9 +196,10 @@ async function tableExists(connection, tableName) {
 }
 
 export async function persistCompanyRevenue(connection, parsed, { replaceWorkbook = true, clearOrderDetails = false } = {}) {
-  const channelMap = new Map();
-  await connection.beginTransaction();
-  try {
+  return withBusinessWriteLock(connection, async () => {
+    const channelMap = new Map();
+    await connection.beginTransaction();
+    try {
     for (const [key, name] of Object.entries(CHANNELS)) {
       channelMap.set(key, await ensureChannel(connection, key, name));
     }
@@ -244,8 +246,9 @@ export async function persistCompanyRevenue(connection, parsed, { replaceWorkboo
     }
     await connection.commit();
     return { batchId, importedRows: parsed.facts.length, ...parsed.summary };
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  }
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    }
+  });
 }

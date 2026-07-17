@@ -7,6 +7,7 @@ import {
   mapAndValidate,
   matchColumns,
 } from '../lib/excelImport.js';
+import { authAwareFetch } from '../lib/auth.js';
 import './MaintenanceImportDialog.css';
 import GlassSelect from './GlassSelect.jsx';
 
@@ -132,7 +133,7 @@ export default function MaintenanceImportDialog({ config, configs, onClose, onIm
         setPhase('parsed');
         return;
       }
-      const resp = await fetch('/api/maintenance/import', {
+      const resp = await authAwareFetch('/api/maintenance/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(imports.length ? {

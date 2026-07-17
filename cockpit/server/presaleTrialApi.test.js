@@ -108,7 +108,7 @@ test('validates extension identifiers, day range and idempotency key', () => {
   assert.throws(() => validateExtensionPayload({ trialId: 1, additionalDays: 7, requestKey: 'short' }), /幂等键/);
 });
 
-function fakeConnection({ status = 'active', existing = null } = {}) {
+function fakeConnection({ status = 'active', existing = null, lockAcquired = true } = {}) {
   const calls = [];
   return {
     calls,
@@ -116,7 +116,10 @@ function fakeConnection({ status = 'active', existing = null } = {}) {
     async commit() { calls.push(['commit']); },
     async rollback() { calls.push(['rollback']); },
     async execute(sql, params) {
-      calls.push([sql.replace(/\s+/g, ' ').trim(), params]);
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      calls.push([normalized, params]);
+      if (normalized.includes('GET_LOCK')) return [[{ acquired: lockAcquired ? 1 : 0 }]];
+      if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
       if (sql.includes('FROM fact_presale_trial') && sql.includes('FOR UPDATE')) {
         return [[{ trial_id: 12, status, current_expiry_date: '2026-07-20', total_extension_days: 3 }]];
       }
@@ -145,7 +148,10 @@ test('writes extension ledger and accumulated expiry in one transaction', async 
   });
   assert.ok(connection.calls.some(([sql]) => String(sql).includes('INSERT INTO fact_presale_trial_extension')));
   assert.ok(connection.calls.some(([sql]) => String(sql).includes('UPDATE fact_presale_trial')));
-  assert.equal(connection.calls.at(-1)[0], 'commit');
+  assert.match(connection.calls[0][0], /GET_LOCK/);
+  assert.equal(connection.calls[1][0], 'begin');
+  assert.equal(connection.calls.at(-2)[0], 'commit');
+  assert.match(connection.calls.at(-1)[0], /RELEASE_LOCK/);
 });
 
 test('returns an existing idempotent extension and rolls back inactive trials', async () => {
@@ -159,7 +165,8 @@ test('returns an existing idempotent extension and rolls back inactive trials', 
     trialId: 12, additionalDays: 7, requestKey: 'trial-extension:abc12345',
   });
   assert.equal(existing.idempotent, true);
-  assert.equal(existingConnection.calls.at(-1)[0], 'commit');
+  assert.equal(existingConnection.calls.at(-2)[0], 'commit');
+  assert.match(existingConnection.calls.at(-1)[0], /RELEASE_LOCK/);
 
   const conflictingConnection = fakeConnection({
     existing: {
@@ -170,11 +177,27 @@ test('returns an existing idempotent extension and rolls back inactive trials', 
   await assert.rejects(() => applyTrialExtension(conflictingConnection, {
     trialId: 12, additionalDays: 7, requestKey: 'trial-extension:abc12345',
   }), /已绑定其他参数/);
-  assert.equal(conflictingConnection.calls.at(-1)[0], 'rollback');
+  assert.equal(conflictingConnection.calls.at(-2)[0], 'rollback');
+  assert.match(conflictingConnection.calls.at(-1)[0], /RELEASE_LOCK/);
 
   const inactiveConnection = fakeConnection({ status: 'won' });
   await assert.rejects(() => applyTrialExtension(inactiveConnection, {
     trialId: 12, additionalDays: 7, requestKey: 'trial-extension:new-12345',
   }), /当前仍在进行/);
-  assert.equal(inactiveConnection.calls.at(-1)[0], 'rollback');
+  assert.equal(inactiveConnection.calls.at(-2)[0], 'rollback');
+  assert.match(inactiveConnection.calls.at(-1)[0], /RELEASE_LOCK/);
+});
+
+test('rejects a trial extension with 409 before opening a transaction when the business write lock is busy', async () => {
+  const connection = fakeConnection({ lockAcquired: false });
+  await assert.rejects(
+    applyTrialExtension(connection, {
+      trialId: 12,
+      additionalDays: 7,
+      requestKey: 'trial-extension:locked-1',
+    }),
+    (error) => error.code === 'BUSINESS_WRITE_LOCKED' && error.statusCode === 409,
+  );
+  assert.equal(connection.calls.some(([event]) => event === 'begin'), false);
+  assert.equal(connection.calls.some(([sql]) => String(sql).includes('RELEASE_LOCK')), false);
 });

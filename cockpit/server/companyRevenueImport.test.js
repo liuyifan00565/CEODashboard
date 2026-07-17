@@ -43,6 +43,8 @@ test('uses database auto-increment IDs for company revenue channels and import b
     execute: async (sql, params = []) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push({ sql: normalized, params });
+      if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+      if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[]];
       if (normalized.startsWith('INSERT INTO dim_channel')) return [{ insertId: nextChannelId++ }];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9201 }];
@@ -103,6 +105,8 @@ test('allocates authoritative total refunds by channel refund, then gross, with 
     execute: async (sql, params = []) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push({ sql: normalized, params });
+      if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+      if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: channelIds.shift() }]];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9301 }];
       return [{ affectedRows: 1 }];

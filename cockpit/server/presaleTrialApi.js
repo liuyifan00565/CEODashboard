@@ -8,6 +8,7 @@
 */
 import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
+import { withBusinessWriteLock } from './businessWriteLock.js';
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const REQUEST_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,80}$/;
@@ -303,8 +304,9 @@ function mapExtensionResult(row, idempotent = false) {
 
 export async function applyTrialExtension(connection, rawBody) {
   const input = validateExtensionPayload(rawBody);
-  await connection.beginTransaction();
-  try {
+  return withBusinessWriteLock(connection, async () => {
+    await connection.beginTransaction();
+    try {
     const trials = await queryRows(connection, `
       SELECT trial_id, status, current_expiry_date, total_extension_days
       FROM fact_presale_trial
@@ -380,10 +382,11 @@ export async function applyTrialExtension(connection, rawBody) {
       requestKey: input.requestKey,
       idempotent: false,
     };
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  }
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    }
+  });
 }
 
 /** GET /api/presale-trials?month=YYYY-MM */

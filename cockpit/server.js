@@ -10,7 +10,30 @@ import { handleDashboardDataRequest } from './server/dashboardData.js';
 import { handleMaintenanceImportRequest } from './server/maintenanceImport.js';
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js';
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js';
-import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, requireMaintenanceAccess } from './server/auth.js';
+import {
+  handleAuthChangePasswordRequest,
+  handleAuthLoginRequest,
+  handleAuthLogoutRequest,
+  handleAuthMeRequest,
+  requireAccountManagement,
+  requireAuth,
+  requireBulkImportAccess,
+  requireClearDataAccess,
+  requireMaintenanceAccess,
+  requireMaintenanceWriteAccess,
+  requireWriteBusinessData,
+} from './server/auth.js';
+import {
+  handleAdminAccountsRequest,
+  handleAdminAccountPasswordRequest,
+  handleAdminAccountResetPasswordRequest,
+  handleAdminAccountUpdateRequest,
+} from './server/adminAccounts.js';
+import {
+  handleAdminDataClearRequest,
+  handleAdminDataImportRequest,
+  handleAdminDataTemplateRequest,
+} from './server/adminData.js';
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
 import { loadLocalEnv } from './server/env.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
@@ -99,7 +122,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/ai/analyze') {
-    handleAiAnalyzeRequest(req, res).catch((err) => {
+    requireAuth(handleAiAnalyzeRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
       }
@@ -109,27 +132,52 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/dashboard-data') {
-    handleDashboardDataRequest(req, res);
+    requireAuth(handleDashboardDataRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `经营数据接口异常：${err.message}` }));
+    });
     return;
   }
 
   if (url.pathname === '/api/presale-trials' && req.method === 'GET') {
-    handlePresaleTrialDataRequest(req, res);
+    requireAuth(handlePresaleTrialDataRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `售前试用接口异常：${err.message}` }));
+    });
     return;
   }
 
   if (url.pathname === '/api/presale-trial-extensions' && req.method === 'POST') {
-    handlePresaleTrialExtensionRequest(req, res);
+    requireWriteBusinessData(handlePresaleTrialExtensionRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }));
+    });
     return;
   }
 
   if (url.pathname === '/api/compute-data') {
-    handleComputeDataRequest(req, res);
+    requireAuth(handleComputeDataRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `算力数据接口异常：${err.message}` }));
+    });
     return;
   }
 
   if (url.pathname === '/api/compute-customers') {
-    handleComputeCustomersRequest(req, res);
+    requireAuth(handleComputeCustomersRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `算力客户接口异常：${err.message}` }));
+    });
     return;
   }
 
@@ -144,7 +192,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/maintenance/import' && req.method === 'POST') {
-    requireMaintenanceAccess(handleMaintenanceImportRequest)(req, res).catch((err) => {
+    requireMaintenanceWriteAccess(handleMaintenanceImportRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -154,7 +202,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/maintenance/save' && req.method === 'POST') {
-    requireMaintenanceAccess(handleMaintenanceSaveRequest)(req, res).catch((err) => {
+    requireMaintenanceWriteAccess(handleMaintenanceSaveRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -164,7 +212,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/ai/hover-cue') {
-    handleAiHoverCueRequest(req, res).catch((err) => {
+    requireAuth(handleAiHoverCueRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -199,6 +247,86 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `登录状态查询接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/auth/change-password' && req.method === 'POST') {
+    handleAuthChangePasswordRequest(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `修改密码接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/accounts' && (req.method === 'GET' || req.method === 'POST')) {
+    requireAccountManagement(handleAdminAccountsRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `账户管理接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (/^\/api\/admin\/accounts\/\d+$/.test(url.pathname) && req.method === 'PATCH') {
+    requireAccountManagement(handleAdminAccountUpdateRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `账户更新接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (/^\/api\/admin\/accounts\/\d+\/password$/.test(url.pathname) && req.method === 'PUT') {
+    requireAccountManagement(handleAdminAccountPasswordRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `账户密码接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (/^\/api\/admin\/accounts\/\d+\/reset-password$/.test(url.pathname) && req.method === 'POST') {
+    requireAccountManagement(handleAdminAccountResetPasswordRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `密码重置接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/template' && req.method === 'GET') {
+    requireBulkImportAccess(handleAdminDataTemplateRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `完整模板接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/import' && req.method === 'POST') {
+    requireBulkImportAccess(handleAdminDataImportRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `完整导入接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/clear' && req.method === 'POST') {
+    requireClearDataAccess(handleAdminDataClearRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `业务数据清空接口异常：${err.message}` }));
     });
     return;
   }

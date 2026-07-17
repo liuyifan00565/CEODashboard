@@ -940,9 +940,13 @@ export async function buildDashboardSnapshot(connection) {
         LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
         LEFT JOIN dim_department d ON d.department_id = s.department_id
         LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
-        LEFT JOIN fact_sales_member_monthly t
-          ON t.staff_id = o.staff_id
-         AND t.\`year_month\` = DATE_FORMAT(o.stat_date, '%Y-%m')
+        LEFT JOIN (
+          SELECT \`year_month\`, staff_id, SUM(target_amount_yuan) AS target_amount_yuan
+          FROM biz_target_monthly
+          WHERE staff_id IS NOT NULL
+          GROUP BY \`year_month\`, staff_id
+        ) t ON t.staff_id = o.staff_id
+           AND t.\`year_month\` = DATE_FORMAT(o.stat_date, '%Y-%m')
         WHERE o.stat_date >= ? AND o.stat_date < ?
         GROUP BY DATE_FORMAT(o.stat_date, '%Y-%m'), o.staff_id, s.staff_name, o.sales_name_raw,
                  ${STAFF_OR_FACT_CHANNEL_KEY_SQL},
@@ -957,11 +961,18 @@ export async function buildDashboardSnapshot(connection) {
                ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
                COALESCE(c.channel_name, ${CHANNEL_NAME_BY_KEY_SQL(STAFF_OR_FACT_CHANNEL_KEY_SQL)}) AS channel_name,
                ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan,
-               0 AS target_wan
+               ROUND(COALESCE(MAX(t.target_amount_yuan), 0) / 10000, 2) AS target_wan
         FROM v_revenue_gross_canonical r
         JOIN dim_staff s ON s.staff_id = r.staff_id
         LEFT JOIN dim_department d ON d.department_id = s.department_id
         LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
+        LEFT JOIN (
+          SELECT \`year_month\`, staff_id, SUM(target_amount_yuan) AS target_amount_yuan
+          FROM biz_target_monthly
+          WHERE staff_id IS NOT NULL
+          GROUP BY \`year_month\`, staff_id
+        ) t ON t.staff_id = r.staff_id
+           AND t.\`year_month\` = DATE_FORMAT(r.stat_date, '%Y-%m')
         WHERE r.stat_date >= ? AND r.stat_date < ?
         GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m'), r.staff_id, s.staff_name,
                  ${STAFF_OR_FACT_CHANNEL_KEY_SQL},

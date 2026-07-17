@@ -1,6 +1,8 @@
 /** @typedef {'good' | 'risk' | 'neutral'} ComparisonTone */
 /** @typedef {'good' | 'warn' | 'risk' | 'neutral'} BusinessStatusTone */
 
+import { notifyAuthResponse } from '../lib/auth.js';
+
 export const DELIVERY_CAPACITY_LIMIT = 14;
 export const NEAR_DEADLINE_DAYS = 5;
 
@@ -606,6 +608,7 @@ export function buildPresaleTrialSnapshot({
 
 async function fetchJson(fetchImpl, url, options) {
   const response = await fetchImpl(url, options);
+  notifyAuthResponse(response);
   let payload = null;
   try {
     payload = await response.json();
