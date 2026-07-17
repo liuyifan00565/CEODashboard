@@ -36,3 +36,15 @@ test('includes compute token usage tables and level-aware snapshot dedup migrati
     ],
   );
 });
+
+test('registers the non-zero ancestor target view migration with meaningful override guard', async () => {
+  const { readFileSync } = await import('node:fs');
+  const migration = MIGRATIONS.find((item) => item.version === '20260717_target_effective_nonzero_ancestor');
+  assert.ok(migration, 'migration should be registered');
+  const sql = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
+  // 只有金额/开户/订单目标任一非 0 的父组织行才覆盖后代目标
+  assert.match(sql, /CREATE OR REPLACE SQL SECURITY INVOKER VIEW v_target_monthly_effective/);
+  assert.match(sql, /ancestor_target\.target_amount_yuan <> 0/);
+  assert.match(sql, /ancestor_target\.target_opening_count <> 0/);
+  assert.match(sql, /ancestor_target\.target_order_count <> 0/);
+});

@@ -17,6 +17,7 @@ export const MIGRATIONS = Object.freeze([
   { version: '20260715_runtime_schema', file: 'scripts/migrations/20260715_runtime_schema.sql' },
   { version: '20260716_compute_usage_daily_upsert_key', file: 'scripts/migrations/20260716_compute_usage_daily_upsert_key.sql' },
   { version: '20260716_compute_customer_snapshot_level_key', file: 'scripts/migrations/20260716_compute_customer_snapshot_level_key.sql' },
+  { version: '20260717_target_effective_nonzero_ancestor', file: 'scripts/migrations/20260717_target_effective_nonzero_ancestor.sql' },
 ]);
 
 const MIGRATION_TABLE_SQL = `
