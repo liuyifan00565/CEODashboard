@@ -36,3 +36,23 @@ test('includes compute token usage tables and level-aware snapshot dedup migrati
     ],
   );
 });
+
+test('uses the shared dependency order and includes both presale migrations', () => {
+  assert.deepEqual(
+    MIGRATIONS.map(({ version, phase }) => `${phase}:${version}`),
+    [
+      'base:20260709_compute_token_usage',
+      'base:20260713_cost_components',
+      'base:20260714_self_operated_revenue',
+      'base:20260714_revenue_monthly',
+      'integrity:20260714_database_integrity',
+      'runtime:20260715_runtime_schema',
+      'maintenance:20260717_operating_maintenance_health',
+      'maintenance:20260717_revenue_reporting_cutoff',
+      'compute:20260716_compute_usage_daily_upsert_key',
+      'compute:20260716_compute_customer_snapshot_level_key',
+      'presale:20260716_presale_trial_lifecycle',
+      'presale:20260717_presale_trial_customer_fields',
+    ],
+  );
+});

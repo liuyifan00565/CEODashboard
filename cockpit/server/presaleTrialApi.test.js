@@ -12,8 +12,10 @@ import test from 'node:test';
 
 import {
   applyTrialExtension,
+  chinaReportingDateYMD,
   mapPresaleTrialRows,
   resolvePresaleCutoffs,
+  resolveAuthenticatedActor,
   validateExtensionPayload,
 } from './presaleTrialApi.js';
 
@@ -24,19 +26,47 @@ test('registers the same presale data and extension routes in production and Vit
   for (const source of [serverSource, viteSource]) {
     assert.match(source, /\/api\/presale-trials/);
     assert.match(source, /handlePresaleTrialDataRequest/);
+    assert.match(source, /requireAuth\(handlePresaleTrialDataRequest\)/);
     assert.match(source, /\/api\/presale-trial-extensions/);
     assert.match(source, /handlePresaleTrialExtensionRequest/);
+    assert.match(source, /requireMaintenanceAccess\(handlePresaleTrialExtensionRequest\)/);
   }
 });
 
-test('resolves current and prior months at the same month-to-date cutoff', () => {
-  assert.deepEqual(resolvePresaleCutoffs('2026-07', '2026-07-16'), {
-    currentMonthKey: '2026-07',
-    monthKey: '2026-07',
-    asOfDate: '2026-07-16',
-    previousMonthKey: '2026-06',
-    previousAsOfDate: '2026-06-16',
+test('resolves default month and comparable cutoffs from Beijing D-1 across calendar boundaries', () => {
+  const cases = [
+    {
+      now: '2026-07-16T16:00:00.000Z',
+      expected: {
+        reportingDate: '2026-07-16', comparableDay: 16,
+        currentMonthKey: '2026-07', monthKey: '2026-07', asOfDate: '2026-07-16',
+        previousMonthKey: '2026-06', previousAsOfDate: '2026-06-16',
+      },
+    },
+    {
+      now: '2026-07-31T16:00:00.000Z',
+      expected: {
+        reportingDate: '2026-07-31', comparableDay: 31,
+        currentMonthKey: '2026-07', monthKey: '2026-07', asOfDate: '2026-07-31',
+        previousMonthKey: '2026-06', previousAsOfDate: '2026-06-30',
+      },
+    },
+    {
+      now: '2026-12-31T16:00:00.000Z',
+      expected: {
+        reportingDate: '2026-12-31', comparableDay: 31,
+        currentMonthKey: '2026-12', monthKey: '2026-12', asOfDate: '2026-12-31',
+        previousMonthKey: '2026-11', previousAsOfDate: '2026-11-30',
+      },
+    },
+  ];
+  cases.forEach(({ now, expected }) => {
+    const reportingDate = chinaReportingDateYMD(new Date(now));
+    assert.deepEqual(resolvePresaleCutoffs(undefined, reportingDate), expected);
   });
+});
+
+test('clamps historical month cutoffs and rejects months after the D-1 reporting month', () => {
   assert.equal(resolvePresaleCutoffs('2026-02', '2026-07-31').asOfDate, '2026-02-28');
   assert.throws(() => resolvePresaleCutoffs('2026-08', '2026-07-16'), /未来月份/);
 });
@@ -102,10 +132,16 @@ test('validates extension identifiers, day range and idempotency key', () => {
     additionalDays: 7,
     requestKey: 'trial-extension:abc12345',
     reason: '客户复测',
-    actor: '测试员',
   });
   assert.throws(() => validateExtensionPayload({ trialId: 1, additionalDays: 0, requestKey: 'trial-extension:abc12345' }), /1–365/);
   assert.throws(() => validateExtensionPayload({ trialId: 1, additionalDays: 7, requestKey: 'short' }), /幂等键/);
+});
+
+test('derives extension audit identity only from the authenticated user', () => {
+  assert.equal(resolveAuthenticatedActor({ displayName: ' 数据管理员 ', username: 'admin' }), '数据管理员');
+  assert.equal(resolveAuthenticatedActor({ displayName: '   ', username: 'admin' }), 'admin');
+  assert.equal(resolveAuthenticatedActor({ username: 'admin' }), 'admin');
+  assert.throws(() => resolveAuthenticatedActor(null), /缺少已登录操作人/);
 });
 
 function fakeConnection({ status = 'active', existing = null } = {}) {
@@ -133,7 +169,7 @@ test('writes extension ledger and accumulated expiry in one transaction', async 
     additionalDays: 7,
     requestKey: 'trial-extension:abc12345',
     reason: '客户复测',
-  });
+  }, '认证管理员');
   assert.deepEqual(result, {
     trialId: '12',
     additionalDays: 7,
@@ -144,6 +180,8 @@ test('writes extension ledger and accumulated expiry in one transaction', async 
     idempotent: false,
   });
   assert.ok(connection.calls.some(([sql]) => String(sql).includes('INSERT INTO fact_presale_trial_extension')));
+  const insertCall = connection.calls.find(([sql]) => String(sql).includes('INSERT INTO fact_presale_trial_extension'));
+  assert.deepEqual(insertCall[1].slice(5, 8), ['认证管理员', '认证管理员', '认证管理员']);
   assert.ok(connection.calls.some(([sql]) => String(sql).includes('UPDATE fact_presale_trial')));
   assert.equal(connection.calls.at(-1)[0], 'commit');
 });
@@ -157,7 +195,7 @@ test('returns an existing idempotent extension and rolls back inactive trials', 
   });
   const existing = await applyTrialExtension(existingConnection, {
     trialId: 12, additionalDays: 7, requestKey: 'trial-extension:abc12345',
-  });
+  }, '认证管理员');
   assert.equal(existing.idempotent, true);
   assert.equal(existingConnection.calls.at(-1)[0], 'commit');
 
@@ -169,12 +207,12 @@ test('returns an existing idempotent extension and rolls back inactive trials', 
   });
   await assert.rejects(() => applyTrialExtension(conflictingConnection, {
     trialId: 12, additionalDays: 7, requestKey: 'trial-extension:abc12345',
-  }), /已绑定其他参数/);
+  }, '认证管理员'), /已绑定其他参数/);
   assert.equal(conflictingConnection.calls.at(-1)[0], 'rollback');
 
   const inactiveConnection = fakeConnection({ status: 'won' });
   await assert.rejects(() => applyTrialExtension(inactiveConnection, {
     trialId: 12, additionalDays: 7, requestKey: 'trial-extension:new-12345',
-  }), /当前仍在进行/);
+  }, '认证管理员'), /当前仍在进行/);
   assert.equal(inactiveConnection.calls.at(-1)[0], 'rollback');
 });

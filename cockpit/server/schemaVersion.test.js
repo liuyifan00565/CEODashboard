@@ -19,9 +19,10 @@ test('accepts a database with every required migration', async () => {
 });
 
 test('reports exactly which required migrations are missing', async () => {
+  const missing = REQUIRED_SCHEMA_VERSIONS.slice(1);
   await assert.rejects(
     assertRequiredSchemaVersions(connectionReturning([{ version: REQUIRED_SCHEMA_VERSIONS[0] }])),
-    new RegExp(REQUIRED_SCHEMA_VERSIONS[1]),
+    new RegExp(missing.join(', ')),
   );
 });
 
@@ -31,5 +32,8 @@ test('turns a missing migration table into an actionable error', async () => {
       throw new Error("Table 'schema_migrations' doesn't exist");
     },
   };
-  await assert.rejects(assertRequiredSchemaVersions(connection), /npm run db:migrate/);
+  await assert.rejects(
+    assertRequiredSchemaVersions(connection),
+    /npm run db:migrate.*bash update\.sh \/opt\/ceodashboard/,
+  );
 });

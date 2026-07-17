@@ -128,7 +128,7 @@ export default function MaintenanceImportDialog({ config, configs, onClose, onIm
         }
       }
       if (importConfigs.length > 1 && imports.length === 0) {
-        setSubmitError('未在 Excel 中识别到“组织目标”或“组织实际完成”工作表，请重新下载模板后填写。');
+        setSubmitError(`未在 Excel 中识别到可导入工作表；支持：${importConfigs.map((item) => item.sheetName || item.label).join('、')}。请重新下载模板后填写。`);
         setPhase('parsed');
         return;
       }

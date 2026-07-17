@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DEFAULT_FILTER_RANGE, getFilteredKpiCards, formatDateRangeLabel } from './filterKpiCards.js';
+import {
+  DEFAULT_FILTER_RANGE,
+  formatDateRangeLabel,
+  getFilteredKpiCards,
+  resolveDefaultFilterRange,
+} from './filterKpiCards.js';
 
 function byKey(cards, key) {
   return cards.find((card) => card.key === key);
@@ -11,14 +16,6 @@ function expectNoMainCardDateRange(cards) {
   for (const card of cards) {
     assert.doesNotMatch(String(card.sub ?? ''), /\d{4}-\d{2}-\d{2} 至 \d{4}-\d{2}-\d{2}/);
   }
-}
-
-function currentMonthRange(date = new Date()) {
-  const year = date.getFullYear();
-  const monthIndex = date.getMonth();
-  const month = String(monthIndex + 1).padStart(2, '0');
-  const lastDay = String(new Date(year, monthIndex + 1, 0).getDate()).padStart(2, '0');
-  return [`${year}-${month}-01`, `${year}-${month}-${lastDay}`];
 }
 
 test('keeps full-month filters aligned with the existing mock KPI values', () => {
@@ -138,8 +135,20 @@ test('uses fixed monthly overview title in operating overview search keywords', 
   assert.ok(!month.keywords.includes('2026年6月经营进度'));
 });
 
-test('uses the current calendar month as the default filter range', () => {
-  assert.deepEqual(DEFAULT_FILTER_RANGE, currentMonthRange());
+test('uses Beijing D-1 as the default range end and rolls month and year starts back', () => {
+  assert.deepEqual(
+    resolveDefaultFilterRange(new Date('2026-07-16T16:00:00.000Z')),
+    ['2026-07-01', '2026-07-16'],
+  );
+  assert.deepEqual(
+    resolveDefaultFilterRange(new Date('2026-07-31T16:00:00.000Z')),
+    ['2026-07-01', '2026-07-31'],
+  );
+  assert.deepEqual(
+    resolveDefaultFilterRange(new Date('2026-12-31T16:00:00.000Z')),
+    ['2026-12-01', '2026-12-31'],
+  );
+  assert.deepEqual(DEFAULT_FILTER_RANGE, resolveDefaultFilterRange(new Date()));
 });
 
 test('changes KPI card values when the calendar range changes', () => {

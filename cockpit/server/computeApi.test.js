@@ -1,9 +1,10 @@
-// 更新时间: 2026-07-16 12:06:00 CST
-// 更新内容: 外部算力开户卡口径统一为本月自然月至当前时间和今日至当前时间。
+// 更新时间: 2026-07-17 11:00:00 CST
+// 更新内容: 外部算力开户卡按 D-1 完整日及本月至 D-1 窗口取数。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  buildExternalComputeOpeningWindows,
   buildExternalComputeRequestWindow,
   computeApiConfigFromEnv,
   handleComputeCustomersRequest,
@@ -215,7 +216,7 @@ test('reads external compute endpoint paths from env config', () => {
   });
 });
 
-test('loads opening-account counts from current natural-month and today windows', async () => {
+test('loads opening-account counts from current natural-month and D-1 windows', async () => {
   const calls = [];
   const now = new Date('2026-07-09T10:00:00+08:00');
   const snapshot = await loadExternalComputeSnapshot({
@@ -233,7 +234,7 @@ test('loads opening-account counts from current natural-month and today windows'
       const newCustomerByStart = {
         1780934400: 154,
         1782835200: 93,
-        1783526400: 1,
+        1783440000: 1,
       };
       return {
         ok: true,
@@ -263,12 +264,23 @@ test('loads opening-account counts from current natural-month and today windows'
 
   assert.deepEqual(customerWindows, [
     ['1780934400', '1783526399', '2'],
-    ['1783526400', '1783562400', '1'],
-    ['1782835200', '1783562400', '1'],
+    ['1783440000', '1783526399', '1'],
+    ['1782835200', '1783526399', '1'],
   ]);
   assert.equal(snapshot.computeOverview.newCustomers, 154);
+  assert.equal(snapshot.computeOverview.yesterdayOpeningCustomers, 1);
   assert.equal(snapshot.computeOverview.todayOpeningCustomers, 1);
   assert.equal(snapshot.computeOverview.monthOpeningCustomers, 93);
+});
+
+test('does not request an invalid current-month window on the first day of a month', () => {
+  const windows = buildExternalComputeOpeningWindows(new Date('2026-08-01T09:00:00+08:00'));
+
+  assert.deepEqual(windows.completedDay, {
+    start_time: 1785427200,
+    end_time: 1785513599,
+  });
+  assert.equal(windows.month, null);
 });
 
 test('uses 20 customer rows as the default live ranking sample size', async () => {

@@ -299,10 +299,10 @@ export async function handleAuthMeRequest(req, res) {
  * 供后续接入权限体系时复用：包一层 session 校验，未登录直接 401，已登录把 user 挂到 req.user 再调用 handler。
  * 本次未接入既有业务接口。
  */
-export function requireAuth(handler) {
+export function requireAuth(handler, { createConnection = createDbConnection } = {}) {
   return async function wrapped(req, res) {
     const token = parseCookies(req).get(SESSION_COOKIE);
-    const connection = await createDbConnection();
+    const connection = await createConnection();
     let user;
     try {
       user = await getSessionUser(connection, token);
@@ -318,12 +318,12 @@ export function requireAuth(handler) {
   };
 }
 
-export function requireMaintenanceAccess(handler) {
+export function requireMaintenanceAccess(handler, dependencies) {
   return requireAuth((req, res) => {
     if (!hasMaintenanceAccess(req.user)) {
       sendJson(res, 403, { error: '当前账号无数据维护权限' });
       return undefined;
     }
     return handler(req, res);
-  });
+  }, dependencies);
 }

@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-16 12:06:00 CST
-// 更新内容: 算力接口落库脚本默认窗口统一为本月自然月至当前时间。
+// 更新时间: 2026-07-17 11:30:00 CST
+// 更新内容: 算力接口落库窗口固定为北京时间本月至 D-1，并覆盖月初回落上月的边界。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -31,11 +31,17 @@ function makeConnection() {
   };
 }
 
-test('buildComputeSyncWindow uses current natural Beijing month through now', () => {
+test('buildComputeSyncWindow uses the Beijing reporting month through D-1', () => {
   assert.deepEqual(buildComputeSyncWindow(new Date('2026-07-16T10:00:00+08:00')), {
     start_time: 1782835200,
-    end_time: 1784167200,
-    snapshot_date: '2026-07-16',
+    end_time: 1784131199,
+    snapshot_date: '2026-07-15',
+  });
+
+  assert.deepEqual(buildComputeSyncWindow(new Date('2026-08-01T00:30:00+08:00')), {
+    start_time: 1782835200,
+    end_time: 1785513599,
+    snapshot_date: '2026-07-31',
   });
 });
 
@@ -99,8 +105,8 @@ test('loadExternalComputeTokenUsageSnapshot reads every customer page once', asy
   assert.equal(snapshot.customerBoard.new_customer_num, 154);
   assert.deepEqual(snapshot.window, {
     start_time: 1782835200,
-    end_time: 1784167200,
-    snapshot_date: '2026-07-16',
+    end_time: 1784131199,
+    snapshot_date: '2026-07-15',
   });
 });
 

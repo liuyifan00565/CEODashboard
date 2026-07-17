@@ -2,6 +2,13 @@ import { getImportConfig } from '../src/lib/maintenanceImportConfig.js';
 import { mapAndValidate } from '../src/lib/excelImport.js';
 import { createDbConnection, queryRows } from './db.js';
 import { resolveDepartmentChannelKey } from './departmentChannel.js';
+import {
+  persistPresaleAssignments,
+  persistPresaleBehaviors,
+  persistPresaleTrials,
+} from './presaleTrialImport.js';
+import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
+import { chinaReportingMonth, isActualMonthDue } from './reportingCutoff.js';
 
 export function readJsonBody(req, limitBytes = 5 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -81,19 +88,21 @@ export async function persistTarget(connection, rows) {
     }
 
     const channelId = await resolveDepartmentChannelId(connection, department.id);
-    const amountYuan = WAN_TO_YUAN(row.target_amount_yuan);
-    const opening = Number(row.target_opening_count || 0);
-    const order = Number(row.target_order_count || 0);
+    const fields = [
+      { input: 'target_amount_yuan', column: 'target_amount_yuan', value: () => WAN_TO_YUAN(row.target_amount_yuan) },
+      { input: 'target_opening_count', column: 'target_opening_count', value: () => Number(row.target_opening_count || 0) },
+      { input: 'target_order_count', column: 'target_order_count', value: () => Number(row.target_order_count || 0) },
+    ].filter(({ input }) => row[input] !== undefined && row[input] !== null && row[input] !== '');
+    const columns = fields.map(({ column }) => column);
+    const values = fields.map(({ value }) => value());
     await connection.execute(
       `INSERT INTO biz_target_monthly
-         (\`year_month\`, department_id, staff_id, channel_id, target_amount_yuan, target_opening_count, target_order_count)
-       VALUES (?, ?, NULL, ?, ?, ?, ?)
+         (\`year_month\`, department_id, staff_id, channel_id, ${columns.join(', ')})
+       VALUES (?, ?, NULL, ?, ${columns.map(() => '?').join(', ')})
        ON DUPLICATE KEY UPDATE
          channel_id = VALUES(channel_id),
-         target_amount_yuan = VALUES(target_amount_yuan),
-         target_opening_count = VALUES(target_opening_count),
-         target_order_count = VALUES(target_order_count)`,
-      [row.target_month, department.id, channelId, amountYuan, opening, order],
+         ${columns.map((column) => `${column} = VALUES(${column})`).join(',\n         ')}`,
+      [row.target_month, department.id, channelId, ...values],
     );
     written += 1;
   }
@@ -101,10 +110,11 @@ export async function persistTarget(connection, rows) {
   return { written, skipped, createdStaff: 0, pendingNewStaff: [], errors };
 }
 
-export async function persistActual(connection, rows) {
+export async function persistActual(connection, rows, { now = Date.now() } = {}) {
   let written = 0;
   let skipped = 0;
   const errors = [];
+  const actualWritePolicyByYear = new Map();
   for (const row of rows) {
     const department = await resolveDepartmentByName(connection, String(row.department_name || '').trim());
     if (!department) {
@@ -119,6 +129,42 @@ export async function persistActual(connection, rows) {
       errors.push({ row: null, field: 'actual_month', message: `完成月份非法，跳过：${yearMonth}` });
       continue;
     }
+    if (!isActualMonthDue(yearMonth, now)) {
+      skipped += 1;
+      errors.push({
+        row: null,
+        field: 'actual_month',
+        message: `完成月份 ${yearMonth} 晚于 D-1 报告月 ${chinaReportingMonth(now)}，实际完成未导入；未来月份仅允许导入目标计划。`,
+      });
+      continue;
+    }
+
+    const year = yearMonth.slice(0, 4);
+    if (!actualWritePolicyByYear.has(year)) {
+      actualWritePolicyByYear.set(year, await getRevenueActualWritePolicy(connection, year));
+    }
+    const writePolicy = actualWritePolicyByYear.get(year);
+    const requestedFields = [
+      { input: 'recovered_amount_yuan', policyField: 'amount', column: 'recovered_amount_yuan', value: () => WAN_TO_YUAN(row.recovered_amount_yuan) },
+      { input: 'actual_opening_count', policyField: 'openings', column: 'actual_opening_count', value: () => Number(row.actual_opening_count || 0) },
+      { input: 'order_count', policyField: 'orders', column: 'order_count', value: () => Number(row.order_count || 0) },
+    ].filter(({ input }) => row[input] !== undefined && row[input] !== null && row[input] !== '');
+    const blockedFields = requestedFields.filter(({ policyField }) => (
+      (writePolicy.fields?.[policyField] ?? writePolicy).writable === false
+    ));
+    const writableFields = requestedFields.filter(({ policyField }) => (
+      (writePolicy.fields?.[policyField] ?? writePolicy).writable !== false
+    ));
+    if (blockedFields.length) {
+      skipped += 1;
+      const messages = blockedFields.map(({ policyField }) => (
+        (writePolicy.fields?.[policyField] ?? writePolicy).message
+      ));
+      errors.push({ row: null, field: 'actual_month', message: [...new Set(messages)].join('；') });
+    }
+    if (!writableFields.length) {
+      continue;
+    }
 
     const channelId = await resolveDepartmentChannelId(connection, department.id);
     if (channelId == null) {
@@ -130,19 +176,16 @@ export async function persistActual(connection, rows) {
       });
       continue;
     }
-    const recoveredYuan = WAN_TO_YUAN(row.recovered_amount_yuan);
-    const opening = Number(row.actual_opening_count || 0);
-    const order = Number(row.order_count || 0);
+    const columns = writableFields.map(({ column }) => column);
+    const values = writableFields.map(({ value }) => value());
     await connection.execute(
       `INSERT INTO fact_revenue_monthly_override
-         (\`year_month\`, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
-       VALUES (?, ?, ?, ?, ?, ?)
+         (\`year_month\`, department_id, channel_id, ${columns.join(', ')})
+       VALUES (?, ?, ?, ${columns.map(() => '?').join(', ')})
        ON DUPLICATE KEY UPDATE
          channel_id = VALUES(channel_id),
-         recovered_amount_yuan = VALUES(recovered_amount_yuan),
-         actual_opening_count = VALUES(actual_opening_count),
-         order_count = VALUES(order_count)`,
-      [yearMonth, department.id, channelId, recoveredYuan, opening, order],
+         ${columns.map((column) => `${column} = VALUES(${column})`).join(',\n         ')}`,
+      [yearMonth, department.id, channelId, ...values],
     );
     written += 1;
   }
@@ -163,7 +206,9 @@ async function persistCost(connection, rows) {
     }
     const amountYuan = WAN_TO_YUAN(row.operations_amount_wan);
     const laborYuan = row.labor_amount_wan == null ? null : WAN_TO_YUAN(row.labor_amount_wan);
-    const refundYuan = WAN_TO_YUAN(row.refund_amount_yuan);
+    const refundYuan = row.refund_amount_yuan == null || row.refund_amount_yuan === ''
+      ? null
+      : WAN_TO_YUAN(row.refund_amount_yuan);
     await connection.execute(
       `INSERT INTO biz_channel_cost_monthly (\`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan)
        VALUES (?, ?, ?, ?, ?)
@@ -239,7 +284,16 @@ const PERSISTERS = {
   'cost-maintenance': persistCost,
   'org-maintenance': persistOrg,
   'channel-maintenance': persistChannel,
+  'presale-trial-maintenance': persistPresaleTrials,
+  'presale-trial-behavior-import': persistPresaleBehaviors,
+  'presale-trial-assignment-import': persistPresaleAssignments,
 };
+
+const IMPORT_ORDER = new Map([
+  ['presale-trial-maintenance', 0],
+  ['presale-trial-behavior-import', 1],
+  ['presale-trial-assignment-import', 2],
+]);
 
 function validateImportRows(config, payload) {
   const { rows: incomingRows = [], rawHeaders, rawRows } = payload || {};
@@ -275,16 +329,22 @@ function validateImportRows(config, payload) {
 async function handleOneImportPayload(payload, options = {}) {
   const { pageKey } = payload || {};
   if (!pageKey) {
-    return { pageKey: '', accepted: 0, rejected: 0, written: 0, skipped: 0, totalRows: 0, errors: [{ row: null, field: 'pageKey', message: '缺少 pageKey' }], warnings: [], matchedColumns: {}, summary: '缺少 pageKey' };
+    return { failed: true, statusCode: 400, pageKey: '', accepted: 0, rejected: 0, written: 0, skipped: 0, totalRows: 0, errors: [{ row: null, field: 'pageKey', message: '缺少 pageKey' }], warnings: [], matchedColumns: {}, summary: '缺少 pageKey' };
   }
   const config = getImportConfig(pageKey);
   if (!config) {
-    return { pageKey, accepted: 0, rejected: 0, written: 0, skipped: 0, totalRows: 0, errors: [{ row: null, field: 'pageKey', message: `未配置的导入页：${pageKey}` }], warnings: [], matchedColumns: {}, summary: `未配置的导入页：${pageKey}` };
+    return { failed: true, statusCode: 400, pageKey, accepted: 0, rejected: 0, written: 0, skipped: 0, totalRows: 0, errors: [{ row: null, field: 'pageKey', message: `未配置的导入页：${pageKey}` }], warnings: [], matchedColumns: {}, summary: `未配置的导入页：${pageKey}` };
   }
   const validated = validateImportRows(config, payload);
   const persist = await persistImport(pageKey, validated.acceptedRows, options);
+  return formatImportResult(pageKey, validated, persist);
+}
+
+function formatImportResult(pageKey, validated, persist) {
   const allErrors = [...validated.errors, ...persist.errors];
   return {
+    failed: persist.failed,
+    statusCode: persist.statusCode,
     dryRun: persist.dryRun,
     pageKey,
     accepted: validated.acceptedRows.length,
@@ -303,17 +363,37 @@ async function handleOneImportPayload(payload, options = {}) {
   };
 }
 
-export async function persistImport(pageKey, rows, options = {}) {
+function prepareBatchImport(payload, index) {
+  const { pageKey } = payload || {};
+  if (!pageKey) {
+    return {
+      index,
+      errorResult: { failed: true, statusCode: 400, pageKey: '', accepted: 0, rejected: 0, written: 0, skipped: 0, totalRows: 0, errors: [{ row: null, field: 'pageKey', message: '缺少 pageKey' }], warnings: [], matchedColumns: {}, summary: '缺少 pageKey' },
+    };
+  }
+  const config = getImportConfig(pageKey);
+  if (!config) {
+    return {
+      index,
+      errorResult: { failed: true, statusCode: 400, pageKey, accepted: 0, rejected: 0, written: 0, skipped: 0, totalRows: 0, errors: [{ row: null, field: 'pageKey', message: `未配置的导入页：${pageKey}` }], warnings: [], matchedColumns: {}, summary: `未配置的导入页：${pageKey}` },
+    };
+  }
+  return { index, pageKey, validated: validateImportRows(config, payload) };
+}
+
+export async function persistImport(pageKey, rows, options = {}, { createConnection = createDbConnection } = {}) {
   const persister = PERSISTERS[pageKey];
   if (!persister) {
-    return { dryRun: false, written: 0, skipped: rows.length, createdStaff: 0, pendingNewStaff: [], errors: [{ row: null, field: '', message: `未配置的导入页：${pageKey}` }], note: `未配置的导入页：${pageKey}` };
+    return { failed: true, statusCode: 400, dryRun: false, written: 0, skipped: rows.length, createdStaff: 0, pendingNewStaff: [], errors: [{ row: null, field: '', message: `未配置的导入页：${pageKey}` }], note: `未配置的导入页：${pageKey}` };
   }
-  const connection = await createDbConnection();
+  const connection = await createConnection();
   try {
     await connection.beginTransaction();
     const result = await persister(connection, rows, options);
     await connection.commit();
     return {
+      failed: false,
+      statusCode: 200,
       dryRun: false,
       written: result.written,
       skipped: result.skipped,
@@ -325,6 +405,8 @@ export async function persistImport(pageKey, rows, options = {}) {
   } catch (err) {
     await connection.rollback();
     return {
+      failed: true,
+      statusCode: 500,
       dryRun: false,
       written: 0,
       skipped: rows.length,
@@ -333,6 +415,80 @@ export async function persistImport(pageKey, rows, options = {}) {
       errors: [{ row: null, field: '', message: `写库失败已回滚：${err.message}` }],
       note: `写库失败已回滚：${err.message}`,
     };
+  } finally {
+    await connection.end();
+  }
+}
+
+export function maintenanceImportStatus(result) {
+  if (Array.isArray(result?.imports)) {
+    const statuses = result.imports.map((item) => maintenanceImportStatus(item));
+    if (statuses.some((status) => status >= 500)) return 500;
+    if (statuses.some((status) => status === 400)) return 400;
+    if (Number(result?.written || 0) + Number(result?.createdStaff || 0) > 0) return 200;
+    return 422;
+  }
+  if (result?.failed) return Number(result.statusCode) || 500;
+  if (Number(result?.written || 0) + Number(result?.createdStaff || 0) === 0) return 422;
+  return 200;
+}
+
+export function resolveMaintenanceActor(user) {
+  return (String(user?.displayName || '').trim() || String(user?.username || '').trim()).slice(0, 100);
+}
+
+/**
+ * Persist every recognized worksheet from one workbook in a single transaction.
+ * Main trial rows are always written before dependent behavior and assignment rows.
+ */
+export async function persistImportBatch(imports, options = {}, { createConnection = createDbConnection } = {}) {
+  if (!imports.length) return [];
+  const ordered = [...imports].sort((left, right) => {
+    const leftRank = IMPORT_ORDER.get(left.pageKey) ?? 100;
+    const rightRank = IMPORT_ORDER.get(right.pageKey) ?? 100;
+    return leftRank - rightRank || left.index - right.index;
+  });
+  const connection = await createConnection();
+  try {
+    await connection.beginTransaction();
+    const results = [];
+    for (const item of ordered) {
+      const persister = PERSISTERS[item.pageKey];
+      if (!persister) throw new Error(`未配置的导入页：${item.pageKey}`);
+      const result = await persister(connection, item.validated.acceptedRows, options);
+      results.push({
+        index: item.index,
+        persist: {
+          failed: false,
+          statusCode: 200,
+          dryRun: false,
+          written: result.written,
+          skipped: result.skipped,
+          createdStaff: result.createdStaff ?? 0,
+          pendingNewStaff: result.pendingNewStaff ?? [],
+          errors: result.errors,
+          note: `已写入 ${result.written} 行到 ${item.pageKey} 对应表，跳过 ${result.skipped} 行。`,
+        },
+      });
+    }
+    await connection.commit();
+    return results;
+  } catch (err) {
+    await connection.rollback();
+    return ordered.map((item) => ({
+      index: item.index,
+      persist: {
+        failed: true,
+        statusCode: 500,
+        dryRun: false,
+        written: 0,
+        skipped: item.validated.acceptedRows.length,
+        createdStaff: 0,
+        pendingNewStaff: [],
+        errors: [{ row: null, field: '', message: `整批写库失败已回滚：${err.message}` }],
+        note: `整批写库失败已回滚：${err.message}`,
+      },
+    }));
   } finally {
     await connection.end();
   }
@@ -347,14 +503,39 @@ export async function handleMaintenanceImportRequest(req, res) {
     return;
   }
 
-  const { pageKey, options = {} } = body || {};
+  const { pageKey } = body || {};
+  const options = {
+    ...(body?.options || {}),
+    actor: resolveMaintenanceActor(req.user),
+  };
   if (Array.isArray(body?.imports)) {
-    const results = [];
-    for (const item of body.imports) {
-      results.push(await handleOneImportPayload(item, options));
-    }
+    const prepared = body.imports.map(prepareBatchImport);
+    const persistable = prepared.filter((item) => !item.errorResult);
+    const hasPreparationError = prepared.some((item) => item.errorResult);
+    const persisted = hasPreparationError
+      ? persistable.map((item) => ({
+        index: item.index,
+        persist: {
+          failed: true,
+          statusCode: 400,
+          dryRun: false,
+          written: 0,
+          skipped: item.validated.acceptedRows.length,
+          createdStaff: 0,
+          pendingNewStaff: [],
+          errors: [{ row: null, field: 'pageKey', message: '整批未写入：工作簿包含无效工作表。' }],
+          note: '整批未写入：工作簿包含无效工作表。',
+        },
+      }))
+      : await persistImportBatch(persistable, options);
+    const persistedByIndex = new Map(persisted.map((item) => [item.index, item.persist]));
+    const results = prepared.map((item) => (
+      item.errorResult
+        ? item.errorResult
+        : formatImportResult(item.pageKey, item.validated, persistedByIndex.get(item.index))
+    ));
     const allErrors = results.flatMap((item) => item.errors || []);
-    sendJson(res, 200, {
+    const aggregate = {
       dryRun: false,
       pageKey: 'multi-import',
       imports: results,
@@ -369,6 +550,11 @@ export async function handleMaintenanceImportRequest(req, res) {
       warnings: results.flatMap((item) => item.warnings || []),
       matchedColumns: {},
       summary: results.map((item) => `${item.pageKey}: ${item.summary}`).join('；'),
+    };
+    const status = maintenanceImportStatus(aggregate);
+    sendJson(res, status, {
+      ...(status >= 400 ? { error: aggregate.summary || '导入未产生任何写入' } : {}),
+      ...aggregate,
     });
     return;
   }
@@ -379,7 +565,9 @@ export async function handleMaintenanceImportRequest(req, res) {
   }
 
   const single = await handleOneImportPayload(body, options);
-  sendJson(res, 200, {
+  const status = maintenanceImportStatus(single);
+  sendJson(res, status, {
+    ...(status >= 400 ? { error: single.summary || '导入未产生任何写入' } : {}),
     dryRun: single.dryRun,
     pageKey,
     accepted: single.accepted,

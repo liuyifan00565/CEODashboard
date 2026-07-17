@@ -194,7 +194,7 @@ test('uses explicit compute opening counts for homepage opening cards when compu
           computeOverview: {
             customerCount: 8,
             monthOpeningCustomers: 93,
-            todayOpeningCustomers: 1,
+            yesterdayOpeningCustomers: 1,
           },
         computeUsageDistribution: [
           { name: '算力用量=0', value: 4 },
@@ -213,7 +213,7 @@ test('keeps dashboard opening metrics when compute overview lacks explicit openi
     source: 'mysql',
     openingAccountMetrics: [
       { key: 'month-openings', title: '本月开户数', metric: 'monthOpenings', value: 44, unit: '户', delta: 0, compareLabel: '较上月' },
-      { key: 'today-openings', title: '今日开户数', metric: 'todayOpenings', value: 5, unit: '户', delta: 0, compareLabel: '较昨日' },
+      { key: 'today-openings', title: '昨日开户数', metric: 'todayOpenings', value: 5, unit: '户', delta: 0, compareLabel: '较前日' },
     ],
     computeOverview: {
       customerCount: 8,

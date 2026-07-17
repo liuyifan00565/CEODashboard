@@ -1,3 +1,9 @@
+更新时间: 2026-07-17 16:50 CST
+更新内容: 目标维护补齐金额、开户数、订单数闭环，并在公司月度/真实订单权威年份禁止写入不会生效的实际覆盖值。
+
+更新时间: 2026-07-17 16:40 CST
+更新内容: `20260717_operating_maintenance_health` 引入人工退款 NULL/0 语义、事实退款兜底、来源 RESTRICT 外键及维护删除引用保护。
+
 更新时间: 2026-07-15 16:25 CST
 更新内容: 数据库结构改为统一迁移命令管理；生产、开发和导入请求不再执行 DDL，启动前校验迁移版本。
 
@@ -34,7 +40,7 @@
 3. `fact_revenue_order.sales_amount_yuan` 是真实订单毛回款，`refund_amount_yuan` 是订单导入退款。
 4. `fact_revenue_daily.recovered_amount_yuan` 是日级毛回款明细。
 5. `fact_revenue_monthly_override.recovered_amount_yuan` 是目标维护录入的部门月度毛回款覆盖值。
-6. `biz_channel_cost_monthly.refund_amount_yuan` 是可编辑退款扣减项；同月同渠道存在成本维护行时优先使用该值，导入源退款只作兜底和审计。
+6. `biz_channel_cost_monthly.refund_amount_yuan` 是可空的人工退款覆盖：非 `NULL` 时优先（包括明确 `0`），`NULL` 时回退已选收入事实中的退款。
 7. 净实际回款 = 统一毛回款 - 统一退款。
 8. 运营成本和人力成本不从实际回款中扣减，只参与总成本、费比和 ROI。
 
@@ -58,11 +64,13 @@
 - `v_revenue_monthly_effective_override`：过滤掉已被上级覆盖的子组织月度覆盖值。
 - `v_revenue_company_monthly_allocated`：先汇总每月 `total` 权威毛回款和退款，再按 `channel` 原始占比分配到渠道；`structure` 明确排除在权威总额与分摊权重之外。各渠道保留两位小数，按 `channel_id` 排序的最后一个渠道承接尾差，因此渠道合计与 total 精确相等。某指标的渠道权重合计为 0 时优先借用另一指标的渠道占比，两项权重都为 0 时由最后一渠道承接该指标总额。total 没有渠道行时一律生成 `channel_id/department_id = NULL` 的“未归属”记录；即使毛回款和退款都是 0，也作为显式事实保留并参与年度选源。
 - `v_revenue_gross_canonical`：按自然年选择唯一毛回款源。该年存在有效公司月度分摊时，整年只使用公司月度源；否则该年存在 `stat_date` 非空的真实订单时，整年只使用订单 `sales_amount_yuan`；否则使用日报与有效部门月度覆盖。
-- `v_revenue_refund_canonical`：按“月 + 渠道”优先读取成本维护退款；没有对应成本维护行时，回退当前自然年已选收入源自带的退款。公司月度源使用分摊退款，订单源按月渠道聚合退款，日报源没有导入退款兜底。
+- `v_revenue_refund_canonical`：按“月 + 渠道”优先读取成本表中非 `NULL` 的人工退款；成本行存在但退款为 `NULL` 仍回退当前自然年已选收入源。公司月度源使用分摊退款，订单源按月渠道聚合退款，日报源没有导入退款兜底。
 
-目标维护、成本维护和经营总览只能从 `v_revenue_gross_canonical` 读取毛回款，并从 `v_revenue_refund_canonical` 读取退款；维护页和看板的目标聚合只读取 `v_target_monthly_effective`。`fact_sales_member_monthly` 不再覆盖实际回款，也不再决定经营总览业务月份。
+目标维护、成本维护和经营总览只能从 `v_revenue_gross_canonical` 读取毛回款，并从 `v_revenue_refund_canonical` 读取退款；维护页和看板的目标聚合只读取 `v_target_monthly_effective`。目标维护的金额、开户数、订单数均按组织树汇总并可独立保存；但公司月度或真实订单一旦成为该自然年权威源，实际完成覆盖在页面、保存接口和 Excel 导入三层均禁止写入，避免“保存成功但看板不变”。实际完成的保存和导入还必须满足 `year_month <= D-1 所属报告月`，未来月份只允许维护目标计划。`fact_sales_member_monthly` 不再覆盖实际回款，也不再决定经营总览业务月份。
 
-公司月度和真实订单事实表都保留自身退款用于导入审计与未维护月份兜底，但不能绕过成本维护的显式退款值。成本维护行即使填写为 `0` 也表示明确覆盖，不能回退到导入退款。
+公司月度和真实订单事实表都保留自身退款用于导入审计与未维护月份兜底；两类收入导入不再写入 `biz_channel_cost_monthly`，因此不会覆盖人工退款。成本维护即使填写为 `0` 也表示明确覆盖，不能回退到导入退款。首次迁移会把旧结构中无法区分语义的默认零值转成 `NULL`；迁移版本登记后重复执行不会清除新录入的明确零值。
+
+`fact_revenue_order.channel_source_id` 外键使用 `ON DELETE RESTRICT`。成本页和渠道页在停用渠道、解绑渠道来源或删除来源前，还会检查日报、月度、订单、开户、续费和版本等事实引用；存在引用时拒绝操作并返回错误，避免历史渠道/来源归因被置空。
 
 公司月度与订单行的组织归属优先使用人员所属部门；没有人员部门时按渠道键映射：`online → online-sales`、`south → south-sales`、`east → east-sales`、`agent → agent-sales`。同时兼容历史/外部组织编码 `south-region` 与 `east-region`，但不修改现有组织种子。
 
@@ -101,7 +109,7 @@
 
 ## 迁移与回滚
 
-现有数据卷在 `cockpit` 目录执行 `npm run db:migrate`；该命令按固定顺序执行成本、订单、公司月度、完整性和运行时结构迁移，并用 `schema_migrations` 跳过已完成版本。空数据卷由 `docker/db-init/ceo_dashboard_full.sql` 直接建立最终结构。迁移会：
+现有数据卷在 `cockpit` 目录执行 `npm run db:migrate`；阿里云生产环境在交付包目录执行 `bash update.sh /opt/ceodashboard`。两条路径共用 `cockpit/server/migration-manifest.tsv`，按“基础表 → 完整性 → runtime → 经营维护 → 算力唯一键 → 售前”执行，并用 `schema_migrations` 跳过已完成版本。交付脚本在查询版本前先创建迁移台账，因此可直接升级没有台账的旧卷。空数据卷由 `docker/db-init/ceo_dashboard_full.sql` 建立主结构，再由本地 init 或交付 manifest 补齐增量结构。迁移会：
 
 1. 补齐日报组织与实际开户字段。
 2. 将历史 `manual_department` 行按“同部门同月最新 ID”迁入覆盖表，再从日报事实表删除旧汇总行。
@@ -111,10 +119,12 @@
 6. 将退款精度统一为 `DECIMAL(18,2)`。
 7. 写入 `schema_migrations` 版本 `20260714_database_integrity`。
 8. 创建登录角色表 `dim_role`（含 `admin`/`lyf` 预置角色）、账号表 `dim_user` 与会话表 `user_session`，补齐订单导入兼容列，并写入 `20260715_runtime_schema`。
+9. 运行 `20260717_operating_maintenance_health`：退款字段改为 `NULL=未维护、0=明确覆盖`，首次迁移历史默认零值，重建退款规范视图，并把订单来源外键改为 `ON DELETE RESTRICT`。
+10. 创建售前生命周期、行为、人员归属与延期流水表，补齐开户日期、实际购买版本和可空实际付款，并写入 `20260716_presale_trial_lifecycle`、`20260717_presale_trial_customer_fields`。
 
 完整初始化 SQL 会在创建视图前补齐 `fact_revenue_order` 和 `fact_revenue_channel_monthly`，保证空库仅执行 `docker/db-init/ceo_dashboard_full.sql` 也能得到最终结构。现有数据卷必须先执行订单表和公司月度表迁移，再最后执行本完整性迁移。
 
-迁移前必须使用 `mysqldump` 备份。迁移脚本可重复执行；已发布脚本不得原地改写，后续结构调整应新增迁移版本。`npm run db:check` 只查询版本，不修改数据库；生产 `server.js` 与 Vite 开发服务启动时也执行同一版本检查。缺少版本时服务拒绝启动并提示先迁移，避免普通业务请求隐式改表。
+迁移前必须使用 `mysqldump` 备份。迁移脚本可重复执行；已发布脚本不得原地改写，后续结构调整应新增迁移版本并向 manifest 追加一行。`npm run db:check` 只查询 manifest 中标记为 `required` 的版本，不修改数据库；当前强制完整性、runtime、经营维护健康、售前生命周期和售前客户字段。生产 `server.js` 与 Vite 开发服务启动时执行同一版本检查。缺少版本时源码环境提示执行 `npm run db:migrate`，生产环境提示在交付包目录重新执行 `bash update.sh /opt/ceodashboard`。
 
 ## 验收
 

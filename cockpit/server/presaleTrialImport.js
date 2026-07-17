@@ -1,0 +1,297 @@
+import { queryRows } from './db.js';
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const DATETIME_PATTERN = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+const VALID_STATUSES = new Set(['active', 'completed', 'won', 'lost', 'cancelled']);
+
+function text(value, maxLength = Infinity) {
+  return String(value ?? '').trim().slice(0, maxLength);
+}
+
+function nullableText(value, maxLength = Infinity) {
+  const normalized = text(value, maxLength);
+  return normalized || null;
+}
+
+function normalizeDate(value, field) {
+  const normalized = text(value, 10);
+  if (!DATE_PATTERN.test(normalized)) throw new Error(`${field} 必须为 YYYY-MM-DD`);
+  return normalized;
+}
+
+function normalizeDateTime(value, field, required = false) {
+  const normalized = text(value, 19).replace('T', ' ');
+  if (!normalized) {
+    if (required) throw new Error(`${field} 不能为空`);
+    return null;
+  }
+  if (!DATETIME_PATTERN.test(normalized)) throw new Error(`${field} 必须为 YYYY-MM-DD HH:mm:ss`);
+  return normalized;
+}
+
+function moneyWanToYuan(value, field) {
+  if (value == null || value === '') return null;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0) throw new Error(`${field} 必须是非负数字`);
+  return Math.round((amount * 10000 + Number.EPSILON) * 100) / 100;
+}
+
+function rowError(errors, index, field, message) {
+  errors.push({ row: index + 2, field, message });
+}
+
+function rethrowDatabaseError(error) {
+  if (error?.code || error?.errno || error?.sqlState) throw error;
+}
+
+async function loadDimensionMaps(connection) {
+  const [channels, staff, versions] = await Promise.all([
+    queryRows(connection, 'SELECT channel_id, channel_key, is_enabled FROM dim_channel'),
+    queryRows(connection, 'SELECT staff_id, staff_code, is_delivery, is_enabled FROM dim_staff'),
+    queryRows(connection, 'SELECT version_id, version_key, is_enabled FROM dim_product_version'),
+  ]);
+  return {
+    channels: new Map(channels.map((row) => [String(row.channel_key), row])),
+    staff: new Map(staff.map((row) => [String(row.staff_code), row])),
+    versions: new Map(versions.map((row) => [String(row.version_key), row])),
+  };
+}
+
+async function findTrial(connection, trialCode) {
+  const rows = await queryRows(connection, `
+    SELECT trial_id, trial_code, trial_start_date, data_origin
+    FROM fact_presale_trial
+    WHERE trial_code = ?
+    LIMIT 1
+    FOR UPDATE
+  `, [trialCode]);
+  return rows[0] || null;
+}
+
+function validateLifecycle(row) {
+  const trialCode = text(row.trial_code, 64);
+  const customerCode = text(row.customer_code, 64);
+  const customerName = text(row.customer_name, 255);
+  const channelKey = text(row.channel_key, 50);
+  const ownerStaffCode = nullableText(row.config_owner_staff_code, 50);
+  const expectedVersionKey = nullableText(row.expected_version_key, 50);
+  const purchasedVersionKey = nullableText(row.purchased_version_key, 50);
+  if (!trialCode || !customerCode || !customerName || !channelKey) throw new Error('试用编码、客户编码、客户名称和渠道编码不能为空');
+
+  const trialStartDate = normalizeDate(row.trial_start_date, '试用开始日期');
+  const baseExpiryDate = normalizeDate(row.base_expiry_date, '原始到期日期');
+  if (baseExpiryDate < trialStartDate) throw new Error('原始到期日期不能早于试用开始日期');
+
+  const events = {
+    firstLoginAt: normalizeDateTime(row.first_login_at, '首次登录时间'),
+    initializationCompletedAt: normalizeDateTime(row.initialization_completed_at, '初始化完成时间'),
+    productSyncCompletedAt: normalizeDateTime(row.product_sync_completed_at, '商品同步完成时间'),
+    scriptSupplementCompletedAt: normalizeDateTime(row.script_supplement_completed_at, '话术补充完成时间'),
+    trialCompletedAt: normalizeDateTime(row.trial_completed_at, '试用完成时间'),
+    dealAt: normalizeDateTime(row.deal_at, '成交时间'),
+    cancelledAt: normalizeDateTime(row.cancelled_at, '取消时间'),
+    lostAt: normalizeDateTime(row.lost_at, '流失时间'),
+  };
+  for (const [name, value] of Object.entries(events)) {
+    if (value && value.slice(0, 10) < trialStartDate) throw new Error(`${name} 不能早于试用开始日期`);
+  }
+
+  const status = text(row.status, 20);
+  if (!VALID_STATUSES.has(status)) throw new Error(`状态不合法：${status || '空'}`);
+  const terminalCount = Number(Boolean(events.dealAt)) + Number(Boolean(events.cancelledAt)) + Number(Boolean(events.lostAt));
+  if (terminalCount > 1) throw new Error('成交、取消、流失事件只能存在一种');
+  if (status === 'active' && (events.trialCompletedAt || terminalCount)) throw new Error('active 状态不能包含完成或终止事件');
+  if (status === 'completed' && (!events.trialCompletedAt || terminalCount)) throw new Error('completed 状态必须有试用完成时间且不能有终止事件');
+  if (status === 'won' && (!events.trialCompletedAt || !events.dealAt)) throw new Error('won 状态必须同时有试用完成和成交时间');
+  if (status === 'lost' && !events.lostAt) throw new Error('lost 状态必须有流失时间');
+  if (status === 'cancelled' && !events.cancelledAt) throw new Error('cancelled 状态必须有取消时间');
+  if (events.dealAt && events.trialCompletedAt && events.dealAt < events.trialCompletedAt) throw new Error('成交时间不能早于试用完成时间');
+
+  const expectedPriceYuan = moneyWanToYuan(row.expected_price_wan, '预计金额');
+  const actualDealAmountYuan = moneyWanToYuan(row.actual_deal_amount_wan, '实际付款金额');
+  if (status !== 'won' && (purchasedVersionKey || actualDealAmountYuan != null)) throw new Error('仅 won 状态可以填写购买版本或实际付款金额');
+
+  return {
+    trialCode,
+    customerCode,
+    customerName,
+    channelKey,
+    ownerStaffCode,
+    expectedVersionKey,
+    purchasedVersionKey,
+    accountOpenedDate: row.account_opened_date ? normalizeDate(row.account_opened_date, '开户日期') : null,
+    expectedPriceYuan,
+    actualDealAmountYuan,
+    trialStartDate,
+    baseExpiryDate,
+    status,
+    ...events,
+  };
+}
+
+export async function persistPresaleTrials(connection, rows) {
+  const dimensions = await loadDimensionMaps(connection);
+  let written = 0;
+  let skipped = 0;
+  const errors = [];
+
+  for (let index = 0; index < rows.length; index += 1) {
+    try {
+      const input = validateLifecycle(rows[index]);
+      const channel = dimensions.channels.get(input.channelKey);
+      const owner = input.ownerStaffCode ? dimensions.staff.get(input.ownerStaffCode) : null;
+      const expectedVersion = input.expectedVersionKey ? dimensions.versions.get(input.expectedVersionKey) : null;
+      const purchasedVersion = input.purchasedVersionKey ? dimensions.versions.get(input.purchasedVersionKey) : null;
+      if (!channel || Number(channel.is_enabled) !== 1) throw new Error(`渠道编码不存在或已停用：${input.channelKey}`);
+      if (input.ownerStaffCode && (!owner || Number(owner.is_enabled) !== 1 || Number(owner.is_delivery) !== 1)) throw new Error(`交付人员编码不存在、已停用或不是交付人员：${input.ownerStaffCode}`);
+      if (input.expectedVersionKey && (!expectedVersion || Number(expectedVersion.is_enabled) !== 1)) throw new Error(`意向版本编码不存在或已停用：${input.expectedVersionKey}`);
+      if (input.purchasedVersionKey && (!purchasedVersion || Number(purchasedVersion.is_enabled) !== 1)) throw new Error(`购买版本编码不存在或已停用：${input.purchasedVersionKey}`);
+
+      const existing = await findTrial(connection, input.trialCode);
+      if (existing?.data_origin === 'local_seed') throw new Error(`禁止通过维护导入覆盖本地种子：${input.trialCode}`);
+
+      await connection.execute(`
+        INSERT INTO fact_presale_trial (
+          trial_code, customer_code, customer_name, channel_id, config_owner_id,
+          account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
+          trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
+          first_login_at, initialization_completed_at, product_sync_completed_at,
+          script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at,
+          actual_deal_amount_yuan, status, data_origin
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'maintenance_import')
+        ON DUPLICATE KEY UPDATE
+          customer_code = VALUES(customer_code), customer_name = VALUES(customer_name),
+          channel_id = VALUES(channel_id), config_owner_id = VALUES(config_owner_id),
+          account_opened_date = VALUES(account_opened_date), expected_version_id = VALUES(expected_version_id),
+          purchased_version_id = VALUES(purchased_version_id), expected_price_yuan = VALUES(expected_price_yuan),
+          trial_start_date = VALUES(trial_start_date), base_expiry_date = VALUES(base_expiry_date),
+          current_expiry_date = DATE_ADD(VALUES(base_expiry_date), INTERVAL total_extension_days DAY),
+          first_login_at = VALUES(first_login_at), initialization_completed_at = VALUES(initialization_completed_at),
+          product_sync_completed_at = VALUES(product_sync_completed_at),
+          script_supplement_completed_at = VALUES(script_supplement_completed_at),
+          trial_completed_at = VALUES(trial_completed_at), deal_at = VALUES(deal_at),
+          cancelled_at = VALUES(cancelled_at), lost_at = VALUES(lost_at),
+          actual_deal_amount_yuan = VALUES(actual_deal_amount_yuan), status = VALUES(status),
+          data_origin = 'maintenance_import'
+      `, [
+        input.trialCode, input.customerCode, input.customerName, channel.channel_id, owner?.staff_id ?? null,
+        input.accountOpenedDate, expectedVersion?.version_id ?? null, purchasedVersion?.version_id ?? null,
+        input.expectedPriceYuan, input.trialStartDate, input.baseExpiryDate, input.baseExpiryDate,
+        input.firstLoginAt, input.initializationCompletedAt, input.productSyncCompletedAt,
+        input.scriptSupplementCompletedAt, input.trialCompletedAt, input.dealAt, input.cancelledAt,
+        input.lostAt, input.actualDealAmountYuan, input.status,
+      ]);
+      written += 1;
+    } catch (error) {
+      rethrowDatabaseError(error);
+      skipped += 1;
+      rowError(errors, index, 'trial_code', error.message);
+    }
+  }
+  return { written, skipped, errors };
+}
+
+export async function persistPresaleBehaviors(connection, rows) {
+  let written = 0;
+  let skipped = 0;
+  const errors = [];
+  for (let index = 0; index < rows.length; index += 1) {
+    try {
+      const trialCode = text(rows[index].trial_code, 64);
+      const behaviorType = text(rows[index].behavior_type, 40);
+      const behaviorAt = normalizeDateTime(rows[index].behavior_at, '行为时间', true);
+      const source = nullableText(rows[index].source, 50) || 'maintenance_import';
+      if (!trialCode || !behaviorType) throw new Error('试用编码和行为类型不能为空');
+      if (source === 'local_seed') throw new Error('行为来源不能写为 local_seed');
+      const trial = await findTrial(connection, trialCode);
+      if (!trial) throw new Error(`试用编码不存在：${trialCode}`);
+      if (trial.data_origin === 'local_seed') throw new Error(`禁止给本地种子追加真实行为：${trialCode}`);
+      if (behaviorAt.slice(0, 10) < String(trial.trial_start_date).slice(0, 10)) throw new Error('行为时间不能早于试用开始日期');
+      await connection.execute(`
+        INSERT INTO fact_presale_trial_behavior (trial_id, behavior_type, behavior_at, source)
+        VALUES (?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE source = VALUES(source)
+      `, [trial.trial_id, behaviorType, behaviorAt, source]);
+      written += 1;
+    } catch (error) {
+      rethrowDatabaseError(error);
+      skipped += 1;
+      rowError(errors, index, 'behavior_at', error.message);
+    }
+  }
+  return { written, skipped, errors };
+}
+
+export async function persistPresaleAssignments(connection, rows, { actor } = {}) {
+  const dimensions = await loadDimensionMaps(connection);
+  const authenticatedActor = text(actor, 100);
+  if (!authenticatedActor) throw new Error('人员归属导入缺少认证操作人');
+  let written = 0;
+  let skipped = 0;
+  const errors = [];
+  const touchedTrialIds = new Set();
+
+  const orderedRows = rows
+    .map((row, sourceIndex) => ({ row, sourceIndex }))
+    .sort((left, right) => `${left.row.trial_code}|${left.row.assigned_at}`.localeCompare(`${right.row.trial_code}|${right.row.assigned_at}`));
+  for (let index = 0; index < orderedRows.length; index += 1) {
+    const { row, sourceIndex } = orderedRows[index];
+    try {
+      const trialCode = text(row.trial_code, 64);
+      const channelKey = text(row.channel_key, 50);
+      const staffCode = text(row.staff_code, 50);
+      const assignedAt = normalizeDateTime(row.assigned_at, '接手时间', true);
+      const endedAt = normalizeDateTime(row.ended_at, '结束时间');
+      if (!trialCode || !channelKey || !staffCode) throw new Error('试用编码、渠道编码和人员编码不能为空');
+      if (endedAt && endedAt < assignedAt) throw new Error('结束时间不能早于接手时间');
+      const trial = await findTrial(connection, trialCode);
+      if (!trial) throw new Error(`试用编码不存在：${trialCode}`);
+      if (trial.data_origin === 'local_seed') throw new Error(`禁止给本地种子追加真实人员归属：${trialCode}`);
+      if (assignedAt.slice(0, 10) < String(trial.trial_start_date).slice(0, 10)) throw new Error('接手时间不能早于试用开始日期');
+      const channel = dimensions.channels.get(channelKey);
+      const staff = dimensions.staff.get(staffCode);
+      if (!channel || Number(channel.is_enabled) !== 1) throw new Error(`渠道编码不存在或已停用：${channelKey}`);
+      if (!staff || Number(staff.is_enabled) !== 1 || Number(staff.is_delivery) !== 1) throw new Error(`交付人员编码不存在、已停用或不是交付人员：${staffCode}`);
+
+      const overlap = await queryRows(connection, `
+        SELECT assignment_id
+        FROM fact_presale_trial_assignment
+        WHERE trial_id = ?
+          AND NOT (staff_id = ? AND assigned_at = ?)
+          AND assigned_at < COALESCE(?, '9999-12-31 23:59:59')
+          AND COALESCE(ended_at, '9999-12-31 23:59:59') > ?
+        LIMIT 1
+      `, [trial.trial_id, staff.staff_id, assignedAt, endedAt, assignedAt]);
+      if (overlap[0]) throw new Error(`人员归属时间与已有记录重叠：${trialCode}`);
+
+      await connection.execute(`
+        INSERT INTO fact_presale_trial_assignment
+          (trial_id, channel_id, staff_id, assigned_at, ended_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          channel_id = VALUES(channel_id), ended_at = VALUES(ended_at), created_by = VALUES(created_by)
+      `, [trial.trial_id, channel.channel_id, staff.staff_id, assignedAt, endedAt, authenticatedActor]);
+      touchedTrialIds.add(trial.trial_id);
+      written += 1;
+    } catch (error) {
+      rethrowDatabaseError(error);
+      skipped += 1;
+      rowError(errors, sourceIndex, 'assigned_at', error.message);
+    }
+  }
+
+  for (const trialId of touchedTrialIds) {
+    await connection.execute(`
+      UPDATE fact_presale_trial
+      SET config_owner_id = (
+        SELECT assignment.staff_id
+        FROM fact_presale_trial_assignment assignment
+        WHERE assignment.trial_id = ? AND assignment.ended_at IS NULL
+        ORDER BY assignment.assigned_at DESC, assignment.assignment_id DESC
+        LIMIT 1
+      )
+      WHERE trial_id = ?
+    `, [trialId, trialId]);
+  }
+  return { written, skipped, errors };
+}

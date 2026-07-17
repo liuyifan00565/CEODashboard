@@ -10,6 +10,7 @@ import {
   calculateConversionRate,
   formatComparisonChange,
   loadPresaleTrialDashboard,
+  resolveDefaultPresaleTrialMonth,
   saveTrialExtension,
 } from './presaleTrialDelivery.js';
 
@@ -153,6 +154,12 @@ test('keeps shared thresholds and version standard prices explicit', () => {
   );
 });
 
+test('defaults the presale request month to the Beijing D-1 month', () => {
+  assert.equal(resolveDefaultPresaleTrialMonth(new Date('2026-07-16T16:00:00.000Z')), '2026-07');
+  assert.equal(resolveDefaultPresaleTrialMonth(new Date('2026-07-31T16:00:00.000Z')), '2026-07');
+  assert.equal(resolveDefaultPresaleTrialMonth(new Date('2026-12-31T16:00:00.000Z')), '2026-12');
+});
+
 test('current trials include every earlier unexpired user and exclude future, overdue and closed rows', () => {
   const result = snapshot();
   assert.equal(result.kpis.currentTrials, 3);
@@ -161,6 +168,41 @@ test('current trials include every earlier unexpired user and exclude future, ov
   assert.deepEqual(result.extensionCandidates.map((row) => row.id), ['C', 'B', 'A', 'G']);
   assert.equal(result.extensionCandidates.find((row) => row.id === 'G').expiryDate, '2026-07-24');
   assert.ok(!result.trials.some((row) => row.id === 'F'));
+});
+
+test('D0 starts, behaviors, deals, extensions and assignments do not enter a D-1 snapshot', () => {
+  const result = snapshot({
+    trials: [
+      trial({
+        id: 'active-on-cutoff',
+        trialStartDate: '2026-07-01',
+        baseExpiryDate: '2026-07-16',
+        behaviors: [{ type: 'trial_usage', at: '2026-07-17 00:00:00' }],
+        extensions: [{ additionalDays: 14, approvedAt: '2026-07-17 00:00:00' }],
+        assignments: [assignment('1', '陈晨', 'east', '2026-07-17 00:00:00')],
+      }),
+      trial({
+        id: 'deal-on-d0',
+        trialStartDate: '2026-07-01',
+        baseExpiryDate: '2026-07-15',
+        status: 'won',
+        trialCompletedAt: '2026-07-15 10:00:00',
+        dealAt: '2026-07-17 00:00:00',
+        behaviors: [{ type: 'trial_usage', at: '2026-07-10 10:00:00' }],
+      }),
+      trial({ id: 'starts-on-d0', trialStartDate: '2026-07-17', baseExpiryDate: '2026-08-17' }),
+    ],
+  });
+
+  assert.equal(result.kpis.currentTrials, 1);
+  assert.equal(result.kpis.conversionCohort, 1);
+  assert.equal(result.kpis.convertedCustomers, 0);
+  assert.equal(result.kpis.urgentRisk, 1);
+  assert.equal(result.unassignedOwners, 1);
+  assert.deepEqual(result.extensionCandidates.map((row) => [row.id, row.expiryDate]), [
+    ['active-on-cutoff', '2026-07-16'],
+  ]);
+  assert.ok(!result.trials.some((row) => row.id === 'starts-on-d0'));
 });
 
 test('conversion deduplicates repeated usage while requiring both completion and deal by cutoff', () => {

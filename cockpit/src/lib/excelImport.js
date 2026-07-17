@@ -162,6 +162,19 @@ function toDateMonth(value, withDay) {
   throw new Error(`不是合法${withDay ? '日期' : '月份'}：${value}`);
 }
 
+function toDateTime(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const epochMs = Date.UTC(1899, 11, 30);
+    const date = new Date(epochMs + Math.round(value * 86400000));
+    if (date.getUTCFullYear() < 2000 || date.getUTCFullYear() > 2100) throw new Error(`不是合法日期时间：${value}`);
+    return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}`;
+  }
+  const normalized = String(value).trim().replace('T', ' ');
+  const match = normalized.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/);
+  if (!match) throw new Error(`不是合法日期时间：${value}`);
+  return `${match[1]}-${pad2(Number(match[2]))}-${pad2(Number(match[3]))} ${pad2(Number(match[4]))}:${pad2(Number(match[5]))}:${pad2(Number(match[6] || 0))}`;
+}
+
 function coerceValue(col, value) {
   switch (col.type) {
     case 'number': {
@@ -176,6 +189,8 @@ function coerceValue(col, value) {
       return toDateMonth(value, false);
     case 'date':
       return toDateMonth(value, true);
+    case 'datetime':
+      return toDateTime(value);
     case 'string':
     default:
       return String(value).trim();
@@ -262,6 +277,7 @@ function sampleValue(col) {
     case 'boolean': return '是';
     case 'month': return '2026-03';
     case 'date': return '2026-03-15';
+    case 'datetime': return '2026-03-15 09:30:00';
     case 'string':
     default: return `示例${col.header}`;
   }

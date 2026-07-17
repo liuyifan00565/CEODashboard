@@ -1,14 +1,15 @@
-// 更新时间: 2026-07-16 10:28:55 CST
-// 更新内容: 首页开户卡只使用接口明确的今日与本月开户数字段，避免被客户总数覆盖。
+// 更新时间: 2026-07-17 11:48:00 CST
+// 更新内容: 首页与算力 mock 的报告月、默认累计范围统一截止北京时间 D-1，并兼容旧 todayOpeningCustomers 字段。
 import { calculateRenewalOverview, getRenewalChannelBreakdown } from '../lib/renewal.js';
+import { chinaReportingDateKey, reportingMonthToDateRange } from '../lib/reportingDate.js';
 
 function currentMonthParts(date = new Date()) {
-  const year = date.getFullYear();
-  const monthIndex = date.getMonth();
-  const month = monthIndex + 1;
+  const reportingDate = chinaReportingDateKey(date);
+  const [year, month] = reportingDate.split('-').map(Number);
+  const monthIndex = month - 1;
   const monthKey = String(month).padStart(2, '0');
   const lastDay = String(new Date(year, monthIndex + 1, 0).getDate()).padStart(2, '0');
-  return { year, month, monthKey, lastDay };
+  return { year, month, monthKey, lastDay, reportingDate };
 }
 
 function currentMonthLabel() {
@@ -16,9 +17,8 @@ function currentMonthLabel() {
   return `${year}年${month}月`;
 }
 
-function currentMonthDateRange() {
-  const { year, monthKey, lastDay } = currentMonthParts();
-  return [`${year}-${monthKey}-01`, `${year}-${monthKey}-${lastDay}`];
+function currentMonthDateRange(date = new Date()) {
+  return reportingMonthToDateRange(date);
 }
 
 export const META = {
@@ -56,7 +56,7 @@ export const KPI_DERIVED = {
   yearYoY: +((KPI.yearRecovered - KPI.lastYearSameRecovered) / KPI.lastYearSameRecovered * 100).toFixed(1), // +13.0
   costRatio: +(KPI.totalCost / KPI.monthRecovered * 100).toFixed(1),         // 32.1 费比
   channelRoi: +(KPI.monthRecovered / KPI.totalCost).toFixed(2),              // 3.12 销售投入 ROI
-  roi: +(KPI.monthRecovered / KPI.operationsCost).toFixed(2),                // 5.06 ROI
+  roi: +(KPI.monthRecovered / KPI.totalCost).toFixed(2),                     // 3.12 总成本 ROI
 };
 
 export const OPERATING_OVERVIEW_METRICS = {
@@ -73,16 +73,16 @@ export const OPERATING_OVERVIEW_METRICS = {
 // ===== 开户数趋势（经营总览，单位：户）=====
 export const OPENING_ACCOUNT_METRICS = [
   { key: 'month-openings', title: '本月开户数', metric: 'monthOpenings', value: 126, unit: '户', delta: 8.2, compareLabel: '较上月', keywords: ['开户', '本月开户数'] },
-  { key: 'today-openings', title: '今日开户数', metric: 'todayOpenings', value: 9, unit: '户', delta: 12.5, compareLabel: '较昨日', keywords: ['开户', '今日开户数'] },
+  { key: 'today-openings', title: '昨日开户数', metric: 'todayOpenings', value: 9, unit: '户', delta: 12.5, compareLabel: '较前日', keywords: ['开户', '昨日开户数'] },
 ];
 
 function syncOpeningMetricsFromComputeSnapshot(overview) {
   const monthValue = overview?.monthOpeningCustomers;
-  const todayValue = overview?.todayOpeningCustomers;
-  if (monthValue == null && todayValue == null) return;
+  const completedDayValue = overview?.yesterdayOpeningCustomers ?? overview?.todayOpeningCustomers;
+  if (monthValue == null && completedDayValue == null) return;
   OPENING_ACCOUNT_METRICS.forEach((metric) => {
     if (metric.key === 'month-openings' && monthValue != null) metric.value = round0(monthValue);
-    if (metric.key === 'today-openings' && todayValue != null) metric.value = round0(todayValue);
+    if (metric.key === 'today-openings' && completedDayValue != null) metric.value = round0(completedDayValue);
   });
 }
 
@@ -474,6 +474,7 @@ export const COMPUTE_OVERVIEW = {
   newCustomers: 52,
   newStores: 1174,
   monthOpeningCustomers: null,
+  yesterdayOpeningCustomers: null,
   todayOpeningCustomers: null,
   averageReplyRate: 70,
   totalCustomers: 4905,
@@ -847,22 +848,22 @@ export function getYearlyTrend() {
   return YEARLY_TREND;
 }
 
-// 广告ROI 小卡：与开户数小卡同款样式，环比读取 COST_TREND 上一条（上月）广告投入 + KPI.lastMonthRecovered。
+// 总成本 ROI 小卡：环比读取 COST_TREND 上一条（上月）总成本 + KPI.lastMonthRecovered。
 export function getAdRoiMetric() {
   const previousRow = COST_TREND.length > 1 ? COST_TREND[COST_TREND.length - 2] : null;
-  const previousAdCost = Number(previousRow?.adCost) || 0;
-  const previousRoi = previousAdCost ? KPI.lastMonthRecovered / previousAdCost : 0;
+  const previousTotalCost = Number(previousRow?.totalCost) || 0;
+  const previousRoi = previousTotalCost ? KPI.lastMonthRecovered / previousTotalCost : 0;
   const roi = KPI_DERIVED.roi;
   const delta = previousRoi ? +(((roi - previousRoi) / previousRoi) * 100).toFixed(1) : 0;
 
   return {
     key: 'ad-roi',
-    title: '广告ROI',
+    title: '总成本ROI',
     value: roi,
     unit: '',
     delta,
     compareLabel: '较上月',
-    keywords: ['广告ROI', 'ROI', '投入产出比', '广告'],
+    keywords: ['总成本ROI', 'ROI', '投入产出比', '总成本'],
   };
 }
 
@@ -1143,6 +1144,7 @@ export const MAINTENANCE_MENU = [
   { key: 'target-maintenance', name: '目标维护', icon: 'target' },
   { key: 'org-maintenance', name: '组织维护', icon: 'organization' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
+  { key: 'presale-trial-maintenance', name: '售前试用导入', icon: 'delivery' },
   { key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor' },
 ];
 
@@ -1194,7 +1196,8 @@ function costPeriod(operations, labor, actual, deals = 0, refund = 0) {
   const safeActual = Math.max(0, Math.round(Number(actual || 0)));
   const safeDeals = Math.max(0, Math.round(Number(deals || 0)));
   const safeRefund = Math.max(0, Math.round(Number(refund || 0)));
-  const roi = totalCost ? +((safeActual - totalCost) / totalCost).toFixed(2) : 0;
+  const netRecovered = safeActual - safeRefund;
+  const roi = totalCost ? +(netRecovered / totalCost).toFixed(2) : 0;
   return { operations: safeOperations, labor: safeLabor, totalCost, actual: safeActual, deals: safeDeals, refund: safeRefund, roi };
 }
 
@@ -1354,6 +1357,7 @@ export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
     'cost-maintenance': { title: '成本维护', scope: '全部渠道', saveText: '保存成本' },
     'org-maintenance': { title: '组织维护', scope: 'BI销售 21 人 / 卫瓴人员 28 人', saveText: '保存组织' },
     'channel-maintenance': { title: '渠道维护', scope: '卫瓴线索来源字典', saveText: '保存渠道' },
+    'presale-trial-maintenance': { title: '售前试用导入', scope: '真实生命周期 / 行为 / 人员归属', saveText: 'Excel 导入' },
   };
   return meta[pageKey] ?? meta['target-maintenance'];
 }
@@ -1524,6 +1528,9 @@ export function applyDashboardDataSnapshot(snapshot) {
   if (snapshot.computeOverview) {
     if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'monthOpeningCustomers')) {
       COMPUTE_OVERVIEW.monthOpeningCustomers = null;
+    }
+    if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'yesterdayOpeningCustomers')) {
+      COMPUTE_OVERVIEW.yesterdayOpeningCustomers = null;
     }
     if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'todayOpeningCustomers')) {
       COMPUTE_OVERVIEW.todayOpeningCustomers = null;

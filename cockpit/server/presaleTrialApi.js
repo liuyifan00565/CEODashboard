@@ -1,4 +1,8 @@
 /*
+ 更新时间: 2026-07-17 11:48:00 CST
+ 更新内容: 售前试用默认报告日统一为北京时间 D-1，并让默认月、当前月截止日及上月可比截止日随报告日跨月跨年回落。
+*/
+/*
  更新时间: 2026-07-16 23:30:00 CST
  更新内容: 试用明细接口补充客户开户日期、实际购买版本与付款金额，并保留空付款值供客户二级页显示为未知。
 */
@@ -10,6 +14,7 @@ import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DATE_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const REQUEST_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,80}$/;
 const CHINA_TIME_ZONE = 'Asia/Shanghai';
 const CHINA_SQL_TIME_ZONE = '+08:00';
@@ -54,25 +59,40 @@ export function chinaTodayYMD(now = new Date()) {
   return `${byType.year}-${byType.month}-${byType.day}`;
 }
 
-export function resolvePresaleCutoffs(monthKey, todayDate = chinaTodayYMD()) {
-  if (!MONTH_PATTERN.test(String(monthKey || ''))) {
+export function chinaReportingDateYMD(now = new Date()) {
+  return addDays(chinaTodayYMD(now), -1);
+}
+
+export function resolvePresaleCutoffs(monthKey, reportingDate = chinaReportingDateYMD()) {
+  const normalizedReportingDate = String(reportingDate || '');
+  const reportingMonthKey = normalizedReportingDate.slice(0, 7);
+  if (!DATE_PATTERN.test(normalizedReportingDate)
+      || !MONTH_PATTERN.test(reportingMonthKey)
+      || Number(normalizedReportingDate.slice(8, 10)) > daysInMonth(reportingMonthKey)) {
+    const error = new Error('报告日期格式必须为有效的 YYYY-MM-DD。');
+    error.statusCode = 400;
+    throw error;
+  }
+  const resolvedMonthKey = String(monthKey || reportingMonthKey);
+  if (!MONTH_PATTERN.test(resolvedMonthKey)) {
     const error = new Error('月份格式必须为 YYYY-MM。');
     error.statusCode = 400;
     throw error;
   }
-  const currentMonthKey = todayDate.slice(0, 7);
-  if (monthKey > currentMonthKey) {
+  if (resolvedMonthKey > reportingMonthKey) {
     const error = new Error('暂不支持查询未来月份。');
     error.statusCode = 400;
     throw error;
   }
-  const comparableDay = Number(todayDate.slice(8, 10));
+  const comparableDay = Number(normalizedReportingDate.slice(8, 10));
   const cutoffFor = (key) => `${key}-${String(Math.min(comparableDay, daysInMonth(key))).padStart(2, '0')}`;
-  const previousKey = previousMonthKey(monthKey);
+  const previousKey = previousMonthKey(resolvedMonthKey);
   return {
-    currentMonthKey,
-    monthKey,
-    asOfDate: cutoffFor(monthKey),
+    reportingDate: normalizedReportingDate,
+    comparableDay,
+    currentMonthKey: reportingMonthKey,
+    monthKey: resolvedMonthKey,
+    asOfDate: cutoffFor(resolvedMonthKey),
     previousMonthKey: previousKey,
     previousAsOfDate: cutoffFor(previousKey),
   };
@@ -163,8 +183,8 @@ export function mapPresaleTrialRows({ trialRows, behaviorRows, extensionRows, as
   }));
 }
 
-export async function readPresaleTrialPayload(connection, { monthKey, todayDate = chinaTodayYMD() }) {
-  const cutoffs = resolvePresaleCutoffs(monthKey, todayDate);
+export async function readPresaleTrialPayload(connection, { monthKey, reportingDate = chinaReportingDateYMD() } = {}) {
+  const cutoffs = resolvePresaleCutoffs(monthKey, reportingDate);
   const [trialRows, behaviorRows, extensionRows, assignmentRows, channelRows, staffRows, versionRows, updateRows] = await Promise.all([
     queryRows(connection, `
       SELECT t.*, c.channel_key, c.channel_name,
@@ -285,8 +305,17 @@ export function validateExtensionPayload(body) {
   }
   if (!REQUEST_KEY_PATTERN.test(requestKey)) throw inputError('延期请求幂等键不合法。');
   if (reason.length > 500) throw inputError('延期原因不能超过 500 个字符。');
-  const actor = String(body?.actor || 'dashboard-user').trim().slice(0, 100) || 'dashboard-user';
-  return { trialId, additionalDays, requestKey, reason, actor };
+  return { trialId, additionalDays, requestKey, reason };
+}
+
+export function resolveAuthenticatedActor(user) {
+  const actor = (String(user?.displayName || '').trim() || String(user?.username || '').trim()).slice(0, 100);
+  if (!actor) {
+    const error = new Error('缺少已登录操作人。');
+    error.statusCode = 401;
+    throw error;
+  }
+  return actor;
 }
 
 function mapExtensionResult(row, idempotent = false) {
@@ -301,8 +330,10 @@ function mapExtensionResult(row, idempotent = false) {
   };
 }
 
-export async function applyTrialExtension(connection, rawBody) {
+export async function applyTrialExtension(connection, rawBody, actor) {
   const input = validateExtensionPayload(rawBody);
+  const authenticatedActor = String(actor || '').trim().slice(0, 100);
+  if (!authenticatedActor) throw inputError('延期操作缺少认证身份。');
   await connection.beginTransaction();
   try {
     const trials = await queryRows(connection, `
@@ -359,9 +390,9 @@ export async function applyTrialExtension(connection, rawBody) {
       previousExpiryDate,
       expiryDate,
       input.reason || null,
-      input.actor,
-      input.actor,
-      input.actor,
+      authenticatedActor,
+      authenticatedActor,
+      authenticatedActor,
       input.requestKey,
     ]);
     await connection.execute(`
@@ -389,13 +420,13 @@ export async function applyTrialExtension(connection, rawBody) {
 /** GET /api/presale-trials?month=YYYY-MM */
 export async function handlePresaleTrialDataRequest(req, res) {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  const todayDate = chinaTodayYMD();
-  const monthKey = url.searchParams.get('month') || todayDate.slice(0, 7);
+  const reportingDate = chinaReportingDateYMD();
+  const monthKey = url.searchParams.get('month') || undefined;
   let connection;
   try {
     connection = await createDbConnection();
     await setChinaSqlTimeZone(connection);
-    const payload = await readPresaleTrialPayload(connection, { monthKey, todayDate });
+    const payload = await readPresaleTrialPayload(connection, { monthKey, reportingDate });
     sendJson(res, 200, payload);
   } catch (error) {
     if (!res.headersSent) sendJson(res, error.statusCode || 500, { error: `售前试用数据接口异常：${error.message}` });
@@ -411,7 +442,7 @@ export async function handlePresaleTrialExtensionRequest(req, res) {
     const body = await readJsonBody(req, 64 * 1024);
     connection = await createDbConnection();
     await setChinaSqlTimeZone(connection);
-    const result = await applyTrialExtension(connection, body);
+    const result = await applyTrialExtension(connection, body, resolveAuthenticatedActor(req.user));
     sendJson(res, 200, { ok: true, extension: result });
   } catch (error) {
     if (!res.headersSent) sendJson(res, error.statusCode || 500, { error: `试用延期接口异常：${error.message}` });

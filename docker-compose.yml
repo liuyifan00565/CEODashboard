@@ -19,9 +19,12 @@ services:
       - db_data:/var/lib/mysql
       # 首次启动空卷时自动导入完整库（含表结构 + 真实数据）
       - ./docker/db-init/ceo_dashboard_full.sql:/docker-entrypoint-initdb.d/01_ceo_dashboard_full.sql:ro
-      # 完整库之后补充售前试用结构与本地验收种子；现有数据卷仍需手动执行一次
+      # 完整库之后依次重放经营维护、D-1 canonical 视图、售前结构与本地种子；现有数据卷执行 npm run db:migrate
+      - ./scripts/migrations/20260717_operating_maintenance_health.sql:/docker-entrypoint-initdb.d/80_operating_maintenance_health.sql:ro
+      - ./scripts/migrations/20260717_revenue_reporting_cutoff.sql:/docker-entrypoint-initdb.d/81_revenue_reporting_cutoff.sql:ro
       - ./scripts/create_presale_trial_tables.sql:/docker-entrypoint-initdb.d/90_presale_trial_tables.sql:ro
-      - ./scripts/seed_presale_trial_local.sql:/docker-entrypoint-initdb.d/91_presale_trial_local_seed.sql:ro
+      - ./scripts/migrate_presale_trial_customer_fields.sql:/docker-entrypoint-initdb.d/91_presale_trial_customer_fields.sql:ro
+      - ./scripts/seed_presale_trial_local.sql:/docker-entrypoint-initdb.d/92_presale_trial_local_seed.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
       interval: 5s

@@ -10,57 +10,52 @@ const CHANNELS = {
   south: '华南线下',
   east: '华东线下',
 };
-const CHANNEL_KEYS = Object.keys(CHANNELS);
+const CHINA_TIME_ZONE = 'Asia/Shanghai';
+
+function chinaDateString(now = Date.now()) {
+  const date = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(date.getTime())) throw new Error('公司月度收入导入时间无效');
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: CHINA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function previousDate(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day) - 86400000).toISOString().slice(0, 10);
+}
+
+export function companyRevenueImportCutoff(now = Date.now()) {
+  const today = chinaDateString(now);
+  const reportingDate = previousDate(today);
+  return { today, reportingDate, reportingMonth: reportingDate.slice(0, 7) };
+}
+
+function assertCompanyRevenueCutoff(parsed, now) {
+  const { reportingMonth } = companyRevenueImportCutoff(now);
+  const invalidMonths = [...new Set(parsed.facts
+    .map((row) => row.year_month)
+    .filter((month) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(month ?? '')))].sort();
+  if (invalidMonths.length) {
+    throw new Error(`公司月度收入包含无效月份：${invalidMonths.join(', ')}`);
+  }
+  const futureMonths = [...new Set(parsed.facts
+    .map((row) => row.year_month)
+    .filter((month) => month > reportingMonth))].sort();
+  if (futureMonths.length) {
+    throw new Error(`公司月度收入包含超前实际月份：${futureMonths.join(', ')}；北京时间 D-1 口径最多允许 ${reportingMonth}`);
+  }
+}
 
 function requiredInsertId(result, tableName) {
   const id = String(result?.insertId ?? '');
   if (!/^[1-9]\d*$/.test(id)) throw new Error(`${tableName} 未返回有效自增主键`);
   return id;
-}
-
-function toCents(value) {
-  return Math.round(numberValue(value) * 100);
-}
-
-function allocateRefundCents(totalCents, weights) {
-  const positiveWeights = weights.map((weight) => Math.max(0, numberValue(weight)));
-  const totalWeight = positiveWeights.reduce((sum, weight) => sum + weight, 0);
-  let allocated = 0;
-  return positiveWeights.map((weight, index) => {
-    if (index === positiveWeights.length - 1) return totalCents - allocated;
-    const amount = totalWeight > 0 ? Math.round(totalCents * weight / totalWeight) : 0;
-    allocated += amount;
-    return amount;
-  });
-}
-
-function companyRefundAllocations(facts) {
-  const months = new Map();
-  for (const row of facts) {
-    if (!row?.year_month) continue;
-    const month = months.get(row.year_month) ?? {
-      totalRefundCents: 0,
-      channels: new Map(CHANNEL_KEYS.map((key) => [key, { gross: 0, refund: 0 }])),
-    };
-    if (row.record_level === 'total') {
-      month.totalRefundCents += Math.abs(toCents(row.refund_amount_yuan));
-      months.set(row.year_month, month);
-      continue;
-    }
-    if (row.record_level !== 'channel' || !month.channels.has(row.channel_key)) continue;
-    const channel = month.channels.get(row.channel_key);
-    channel.gross += Math.max(0, numberValue(row.gross_amount_yuan));
-    channel.refund += Math.max(0, numberValue(row.refund_amount_yuan));
-    months.set(row.year_month, month);
-  }
-
-  return [...months.entries()].sort(([left], [right]) => left.localeCompare(right)).flatMap(([yearMonth, month]) => {
-    const channels = CHANNEL_KEYS.map((key) => month.channels.get(key));
-    const refundTotal = channels.reduce((sum, channel) => sum + channel.refund, 0);
-    const weights = channels.map((channel) => refundTotal > 0 ? channel.refund : channel.gross);
-    const cents = allocateRefundCents(month.totalRefundCents, weights);
-    return CHANNEL_KEYS.map((channelKey, index) => ({ yearMonth, channelKey, refundCents: cents[index] }));
-  });
 }
 
 function numberValue(value) {
@@ -194,7 +189,12 @@ async function tableExists(connection, tableName) {
   return rows.length > 0;
 }
 
-export async function persistCompanyRevenue(connection, parsed, { replaceWorkbook = true, clearOrderDetails = false } = {}) {
+export async function persistCompanyRevenue(connection, parsed, {
+  replaceWorkbook = true,
+  clearOrderDetails = false,
+  now = Date.now(),
+} = {}) {
+  assertCompanyRevenueCutoff(parsed, now);
   const channelMap = new Map();
   await connection.beginTransaction();
   try {
@@ -232,15 +232,6 @@ export async function persistCompanyRevenue(connection, parsed, { replaceWorkboo
         row.source_name_raw, row.gross_amount_yuan, row.refund_amount_yuan,
         row.source_workbook, row.source_sheet, row.source_row_no, String(batchId), row.source_row_hash,
       ]);
-    }
-    for (const row of companyRefundAllocations(parsed.facts)) {
-      await connection.execute(
-        `INSERT INTO biz_channel_cost_monthly (
-           \`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan
-         ) VALUES (?, ?, 0, NULL, ?)
-         ON DUPLICATE KEY UPDATE refund_amount_yuan = VALUES(refund_amount_yuan)`,
-        [row.yearMonth, channelMap.get(row.channelKey), row.refundCents / 100],
-      );
     }
     await connection.commit();
     return { batchId, importedRows: parsed.facts.length, ...parsed.summary };

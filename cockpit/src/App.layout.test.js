@@ -308,7 +308,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--sidebar/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--active/);
-  assert.match(projectAgentGuidance, /agent-docs\/ui-rules\.md/);
+  assert.match(projectAgentGuidance, /agent-docs\/instructions\.md/);
   assert.match(uiRulesGuidance, /Cards\/buttons reuse the existing glass system/);
 });
 
@@ -375,7 +375,7 @@ test('smooths the sidebar swap between dashboard and data maintenance modes', ()
   assert.match(sidebarCss, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
-test('renders data maintenance as four independent pages instead of the dashboard grid', () => {
+test('renders data maintenance as independent pages instead of the dashboard grid', () => {
   assert.match(appSource, /const MaintenancePage = lazy\(\(\) => import\('\.\/components\/MaintenancePage'\)\);/);
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
   assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\('overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
@@ -390,6 +390,7 @@ test('renders data maintenance as four independent pages instead of the dashboar
   assert.match(maintenancePageSource, /'cost-maintenance': CostMaintenancePage/);
   assert.match(maintenancePageSource, /'org-maintenance': OrgMaintenancePage/);
   assert.match(maintenancePageSource, /'channel-maintenance': ChannelMaintenancePage/);
+  assert.match(maintenancePageSource, /'presale-trial-maintenance': PresaleTrialMaintenancePage/);
 });
 
 test('adds a readonly data update monitor page to maintenance mode', () => {
@@ -451,7 +452,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
 test('builds the target and cost maintenance pages from reference matrix content', () => {
   assert.match(maintenancePageSource, /MAINTENANCE_PERIOD_COLUMNS/);
   assert.match(maintenancePageSource, /import \{ fetchMaintenanceData \} from '\.\.\/data\/maintenanceLiveData\.js';/);
-  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree \};/);
+  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy \};/);
   assert.match(maintenancePageSource, /下载模板/);
   assert.match(maintenancePageSource, /Excel导入/);
   assert.match(maintenancePageSource, /保存目标/);

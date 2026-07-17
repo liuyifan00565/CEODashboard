@@ -2,9 +2,52 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { parseSelfOperatedRevenueWorkbook, persistSelfOperatedRevenue } from './selfOperatedRevenueImport.js';
+import {
+  parseSelfOperatedRevenueWorkbook,
+  persistSelfOperatedRevenue,
+  selfOperatedRevenueImportCutoff,
+} from './selfOperatedRevenueImport.js';
 
 const workbookPath = process.env.SELF_OPERATED_REVENUE_TEST_XLSX;
+
+test('self-operated daily cutoff follows Beijing D-1 on ordinary, month-start, and year-start days', () => {
+  assert.deepEqual(selfOperatedRevenueImportCutoff(Date.parse('2026-07-17T09:00:00+08:00')), {
+    today: '2026-07-17',
+    reportingDate: '2026-07-16',
+  });
+  assert.deepEqual(selfOperatedRevenueImportCutoff(Date.parse('2026-08-01T00:30:00+08:00')), {
+    today: '2026-08-01',
+    reportingDate: '2026-07-31',
+  });
+  assert.deepEqual(selfOperatedRevenueImportCutoff(Date.parse('2027-01-01T00:30:00+08:00')), {
+    today: '2027-01-01',
+    reportingDate: '2026-12-31',
+  });
+});
+
+test('rejects self-operated D0 and future actuals before schema reads or writes', async () => {
+  let databaseCalls = 0;
+  const connection = {
+    beginTransaction: async () => { databaseCalls += 1; },
+    execute: async () => { databaseCalls += 1; return [[]]; },
+  };
+  const cases = [
+    ['2026-07-17', '2026-07-17T09:00:00+08:00'],
+    ['2026-08-01', '2026-08-01T00:30:00+08:00'],
+    ['2027-01-01', '2027-01-01T00:30:00+08:00'],
+  ];
+
+  for (const [statDate, now] of cases) {
+    await assert.rejects(
+      persistSelfOperatedRevenue(connection, {
+        rows: [{ stat_date: statDate }],
+        summary: {},
+      }, { now: Date.parse(now) }),
+      /自营收入包含 D0 或未来实际/,
+    );
+  }
+  assert.equal(databaseCalls, 0);
+});
 
 test('parses the supplied self-operated workbook without duplicating the combined sheet', { skip: !workbookPath }, () => {
   const parsed = parseSelfOperatedRevenueWorkbook(fs.readFileSync(workbookPath), 'revenue.xlsx');
@@ -31,7 +74,7 @@ test('uses database auto-increment IDs for imported dimensions and batches', () 
   assert.doesNotMatch(source, /INSERT INTO import_batch \(batch_id/);
 });
 
-test('recalculates dated online order refunds in the database without overwriting maintained costs', async () => {
+test('keeps order refunds in revenue facts without overwriting maintained costs', async () => {
   const statements = [];
   const events = [];
   const connection = {
@@ -104,25 +147,21 @@ test('recalculates dated online order refunds in the database without overwritin
     },
   };
 
-  const result = await persistSelfOperatedRevenue(connection, parsed, { replaceExisting: false });
+  const result = await persistSelfOperatedRevenue(connection, parsed, {
+    replaceExisting: false,
+    now: Date.parse('2028-03-01T09:00:00+08:00'),
+  });
 
   assert.equal(result.batchId, '9401');
   assert.deepEqual(events, ['begin', 'commit']);
   assert.equal(statements.some((entry) => /nextId|COALESCE\(MAX/i.test(entry.sql)), false);
   assert.equal(statements.some((entry) => /CREATE TABLE|ALTER TABLE/i.test(entry.sql)), false);
-  const reset = statements.find((entry) => entry.sql.startsWith('UPDATE biz_channel_cost_monthly'));
-  assert.deepEqual(reset.params, [3001, '2026', '2027']);
-  assert.match(reset.sql, /SET refund_amount_yuan = 0/);
-  const aggregate = statements.find((entry) => entry.sql.startsWith("SELECT DATE_FORMAT(stat_date, '%Y-%m')"));
-  assert.deepEqual(aggregate.params, [3001, '2026', '2027']);
-  assert.match(aggregate.sql, /stat_date IS NOT NULL/);
-  assert.match(aggregate.sql, /GROUP BY DATE_FORMAT\(stat_date, '%Y-%m'\), channel_id/);
+  assert.equal(statements.some((entry) => entry.sql.startsWith('UPDATE biz_channel_cost_monthly')), false);
+  assert.equal(statements.some((entry) => entry.sql.startsWith("SELECT DATE_FORMAT(stat_date, '%Y-%m')")), false);
   const refundUpserts = statements.filter((entry) => entry.sql.startsWith('INSERT INTO biz_channel_cost_monthly'));
-  assert.deepEqual(refundUpserts.map((entry) => entry.params), [
-    ['2026-01', 3001, '12.34'],
-    ['2027-02', 3001, '56.78'],
-  ]);
-  assert.ok(refundUpserts.every((entry) => /VALUES \(\?, \?, 0, NULL, \?\)/.test(entry.sql)));
-  assert.ok(refundUpserts.every((entry) => /ON DUPLICATE KEY UPDATE refund_amount_yuan = VALUES\(refund_amount_yuan\)$/.test(entry.sql)));
-  assert.ok(refundUpserts.every((entry) => !/UPDATE operations_amount_yuan/.test(entry.sql)));
+  assert.equal(refundUpserts.length, 0);
+  const orderRefunds = statements
+    .filter((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_order'))
+    .map((entry) => entry.params[14]);
+  assert.deepEqual(orderRefunds, [12.34, 12.34, 12.34]);
 });

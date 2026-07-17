@@ -9,7 +9,7 @@ import { handleDashboardDataRequest } from './server/dashboardData.js'
 import { handleMaintenanceImportRequest } from './server/maintenanceImport.js'
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js'
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js'
-import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, requireMaintenanceAccess } from './server/auth.js'
+import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, requireAuth, requireMaintenanceAccess } from './server/auth.js'
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
 import { loadLocalEnv } from './server/env.js'
 import { verifyDatabaseSchema } from './server/schemaVersion.js'
@@ -79,7 +79,10 @@ export default defineConfig({
             res.end(JSON.stringify({ error: 'Method Not Allowed' }))
             return
           }
-          handlePresaleTrialDataRequest(req, res)
+          requireAuth(handlePresaleTrialDataRequest)(req, res).catch((err) => {
+            if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: `售前试用数据接口异常：${err.message}` }))
+          })
         })
         server.middlewares.use('/api/presale-trial-extensions', (req, res) => {
           if (req.method !== 'POST') {
@@ -87,7 +90,10 @@ export default defineConfig({
             res.end(JSON.stringify({ error: 'Method Not Allowed' }))
             return
           }
-          handlePresaleTrialExtensionRequest(req, res)
+          requireMaintenanceAccess(handlePresaleTrialExtensionRequest)(req, res).catch((err) => {
+            if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }))
+          })
         })
         server.middlewares.use('/api/compute-data', (req, res) => {
           handleComputeDataRequest(req, res)

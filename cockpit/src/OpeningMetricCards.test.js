@@ -11,7 +11,7 @@ const cssPath = fileURLToPath(new URL('./components/OpeningMetricCards.css', imp
 test('exports month and today opening-account metrics with trend deltas', () => {
   assert.match(mockSource, /export const OPENING_ACCOUNT_METRICS = \[/);
   assert.match(mockSource, /title:\s*'本月开户数'/);
-  assert.match(mockSource, /title:\s*'今日开户数'/);
+  assert.match(mockSource, /title:\s*'昨日开户数'/);
   assert.match(mockSource, /metric:\s*'monthOpenings'/);
   assert.match(mockSource, /metric:\s*'todayOpenings'/);
   assert.match(mockSource, /delta:\s*8\.2/);
@@ -19,7 +19,7 @@ test('exports month and today opening-account metrics with trend deltas', () => 
   const monthMetric = OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings');
   const todayMetric = OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'today-openings');
   assert.deepEqual(monthMetric?.keywords, ['开户', '本月开户数']);
-  assert.deepEqual(todayMetric?.keywords, ['开户', '今日开户数']);
+  assert.deepEqual(todayMetric?.keywords, ['开户', '昨日开户数']);
 });
 
 test('keeps opening-account secondary series empty before live detail rows load', () => {

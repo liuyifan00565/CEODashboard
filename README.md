@@ -1,5 +1,11 @@
 # CEO Dashboard
 
+更新时间: 2026-07-17 11:45:00 CST
+更新内容: 首页日级指标、经营时间进度、外部算力查询与定时落库统一采用北京时间 D-1 完整日；月累计截止 D-1，月初自动回落到上月完整月。
+
+更新时间: 2026-07-17 11:00:00 CST
+更新内容: 数据库迁移统一由共享 manifest 管理；阿里云旧卷升级先建立迁移台账，再按依赖顺序执行完整性、运行时、经营维护、算力与售前迁移，启动门禁同步强制关键结构版本。
+
 更新时间: 2026-07-16 23:30:00 CST
 更新内容: 阿里云交付包补充售前试用生命周期、客户开户、实际购买版本与未知付款空值的幂等迁移。
 
@@ -32,6 +38,13 @@ CEO Dashboard 是经营驾驶舱项目。前端位于 `cockpit/`，生产运行�
 
 ```bash
 docker compose up -d --build
+```
+
+已有本地数据卷升级后，在应用容器内执行统一迁移命令，再重启服务：
+
+```bash
+docker exec ceodashboard-cockpit npm run db:migrate
+docker restart ceodashboard-cockpit
 ```
 
 访问：
@@ -77,13 +90,13 @@ npm run sync:compute -- --page-size=500
 
 ## 阿里云镜像交付
 
-运维需要阿里云 AMD64 离线部署包时，在项目根目录执行：
+运维需要阿里云 AMD64 离线部署包时，确认打包机已安装 Docker buildx 和 Node.js 20+，再在项目根目录执行：
 
 ```bash
 bash scripts/package_aliyun_amd64.sh
 ```
 
-脚本默认读取并校验 `cockpit/.env.local`，生成包含生产 `.env`、应用镜像、`mysql:8.4` 离线镜像、`install.sh`、`update.sh`、`ENV_KEY_STATUS.txt`、`VERSION.txt` 和数据库迁移脚本的完整交付包。迁移脚本会补齐算力表与版本级 dedup key、渠道月运营/人力成本、自营收入订单级事实表、公司级月度回款事实表、售前试用生命周期与客户开户/实际购买字段，并允许未知付款金额保持为空；同时补齐年度回款选源、公司月度金额守恒分摊、统一退款、有效目标、部门月度覆盖、自增主键和自然唯一键。建表迁移先执行，数据库完整性迁移最后执行。安装/升级流程先启动并等待 MySQL，停止旧 `cockpit` 后执行迁移，再启动新版应用，避免迁移期间继续写库或新代码短暂访问旧结构。
+脚本默认读取并校验 `cockpit/.env.local`，生成包含生产 `.env`、应用镜像、`mysql:8.4` 离线镜像、`install.sh`、`update.sh`、`ENV_KEY_STATUS.txt`、`VERSION.txt`、迁移 manifest 和数据库迁移脚本的完整交付包。共享 manifest 同时驱动 `npm run db:migrate`、schema 启动门禁和交付包文件清单，固定顺序为基础表 → 数据库完整性 → 登录/订单运行时结构 → 经营维护结构健康修复 → 算力唯一键 → 售前生命周期与客户字段。安装/升级会先启动并等待 MySQL、停止旧 `cockpit`、建立 `schema_migrations`、逐版本迁移并记录成功版本，最后启动新版应用；旧卷不再依赖文件名碰巧排序，也不会在迁移台账建立前写入版本。
 
 如需复用已有交付包里的运行时配置：
 
