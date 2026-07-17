@@ -184,7 +184,7 @@
 }
 
 .cpu-command--healthy {
-  border-color: rgba(166,200,120,.28);
+  border-color: rgba(59,174,110,.34);
 }
 
 .cpu-command--warn {
@@ -192,7 +192,7 @@
 }
 
 .cpu-command--risk {
-  border-color: rgba(244,63,94,.36);
+  border-color: rgba(214,83,110,.36);
 }
 
 .cpu-command[data-search-current="true"] {
@@ -842,7 +842,7 @@
 }
 
 .cpu-table-row--risk td {
-  background: rgba(244,63,94,.035);
+  background: rgba(214,83,110,.035);
 }
 
 .cpu-table-row--warn td {
@@ -881,9 +881,9 @@
 }
 
 .cpu-risk-tag--stable {
-  color: rgba(200,220,184,.9);
-  border-color: rgba(166,200,120,.22);
-  background: rgba(166,200,120,.08);
+  color: #52B788;
+  border-color: rgba(59,174,110,.34);
+  background: rgba(59,174,110,.10);
 }
 
 .cpu-risk-tag--warn {
@@ -893,7 +893,7 @@
 }
 
 .cpu-risk-tag--risk {
-  color: #F43F5E;
+  color: #D6536E;
   border-color: rgba(var(--warn-rgb),.52);
   background: rgba(var(--warn-rgb),.16);
 }

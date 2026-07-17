@@ -93,7 +93,7 @@ function versionDetailInsight(trendText, mom) {
 }
 
 function modalDeltaColor(value) {
-  return value >= 0 ? deltaColor(value) : '#F43F5E';
+  return value >= 0 ? deltaColor(value) : '#D6536E';
 }
 
 function selectedPeriodLabel(label, dim) {

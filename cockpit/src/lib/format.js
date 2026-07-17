@@ -1,17 +1,17 @@
 export const COLOR = {
-  up: '#22C55E',
-  down: '#F43F5E',
-  good: '#22C55E',
-  warn: '#F43F5E',
-  gold: '#22C55E',
+  up: '#3BAE6E',
+  down: '#D6536E',
+  good: '#3BAE6E',
+  warn: '#D6536E',
+  gold: '#3BAE6E',
   txt: '#F8FAFC',
   muted: '#B7C0CC',
   line: 'rgba(218,226,255,.10)',
   axis: 'rgba(218,226,255,.34)',
   // 进度条统一语义：80% 以下风险玫红，80-99% 品牌紫平涂，100% 及以上达标绿。
   goodFill: '#7C4DEF',
-  warnFill: '#F43F5E',
-  goldFill: '#22C55E',
+  warnFill: '#D6536E',
+  goldFill: '#3BAE6E',
 };
 
 export const isRiskCompletion = (pct) => (Number(pct) || 0) < 80;

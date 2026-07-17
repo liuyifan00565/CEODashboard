@@ -27,39 +27,39 @@ test('defines high-fruit palette tokens by usage instead of raw color names', ()
   assert.match(block, /--accent-line:#C9BAFF;/);
   assert.match(block, /--accent-gradient-x:#9B7BFF;/);
   assert.match(block, /--accent-gradient-y:#9B7BFF;/);
-  assert.match(block, /--semantic-risk:#F43F5E;/);
-  assert.match(block, /--semantic-goal:#22C55E;/);
+  assert.match(block, /--semantic-risk:#D6536E;/);
+  assert.match(block, /--semantic-goal:#3BAE6E;/);
   assert.match(block, /--semantic-capacity:#38BDF8;/);
-  assert.match(block, /--semantic-success-muted:#4ADE80;/);
+  assert.match(block, /--semantic-success-muted:#52B788;/);
   assert.match(block, /--chart-actual-bar-top:#8A63F5;/);
   assert.match(block, /--chart-actual-bar-bottom:#8A63F5;/);
   assert.match(block, /--chart-target-bar:rgba\(255,255,255,0\.12\);/);
   assert.match(block, /--chart-rate-line:#C9BAFF;/);
-  assert.match(block, /--chart-risk-point:#F43F5E;/);
-  assert.match(block, /--chart-goal-line:#22C55E;/);
+  assert.match(block, /--chart-risk-point:#D6536E;/);
+  assert.match(block, /--chart-goal-line:#3BAE6E;/);
   assert.match(block, /--chart-grid:rgba\(255,255,255,\.08\);/);
   assert.match(block, /--control-solid:#7C4DEF;/);
 });
 
 test('keeps progress colors restrained to flat violet, rose risk, and amber goal', () => {
-  assert.equal(COLOR.good, '#22C55E');
-  assert.equal(COLOR.up, '#22C55E');
-  assert.equal(COLOR.warn, '#F43F5E');
-  assert.equal(COLOR.gold, '#22C55E');
-  assert.equal(progressColor(70, '#9B7BFF', '#22C55E'), '#F43F5E');
-  assert.equal(progressColor(80, '#9B7BFF', '#22C55E'), '#9B7BFF');
-  assert.equal(progressColor(100, '#9B7BFF', '#22C55E'), '#22C55E');
+  assert.equal(COLOR.good, '#3BAE6E');
+  assert.equal(COLOR.up, '#3BAE6E');
+  assert.equal(COLOR.warn, '#D6536E');
+  assert.equal(COLOR.gold, '#3BAE6E');
+  assert.equal(progressColor(70, '#9B7BFF', '#3BAE6E'), '#D6536E');
+  assert.equal(progressColor(80, '#9B7BFF', '#3BAE6E'), '#9B7BFF');
+  assert.equal(progressColor(100, '#9B7BFF', '#3BAE6E'), '#3BAE6E');
   assert.equal(progressFill(88, '#C9BAFF'), '#7C4DEF');
-  assert.equal(progressFill(72, '#C9BAFF'), '#F43F5E');
-  assert.equal(progressFill(108, '#C9BAFF'), '#22C55E');
+  assert.equal(progressFill(72, '#C9BAFF'), '#D6536E');
+  assert.equal(progressFill(108, '#C9BAFF'), '#3BAE6E');
 });
 
 test('exposes chart and semantic tokens through the theme reader', () => {
   assert.match(themeSource, /accentStart:\s*'#7C4DEF'/);
   assert.match(themeSource, /accentMid:\s*'#9B7BFF'/);
   assert.match(themeSource, /accentEnd:\s*'#C93FA5'/);
-  assert.match(themeSource, /semanticRisk:\s*'#F43F5E'/);
-  assert.match(themeSource, /semanticGoal:\s*'#22C55E'/);
+  assert.match(themeSource, /semanticRisk:\s*'#D6536E'/);
+  assert.match(themeSource, /semanticGoal:\s*'#3BAE6E'/);
   assert.match(themeSource, /semanticCapacity:\s*'#38BDF8'/);
   assert.match(themeSource, /chartActualBarTop:\s*'#8A63F5'/);
   assert.match(themeSource, /chartTargetBar:\s*'rgba\(255,255,255,0\.12\)'/);

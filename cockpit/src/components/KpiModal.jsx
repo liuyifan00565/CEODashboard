@@ -132,7 +132,7 @@ function trendInsight(trendText, mom, isRenewal = false) {
 }
 
 function modalDeltaColor(value) {
-  return value >= 0 ? deltaColor(value) : '#F43F5E';
+  return value >= 0 ? deltaColor(value) : '#D6536E';
 }
 
 function signedMetricWithUnit(value, unit, decimals = 0) {

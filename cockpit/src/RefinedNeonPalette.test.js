@@ -21,49 +21,49 @@ test('uses flat logo-anchor accents on the graphite glass base', () => {
   assert.match(block, /--accent-end:#C93FA5;/);
   assert.match(block, /--accent-line:#C9BAFF;/);
   assert.match(block, /--accent-gradient-x:#9B7BFF;/);
-  assert.match(block, /--semantic-risk:#F43F5E;/);
-  assert.match(block, /--semantic-goal:#22C55E;/);
+  assert.match(block, /--semantic-risk:#D6536E;/);
+  assert.match(block, /--semantic-goal:#3BAE6E;/);
   assert.match(block, /--semantic-capacity:#38BDF8;/);
-  assert.match(block, /--semantic-success-muted:#4ADE80;/);
+  assert.match(block, /--semantic-success-muted:#52B788;/);
   assert.match(block, /--brand-purple:#7C4DEF;/);
   assert.match(block, /--brand-purple-2:#9B7BFF;/);
   assert.match(block, /--brand-purple-3:#C93FA5;/);
   assert.match(block, /--brand-lavender:#C9BAFF;/);
   assert.match(block, /--brand-mist:#F8FAFC;/);
   assert.match(block, /--brand-ice:#38BDF8;/);
-  assert.match(block, /--accent-gold:#22C55E;/);
-  assert.match(block, /--up:#22C55E;/);
-  assert.match(block, /--down:#F43F5E;/);
-  assert.match(block, /--good:#22C55E;/);
-  assert.match(block, /--warn:#F43F5E;/);
-  assert.match(block, /--up-rgb:34,197,94;/);
-  assert.match(block, /--down-rgb:244,63,94;/);
-  assert.match(block, /--good-rgb:34,197,94;/);
-  assert.match(block, /--warn-rgb:244,63,94;/);
+  assert.match(block, /--accent-gold:#3BAE6E;/);
+  assert.match(block, /--up:#3BAE6E;/);
+  assert.match(block, /--down:#D6536E;/);
+  assert.match(block, /--good:#3BAE6E;/);
+  assert.match(block, /--warn:#D6536E;/);
+  assert.match(block, /--up-rgb:59,174,110;/);
+  assert.match(block, /--down-rgb:214,83,110;/);
+  assert.match(block, /--good-rgb:59,174,110;/);
+  assert.match(block, /--warn-rgb:214,83,110;/);
   assert.match(block, /--bar-good:#7C4DEF;/);
-  assert.match(block, /--bar-warn:#F43F5E;/);
-  assert.match(block, /--bar-gold:#22C55E;/);
+  assert.match(block, /--bar-warn:#D6536E;/);
+  assert.match(block, /--bar-gold:#3BAE6E;/);
   assert.doesNotMatch(block, /--bar-good:linear-gradient/);
   assert.doesNotMatch(block, /--accent-gradient-x:linear-gradient/);
 
-  assert.equal(COLOR.up, '#22C55E');
-  assert.equal(COLOR.down, '#F43F5E');
-  assert.equal(COLOR.good, '#22C55E');
-  assert.equal(COLOR.warn, '#F43F5E');
-  assert.equal(COLOR.gold, '#22C55E');
+  assert.equal(COLOR.up, '#3BAE6E');
+  assert.equal(COLOR.down, '#D6536E');
+  assert.equal(COLOR.good, '#3BAE6E');
+  assert.equal(COLOR.warn, '#D6536E');
+  assert.equal(COLOR.gold, '#3BAE6E');
 });
 
 test('maps completion progress to rose risk below 80, brand violet through 99, and amber at target', () => {
   const block = darkThemeBlock();
 
   assert.match(block, /--progress-mid:#9B7BFF;/);
-  assert.match(block, /--progress-gold:#22C55E;/);
+  assert.match(block, /--progress-gold:#3BAE6E;/);
   assert.match(themeSource, /progressMid:\s*'#9B7BFF'/);
-  assert.match(themeSource, /progressGold:\s*'#22C55E'/);
-  assert.equal(progressColor(70, '#9B7BFF', '#22C55E'), '#F43F5E');
-  assert.equal(progressColor(80, '#9B7BFF', '#22C55E'), '#9B7BFF');
-  assert.equal(progressColor(99.9, '#9B7BFF', '#22C55E'), '#9B7BFF');
-  assert.equal(progressColor(100, '#9B7BFF', '#22C55E'), '#22C55E');
+  assert.match(themeSource, /progressGold:\s*'#3BAE6E'/);
+  assert.equal(progressColor(70, '#9B7BFF', '#3BAE6E'), '#D6536E');
+  assert.equal(progressColor(80, '#9B7BFF', '#3BAE6E'), '#9B7BFF');
+  assert.equal(progressColor(99.9, '#9B7BFF', '#3BAE6E'), '#9B7BFF');
+  assert.equal(progressColor(100, '#9B7BFF', '#3BAE6E'), '#3BAE6E');
 });
 
 test('uses a static graphite grid and dot background instead of Color Bends', () => {
