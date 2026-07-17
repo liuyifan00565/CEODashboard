@@ -79,7 +79,7 @@
 .sb-account {
   min-width: 0;
   display: grid;
-  grid-template-columns: 28px minmax(0,1fr) 30px;
+  grid-template-columns: 28px minmax(0,1fr) 30px 30px;
   align-items: center;
   gap: 8px;
   margin: 0 2px 14px;
@@ -125,6 +125,18 @@
   white-space: nowrap;
 }
 
+.sb-account-copy em {
+  overflow: hidden;
+  color: rgba(247,248,252,.42);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-account-action,
 .sb-account-logout {
   width: 30px;
   height: 30px;
@@ -141,6 +153,7 @@
   transition: transform .2s ease, border-color .2s ease, background .2s ease, color .2s ease;
 }
 
+.sb-account-action:hover,
 .sb-account-logout:hover {
   transform: translateY(-1px);
   border-color: var(--line);
@@ -148,6 +161,7 @@
   color: var(--txt);
 }
 
+.sb-account-action:focus-visible,
 .sb-account-logout:focus-visible {
   outline: 2px solid var(--focus-outline);
   outline-offset: 2px;
