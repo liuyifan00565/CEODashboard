@@ -1,10 +1,12 @@
 import { applyDashboardDataSnapshot } from './mock.js';
+import { notifyAuthResponse } from '../lib/auth.js';
 
 async function fetchJson(fetchImpl, path) {
   const response = await fetchImpl(path, {
     headers: { Accept: 'application/json' },
     cache: 'no-store',
   });
+  notifyAuthResponse(response);
 
   let payload = null;
   try {

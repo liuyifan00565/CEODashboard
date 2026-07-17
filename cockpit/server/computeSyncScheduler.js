@@ -12,8 +12,7 @@ import {
   buildOpeningBackfillRange,
   loadExternalComputeTokenUsageSnapshot,
   loadExternalOpeningDailyRows,
-  persistComputeTokenUsage,
-  persistOpeningDailyRows,
+  persistComputeSync,
 } from './computeTokenUsageSync.js';
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -41,9 +40,7 @@ export async function runScheduledComputeSync({ now = new Date() } = {}) {
   const openingRows = await loadExternalOpeningDailyRows({ ...config, ...openingRange, now });
   const connection = await createDbConnection();
   try {
-    const result = await persistComputeTokenUsage(connection, snapshot);
-    const openingBackfill = await persistOpeningDailyRows(connection, openingRows);
-    return { ...result, openingBackfill };
+    return await persistComputeSync(connection, snapshot, openingRows);
   } finally {
     await connection.end();
   }

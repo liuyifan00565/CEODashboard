@@ -56,6 +56,24 @@ test('buildTargetSaveRows: same department month can save target and actual amou
   assert.equal(out[0].actual_amount_wan, 88.5);
 });
 
+test('buildTargetSaveRows: maps opening and order target/actual drafts without dropping fields', () => {
+  const draft = {
+    'summary-1002|m03|targetOpenings': 12,
+    'summary-1002|m03|actualOpenings': 9,
+    'summary-1002|m03|targetOrders': 20,
+    'summary-1002|m03|actualOrders': 16,
+  };
+  assert.deepEqual(buildTargetSaveRows(TARGET_ROWS, draft, 2026), [{
+    department_id: '1002',
+    department_name: '线上销售部',
+    year_month: '2026-03',
+    target_opening_count: 12,
+    actual_opening_count: 9,
+    target_order_count: 20,
+    order_count: 16,
+  }]);
+});
+
 const COST_SNAPSHOT = {
   rows: [
     { id: 'summary-all', type: 'group', name: '全部渠道', periods: {} },
@@ -120,6 +138,16 @@ test('buildCostSaveRows: editing operations preserves unconfigured labor as null
   const { rows } = buildCostSaveRows(snapshot, { '3003|m07|operations': 18 }, 2026);
   assert.equal(rows[0].operations_amount_wan, 18);
   assert.equal(rows[0].labor_amount_wan, null);
+});
+
+test('buildCostSaveRows: editing operations preserves source-fallback refund as null', () => {
+  const snapshot = {
+    rows: [
+      { id: '3003', type: 'channel', name: '华东线下', periods: { m07: { operations: 17.81, labor: 0, laborConfigured: false, refund: 3, refundConfigured: false } } },
+    ],
+  };
+  const { rows } = buildCostSaveRows(snapshot, { '3003|m07|operations': 18 }, 2026);
+  assert.equal(rows[0].refund_amount_wan, null);
 });
 
 test('buildCostSaveRows: refund draft merges with existing operations amount', () => {

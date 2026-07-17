@@ -294,8 +294,8 @@ write_server_script() {
   local mode="$2"
   cat > "$target" <<SCRIPT
 #!/usr/bin/env bash
-# 更新时间: 2026-07-14 18:03:34 CST
-# 更新内容: 阿里云 AMD64 ${mode}脚本先执行建表迁移、最后执行数据库完整性迁移；迁移前停止旧 cockpit，成功后重新启动并等待 /api/health 就绪。
+# 更新时间: 2026-07-17 11:00:00 CST
+# 更新内容: 阿里云 AMD64 ${mode}脚本先建立迁移台账，再按共享 manifest 的依赖顺序升级；迁移前停止旧 cockpit，成功后重新启动并等待 /api/health 就绪。
 SCRIPT
   cat >> "$target" <<'SCRIPT'
 
@@ -370,9 +370,13 @@ copy_runtime_files() {
   cp "$PACKAGE_DIR/docker-compose.yml" "$DEPLOY_DIR/docker-compose.yml"
   cp "$PACKAGE_DIR/.env.example" "$DEPLOY_DIR/.env.example"
   cp "$PACKAGE_DIR/docker/db-init/ceo_dashboard_full.sql" "$DEPLOY_DIR/docker/db-init/ceo_dashboard_full.sql"
-  if compgen -G "$PACKAGE_DIR/docker/migrations/*.sql" >/dev/null; then
-    cp "$PACKAGE_DIR"/docker/migrations/*.sql "$DEPLOY_DIR/docker/migrations/"
+  if [[ ! -f "$PACKAGE_DIR/docker/migrations/manifest.tsv" ]]; then
+    echo "Missing migration manifest: $PACKAGE_DIR/docker/migrations/manifest.tsv" >&2
+    exit 1
   fi
+  find "$DEPLOY_DIR/docker/migrations" -maxdepth 1 -type f \( -name '*.sql' -o -name 'manifest.tsv' \) -delete
+  cp "$PACKAGE_DIR/docker/migrations/manifest.tsv" "$DEPLOY_DIR/docker/migrations/manifest.tsv"
+  cp "$PACKAGE_DIR"/docker/migrations/*.sql "$DEPLOY_DIR/docker/migrations/"
 
   if [[ -f "$PACKAGE_DIR/.env" ]]; then
     if [[ -f "$DEPLOY_DIR/.env" ]]; then
@@ -422,25 +426,78 @@ validate_runtime_env() {
   fi
 }
 
+ensure_migration_table() {
+  compose -f docker-compose.yml exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(64) NOT NULL, description VARCHAR(255) NOT NULL, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (version)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci"'
+}
+
+migration_is_applied() {
+  local version="$1"
+  compose -f docker-compose.yml exec -T db sh -c 'mysql -N -B -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT version FROM schema_migrations"' \
+    | grep -Fxq "$version"
+}
+
+record_migration() {
+  local version="$1"
+  local filename="$2"
+  printf "INSERT INTO schema_migrations (version, description) VALUES ('%s', '%s') ON DUPLICATE KEY UPDATE description = VALUES(description);\n" "$version" "$filename" \
+    | compose -f docker-compose.yml exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
+}
+
+phase_rank() {
+  case "$1" in
+    base) echo 0 ;;
+    integrity) echo 1 ;;
+    runtime) echo 2 ;;
+    maintenance) echo 3 ;;
+    compute) echo 4 ;;
+    presale) echo 5 ;;
+    account) echo 6 ;;
+    *) return 1 ;;
+  esac
+}
+
 run_migrations() {
-  if ! compgen -G "$DEPLOY_DIR/docker/migrations/*.sql" >/dev/null; then
-    return
+  local manifest="$DEPLOY_DIR/docker/migrations/manifest.tsv"
+  if [[ ! -f "$manifest" ]]; then
+    echo "Missing migration manifest: $manifest" >&2
+    exit 1
   fi
 
-  local integrity_migration="$DEPLOY_DIR/docker/migrations/20260714_database_integrity.sql"
-  local migration
-  for migration in "$DEPLOY_DIR"/docker/migrations/*.sql; do
-    if [[ "$migration" == "$integrity_migration" ]]; then
+  ensure_migration_table
+  local previous_phase_rank=-1
+  local version filename phase required migration current_phase_rank
+  while IFS='|' read -r version filename phase required; do
+    [[ -z "$version" || "$version" == \#* ]] && continue
+    if [[ ! "$version" =~ ^[0-9]{8}_[a-z0-9_]+$ || ! "$filename" =~ ^[A-Za-z0-9_.-]+\.sql$ ]]; then
+      echo "Invalid migration manifest row: $version|$filename|$phase|$required" >&2
+      exit 1
+    fi
+    current_phase_rank="$(phase_rank "$phase")" || {
+      echo "Invalid migration phase for $version: $phase" >&2
+      exit 1
+    }
+    if (( current_phase_rank < previous_phase_rank )); then
+      echo "Migration phase order regressed at $version: $phase" >&2
+      exit 1
+    fi
+    case "$required" in
+      required|optional) ;;
+      *) echo "Invalid migration requirement for $version: $required" >&2; exit 1 ;;
+    esac
+    previous_phase_rank="$current_phase_rank"
+    migration="$DEPLOY_DIR/docker/migrations/$filename"
+    if [[ ! -f "$migration" ]]; then
+      echo "Missing migration file: $migration" >&2
+      exit 1
+    fi
+    if migration_is_applied "$version"; then
+      echo "Skipping applied migration: $version"
       continue
     fi
-    echo "Running migration: $(basename "$migration")"
+    echo "Running migration [$phase]: $filename"
     compose -f docker-compose.yml exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < "$migration"
-  done
-
-  if [[ -f "$integrity_migration" ]]; then
-    echo "Running migration: $(basename "$integrity_migration")"
-    compose -f docker-compose.yml exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < "$integrity_migration"
-  fi
+    record_migration "$version" "$filename"
+  done < "$manifest"
 }
 
 wait_database() {
@@ -505,18 +562,16 @@ SCRIPT
 require_file "$ROOT_DIR/cockpit/Dockerfile.prod"
 require_file "$ROOT_DIR/docker-compose.aliyun.yml"
 require_file "$ROOT_DIR/docker/db-init/ceo_dashboard_full.sql"
-require_file "$ROOT_DIR/scripts/create_compute_token_usage_tables.sql"
-require_file "$ROOT_DIR/scripts/migrate_cost_components.sql"
-require_file "$ROOT_DIR/scripts/create_self_operated_revenue_tables.sql"
-require_file "$ROOT_DIR/scripts/create_revenue_monthly_tables.sql"
-require_file "$ROOT_DIR/scripts/migrate_database_integrity.sql"
-require_file "$ROOT_DIR/scripts/migrations/20260716_compute_usage_daily_upsert_key.sql"
-require_file "$ROOT_DIR/scripts/migrations/20260716_compute_customer_snapshot_level_key.sql"
-require_file "$ROOT_DIR/scripts/create_presale_trial_tables.sql"
-require_file "$ROOT_DIR/scripts/migrate_presale_trial_customer_fields.sql"
+require_file "$ROOT_DIR/cockpit/server/migration-manifest.tsv"
+require_file "$ROOT_DIR/cockpit/scripts/prepare_migration_bundle.mjs"
+if ! command -v node >/dev/null 2>&1; then
+  echo "Node.js is required to validate and prepare the migration bundle." >&2
+  exit 1
+fi
 
 rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR/images" "$WORK_DIR/docker/db-init" "$WORK_DIR/docker/migrations"
+node "$ROOT_DIR/cockpit/scripts/prepare_migration_bundle.mjs" "$WORK_DIR/docker/migrations"
 
 if [[ "$INCLUDE_ENV" -eq 1 ]]; then
   require_file "$ENV_FILE"
@@ -550,15 +605,6 @@ save_image_gzip "$MYSQL_IMAGE" "$WORK_DIR/images/$MYSQL_IMAGE_TAR_NAME"
 cp "$ROOT_DIR/docker-compose.aliyun.yml" "$WORK_DIR/docker-compose.yml"
 cp "$ROOT_DIR/docker-compose.aliyun.yml" "$WORK_DIR/docker-compose.aliyun.yml"
 cp "$ROOT_DIR/docker/db-init/ceo_dashboard_full.sql" "$WORK_DIR/docker/db-init/ceo_dashboard_full.sql"
-cp "$ROOT_DIR/scripts/create_compute_token_usage_tables.sql" "$WORK_DIR/docker/migrations/20260709_compute_token_usage_tables.sql"
-cp "$ROOT_DIR/scripts/migrate_cost_components.sql" "$WORK_DIR/docker/migrations/20260713_cost_components.sql"
-cp "$ROOT_DIR/scripts/create_self_operated_revenue_tables.sql" "$WORK_DIR/docker/migrations/20260714_self_operated_revenue_tables.sql"
-cp "$ROOT_DIR/scripts/create_revenue_monthly_tables.sql" "$WORK_DIR/docker/migrations/20260714_revenue_monthly_tables.sql"
-cp "$ROOT_DIR/scripts/migrate_database_integrity.sql" "$WORK_DIR/docker/migrations/20260714_database_integrity.sql"
-cp "$ROOT_DIR/scripts/migrations/20260716_compute_usage_daily_upsert_key.sql" "$WORK_DIR/docker/migrations/20260716_compute_usage_daily_upsert_key.sql"
-cp "$ROOT_DIR/scripts/migrations/20260716_compute_customer_snapshot_level_key.sql" "$WORK_DIR/docker/migrations/20260716_compute_customer_snapshot_level_key.sql"
-cp "$ROOT_DIR/scripts/create_presale_trial_tables.sql" "$WORK_DIR/docker/migrations/20260716_presale_trial_tables.sql"
-cp "$ROOT_DIR/scripts/migrate_presale_trial_customer_fields.sql" "$WORK_DIR/docker/migrations/20260717_presale_trial_customer_fields.sql"
 write_env_example "$WORK_DIR/.env.example"
 write_env_key_status "$WORK_DIR/ENV_KEY_STATUS.txt" "$WORK_DIR/.env"
 write_version_file "$WORK_DIR/VERSION.txt"

@@ -10,7 +10,7 @@
  * 更新时间: 2026-07-16 14:56:43 CST
  * 更新内容: 同步最新 main 时保留费比界面，将四张渠道费比卡放在趋势图右侧，并在下方保留独立总投入和广告 ROI 卡。
  */
-import { lazy, Suspense, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
 import gsap from 'gsap';
 
 import Sidebar from './components/Sidebar';
@@ -25,6 +25,7 @@ import AdRoiCard from './components/AdRoiCard';
 import ChannelExpenseRatioCards, { ChannelCostSummaryCard } from './components/ChannelExpenseRatioCards';
 import './components/ChannelSourcePanel.css';
 import OperatingOverview from './components/OperatingOverview';
+import ChangePasswordDialog from './components/ChangePasswordDialog';
 
 import {
   appendComputeCustomerRows,
@@ -38,7 +39,15 @@ import { loadComputeCustomerPage, loadComputeData, loadDashboardData } from './d
 import { DEFAULT_FILTER_RANGE, getFilteredKpiCards } from './lib/filterKpiCards';
 import { buildCardCompanionCue } from './lib/mascotCompanion';
 import { matchesSearchTerm } from './lib/searchMatch';
-import { fetchCurrentUser, logout } from './lib/auth';
+import { AUTH_REFRESH_EVENT, fetchCurrentUser, logout } from './lib/auth';
+import {
+  buildDashboardMenu,
+  buildMaintenanceMenu,
+  canOpenMaintenancePage,
+  getRoleLabel,
+  hasPermission,
+  PERMISSIONS,
+} from './lib/permissions';
 import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
 
@@ -49,21 +58,14 @@ const CUSTOMER_SYNC_PAGE_SIZE = 200;
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
 const loadDeliveryPanelChunk = () => import('./components/DeliveryPanel');
 const loadMaintenancePageChunk = () => import('./components/MaintenancePage');
+const loadAdminDataPageChunk = () => import('./components/AdminDataPage');
+const loadAdminAccountsPageChunk = () => import('./components/AdminAccountsPage');
 const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
 const DeliveryPanel = lazy(loadDeliveryPanelChunk);
 const MaintenancePage = lazy(loadMaintenancePageChunk);
-
-const DASHBOARD_SIDEBAR_ITEMS = [
-  ...MENU.map((item) => ({ ...item, section: '导航', icon: item.icon ?? item.key })),
-  { key: 'data-maintenance', name: '数据维护', icon: 'target', section: '系统' },
-];
-
-const MAINTENANCE_HOME_ITEM = { key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' };
-const MAINTENANCE_SIDEBAR_ITEMS = [
-  MAINTENANCE_HOME_ITEM,
-  ...MAINTENANCE_MENU.map((item) => ({ ...item, section: '数据维护' })),
-];
+const AdminDataPage = lazy(loadAdminDataPageChunk);
+const AdminAccountsPage = lazy(loadAdminAccountsPageChunk);
 
 const PANEL_KEYWORDS = {
   trend: ['趋势', '月度', '回款', '目标', '完成率'],
@@ -73,10 +75,6 @@ const PANEL_KEYWORDS = {
 
 function makeCompanionCueId(card) {
   return `${card?.key ?? 'card'}-${Date.now()}`;
-}
-
-function canAccessMaintenance(user) {
-  return user?.permissions?.canAccessMaintenance !== false;
 }
 
 export default function App() {
@@ -96,6 +94,8 @@ export default function App() {
   const [computeDataState, setComputeDataState] = useState({ status: 'idle', error: '' });
   const [computeCustomerSyncState, setComputeCustomerSyncState] = useState({ status: 'idle', total: 0 });
   const [authState, setAuthState] = useState({ status: 'loading', user: null });
+  const [authError, setAuthError] = useState('');
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   const gridRef = useRef(null);
   const pendingMenuScrollRef = useRef(false);
@@ -108,10 +108,12 @@ export default function App() {
   const activeChannelKey = getDashboardChannelKey(activeMenu);
   const sidebarBrandMeta = META.monthLabel;
   const sidebarAccountLabel = authState.user?.displayName || authState.user?.username || '';
-  const canUseMaintenance = canAccessMaintenance(authState.user);
-  const sidebarItems = maintenanceMode && canUseMaintenance
-    ? MAINTENANCE_SIDEBAR_ITEMS
-    : DASHBOARD_SIDEBAR_ITEMS.filter((item) => item.key !== 'data-maintenance' || canUseMaintenance);
+  const sidebarAccountRole = getRoleLabel(authState.user?.role);
+  const canUseMaintenance = hasPermission(authState.user, PERMISSIONS.ACCESS_MAINTENANCE);
+  const canWriteBusinessData = hasPermission(authState.user, PERMISSIONS.WRITE_BUSINESS_DATA);
+  const sidebarItems = maintenanceMode
+    ? buildMaintenanceMenu(MAINTENANCE_MENU, authState.user)
+    : buildDashboardMenu(MENU, authState.user);
   const sidebarActive = maintenanceMode ? activeMaintenanceMenu : activeMenu;
   const sidebarTransitionKey = maintenanceMode ? 'maintenance' : 'dashboard';
   const contentKey = maintenanceMode ? activeMaintenanceMenu : activeMenu;
@@ -125,32 +127,56 @@ export default function App() {
     [filteredKpiCards, openCard]
   );
 
-  useEffect(() => {
-    let cancelled = false;
-
-    fetchCurrentUser()
-      .then((user) => {
-        if (cancelled) return;
-        setAuthState(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null });
-      })
-      .catch(() => {
-        if (!cancelled) setAuthState({ status: 'unauthenticated', user: null });
-      });
-
-    return () => {
-      cancelled = true;
-    };
+  const refreshIdentity = useCallback(async () => {
+    try {
+      const user = await fetchCurrentUser();
+      setAuthError('');
+      setAuthState(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null });
+      return user;
+    } catch (error) {
+      setAuthError(error.message || '身份服务暂时不可用');
+      setAuthState((current) => (
+        current.status === 'authenticated' ? current : { status: 'error', user: null }
+      ));
+      return null;
+    }
   }, []);
 
   useEffect(() => {
-    if (canUseMaintenance || !maintenanceMode) return;
-    setMaintenanceMode(false);
-    setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
-  }, [canUseMaintenance, maintenanceMode]);
+    refreshIdentity();
+  }, [refreshIdentity]);
 
   useEffect(() => {
-    if (authState.status !== 'authenticated') return undefined;
+    function handleFocus() {
+      refreshIdentity();
+    }
+    function handleAuthRefresh() {
+      refreshIdentity();
+    }
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener(AUTH_REFRESH_EVENT, handleAuthRefresh);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener(AUTH_REFRESH_EVENT, handleAuthRefresh);
+    };
+  }, [refreshIdentity]);
+
+  useEffect(() => {
+    if (!maintenanceMode || canOpenMaintenancePage(authState.user, activeMaintenanceMenu)) return;
+    setMaintenanceMode(false);
+    setActiveMenu('overview');
+    setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
+  }, [activeMaintenanceMenu, authState.user, maintenanceMode]);
+
+  useEffect(() => {
+    if (authState.status !== 'authenticated' || authState.user?.mustChangePassword === true) return undefined;
     let cancelled = false;
+
+    setDashboardDataState((current) => (
+      current.status === 'ready' ? current : { status: 'loading', error: '' }
+    ));
+    setComputeDataState({ status: 'idle', error: '' });
+    setComputeCustomerSyncState({ status: 'idle', total: 0 });
 
     loadDashboardData()
       .then(() => {
@@ -165,7 +191,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authState.status, dashboardDataVersion]);
+  }, [authState.status, authState.user?.id, authState.user?.mustChangePassword, dashboardDataVersion]);
 
   // 首屏就绪后台预取懒加载页面 chunk，切换菜单时不再闪现页面占位。
   useEffect(() => {
@@ -176,7 +202,9 @@ export default function App() {
   }, [dashboardDataState.status]);
 
   useEffect(() => {
-    if (dashboardDataState.status !== 'ready' || computeDataState.status !== 'idle') return undefined;
+    if (dashboardDataState.status !== 'ready'
+      || authState.status !== 'authenticated'
+      || authState.user?.mustChangePassword === true) return undefined;
     let cancelled = false;
 
     setComputeDataState({ status: 'loading', error: '' });
@@ -193,10 +221,13 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-    // This effect owns computeDataState.status transitions; including it would
-    // cancel the same request when the status changes to "loading".
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dashboardDataState.status]);
+  }, [
+    authState.status,
+    authState.user?.id,
+    authState.user?.mustChangePassword,
+    dashboardDataState.status,
+    dashboardDataVersion,
+  ]);
 
   useEffect(() => {
     if (computeDataState.status !== 'ready' || computeCustomerSyncState.status !== 'idle') return undefined;
@@ -265,6 +296,7 @@ export default function App() {
     }
 
     if (maintenanceMode) {
+      if (!canOpenMaintenancePage(authState.user, nextMenu)) return;
       setActiveMaintenanceMenu(nextMenu);
       return;
     }
@@ -415,7 +447,18 @@ export default function App() {
       setMaintenanceMode(false);
       setActiveMenu('overview');
       setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
+      setChangePasswordOpen(false);
+      setDashboardDataState({ status: 'loading', error: '' });
     }
+  }
+
+  async function handlePasswordChanged(user) {
+    if (user) {
+      setAuthState({ status: 'authenticated', user });
+    } else {
+      await refreshIdentity();
+    }
+    setChangePasswordOpen(false);
   }
 
   if (authState.status === 'loading') {
@@ -433,7 +476,34 @@ export default function App() {
     return (
       <div className="app">
         <div className="bg" aria-hidden="true" />
-        <LoginPage onLoggedIn={(user) => setAuthState({ status: 'authenticated', user })} />
+        <LoginPage onLoggedIn={(user) => { setAuthError(''); setAuthState({ status: 'authenticated', user }); }} />
+      </div>
+    );
+  }
+
+  if (authState.status === 'error') {
+    return (
+      <div className="app">
+        <div className="bg" aria-hidden="true" />
+        <main className="dash-data-state" role="alert">
+          <b>暂时无法确认登录状态</b>
+          <span>{authError}</span>
+          <button type="button" onClick={refreshIdentity}>重新尝试</button>
+        </main>
+      </div>
+    );
+  }
+
+  if (authState.user?.mustChangePassword === true) {
+    return (
+      <div className="app">
+        <div className="bg" aria-hidden="true" />
+        <ChangePasswordDialog
+          open
+          forced
+          onChanged={handlePasswordChanged}
+          onLogout={handleLogout}
+        />
       </div>
     );
   }
@@ -468,6 +538,8 @@ export default function App() {
             brandTitle="福客经营驾驶舱"
             brandMeta={sidebarBrandMeta}
             accountLabel={sidebarAccountLabel}
+            accountRoleLabel={sidebarAccountRole}
+            onChangePassword={() => setChangePasswordOpen(true)}
             onLogout={handleLogout}
             theme={theme}
             onThemeChange={setTheme}
@@ -498,11 +570,20 @@ export default function App() {
           <div className="dash-content" ref={gridRef} key={contentKey}>
             <Suspense fallback={null}>
               {isMaintenancePage ? (
-                <MaintenancePage
-                  activePage={activeMaintenanceMenu}
-                  onBack={handleMaintenanceBack}
-                  onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
-                />
+                activeMaintenanceMenu === 'admin-data' ? (
+                  <AdminDataPage
+                    user={authState.user}
+                    onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                  />
+                ) : activeMaintenanceMenu === 'admin-accounts' ? (
+                  <AdminAccountsPage currentUser={authState.user} onCurrentUserChanged={refreshIdentity} />
+                ) : (
+                  <MaintenancePage
+                    activePage={activeMaintenanceMenu}
+                    onBack={handleMaintenanceBack}
+                    onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                  />
+                )
               ) : isComputePage ? (
                 <ComputeUsagePage
                   searchTerm={searchTerm}
@@ -514,7 +595,7 @@ export default function App() {
               ) : isDeliveryPage ? (
                 <div className="dash-secondary-delivery" data-anim>
                   <SearchResultBorder active={matchesSearchTerm(PANEL_KEYWORDS.delivery, searchTerm)}>
-                    <DeliveryPanel />
+                    <DeliveryPanel canWriteBusinessData={canWriteBusinessData} />
                   </SearchResultBorder>
                 </div>
               ) : (
@@ -566,6 +647,11 @@ export default function App() {
       </div>
 
       {openCardData && <KpiModal card={openCardData} onClose={() => setOpenCard(null)} />}
+      <ChangePasswordDialog
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+        onChanged={handlePasswordChanged}
+      />
     </div>
   );
 }

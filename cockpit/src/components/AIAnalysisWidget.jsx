@@ -23,6 +23,7 @@ import {
   getSpeechAction,
 } from '../lib/mascotCompanion';
 import { buildBusinessBrief } from '../lib/businessBrief';
+import { authAwareFetch } from '../lib/auth';
 import {
   buildHoverCueCacheKey,
   getHoverCueTextFromElement,
@@ -402,7 +403,7 @@ export default function AIAnalysisWidget({
       setMascotAction(MASCOT_ACTIONS.think);
 
       try {
-        const response = await fetch('/api/ai/hover-cue', {
+        const response = await authAwareFetch('/api/ai/hover-cue', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text, snapshot }),
@@ -604,7 +605,7 @@ export default function AIAnalysisWidget({
     setMessages((current) => [...current, userMessage, assistantMessage]);
 
     try {
-      const response = await fetch('/api/ai/analyze', {
+      const response = await authAwareFetch('/api/ai/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question, snapshot }),

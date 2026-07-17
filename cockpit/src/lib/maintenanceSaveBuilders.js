@@ -38,7 +38,7 @@ function splitTargetDraftKey(key) {
  * @param {Array} rows 快照 rows
  * @param {Record<string, number>} draft
  * @param {string|number} year
- * @returns {Array<{department_id, department_name, year_month, target_amount_wan}>}
+ * @returns {Array<{department_id, department_name, year_month, target_amount_wan?, target_opening_count?, target_order_count?, actual_amount_wan?, actual_opening_count?, order_count?}>}
  */
 export function buildTargetSaveRows(rows, draft, year) {
   const deptRows = new Map(
@@ -59,11 +59,13 @@ export function buildTargetSaveRows(rows, draft, year) {
       department_name: row.name,
       year_month: yearMonth,
     };
-    if (valueField === 'actual') {
-      existing.actual_amount_wan = Number(value) || 0;
-    } else {
-      existing.target_amount_wan = Number(value) || 0;
-    }
+    const numericValue = Number(value) || 0;
+    if (valueField === 'actual') existing.actual_amount_wan = numericValue;
+    else if (valueField === 'targetOpenings') existing.target_opening_count = numericValue;
+    else if (valueField === 'actualOpenings') existing.actual_opening_count = numericValue;
+    else if (valueField === 'targetOrders') existing.target_order_count = numericValue;
+    else if (valueField === 'actualOrders') existing.order_count = numericValue;
+    else existing.target_amount_wan = numericValue;
     outByKey.set(mapKey, existing);
   }
   return Array.from(outByKey.values());
@@ -96,7 +98,7 @@ export function buildCostSaveRows(snapshot, draft, year) {
       year_month: yearMonth,
       operations_amount_wan: Number(sourcePeriod?.operations) || 0,
       labor_amount_wan: sourcePeriod?.laborConfigured === false ? null : Number(sourcePeriod?.labor) || 0,
-      refund_amount_wan: Number(sourcePeriod?.refund) || 0,
+      refund_amount_wan: sourcePeriod?.refundConfigured === false ? null : Number(sourcePeriod?.refund) || 0,
     };
     if (valueField === 'refund') {
       existing.refund_amount_wan = Number(value) || 0;

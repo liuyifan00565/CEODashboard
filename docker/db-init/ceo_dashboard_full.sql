@@ -56,7 +56,7 @@ CREATE TABLE `biz_channel_cost_monthly` (
   `channel_id` bigint NOT NULL COMMENT '渠道ID；成本归属',
   `operations_amount_yuan` decimal(18,2) NOT NULL DEFAULT '0.00' COMMENT '运营成本；总投入/ROI/费比',
   `labor_amount_yuan` decimal(18,2) DEFAULT NULL COMMENT '人力成本；总投入/ROI/费比，NULL 表示尚未维护',
-  `refund_amount_yuan` decimal(18,2) NOT NULL DEFAULT '0.00' COMMENT '退款金额；净回款',
+  `refund_amount_yuan` decimal(18,2) DEFAULT NULL COMMENT '人工退款覆盖；NULL 表示未维护并回退收入事实，0 表示明确覆盖为零',
   PRIMARY KEY (`cost_id`),
   UNIQUE KEY `uq_channel_cost_month` (`year_month`,`channel_id`),
   KEY `idx_year_month` (`year_month`),
@@ -1141,7 +1141,7 @@ CREATE TABLE IF NOT EXISTS `fact_revenue_order` (
   KEY `idx_revenue_order_batch` (`import_batch_id`),
   CONSTRAINT `fk_fact_revenue_order_staff_id` FOREIGN KEY (`staff_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_fact_revenue_order_channel_id` FOREIGN KEY (`channel_id`) REFERENCES `dim_channel` (`channel_id`) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT `fk_fact_revenue_order_channel_source_id` FOREIGN KEY (`channel_source_id`) REFERENCES `dim_channel_source` (`source_id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_fact_revenue_order_channel_source_id` FOREIGN KEY (`channel_source_id`) REFERENCES `dim_channel_source` (`source_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `fk_fact_revenue_order_version_id` FOREIGN KEY (`version_id`) REFERENCES `dim_product_version` (`version_id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='自营收入订单级事实表；承接真实 Excel 明细，保留销售、客户、企微群、负责人、版本、订单号、价格、退款、备注和渠道原始值';
 
@@ -1389,14 +1389,26 @@ LEFT JOIN `dim_department` `channel_department_alias`
   END;
 
 CREATE SQL SECURITY INVOKER VIEW `v_revenue_gross_canonical` AS
-WITH `monthly_source_years` AS (
-  SELECT DISTINCT CAST(LEFT(`year_month`, 4) AS UNSIGNED) AS `source_year`
-  FROM `v_revenue_company_monthly_allocated`
+WITH `reporting_clock` AS (
+  SELECT DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR)) AS `today`
+),
+`reporting_boundary` AS (
+  SELECT `today`,
+         DATE_FORMAT(DATE_SUB(`today`, INTERVAL 1 DAY), '%Y-%m') AS `report_month`
+  FROM `reporting_clock`
+),
+`monthly_source_years` AS (
+  SELECT DISTINCT CAST(LEFT(`monthly_row`.`year_month`, 4) AS UNSIGNED) AS `source_year`
+  FROM `v_revenue_company_monthly_allocated` `monthly_row`
+  CROSS JOIN `reporting_boundary` `boundary`
+  WHERE `monthly_row`.`year_month` <= `boundary`.`report_month`
 ),
 `order_source_years` AS (
-  SELECT DISTINCT YEAR(`stat_date`) AS `source_year`
-  FROM `fact_revenue_order`
-  WHERE `stat_date` IS NOT NULL
+  SELECT DISTINCT YEAR(`order_row`.`stat_date`) AS `source_year`
+  FROM `fact_revenue_order` `order_row`
+  CROSS JOIN `reporting_boundary` `boundary`
+  WHERE `order_row`.`stat_date` IS NOT NULL
+    AND `order_row`.`stat_date` < `boundary`.`today`
 )
 SELECT `monthly_row`.`source_id`,
        'company_monthly' AS `source_kind`,
@@ -1410,6 +1422,8 @@ SELECT `monthly_row`.`source_id`,
        0 AS `actual_opening_count`,
        0 AS `order_count`
 FROM `v_revenue_company_monthly_allocated` `monthly_row`
+CROSS JOIN `reporting_boundary` `boundary`
+WHERE `monthly_row`.`year_month` <= `boundary`.`report_month`
 
 UNION ALL
 
@@ -1429,6 +1443,7 @@ SELECT `order_row`.`order_id` AS `source_id`,
        0 AS `actual_opening_count`,
        1 AS `order_count`
 FROM `fact_revenue_order` `order_row`
+CROSS JOIN `reporting_boundary` `boundary`
 LEFT JOIN `dim_staff` `staff` ON `staff`.`staff_id` = `order_row`.`staff_id`
 LEFT JOIN `dim_channel` `staff_channel` ON `staff_channel`.`channel_key` = `staff`.`channel_key`
 LEFT JOIN `dim_channel` `channel_row` ON `channel_row`.`channel_id` = `order_row`.`channel_id`
@@ -1449,6 +1464,7 @@ LEFT JOIN `dim_department` `channel_department_alias`
 LEFT JOIN `monthly_source_years` `monthly_year`
   ON `monthly_year`.`source_year` = YEAR(`order_row`.`stat_date`)
 WHERE `order_row`.`stat_date` IS NOT NULL
+  AND `order_row`.`stat_date` < `boundary`.`today`
   AND `monthly_year`.`source_year` IS NULL
 
 UNION ALL
@@ -1465,12 +1481,15 @@ SELECT `daily_row`.`id` AS `source_id`,
        `daily_row`.`actual_opening_count`,
        `daily_row`.`order_count`
 FROM `fact_revenue_daily` `daily_row`
+CROSS JOIN `reporting_boundary` `boundary`
 LEFT JOIN `dim_staff` `staff` ON `staff`.`staff_id` = `daily_row`.`staff_id`
 LEFT JOIN `monthly_source_years` `monthly_year`
   ON `monthly_year`.`source_year` = YEAR(`daily_row`.`stat_date`)
 LEFT JOIN `order_source_years` `order_year`
   ON `order_year`.`source_year` = YEAR(`daily_row`.`stat_date`)
-WHERE `daily_row`.`order_type` <> 'manual_department'
+WHERE `daily_row`.`stat_date` IS NOT NULL
+  AND `daily_row`.`stat_date` < `boundary`.`today`
+  AND `daily_row`.`order_type` <> 'manual_department'
   AND `monthly_year`.`source_year` IS NULL
   AND `order_year`.`source_year` IS NULL
   AND NOT EXISTS (
@@ -1480,6 +1499,7 @@ WHERE `daily_row`.`order_type` <> 'manual_department'
       ON `closure`.`descendant_id` = COALESCE(`daily_row`.`department_id`, `staff`.`department_id`)
      AND `closure`.`ancestor_id` = `override_row`.`department_id`
     WHERE `override_row`.`year_month` = DATE_FORMAT(`daily_row`.`stat_date`, '%Y-%m')
+      AND `override_row`.`year_month` <= `boundary`.`report_month`
   )
 
 UNION ALL
@@ -1496,17 +1516,29 @@ SELECT `override_row`.`override_id` AS `source_id`,
        `override_row`.`actual_opening_count`,
        `override_row`.`order_count`
 FROM `v_revenue_monthly_effective_override` `override_row`
+CROSS JOIN `reporting_boundary` `boundary`
 LEFT JOIN `monthly_source_years` `monthly_year`
   ON `monthly_year`.`source_year` = CAST(LEFT(`override_row`.`year_month`, 4) AS UNSIGNED)
 LEFT JOIN `order_source_years` `order_year`
   ON `order_year`.`source_year` = CAST(LEFT(`override_row`.`year_month`, 4) AS UNSIGNED)
-WHERE `monthly_year`.`source_year` IS NULL
+WHERE `override_row`.`year_month` <= `boundary`.`report_month`
+  AND `monthly_year`.`source_year` IS NULL
   AND `order_year`.`source_year` IS NULL;
 
 CREATE SQL SECURITY INVOKER VIEW `v_revenue_refund_canonical` AS
-WITH `monthly_source_years` AS (
-  SELECT DISTINCT CAST(LEFT(`year_month`, 4) AS UNSIGNED) AS `source_year`
-  FROM `v_revenue_company_monthly_allocated`
+WITH `reporting_clock` AS (
+  SELECT DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR)) AS `today`
+),
+`reporting_boundary` AS (
+  SELECT `today`,
+         DATE_FORMAT(DATE_SUB(`today`, INTERVAL 1 DAY), '%Y-%m') AS `report_month`
+  FROM `reporting_clock`
+),
+`monthly_source_years` AS (
+  SELECT DISTINCT CAST(LEFT(`monthly_row`.`year_month`, 4) AS UNSIGNED) AS `source_year`
+  FROM `v_revenue_company_monthly_allocated` `monthly_row`
+  CROSS JOIN `reporting_boundary` `boundary`
+  WHERE `monthly_row`.`year_month` <= `boundary`.`report_month`
 ),
 `selected_source_refunds` AS (
   SELECT `monthly_row`.`year_month`,
@@ -1514,6 +1546,8 @@ WITH `monthly_source_years` AS (
          `monthly_row`.`refund_amount_yuan`,
          'monthly' AS `source_kind`
   FROM `v_revenue_company_monthly_allocated` `monthly_row`
+  CROSS JOIN `reporting_boundary` `boundary`
+  WHERE `monthly_row`.`year_month` <= `boundary`.`report_month`
 
   UNION ALL
 
@@ -1522,11 +1556,13 @@ WITH `monthly_source_years` AS (
          SUM(`order_row`.`refund_amount_yuan`) AS `refund_amount_yuan`,
          'order' AS `source_kind`
   FROM `fact_revenue_order` `order_row`
+  CROSS JOIN `reporting_boundary` `boundary`
   LEFT JOIN `dim_staff` `staff` ON `staff`.`staff_id` = `order_row`.`staff_id`
   LEFT JOIN `dim_channel` `staff_channel` ON `staff_channel`.`channel_key` = `staff`.`channel_key`
   LEFT JOIN `monthly_source_years` `monthly_year`
     ON `monthly_year`.`source_year` = YEAR(`order_row`.`stat_date`)
   WHERE `order_row`.`stat_date` IS NOT NULL
+    AND `order_row`.`stat_date` < `boundary`.`today`
     AND `monthly_year`.`source_year` IS NULL
   GROUP BY DATE_FORMAT(`order_row`.`stat_date`, '%Y-%m'), COALESCE(`order_row`.`channel_id`, `staff_channel`.`channel_id`)
 )
@@ -1535,6 +1571,9 @@ SELECT `cost_row`.`year_month`,
        `cost_row`.`refund_amount_yuan`,
        'cost' AS `source_kind`
 FROM `biz_channel_cost_monthly` `cost_row`
+CROSS JOIN `reporting_boundary` `boundary`
+WHERE `cost_row`.`refund_amount_yuan` IS NOT NULL
+  AND `cost_row`.`year_month` <= `boundary`.`report_month`
 
 UNION ALL
 
@@ -1548,34 +1587,282 @@ WHERE NOT EXISTS (
   FROM `biz_channel_cost_monthly` `cost_row`
   WHERE `cost_row`.`year_month` = `source_row`.`year_month`
     AND `cost_row`.`channel_id` <=> `source_row`.`channel_id`
+    AND `cost_row`.`refund_amount_yuan` IS NOT NULL
 );
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260717_operating_maintenance_health', '退款 NULL 覆盖语义、收入事实兜底及渠道来源历史归因保护');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260717_revenue_reporting_cutoff', '权威收入与退款视图统一北京时间 D-1 截止并排除超前实际');
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260714_database_integrity', '统一年度回款来源、月度事实完整性、渠道分摊、退款聚合、部门覆盖、自然唯一键及自增主键');
 
+-- 2026-07-17: 完整初始化同步售前试用生命周期终态结构。
+CREATE TABLE IF NOT EXISTS `fact_presale_trial` (
+  `trial_id` bigint NOT NULL AUTO_INCREMENT COMMENT '试用生命周期ID',
+  `trial_code` varchar(64) NOT NULL COMMENT '业务侧稳定试用编码',
+  `customer_code` varchar(64) NOT NULL COMMENT '客户稳定编码；指标按客户去重',
+  `customer_name` varchar(255) NOT NULL COMMENT '客户名称',
+  `channel_id` bigint NOT NULL COMMENT '试用归属渠道',
+  `config_owner_id` bigint DEFAULT NULL COMMENT '当前配置负责人；历史归属以 assignment 流水为准',
+  `account_opened_date` date DEFAULT NULL COMMENT '客户实际开户日期；未知时保持为空',
+  `expected_version_id` bigint DEFAULT NULL COMMENT '当前意向升级版本',
+  `purchased_version_id` bigint DEFAULT NULL COMMENT '实际购买版本；未成交或未知时保持为空',
+  `expected_price_yuan` decimal(18,2) DEFAULT NULL COMMENT '记录意向版本时锁定的预计标准价；为空时回退版本维表价格',
+  `trial_start_date` date NOT NULL COMMENT '试用开始日期',
+  `base_expiry_date` date NOT NULL COMMENT '原始试用到期日期；延期不得覆盖',
+  `current_expiry_date` date NOT NULL COMMENT '叠加全部已批准延期后的当前到期日期',
+  `total_extension_days` int NOT NULL DEFAULT '0' COMMENT '已批准累计延期天数，作为并发写入校验字段',
+  `first_login_at` datetime DEFAULT NULL COMMENT '首次登录启用时间',
+  `initialization_completed_at` datetime DEFAULT NULL COMMENT '初始化配置完成时间',
+  `product_sync_completed_at` datetime DEFAULT NULL COMMENT '商品同步完成时间',
+  `script_supplement_completed_at` datetime DEFAULT NULL COMMENT '补充话术完成时间',
+  `trial_completed_at` datetime DEFAULT NULL COMMENT '实际试用完成时间',
+  `deal_at` datetime DEFAULT NULL COMMENT '成功成交时间；平均试用周期以此为结束点',
+  `cancelled_at` datetime DEFAULT NULL COMMENT '取消试用时间',
+  `lost_at` datetime DEFAULT NULL COMMENT '确认流失时间',
+  `actual_deal_amount_yuan` decimal(18,2) DEFAULT NULL COMMENT '实际付款金额；未知时保持为空',
+  `status` varchar(20) NOT NULL DEFAULT 'active' COMMENT '当前状态：active/completed/won/lost/cancelled',
+  `data_origin` varchar(30) NOT NULL DEFAULT 'business' COMMENT '数据来源：business/import/local_seed 等',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`trial_id`),
+  UNIQUE KEY `uk_presale_trial_code` (`trial_code`),
+  KEY `idx_presale_trial_customer` (`customer_code`),
+  KEY `idx_presale_trial_start` (`trial_start_date`),
+  KEY `idx_presale_trial_status_expiry` (`status`,`current_expiry_date`),
+  KEY `idx_presale_trial_channel_start` (`channel_id`,`trial_start_date`),
+  KEY `idx_presale_trial_owner_status` (`config_owner_id`,`status`),
+  KEY `idx_presale_trial_purchased_version` (`purchased_version_id`),
+  KEY `idx_presale_trial_deal` (`deal_at`),
+  CONSTRAINT `fk_presale_trial_channel` FOREIGN KEY (`channel_id`) REFERENCES `dim_channel` (`channel_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_presale_trial_owner` FOREIGN KEY (`config_owner_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_presale_trial_version` FOREIGN KEY (`expected_version_id`) REFERENCES `dim_product_version` (`version_id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_presale_trial_purchased_version` FOREIGN KEY (`purchased_version_id`) REFERENCES `dim_product_version` (`version_id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `chk_presale_trial_extension_days` CHECK ((`total_extension_days` >= 0)),
+  CONSTRAINT `chk_presale_trial_dates` CHECK ((`current_expiry_date` >= `base_expiry_date`)),
+  CONSTRAINT `chk_presale_trial_status` CHECK ((`status` in ('active','completed','won','lost','cancelled')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='售前试用客户级生命周期；保留可按历史统计日重建状态的关键事件时间';
+
+CREATE TABLE IF NOT EXISTS `fact_presale_trial_behavior` (
+  `behavior_id` bigint NOT NULL AUTO_INCREMENT COMMENT '试用行为流水ID',
+  `trial_id` bigint NOT NULL COMMENT '试用生命周期ID',
+  `behavior_type` varchar(40) NOT NULL DEFAULT 'trial_usage' COMMENT '行为类型；转化分母仅使用 trial_usage',
+  `behavior_at` datetime NOT NULL COMMENT '行为发生时间',
+  `source` varchar(50) DEFAULT NULL COMMENT '行为来源系统',
+  `payload_json` json DEFAULT NULL COMMENT '原始行为补充信息',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`behavior_id`),
+  UNIQUE KEY `uk_presale_behavior_event` (`trial_id`,`behavior_type`,`behavior_at`),
+  KEY `idx_presale_behavior_time_trial` (`behavior_at`,`trial_id`),
+  CONSTRAINT `fk_presale_behavior_trial` FOREIGN KEY (`trial_id`) REFERENCES `fact_presale_trial` (`trial_id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='售前试用行为流水；允许同一客户多次使用，指标按 customer_code 去重';
+
+CREATE TABLE IF NOT EXISTS `fact_presale_trial_assignment` (
+  `assignment_id` bigint NOT NULL AUTO_INCREMENT COMMENT '配置负责人归属流水ID',
+  `trial_id` bigint NOT NULL COMMENT '试用生命周期ID',
+  `channel_id` bigint NOT NULL COMMENT '本次归属发生时的渠道',
+  `staff_id` bigint NOT NULL COMMENT '配置/交付人员ID',
+  `assigned_at` datetime NOT NULL COMMENT '接手时间',
+  `ended_at` datetime DEFAULT NULL COMMENT '结束负责时间；为空表示仍负责',
+  `created_by` varchar(100) DEFAULT NULL COMMENT '操作人',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`assignment_id`),
+  UNIQUE KEY `uk_presale_assignment_event` (`trial_id`,`staff_id`,`assigned_at`),
+  KEY `idx_presale_assignment_staff_time` (`staff_id`,`assigned_at`),
+  KEY `idx_presale_assignment_channel_time` (`channel_id`,`assigned_at`),
+  CONSTRAINT `fk_presale_assignment_trial` FOREIGN KEY (`trial_id`) REFERENCES `fact_presale_trial` (`trial_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_presale_assignment_channel` FOREIGN KEY (`channel_id`) REFERENCES `dim_channel` (`channel_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_presale_assignment_staff` FOREIGN KEY (`staff_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `chk_presale_assignment_range` CHECK (((`ended_at` is null) or (`ended_at` >= `assigned_at`)))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='配置人员归属历史；渠道联动和历史人员完成情况按统计日读取有效归属';
+
+CREATE TABLE IF NOT EXISTS `fact_presale_trial_extension` (
+  `extension_id` bigint NOT NULL AUTO_INCREMENT COMMENT '试用延期流水ID',
+  `trial_id` bigint NOT NULL COMMENT '试用生命周期ID',
+  `additional_days` int NOT NULL COMMENT '本次批准的延期天数',
+  `previous_expiry_date` date NOT NULL COMMENT '延期前有效到期日',
+  `new_expiry_date` date NOT NULL COMMENT '延期后有效到期日',
+  `reason` varchar(500) DEFAULT NULL COMMENT '延期原因',
+  `requested_by` varchar(100) DEFAULT NULL COMMENT '申请人',
+  `approved_by` varchar(100) DEFAULT NULL COMMENT '审批人',
+  `created_by` varchar(100) DEFAULT NULL COMMENT '系统操作人',
+  `request_key` varchar(80) NOT NULL COMMENT '客户端幂等键，防止重复点击重复叠加',
+  `approved_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '批准生效时间；历史统计只累计统计日前记录',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`extension_id`),
+  UNIQUE KEY `uk_presale_extension_request` (`request_key`),
+  KEY `idx_presale_extension_trial_time` (`trial_id`,`approved_at`),
+  CONSTRAINT `fk_presale_extension_trial` FOREIGN KEY (`trial_id`) REFERENCES `fact_presale_trial` (`trial_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `chk_presale_extension_days` CHECK (((`additional_days` >= 1) and (`additional_days` <= 365))),
+  CONSTRAINT `chk_presale_extension_dates` CHECK ((`new_expiry_date` > `previous_expiry_date`))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='试用延期审批流水；主表保存当前累计值，历史回放以本表 approved_at 为准';
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260716_presale_trial_lifecycle', '新增售前试用生命周期、行为、配置归属及延期流水表');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260717_presale_trial_customer_fields', '新增客户开户日期与实际购买版本并允许未知付款金额为空');
+
+-- 2026-07-17: 完整初始化同步外部算力接口落库终态结构；算力快照由后续同步任务生成。
+DROP TABLE IF EXISTS `fact_compute_usage_range_period`;
+DROP TABLE IF EXISTS `fact_compute_level_deduct_period`;
+DROP TABLE IF EXISTS `fact_compute_customer_snapshot`;
+DROP TABLE IF EXISTS `fact_compute_customer_summary_period`;
+DROP TABLE IF EXISTS `fact_compute_platform_period`;
+DROP TABLE IF EXISTS `dim_compute_level`;
+
+CREATE TABLE `dim_compute_level` (
+  `level` tinyint unsigned NOT NULL COMMENT '版本等级枚举值',
+  `level_name` varchar(50) NOT NULL COMMENT '版本等级名称',
+  `sort_order` int NOT NULL DEFAULT 0 COMMENT '排序',
+  PRIMARY KEY (`level`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力版本等级枚举维表';
+
+INSERT INTO `dim_compute_level` (`level`, `level_name`, `sort_order`) VALUES
+  (1, '个人版', 10),
+  (2, '试用版', 20),
+  (3, '企业版', 30),
+  (4, '旗舰版', 40),
+  (5, '免费版', 50),
+  (6, '卓越版', 60),
+  (7, '创世版', 70),
+  (8, '至尊版ultra', 80),
+  (9, '启航版', 90),
+  (10, '定制尊享版', 100);
+
+CREATE TABLE `fact_compute_platform_period` (
+  `start_time` bigint unsigned NOT NULL COMMENT '统计开始时间；Unix 秒级时间戳',
+  `end_time` bigint unsigned NOT NULL COMMENT '统计结束时间；Unix 秒级时间戳',
+  `total_points` bigint NOT NULL DEFAULT 0 COMMENT '当前总算力池/总余额',
+  `incr_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内新增算力',
+  `deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内总消耗算力',
+  `reply_intercept_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内回复拦截消耗',
+  `dialogue_test_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内对话测试消耗',
+  `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间',
+  PRIMARY KEY (`start_time`, `end_time`),
+  KEY `idx_synced_at` (`synced_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力平台周期汇总表；来自 getPlatformBoard.data';
+
+ALTER TABLE `fact_compute_usage_daily`
+  MODIFY COLUMN `id` bigint NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  ADD COLUMN `deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '当日总消耗' AFTER `target_points`,
+  ADD COLUMN `incr_points` bigint NOT NULL DEFAULT 0 COMMENT '当日新增' AFTER `deduct_points`,
+  ADD COLUMN `pool_points` bigint NOT NULL DEFAULT 0 COMMENT '当日容量池/余额' AFTER `incr_points`,
+  ADD COLUMN `ocr_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '当日 OCR 消耗' AFTER `pool_points`,
+  ADD COLUMN `voc_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '当日 VOC 消耗' AFTER `ocr_deduct_points`,
+  ADD COLUMN `video_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '当日视频识别消耗' AFTER `voc_deduct_points`,
+  ADD COLUMN `reply_intercept_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '当日回复拦截消耗' AFTER `video_deduct_points`,
+  ADD COLUMN `dialogue_test_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '当日对话测试消耗' AFTER `reply_intercept_deduct_points`,
+  ADD COLUMN `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间' AFTER `dialogue_test_deduct_points`,
+  ADD UNIQUE KEY `uniq_stat_date` (`stat_date`),
+  ADD KEY `idx_synced_at` (`synced_at`);
+
+CREATE TABLE `fact_compute_customer_summary_period` (
+  `start_time` bigint unsigned NOT NULL COMMENT '统计开始时间；Unix 秒级时间戳',
+  `end_time` bigint unsigned NOT NULL COMMENT '统计结束时间；Unix 秒级时间戳',
+  `customer_num` int NOT NULL DEFAULT 0 COMMENT '当前客户数',
+  `customer_total` int NOT NULL DEFAULT 0 COMMENT '满足筛选条件的客户总数',
+  `deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内客户总消耗',
+  `pool_points` bigint NOT NULL DEFAULT 0 COMMENT '当前客户总余额/容量池',
+  `avg_ai_reply_rate` decimal(9,4) NOT NULL DEFAULT 0 COMMENT '平均 AI 回复率原始值；接口可能返回 0-1 小数',
+  `new_customer_num` int NOT NULL DEFAULT 0 COMMENT '周期内新客户数',
+  `new_shop_num` int NOT NULL DEFAULT 0 COMMENT '周期内新店铺数',
+  `video_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内视频识别消耗',
+  `voc_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内 VOC 消耗',
+  `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间',
+  PRIMARY KEY (`start_time`, `end_time`),
+  KEY `idx_synced_at` (`synced_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力客户周期汇总表；来自 getCustomerBoardList.data';
+
+CREATE TABLE `fact_compute_customer_snapshot` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  `snapshot_date` date NOT NULL COMMENT '快照日期',
+  `phone` varchar(50) NOT NULL DEFAULT '' COMMENT '客户手机号/账号标识；可能已脱敏',
+  `nick_name` varchar(200) NOT NULL DEFAULT '' COMMENT '客户/店铺/账号名称',
+  `level` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '版本等级枚举；0 表示接口未返回',
+  `sales_manager` varchar(80) DEFAULT NULL COMMENT '销售负责人',
+  `customer_manager` varchar(80) DEFAULT NULL COMMENT '客成负责人',
+  `deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '客户周期内消耗',
+  `pool_points` bigint NOT NULL DEFAULT 0 COMMENT '客户当前余额',
+  `avg_ai_reply_rate` decimal(9,4) NOT NULL DEFAULT 0 COMMENT '客户平均 AI 回复率原始值；接口可能返回 0-1 小数',
+  `video_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '客户视频识别消耗',
+  `voc_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '客户 VOC 消耗',
+  `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_snapshot_customer_level` (`snapshot_date`, `phone`, `nick_name`, `level`),
+  KEY `idx_snapshot_date_deduct` (`snapshot_date`, `deduct_points`),
+  KEY `idx_level` (`level`),
+  KEY `idx_sales_manager` (`sales_manager`),
+  KEY `idx_customer_manager` (`customer_manager`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力客户快照表；来自 getCustomerBoardList.customer_list.list';
+
+CREATE TABLE `fact_compute_level_deduct_period` (
+  `start_time` bigint unsigned NOT NULL COMMENT '统计开始时间；Unix 秒级时间戳',
+  `end_time` bigint unsigned NOT NULL COMMENT '统计结束时间；Unix 秒级时间戳',
+  `level` tinyint unsigned NOT NULL COMMENT '版本等级枚举',
+  `deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '对应版本周期消耗',
+  `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间',
+  PRIMARY KEY (`start_time`, `end_time`, `level`),
+  KEY `idx_level` (`level`),
+  KEY `idx_synced_at` (`synced_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力版本等级周期消耗表；来自 getCustomerBoardList.level_deduct_details.details';
+
+CREATE TABLE `fact_compute_usage_range_period` (
+  `start_time` bigint unsigned NOT NULL COMMENT '统计开始时间；Unix 秒级时间戳',
+  `end_time` bigint unsigned NOT NULL COMMENT '统计结束时间；Unix 秒级时间戳',
+  `usage_range` varchar(100) NOT NULL COMMENT '用量区间文案',
+  `customer_count` int NOT NULL DEFAULT 0 COMMENT '对应用量区间客户数',
+  `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间',
+  PRIMARY KEY (`start_time`, `end_time`, `usage_range`),
+  KEY `idx_synced_at` (`synced_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力用量区间周期表；来自 getCustomerBoardList.range_customer_details.details';
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260709_compute_token_usage', '外部算力看板同步所需周期汇总、客户快照和用量分布表');
+
+INSERT INTO `schema_migrations` (`version`, `description`) VALUES
+  ('20260716_compute_usage_daily_upsert_key', '算力日表启用自增主键并按日期唯一 upsert'),
+  ('20260716_compute_customer_snapshot_level_key', '算力客户快照按日期、客户和版本等级唯一');
+
 CREATE TABLE IF NOT EXISTS `dim_role` (
   `role_key` varchar(32) NOT NULL,
   `role_name` varchar(64) NOT NULL,
-  `can_access_maintenance` tinyint(1) NOT NULL DEFAULT '1',
+  `can_write_business_data` tinyint(1) NOT NULL DEFAULT '0',
+  `can_access_maintenance` tinyint(1) NOT NULL DEFAULT '0',
+  `can_manage_accounts` tinyint(1) NOT NULL DEFAULT '0',
+  `can_bulk_import` tinyint(1) NOT NULL DEFAULT '0',
+  `can_clear_data` tinyint(1) NOT NULL DEFAULT '0',
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`role_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录角色权限';
 
-INSERT INTO `dim_role` (`role_key`, `role_name`, `can_access_maintenance`) VALUES
-('admin', '管理员', 1),
-('lyf', 'lyf', 0);
+INSERT INTO `dim_role` (
+  `role_key`, `role_name`, `can_write_business_data`, `can_access_maintenance`,
+  `can_manage_accounts`, `can_bulk_import`, `can_clear_data`
+) VALUES
+('super_admin', '超级管理员', 1, 1, 1, 1, 1),
+('admin', '管理员', 1, 1, 0, 0, 0),
+('employee', '员工', 0, 0, 0, 0, 0);
 
 CREATE TABLE IF NOT EXISTS `dim_user` (
   `user_id` bigint NOT NULL AUTO_INCREMENT,
   `username` varchar(64) NOT NULL,
   `password_hash` varchar(255) NOT NULL,
   `display_name` varchar(64) NOT NULL,
-  `role` varchar(32) NOT NULL DEFAULT 'admin',
+  `role` varchar(32) NOT NULL DEFAULT 'employee',
   `is_enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `must_change_password` tinyint(1) NOT NULL DEFAULT '1',
+  `password_changed_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`user_id`),
-  UNIQUE KEY `uq_user_username` (`username`)
+  UNIQUE KEY `uq_user_username` (`username`),
+  KEY `idx_dim_user_role` (`role`),
+  CONSTRAINT `fk_dim_user_role` FOREIGN KEY (`role`) REFERENCES `dim_role` (`role_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录账号';
 
 CREATE TABLE IF NOT EXISTS `user_session` (
@@ -1587,8 +1874,29 @@ CREATE TABLE IF NOT EXISTS `user_session` (
   KEY `idx_user_session_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录会话';
 
+CREATE TABLE IF NOT EXISTS `admin_audit_log` (
+  `audit_id` bigint NOT NULL AUTO_INCREMENT,
+  `actor_user_id` bigint NOT NULL,
+  `target_user_id` bigint DEFAULT NULL,
+  `action_type` varchar(64) NOT NULL,
+  `status` varchar(16) NOT NULL DEFAULT 'success',
+  `target_type` varchar(64) NOT NULL,
+  `target_id` varchar(128) DEFAULT NULL,
+  `metadata_json` json DEFAULT NULL,
+  `error_summary` text DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`audit_id`),
+  KEY `idx_admin_audit_actor_created` (`actor_user_id`,`created_at`),
+  KEY `idx_admin_audit_target_created` (`target_user_id`,`created_at`),
+  CONSTRAINT `fk_admin_audit_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `dim_user` (`user_id`),
+  CONSTRAINT `fk_admin_audit_target` FOREIGN KEY (`target_user_id`) REFERENCES `dim_user` (`user_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账号与数据治理管理审计';
+
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260715_runtime_schema', '登录表与订单导入结构显式迁移；业务请求不再执行 DDL');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260717_account_system', '三级账号权限、强制改密、角色外键与管理审计');
 
 --
 -- Dumping events for database 'ceo_dashboard'

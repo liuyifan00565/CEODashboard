@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -6,7 +6,6 @@ const componentSource = readFileSync(new URL('./AIAnalysisWidget.jsx', import.me
 const componentCss = readFileSync(new URL('./AIAnalysisWidget.css', import.meta.url), 'utf8');
 const hoverCueSource = readFileSync(new URL('../lib/hoverCue.js', import.meta.url), 'utf8');
 const indexCss = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
-const mascotTransparentUrl = new URL('../../public/ai-mascot-transparent.png', import.meta.url);
 const componentCode = stripSourceComments(componentSource);
 
 function stripSourceComments(source) {
@@ -161,14 +160,14 @@ test('delays and throttles readable-text hover bubbles', () => {
   assert.match(componentSource, /return true;/);
   assert.doesNotMatch(componentSource, /HOVER_INSTANT_CUE_DURATION/);
   assert.doesNotMatch(componentSource, /buildInstantHoverCue\(normalizedText\)/);
-  assert.match(componentSource, /showCompanionCue\(\{ text: cue, action: MASCOT_ACTIONS\.talk \}, \{ openDialog: false, duration: HOVER_CUE_DURATION, respectCooldown: true \}\);/);
-  assert.match(componentSource, /showCompanionCue\(\{ text: fallbackCue, action: MASCOT_ACTIONS\.think \}, \{ openDialog: false, duration: 3200, respectCooldown: true \}\);/);
+  assert.match(componentSource, /showCompanionCueRef\.current\?\.\(\{ text: cue, action: MASCOT_ACTIONS\.talk \}, \{ openDialog: false, duration: HOVER_CUE_DURATION, respectCooldown: true \}\);/);
+  assert.match(componentSource, /showCompanionCueRef\.current\?\.\(\{ text: fallbackCue, action: MASCOT_ACTIONS\.think \}, \{ openDialog: false, duration: 3200, respectCooldown: true \}\);/);
 });
 
 test('responds to KPI card context with matching speech and motion', () => {
-  assert.match(componentSource, /useEffect\(\(\) => \{\s*if \(!companionCue\) return;\s*showCompanionCue\(companionCue, \{ openDialog: false \}\);/s);
+  assert.match(componentSource, /useEffect\(\(\) => \{\s*if \(!companionCue\) return;\s*showCompanionCueRef\.current\?\.\(companionCue, \{ openDialog: false \}\);/s);
   assert.match(componentSource, /setMascotAction\(cue\.action \?\? getSpeechAction\(cue\.text\)\);/);
-  assert.match(componentSource, /showCompanionCue\(companionCue, \{ openDialog: false \}\);/);
+  assert.match(componentSource, /showCompanionCueRef\.current\?\.\(companionCue, \{ openDialog: false \}\);/);
 });
 
 test('plays the full guide motion only when opening the AI dialog from the mascot', () => {
@@ -216,9 +215,9 @@ test('requests Qwen hover bubble cues from readable page text', () => {
   assert.match(componentSource, /const hoverCueActiveKeyRef = useRef\(''\);/);
   assert.match(componentSource, /document\.addEventListener\('pointerover', handleTextPointerOver\);/);
   assert.match(componentSource, /hoverCueActiveKeyRef\.current !== cacheKey/);
-  assert.match(componentSource, /fetch\('\/api\/ai\/hover-cue'/);
-  assert.match(componentSource, /showCompanionCue\(\{ text: cue, action: MASCOT_ACTIONS\.talk \}, \{ openDialog: false, duration: HOVER_CUE_DURATION, respectCooldown: true \}\);/);
-  assert.match(componentSource, /showCompanionCue\(\{ text: fallbackCue, action: MASCOT_ACTIONS\.think \}, \{ openDialog: false, duration: 3200, respectCooldown: true \}\);/);
+  assert.match(componentSource, /authAwareFetch\('\/api\/ai\/hover-cue'/);
+  assert.match(componentSource, /showCompanionCueRef\.current\?\.\(\{ text: cue, action: MASCOT_ACTIONS\.talk \}, \{ openDialog: false, duration: HOVER_CUE_DURATION, respectCooldown: true \}\);/);
+  assert.match(componentSource, /showCompanionCueRef\.current\?\.\(\{ text: fallbackCue, action: MASCOT_ACTIONS\.think \}, \{ openDialog: false, duration: 3200, respectCooldown: true \}\);/);
   assert.doesNotMatch(hoverCueSource, /export function buildInstantHoverCue/);
   assert.match(hoverCueSource, /export function getHoverCueTextFromElement/);
   assert.match(hoverCueSource, /\.closest\('\.ai-widget'\)/);
@@ -236,7 +235,7 @@ test('keeps the AI dialog content and behavior intact', () => {
   assert.match(componentSource, /渠道与版本/);
   assert.match(componentSource, /业绩与算力/);
   assert.match(componentSource, /placeholder="问一下当前经营数据\.\.\."/);
-  assert.match(componentSource, /fetch\('\/api\/ai\/analyze'/);
+  assert.match(componentSource, /authAwareFetch\('\/api\/ai\/analyze'/);
 });
 
 test('uses theme-specific AI dialog card backgrounds', () => {
@@ -245,15 +244,15 @@ test('uses theme-specific AI dialog card backgrounds', () => {
 
   assert.match(componentSource, /backgroundColor="var\(--ai-card-bg\)"/);
   assert.doesNotMatch(componentSource, /backgroundColor="#120F17"/);
-  assert.match(darkBlock, /--ai-card-bg:#0B1020;/);
+  assert.match(darkBlock, /--ai-card-bg:#0E0F11;/);
   assert.match(lightBlock, /--ai-card-bg:/);
   assert.doesNotMatch(lightBlock, /--ai-card-bg:\s*#120F17;/);
 });
 
-test('styles the launcher as a cardless 2D sprite mascot with assistant copy and speech bubble', () => {
-  assert.match(componentSource, /<div className="ai-status-copy" aria-hidden="true">[\s\S]*?<span>AI 助手<\/span>[\s\S]*?<b>经营分析<\/b>/);
+test('styles the launcher as a cardless 2D sprite mascot with one speech bubble', () => {
+  assert.doesNotMatch(componentSource, /ai-status-copy/);
   assert.match(componentCss, /\.ai-widget\s*\{[^}]*min-height:\s*168px;/s);
-  assert.match(componentCss, /\.ai-widget\s*\{[^}]*gap:\s*4px;/s);
+  assert.match(componentCss, /\.ai-widget\s*\{[^}]*gap:\s*0;/s);
   assert.match(componentCss, /\.ai-widget\s*\{[^}]*padding:\s*8px 0;/s);
   assert.match(componentCss, /\.ai-widget\s*\{[^}]*border:\s*0;/s);
   assert.match(componentCss, /\.ai-widget\s*\{[^}]*border-radius:\s*0;/s);
@@ -269,12 +268,12 @@ test('styles the launcher as a cardless 2D sprite mascot with assistant copy and
   assert.match(componentCss, /\.ai-orb \.mascot-sprite-stage\s*\{[^}]*--mascot-stage-guard:\s*10px;/s);
   assert.match(componentCss, /\.ai-orb--guide \.mascot-sprite-stage\s*\{[^}]*drop-shadow\(/s);
   assert.doesNotMatch(componentCss, /\.ai-orb \.mascot-sprite-stage\[data-action="idle"\]/);
-  assert.match(componentCss, /\.ai-status-copy\s*\{[^}]*display:\s*grid;/s);
+  assert.doesNotMatch(componentCss, /\.ai-status-copy\s*\{/);
   assert.match(componentCss, /\.ai-orb--wave \.mascot-sprite-stage\s*\{[^}]*filter:\s*drop-shadow\(/s);
   assert.match(componentCss, /\.ai-orb--think \.mascot-sprite-stage,[\s\S]*?\.ai-orb--talk \.mascot-sprite-stage,[\s\S]*?\.ai-orb--click \.mascot-sprite-stage\s*\{[^}]*drop-shadow\(/s);
   assert.doesNotMatch(componentCss, /brightness\(\.92\)|saturate\(\.82\)/);
   assert.match(componentCss, /\.ai-bubble\s*\{/);
-  assert.match(componentCss, /\.ai-bubble\s*\{[^}]*bottom:\s*174px;/s);
+  assert.match(componentCss, /\.ai-bubble\s*\{[^}]*bottom:\s*152px;/s);
   assert.match(componentCss, /\.ai-bubble\s*\{[^}]*left:\s*50%;/s);
   assert.match(componentCss, /\.ai-bubble\s*\{[^}]*width:\s*min\(186px, calc\(100vw - 32px\)\);/s);
   assert.match(componentCss, /\.ai-bubble\s*\{[^}]*opacity:\s*0;/s);
@@ -287,15 +286,8 @@ test('styles the launcher as a cardless 2D sprite mascot with assistant copy and
   assert.match(componentCss, /\.ai-widget--speaking \.ai-bubble\.ai-bubble--visible/);
   assert.match(componentCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.ai-orb\s*\{[^}]*width:\s*122px;[\s\S]*?height:\s*158px;/);
   assert.match(componentCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.ai-orb \.mascot-sprite-stage\s*\{[^}]*--mascot-visible-width:\s*100px;[\s\S]*?--mascot-visible-height:\s*133\.93px;/);
-  assert.match(componentCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.ai-bubble\s*\{[^}]*bottom:\s*190px;/);
+  assert.match(componentCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.ai-bubble\s*\{[^}]*bottom:\s*168px;/);
   assert.doesNotMatch(componentCss, /mascot-3d-stage|canvas/);
-});
-
-test('keeps the reference transparent mascot asset available for the mascot stage', () => {
-  assert.ok(existsSync(mascotTransparentUrl), 'transparent AI mascot asset should exist');
-  const mascot = readFileSync(mascotTransparentUrl);
-  assert.equal(mascot.toString('ascii', 1, 4), 'PNG');
-  assert.equal(mascot.readUInt8(25), 6);
 });
 
 test('uses GSAP to pop open and close the AI dialog before unmounting', () => {

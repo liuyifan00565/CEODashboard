@@ -25,8 +25,9 @@ test('registers the same live dashboard data api in production and vite dev serv
 
 test('loads external compute data in the background after dashboard data is ready', () => {
   assert.match(appSource, /const \[computeDataState, setComputeDataState\] = useState\(\{ status: 'idle', error: '' \}\);/);
-  assert.match(appSource, /if \(dashboardDataState\.status !== 'ready' \|\| computeDataState\.status !== 'idle'\) return undefined;/);
+  assert.match(appSource, /if \(dashboardDataState\.status !== 'ready'[\s\S]*authState\.status !== 'authenticated'[\s\S]*authState\.user\?\.mustChangePassword === true\) return undefined;/);
   assert.match(appSource, /loadComputeData\(\)[\s\S]*?setComputeDataState\(\{ status: 'ready', error: '' \}\)/);
+  assert.match(appSource, /dashboardDataState\.status,[\s\S]*dashboardDataVersion,[\s\S]*\]\);/);
   assert.match(appSource, /<ComputeUsagePage[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
 });
 

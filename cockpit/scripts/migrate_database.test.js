@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { MIGRATIONS, splitSqlStatements } from './migrate_database.mjs';
@@ -35,4 +36,36 @@ test('includes compute token usage tables and level-aware snapshot dedup migrati
       '20260716_compute_customer_snapshot_level_key',
     ],
   );
+});
+
+test('uses the shared dependency order and includes the account-system migration', () => {
+  assert.deepEqual(
+    MIGRATIONS.map(({ version, phase }) => `${phase}:${version}`),
+    [
+      'base:20260709_compute_token_usage',
+      'base:20260713_cost_components',
+      'base:20260714_self_operated_revenue',
+      'base:20260714_revenue_monthly',
+      'integrity:20260714_database_integrity',
+      'runtime:20260715_runtime_schema',
+      'maintenance:20260717_operating_maintenance_health',
+      'maintenance:20260717_revenue_reporting_cutoff',
+      'compute:20260716_compute_usage_daily_upsert_key',
+      'compute:20260716_compute_customer_snapshot_level_key',
+      'presale:20260716_presale_trial_lifecycle',
+      'presale:20260717_presale_trial_customer_fields',
+      'account:20260717_account_system',
+    ],
+  );
+});
+
+test('account-system migration defines roles, forced password changes, foreign keys, and audit logs', () => {
+  const source = readFileSync(
+    new URL('../../scripts/migrations/20260717_account_system.sql', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /'super_admin',[\s\S]*'admin',[\s\S]*'employee'/);
+  assert.match(source, /must_change_password/);
+  assert.match(source, /FOREIGN KEY \(role\) REFERENCES dim_role/);
+  assert.match(source, /CREATE TABLE IF NOT EXISTS admin_audit_log/);
 });

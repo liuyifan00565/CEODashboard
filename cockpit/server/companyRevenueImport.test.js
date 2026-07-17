@@ -2,9 +2,55 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { parseCompanyRevenueWorkbook, persistCompanyRevenue } from './companyRevenueImport.js';
+import {
+  companyRevenueImportCutoff,
+  parseCompanyRevenueWorkbook,
+  persistCompanyRevenue,
+} from './companyRevenueImport.js';
 
 const workbookPath = process.env.COMPANY_REVENUE_TEST_XLSX;
+
+test('company monthly cutoff follows Beijing D-1 month on ordinary, month-start, and year-start days', () => {
+  assert.deepEqual(companyRevenueImportCutoff(Date.parse('2026-07-17T09:00:00+08:00')), {
+    today: '2026-07-17',
+    reportingDate: '2026-07-16',
+    reportingMonth: '2026-07',
+  });
+  assert.deepEqual(companyRevenueImportCutoff(Date.parse('2026-08-01T00:30:00+08:00')), {
+    today: '2026-08-01',
+    reportingDate: '2026-07-31',
+    reportingMonth: '2026-07',
+  });
+  assert.deepEqual(companyRevenueImportCutoff(Date.parse('2027-01-01T00:30:00+08:00')), {
+    today: '2027-01-01',
+    reportingDate: '2026-12-31',
+    reportingMonth: '2026-12',
+  });
+});
+
+test('rejects monthly D0 or future actuals before opening a transaction', async () => {
+  let beginCalls = 0;
+  const connection = {
+    beginTransaction: async () => { beginCalls += 1; },
+  };
+  const parsedFor = (yearMonth) => ({
+    facts: [{ year_month: yearMonth }],
+    summary: {},
+  });
+  const cases = [
+    ['2026-08', '2026-07-17T09:00:00+08:00'],
+    ['2026-08', '2026-08-01T00:30:00+08:00'],
+    ['2027-01', '2027-01-01T00:30:00+08:00'],
+  ];
+
+  for (const [yearMonth, now] of cases) {
+    await assert.rejects(
+      persistCompanyRevenue(connection, parsedFor(yearMonth), { now: Date.parse(now) }),
+      /公司月度收入包含超前实际月份/,
+    );
+  }
+  assert.equal(beginCalls, 0);
+});
 
 test('parses only the April-June detail sheet and its primary channel columns', { skip: !workbookPath }, () => {
   const parsed = parseCompanyRevenueWorkbook(fs.readFileSync(workbookPath), 'company.xlsx');
@@ -43,6 +89,8 @@ test('uses database auto-increment IDs for company revenue channels and import b
     execute: async (sql, params = []) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push({ sql: normalized, params });
+      if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+      if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[]];
       if (normalized.startsWith('INSERT INTO dim_channel')) return [{ insertId: nextChannelId++ }];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9201 }];
@@ -63,7 +111,9 @@ test('uses database auto-increment IDs for company revenue channels and import b
     summary: { months: ['2026-04'], totalRows: 1, factRows: 2, netAmountYuan: 99000, refundAmountYuan: 1000 },
   };
 
-  const result = await persistCompanyRevenue(connection, parsed);
+  const result = await persistCompanyRevenue(connection, parsed, {
+    now: Date.parse('2026-07-17T09:00:00+08:00'),
+  });
 
   assert.equal(result.batchId, '9201');
   assert.equal(result.importedRows, 2);
@@ -81,19 +131,11 @@ test('uses database auto-increment IDs for company revenue channels and import b
   assert.match(channelFact.sql, /source_workbook = VALUES\(source_workbook\)/);
   assert.match(channelFact.sql, /source_row_hash = VALUES\(source_row_hash\)/);
   const refundUpserts = statements.filter((entry) => entry.sql.startsWith('INSERT INTO biz_channel_cost_monthly'));
-  assert.equal(refundUpserts.length, 4);
-  assert.deepEqual(refundUpserts.map((entry) => entry.params), [
-    ['2026-04', '3101', 1000],
-    ['2026-04', '3102', 0],
-    ['2026-04', '3103', 0],
-    ['2026-04', '3104', 0],
-  ]);
-  assert.ok(refundUpserts.every((entry) => /VALUES \(\?, \?, 0, NULL, \?\)/.test(entry.sql)));
-  assert.ok(refundUpserts.every((entry) => /ON DUPLICATE KEY UPDATE refund_amount_yuan = VALUES\(refund_amount_yuan\)$/.test(entry.sql)));
-  assert.ok(refundUpserts.every((entry) => !/UPDATE operations_amount_yuan/.test(entry.sql)));
+  assert.equal(refundUpserts.length, 0);
+  assert.equal(channelFact.params[5], 1000);
 });
 
-test('allocates authoritative total refunds by channel refund, then gross, with final-cent reconciliation', async () => {
+test('keeps imported refunds in monthly revenue facts without overwriting manual cost refunds', async () => {
   const statements = [];
   const channelIds = [4101, 4102, 4103, 4104];
   const connection = {
@@ -103,6 +145,8 @@ test('allocates authoritative total refunds by channel refund, then gross, with 
     execute: async (sql, params = []) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push({ sql: normalized, params });
+      if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+      if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: channelIds.shift() }]];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9301 }];
       return [{ affectedRows: 1 }];
@@ -124,19 +168,14 @@ test('allocates authoritative total refunds by channel refund, then gross, with 
   await persistCompanyRevenue(connection, {
     facts,
     summary: { months: ['2026-05', '2026-06'], totalRows: 2, factRows: facts.length, netAmountYuan: 0, refundAmountYuan: 20.02 },
+  }, {
+    now: Date.parse('2026-07-17T09:00:00+08:00'),
   });
 
-  const refundParams = statements
-    .filter((entry) => entry.sql.startsWith('INSERT INTO biz_channel_cost_monthly'))
-    .map((entry) => entry.params);
-  assert.deepEqual(refundParams, [
-    ['2026-05', 4101, 1],
-    ['2026-05', 4102, 2],
-    ['2026-05', 4103, 3],
-    ['2026-05', 4104, 4.01],
-    ['2026-06', 4101, 1],
-    ['2026-06', 4102, 2],
-    ['2026-06', 4103, 3],
-    ['2026-06', 4104, 4.01],
-  ]);
+  const factRefunds = statements
+    .filter((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_channel_monthly'))
+    .map((entry) => entry.params[5]);
+  assert.deepEqual(factRefunds, facts.map((row) => row.refund_amount_yuan));
+  assert.equal(statements.some((entry) => entry.sql.startsWith('INSERT INTO biz_channel_cost_monthly')), false);
+  assert.equal(statements.some((entry) => /UPDATE biz_channel_cost_monthly/.test(entry.sql)), false);
 });

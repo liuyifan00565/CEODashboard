@@ -1,3 +1,6 @@
+<!-- Update time: 2026-07-17 18:30 CST | Update content: 数据库快照的回款、版本、续费、交付、开户详情和算力事实统一截到北京时间 D-1，业务月与覆盖参数不得越过报告月。 -->
+<!-- Update time: 2026-07-17 16:40 CST | Update content: 人力成本仅在当月全部启用渠道配置完成后切换，退款 NULL/0 明确区分，ROI 统一为净回款/总成本。 -->
+<!-- Update time: 2026-07-17 11:48 CST | Update content: 日级看板、前端默认日期范围与 mock 统一采用北京时间 D-1，月初和年初回落到 D-1 所属月。 -->
 <!-- Update time: 2026-07-16 20:42 CST | Update content: 算力页高用量、低用量、零用量、低余额和低回复经营判断排除免费版、个人版和试用版，账号类型筛选仍展示全部版本。 -->
 <!-- Update time: 2026-07-16 20:21 CST | Update content: 本地库回退路径改读同步脚本落库表：客户排行/负责人来自 fact_compute_customer_snapshot（销售/客成负责人不再写死空串），版本消耗来自 fact_compute_level_deduct_period，用量分布来自 fact_compute_usage_range_period，overview 客户汇总来自 fact_compute_customer_summary_period，容量三数来自 fact_compute_platform_period，资源健康由 fact_compute_usage_daily 分项消耗按实时路径同款 buildResourceHealth 推导；不再读取 fact_compute_customer_daily、fact_compute_version_consumption_daily、fact_compute_usage_distribution_daily、fact_compute_resource_health_daily 演示种子表；同步脚本停写无数据源的 target_points。 -->
 <!-- Update time: 2026-07-16 18:50 CST | Update content: 算力页高用量、低用量、低余额用户均改为按全部版本统计。 -->
@@ -25,9 +28,11 @@
 
 `/api/dashboard-data` 不实时调用外部算力接口，避免首页等待 token 服务。dashboard 快照就绪后，`App` 会在后台调用 `/api/compute-data` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。算力页只接收 token 同步状态和客户同步状态，用骨架屏/进度文案展示后台加载进度。
 
-业务月份 `latestMonth` 默认取 `v_revenue_gross_canonical` 已选中来源的最新事实月份；`fact_sales_member_monthly` 不再参与实际回款来源选择。可通过 `DASHBOARD_MONTH_OVERRIDE=YYYY-MM` 显式覆盖。
+业务月份 `latestMonth` 默认取 `v_revenue_gross_canonical` 中 `stat_date < 北京今日` 的最新事实月份，并只接受不晚于 D-1 所在报告月的月度退款事实；无有效事实时回退到 D-1 所在月，因此每月 1 日自然回退到上月。`fact_sales_member_monthly` 不再参与实际回款来源选择。可通过 `DASHBOARD_MONTH_OVERRIDE=YYYY-MM` 显式覆盖，但覆盖值同样会钳制到报告月，不能把看板推到 D0/未来月份。
 
-前端 KPI 默认日期范围跟随浏览器运行时当前自然月的第一天到最后一天；完整自然月范围按 100% 口径计算，手动查看历史完整月份时不会因月份天数差异缩放 KPI。
+数据库快照中的日级实际事实统一采用半开区间：当前自然月/年上界为 `min(自然期末, 北京今日)`，所以只包含到 D-1；历史月和历史年仍读取完整自然期间。该边界覆盖回款及订单人员、版本销售、续费、开户与详情、兼容交付、算力趋势/客户/分布/资源健康；目标、计划和成本等月度配置不按日截断。只有 `year_month`、没有业务日字段的公司月度事实和退款事实只能限制到报告月，无法在库内进一步识别同月 D0 行，导入侧必须保证月度汇总只含已闭合数据。
+
+前端 KPI 默认日期范围为北京时间 D-1 所属月的第一天至 D-1；每月 1 日回落到上月完整月，每年 1 月 1 日回落到上一年 12 月完整月。mock 的报告月份和算力默认范围使用同一函数，避免空窗或提前包含 D0。手动查看历史完整月份时仍按 100% 口径计算，不会因月份天数差异缩放 KPI。
 
 ## 经营目标与回款
 
@@ -35,10 +40,12 @@
 - 公司级月度业绩：`scripts/create_revenue_monthly_tables.sql` 创建 `fact_revenue_channel_monthly`。同一业务年份存在可分配的公司月度记录时，`total` 是公司毛回款权威值，`channel` 是结构权重；`v_revenue_company_monthly_allocated` 按渠道占比校准到 total，并补齐分级尾差，不与订单或日报再次相加。
 - 本月回款、年度累计回款、月趋势实际值：统一先读取 `v_revenue_gross_canonical` 的毛回款，再减 `v_revenue_refund_canonical`。来源按自然年依次选择公司月度、真实订单、日报/维护覆盖；公司月度启用时只统计具备完整渠道拆分的月份，不用只有线上范围的订单补齐公司总额。
 - `/api/dashboard-data` 同时返回 `kpi.monthRefund` 和 `kpi.yearRefund`，月度和年度主卡在回款大数字右侧分别显示本月退款金额、年度累计退款金额。
-- `v_revenue_refund_canonical` 以成本维护的月渠道退款为优先值，没有维护行时才回退公司月度或订单来源退款。所有来源都只在统一聚合阶段扣减一次；退款允许超过毛回款，并按月渠道补齐分摊尾差，无毛回款渠道生成负向调整。
+- `v_revenue_refund_canonical` 以成本维护的非 `NULL` 月渠道退款为优先值；`0` 表示人工明确覆盖为零，`NULL` 表示未维护并回退公司月度或订单来源退款。收入导入只写事实表退款，不再改写人工退款。所有来源都只在统一聚合阶段扣减一次；退款允许超过毛回款，并按月渠道补齐分摊尾差，无毛回款渠道生成负向调整。
 - `fact_sales_member_monthly.recovered_amount_yuan` 不再作为实际回款覆盖源。当订单级真实表启用时，即使同时存在公司月度事实，`salesMemberRows` 仍按订单 `staff_id` 汇总本月/年度目标和实际回款；没有订单时使用统一视图的部门明细。
 - 本月目标、年度目标和月趋势目标使用 `biz_target_monthly.target_amount_yuan`，仅取 `staff_id IS NULL` 的部门级目标；本次公司业绩工作簿不导入目标。
-- 目标维护完成金额写入 `fact_revenue_monthly_override`。只有能唯一映射到启用经营渠道的组织才能写入覆盖值；总部等无单一渠道的父级组织只能维护目标金额，实际回款保存或导入会被拒绝。同一月份存在父、子组织覆盖值时只采用最上层覆盖值；没有覆盖值的组织继续使用日报明细。统一视图输出毛回款，不包含运营成本或人力成本。
+- 目标维护同时读取并汇总金额、开户数和订单数：目标写入 `biz_target_monthly.target_amount_yuan / target_opening_count / target_order_count`，手工实际写入 `fact_revenue_monthly_override.recovered_amount_yuan / actual_opening_count / order_count`，各字段独立更新，不因只编辑一项而清零其余项。只有能唯一映射到启用经营渠道的组织才能写入实际覆盖值；总部等无单一渠道的父级组织只能维护目标。若该自然年已由公司月度事实或真实订单选为权威回款源，维护页把实际完成显示为只读，保存与 Excel 导入都会拒绝写入注定不被 `v_revenue_gross_canonical` 采用的覆盖值，并提示应修改的权威来源。保存接口与 Excel 导入还会拒绝晚于 D-1 报告月的实际完成，但目标计划仍允许维护未来月份。同一月份存在父、子组织覆盖值时只采用最上层覆盖值；没有权威来源时继续使用日报/手工覆盖。统一视图输出毛回款，不包含运营成本或人力成本。
+
+- 数据更新看板以所选年份计算要求日：当前报告年要求精确到 D-1，历史年要求到 12 月 31 日，未来年标记为未到统计期。D0/未来日事实不会算作“已更新”，而是单列为“超前数据异常”；月度目标、成本和交付目标检查要求月是否真实存在，不能再由预填的未来月份 `MAX(year_month)` 掩盖缺数。经营回款监控读取 `v_revenue_gross_canonical` 并显示 `source_kind`，同时反查日报、订单、公司月度和手工覆盖中的超前实际行。
 - 渠道目标：`biz_target_monthly.channel_id` 直接关联 `dim_channel` 按渠道汇总，仅取 `staff_id IS NULL` 的部门级目标。
 - 渠道二级明细：公司月度结构来自 `v_revenue_company_monthly_allocated`；订单模式保留人员级跟踪；没有订单时，本月/年度目标与毛回款分别来自 `biz_target_monthly` 和 `v_revenue_gross_canonical`，按部门目标完成率降序排列。
 - 回款二级弹窗：公司月度事实启用时返回四个渠道月汇总；人员下钻仍读取订单级销售明细，避免把月汇总伪装成个人订单。成交来源环图继续只读取订单级真实来源，不把公司渠道汇总伪装为来源。
@@ -51,29 +58,29 @@
 - 当前续费到期数、已续数：使用 `fact_renewal_daily` 按 `version_id` + `channel_id` 先聚合，再关联同粒度版本销售结果，避免跨渠道重复。
 - 不允许直接把 `fact_version_sales_daily` 与 `fact_renewal_daily` 明细表一对多 JOIN 后再汇总，否则版本套数和回款会被续费行数放大。
 - 版本二级趋势：`/api/dashboard-data.detailRows.versions` 来自 `fact_version_sales_daily` 日级明细聚合，前端只按年/月/日、渠道和版本重新分组，不再按月趋势比例或固定日权重拆分。
-- 续费二级粒度：`fact_renewal_daily` 分别按当月、当年和最新有数据日聚合，并返回对应真实上期；后端为每个渠道/版本固定补齐 `day/month/year` 三个对象，某粒度没有真实事实时该对象为 0 值；前端不再在缺失年/日粒度时回退复用月度数据。
+- 续费二级粒度：`fact_renewal_daily` 分别按截至 D-1 的当月、当年聚合；日卡严格取 D-1，前日对比严格取 D-2，不再让 D0/未来的 `MAX(stat_date)` 抢占日卡。后端为每个渠道/版本固定补齐 `day/month/year` 三个对象，某粒度没有真实事实时该对象为 0 值；前端不再在缺失年/日粒度时回退复用月度数据。
 
 ## 其他模块
 
-- 渠道投入：`biz_channel_cost_monthly.investment_amount_yuan`。
-- 人力成本：`biz_labor_cost_monthly.amount_yuan`。
-- 成本趋势：`costTrend` 按当前业务年份从 `biz_channel_cost_monthly` 聚合各渠道投放成本，并从 `biz_labor_cost_monthly` 聚合人力成本，返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`；其中 `channels` 是渠道投放成本拆分，`totalCost = adCost + laborCost`。
-- 总投入费比二级下钻：全渠道视角展示 `totalCost`；选择单个或多个渠道时，主指标只展示所选渠道投放成本合计，底部同时标明全渠道总投入和广告/人力构成。人力成本不强行分摊到单渠道。副标题额外附加“广告ROI” = 当前筛选范围回款 / 广告投入（`adCost` 为 0 时记为 0）。
+- 渠道运营投入：`biz_channel_cost_monthly.operations_amount_yuan`；渠道人力：`biz_channel_cost_monthly.labor_amount_yuan`；市场部人力：`biz_labor_cost_monthly.marketing`。
+- 当月销售人力只有在全部启用渠道的 `labor_amount_yuan` 都非 `NULL` 时才使用渠道合计；迁移未完成时整月回退历史 `biz_labor_cost_monthly.sales`，再加市场部人力。`0` 是已配置，缺行或 `NULL` 是未配置。当前 KPI 与 `costTrend` 使用同一判断，不会因只编辑一个渠道而骤降。
+- 成本趋势返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`，`totalCost = operationsCost + laborCost`。所有标为 ROI 的指标统一使用“净回款 / 总成本”，总成本为 0 时记为 0。
+- 总投入费比二级下钻：全渠道视角展示 `totalCost`；选择单个或多个渠道时，主指标只展示所选渠道投放成本合计，底部同时标明全渠道总投入和运营/人力构成。人力成本不强行分摊到单渠道。首页 ROI 卡统一展示“总成本 ROI” = 净回款 / 总成本。
 - 开户数：首页“本月开户数”和“昨日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
   的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部算力数据后，
-  服务端读取 `getCustomerBoardList.new_customer_num`：本月自然月至昨日 23:59:59 窗口作为
-  `computeOverview.monthOpeningCustomers`，昨日完整日窗口作为 `computeOverview.yesterdayOpeningCustomers`，
+  服务端读取 `getCustomerBoardList.new_customer_num`：北京时间 D-1 所在月首日至 D-1 23:59:59 窗口作为
+  `computeOverview.monthOpeningCustomers`，D-1 00:00:00 至 23:59:59 作为 `computeOverview.yesterdayOpeningCustomers`，
   前端只在收到这两个明确字段时覆盖首页开户卡。
-  不再用客户总数、客户记录数或“客户记录数 - 零用量客户数”推导开户数。旧开户表中的本月/昨日 `previous`
-  仍仅用于算力数据未就绪时的兜底环比。
-- 开户二级趋势：`/api/dashboard-data.detailRows.openings` 来自 `fact_opening_account_daily`，前端只按真实日级行聚合年/月/日，不再使用固定前端开户趋势数组或写死开户目标。`npm run sync:compute` 常规同步会把昨日 `getCustomerBoardList.new_customer_num` 写入该表；一次性历史补数可用 `--backfill-openings` 按日拉取。
-- 算力趋势、客户排行、资源健康：本地库回退路径全部读取 `npm run sync:compute` 落库的表——趋势来自 `fact_compute_usage_daily`；客户排行（含销售/客成负责人、视频/VOC 消耗）来自 `fact_compute_customer_snapshot` 最新快照日 LEFT JOIN `dim_compute_level` 得到账号类型；版本消耗来自 `fact_compute_level_deduct_period` 最新窗口（排除个人版，与实时路径一致）；用量分布来自 `fact_compute_usage_range_period` 最新窗口；资源健康不再读表内成品文案，而是用 `fact_compute_usage_daily` 近 30 日分项消耗（OCR/VOC/视频/回复拦截/对话测试）配合平台与客户周期汇总，复用实时路径同一个 `buildResourceHealth` 推导。旧演示种子表 `fact_compute_customer_daily`、`fact_compute_version_consumption_daily`、`fact_compute_usage_distribution_daily`、`fact_compute_resource_health_daily` 不再被读取。外部 token/算力接口对应的建表脚本为 `scripts/create_compute_token_usage_tables.sql`。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，`/api/compute-data` 会通过服务端读取外部算力看板并覆盖运行时算力模块；客户全量明细由 `/api/compute-customers` 分页返回。定时落库使用 `npm run sync:compute -- --page-size=500`，默认写入本月自然月至当前时间窗口的 `fact_compute_platform_period`、`fact_compute_usage_daily`、`fact_compute_customer_summary_period`、`fact_compute_customer_snapshot`、`fact_compute_level_deduct_period` 和 `fact_compute_usage_range_period`；重复执行依赖各表唯一键 upsert 去重。
+  不再用客户总数、客户记录数或“客户记录数 - 零用量客户数”推导开户数。本地月卡同样使用 D-1 所在报告月，月初不会展示新月空窗；日卡严格查询 D-1，
+  `previous` 严格查询 D-2，不再用表中最新日期冒充“昨日”；旧字段 `todayOpeningCustomers` 仅保留一个滚动升级兼容周期。
+- 开户二级趋势：`/api/dashboard-data.detailRows.openings` 来自 `fact_opening_account_daily`，前端只按真实日级行聚合年/月/日，不再使用固定前端开户趋势数组或写死开户目标。`npm run sync:compute` 常规同步会把 D-1 的 `getCustomerBoardList.new_customer_num` 写入该表；容器内调度器每天回填报告月逐日开户数，跨月历史仍可用 `--backfill-openings --opening-start/--opening-end` 补齐。
+- 算力趋势、客户排行、资源健康：页面只读取 `npm run sync:compute` 落库的终态表——趋势来自 `fact_compute_usage_daily`；客户排行（含销售/客成负责人、视频/VOC 消耗）来自 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日，并 LEFT JOIN `dim_compute_level` 得到账号类型；版本消耗来自 `fact_compute_level_deduct_period` 的最新完整窗口；用量分布来自 `fact_compute_usage_range_period` 的最新完整窗口；资源健康由 D-1 及以前的 `fact_compute_usage_daily` 近 30 日分项消耗配合平台与客户周期汇总，通过 `buildResourceHealth` 推导。旧演示种子表 `fact_compute_customer_daily`、`fact_compute_version_consumption_daily`、`fact_compute_usage_distribution_daily`、`fact_compute_resource_health_daily` 不再被读取。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，容器内调度器或手动 `npm run sync:compute -- --page-size=500` 从外部平台同步北京时间报告月首日至 D-1 的完整窗口；每月 1 日自动回落到上月完整月，重复执行依赖各表唯一键 upsert 去重。`/api/compute-data` 和 `/api/compute-customers` 只查询本地终态表，不在页面请求中实时调用外部平台。
 - 算力年/月/日序列：前端只对已加载的 `computeUsageTrend` 日级真实行做聚合；外部接口或数据库缺少的日期不再由前端生成补点。
-- 算力 overview：总容量/新增/已耗来自 `fact_compute_platform_period` 最新一条周期汇总（与实时路径的 `getPlatformBoard.total/incr/deduct` 同口径）；客户数、客户用量、客户余额、接口总客户数、新开客户数、店铺数、平均回复率来自 `fact_compute_customer_summary_period` 最新一条周期汇总（与实时路径的 `getCustomerBoardList` 汇总字段同口径）；平均回复率与客户排行回复率均按 0-1 小数自动换算为百分比，与实时路径 `percentValue` 一致。
+- 算力 overview：总容量/新增/已耗来自 `fact_compute_platform_period` 中截止 D-1 的最新周期汇总；客户数、客户用量、客户余额、接口总客户数、新开客户数、店铺数、平均回复率来自 `fact_compute_customer_summary_period` 中截止 D-1 的最新周期汇总。平均回复率与客户排行回复率均按 0-1 小数自动换算为百分比，与同步映射函数 `percentValue` 一致。
 - 算力页前端派生指标：算力利用率 = `consumedCapacity / totalCapacity`；供需关系图把趋势中的用量、按当前总容量缩放后的容量和二者利用率同屏展示；账号类型筛选展示接口返回的全部版本。高用量、低用量、零用量、低余额和低回复经营判断排除免费版、个人版和试用版：高用量客户按可纳入账号中“算力用量不低于 40 万点”派生；低用量客户按可纳入账号中“算力用量不高于 1 万点”派生，仅用于经营判断和表格标签，不再展示为顶部 KPI 卡片；低余额客户按可纳入账号中“有实际用量，且余额不高于 100 万点或余额/用量不高于 3”派生。顶部 KPI 不再展示低余额客户；经营判断区保留供需差、日峰值、低用量客户、零用量分布，并新增高用量客户与低余额客户小卡，点击低余额小卡会滚动到客户明细表并只保留低余额客户。经营判断的健康/偏紧状态使用低用量客户数量和占比判断，不再用高风险客户数量。表格内仍保留低余额、高消耗、低回复、零用量等标签用于行动建议；建议动作由标签映射为销售提醒充值、客成激活、客成排查配置、余额预警或高价值场景复盘；版本效率洞察按版本消耗占比计算头部版本和前两版本集中度。在用账户数按可纳入账号数扣减零用量客户计算。
 - 算力页客户表数量与总客户数可能不一致：顶部总客户数来自外部 `getCustomerBoardList.customer_num`/接口汇总，客户表来自 `/api/compute-customers` 分页明细并按手机号增量合并去重。外部接口按实时算力用量排序做偏移分页时，同一客户可能跨页重复，也可能因为排序漂移漏出部分客户；表格因此展示“已同步去重 N 条 · 接口总客户 M”，以区分可查看明细数和接口汇总总数。
 - 续费：`fact_renewal_daily` 按渠道×版本先聚合当月到期/已续/续费金额，再 LEFT JOIN 上一月同口径聚合得到 `prev_due_count`/`prev_renewed_count`；当上一月无数据时回退 0。
-- 经营节奏：月时间进度按真实日历推导（已过完整月=100%、未到月=0%、当月=已过天数/30），不再使用固定 30 的占位分支；年度时间进度仍按 `latestMonth` 月序 / 12。
+- 经营节奏：月时间进度与数据口径一致，只计算北京时间 D-1 及之前已完整结束的自然日（已过完整月=100%、未到月=0%、当月完整天数/30）；年度时间进度仍按 `latestMonth` 月序 / 12。
 - 旧交付聚合：`fact_delivery_order` 聚合交付单数和金额，`biz_delivery_target_monthly` 提供实施工程师月目标；结果继续保留在 `deliveryRows` 供兼容消费者使用，但售前试用交付看板不再展示客户均价、目标完成率或“目标未配置”。
 
 ## 售前试用交付看板
@@ -88,7 +95,6 @@
 
 ## Cost Maintenance Refund Amount
 
-- `biz_channel_cost_monthly.refund_amount_yuan` stores the monthly refund amount for each channel.
-- Cost maintenance displays and saves this field in wan, then converts it to yuan before writing to MySQL.
-- Dashboard channel investment and ROI aggregation continue to use `investment_amount_yuan` unless a later metric requirement explicitly changes the formula.
-- Dashboard recovered metrics subtract monthly refunds from the matching month+channel recovered amount; visible labels remain "回款".
+- `biz_channel_cost_monthly.refund_amount_yuan` stores an optional manual refund override: `NULL` falls back to imported revenue facts, while `0` is an explicit zero override.
+- Cost maintenance displays the effective canonical refund in wan but preserves `NULL` when only operations or labor is edited.
+- Dashboard recovered metrics subtract the canonical monthly refund from the matching month+channel gross amount; ROI uses that net recovered amount divided by total cost.

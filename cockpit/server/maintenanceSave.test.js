@@ -7,6 +7,7 @@ import {
   saveLabor,
   saveOrg,
   saveChannel,
+  maintenanceWriteStatus,
 } from './maintenanceSave.js';
 
 /**
@@ -120,6 +121,88 @@ test('saveTarget: actual amount atomically upserts monthly override without touc
   assert.deepEqual(insert.params, ['2026-03', 1002, 3001, 885000]);
 });
 
+test('saveTarget: opening and order targets/actuals update their own columns without resetting siblings', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [
+        { department_id: 1001, department_code: 'headquarters', parent_id: null },
+        { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
+      ];
+    }
+    if (sql.includes('FROM dim_channel')) return [{ id: 3001 }];
+    return [];
+  });
+  const result = await saveTarget(conn, [{
+    department_id: 1002,
+    year_month: '2026-03',
+    target_opening_count: 12,
+    target_order_count: 20,
+    actual_opening_count: 9,
+    order_count: 16,
+  }]);
+  assert.equal(result.written, 1);
+  const targetOpening = execs.find((entry) => /target_opening_count = VALUES\(target_opening_count\)/.test(entry.sql));
+  const targetOrder = execs.find((entry) => /target_order_count = VALUES\(target_order_count\)/.test(entry.sql));
+  const actualOpening = execs.find((entry) => /actual_opening_count = VALUES\(actual_opening_count\)/.test(entry.sql));
+  const actualOrder = execs.find((entry) => /order_count = VALUES\(order_count\)/.test(entry.sql) && /fact_revenue_monthly_override/.test(entry.sql));
+  assert.deepEqual(targetOpening.params, ['2026-03', 1002, 3001, 12, 0]);
+  assert.deepEqual(targetOrder.params, ['2026-03', 1002, 3001, 0, 20]);
+  assert.deepEqual(actualOpening.params, ['2026-03', 1002, 3001, 9, 0]);
+  assert.deepEqual(actualOrder.params, ['2026-03', 1002, 3001, 0, 16]);
+});
+
+test('saveTarget: authoritative company source rejects actual override but still saves targets', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
+    if (sql.includes('FROM v_revenue_gross_canonical')) return [{ source_kind: 'company_monthly' }];
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [
+        { department_id: 1001, department_code: 'headquarters', parent_id: null },
+        { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
+      ];
+    }
+    if (sql.includes('FROM dim_channel')) return [{ id: 3001 }];
+    return [];
+  });
+  const result = await saveTarget(conn, [{
+    department_id: 1002,
+    year_month: '2026-03',
+    target_amount_wan: 150,
+    actual_amount_wan: 88.5,
+  }]);
+  assert.equal(result.written, 1);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /不会被看板采用/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override')), false);
+});
+
+test('saveTarget: future actual is rejected while future target plan remains writable', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [
+        { department_id: 1001, department_code: 'headquarters', parent_id: null },
+        { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
+      ];
+    }
+    if (sql.includes('FROM dim_channel')) return [{ id: 3001 }];
+    return [];
+  });
+  const result = await saveTarget(conn, [{
+    department_id: 1002,
+    year_month: '2026-08',
+    target_amount_wan: 150,
+    actual_amount_wan: 88.5,
+  }], { now: Date.parse('2026-07-17T04:00:00.000Z') });
+
+  assert.equal(result.written, 1);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /D-1 报告月 2026-07/);
+  assert.ok(execs.some((entry) => entry.sql.startsWith('INSERT INTO biz_target_monthly')));
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override')), false);
+});
+
 test('saveTarget: parent organization without one channel rejects actual override but still saves target', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1001, is_enabled: 1 }];
@@ -138,7 +221,7 @@ test('saveTarget: parent organization without one channel rejects actual overrid
 
   assert.equal(result.written, 1);
   assert.equal(result.skipped, 1);
-  assert.equal(result.errors[0].field, 'actual_amount_wan');
+  assert.equal(result.errors[0].field, 'actual');
   assert.match(result.errors[0].message, /无法唯一映射到启用经营渠道/);
   const targetInsert = execs.find((entry) => entry.sql.startsWith('INSERT INTO biz_target_monthly'));
   assert.ok(targetInsert);
@@ -153,14 +236,14 @@ test('saveCost: 按 (year_month, channel_id) 原子 upsert 运营和人力成本
   const upsert = execs.find((e) => e.sql.startsWith('INSERT INTO biz_channel_cost_monthly'));
   assert.match(upsert.sql, /operations_amount_yuan, labor_amount_yuan, refund_amount_yuan/);
   assert.match(upsert.sql, /ON DUPLICATE KEY UPDATE operations_amount_yuan = VALUES\(operations_amount_yuan\)/);
-  assert.deepEqual(upsert.params, ['2026-03', 3001, 500000, 200000, 0]);
+  assert.deepEqual(upsert.params, ['2026-03', 3001, 500000, 200000, null]);
 });
 
 test('saveCost: 仅编辑运营成本时保留尚未配置的人力成本 NULL', async () => {
   const { conn, execs } = makeConn(() => []);
   await saveCost(conn, [{ channel_id: 3003, year_month: '2026-07', operations_amount_wan: 18, labor_amount_wan: null }]);
   const upsert = execs.find((entry) => /INSERT INTO biz_channel_cost_monthly/.test(entry.sql));
-  assert.deepEqual(upsert.params, ['2026-07', 3003, 180000, null, 0]);
+  assert.deepEqual(upsert.params, ['2026-07', 3003, 180000, null, null]);
 });
 
 test('saveCost: 新增渠道后映射临时 channel_id 再写成本', async () => {
@@ -192,6 +275,15 @@ test('saveCost: 删除渠道会停用渠道并清理当前年份成本', async (
   const costDelete = execs.find((e) => e.sql.startsWith('DELETE FROM biz_channel_cost_monthly'));
   assert.ok(costDelete);
   assert.deepEqual(costDelete.params, [3002, '2026-%']);
+});
+
+test('saveCost: 渠道仍被事实引用时禁止删除', async () => {
+  const { conn, execs } = makeConn((sql) => sql.includes('AS is_referenced') ? [{ is_referenced: 1 }] : []);
+  const result = await saveCost(conn, [], [], ['3002'], 2026);
+  assert.equal(result.deleted, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /保留历史归因/);
+  assert.equal(execs.some((entry) => /^UPDATE dim_channel|^DELETE FROM biz_channel_cost_monthly/.test(entry.sql)), false);
 });
 
 test('saveLabor: 按 (year_month, cost_type) 原子 upsert amount_yuan', async () => {
@@ -307,6 +399,15 @@ test('saveChannel: 删除走 DELETE WHERE source_code = ?，空/null 跳过', as
   assert.equal(r.deleted, 1);
 });
 
+test('saveChannel: 来源仍被订单事实引用时禁止删除', async () => {
+  const { conn, execs } = makeConn((sql) => sql.includes('AS is_referenced') ? [{ is_referenced: 1 }] : []);
+  const result = await saveChannel(conn, [], ['9999']);
+  assert.equal(result.deleted, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /保留历史归因/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('DELETE FROM dim_channel_source')), false);
+});
+
 test('saveChannel: 合成大类 channel_id 被跳过', async () => {
   const { conn, execs } = makeConn(() => [{ channel_id: 3001 }]); // dim_channel 只含 3001
   const r = await saveChannel(conn, [{ source_code: '1001', source_name: 'n', channel_id: 'new-channel-1', is_excluded: 0 }], []);
@@ -344,4 +445,19 @@ test('saveChannel: 删除渠道大类会停用渠道并排除解绑来源', asyn
   const channelUpdate = execs.find((e) => e.sql.startsWith('UPDATE dim_channel SET is_enabled'));
   assert.ok(channelUpdate);
   assert.deepEqual(channelUpdate.params, [3002]);
+});
+
+test('saveChannel: 渠道大类仍被事实引用时禁止停用和解绑来源', async () => {
+  const { conn, execs } = makeConn((sql) => sql.includes('AS is_referenced') ? [{ is_referenced: 1 }] : []);
+  const result = await saveChannel(conn, [], [], [], ['3002']);
+  assert.equal(result.deleted, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /保留历史归因/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('UPDATE dim_channel_source')), false);
+});
+
+test('maintenanceWriteStatus: rollback and zero-write errors are non-200', () => {
+  assert.equal(maintenanceWriteStatus({ failed: true, statusCode: 500, written: 0, deleted: 0 }), 500);
+  assert.equal(maintenanceWriteStatus({ written: 0, deleted: 0, errors: [{ message: '跳过' }] }), 422);
+  assert.equal(maintenanceWriteStatus({ written: 1, deleted: 0, errors: [] }), 200);
 });
