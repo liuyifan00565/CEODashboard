@@ -216,6 +216,52 @@ test('conversion deduplicates repeated usage while requiring both completion and
   assert.equal(result.channelConversion.find((row) => row.key === 'agent').status, '暂无样本');
 });
 
+test('conversion versions close by purchased version overall and by source channel', () => {
+  const result = snapshot({
+    trials: [
+      trial({
+        id: 'east-qihang',
+        channelKey: 'east',
+        channelName: '华东线下',
+        status: 'won',
+        trialCompletedAt: '2026-07-08 10:00:00',
+        dealAt: '2026-07-09 15:00:00',
+        purchasedVersionKey: 'qihang',
+        purchasedVersionName: '启航版',
+        behaviors: [{ type: 'trial_usage', at: '2026-07-03 10:00:00' }],
+      }),
+      trial({
+        id: 'online-zhuoyue',
+        channelKey: 'online',
+        channelName: '线上',
+        status: 'won',
+        trialCompletedAt: '2026-07-10 10:00:00',
+        dealAt: '2026-07-11 15:00:00',
+        purchasedVersionKey: 'zhuoyue',
+        purchasedVersionName: '卓越版',
+        behaviors: [{ type: 'trial_usage', at: '2026-07-04 10:00:00' }],
+      }),
+    ],
+  });
+
+  assert.deepEqual(
+    result.conversionVersionBreakdown.map(({ key, name, count }) => [key, name, count]),
+    [['qihang', '启航版', 1], ['zhuoyue', '卓越版', 1]],
+  );
+  assert.deepEqual(
+    result.conversionVersionBreakdownByChannel.east.map(({ key, count }) => [key, count]),
+    [['qihang', 1]],
+  );
+  assert.deepEqual(
+    result.conversionVersionBreakdownByChannel.online.map(({ key, count }) => [key, count]),
+    [['zhuoyue', 1]],
+  );
+  assert.equal(
+    result.conversionVersionBreakdown.reduce((total, row) => total + row.count, 0),
+    sum(result.channelConversion, 'closedDeals'),
+  );
+});
+
 test('conversion does not reuse a customer deal that happened before the monthly trial behavior', () => {
   const customerId = 'repeat-customer';
   const result = snapshot({

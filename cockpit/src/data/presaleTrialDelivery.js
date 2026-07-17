@@ -299,6 +299,18 @@ function buildDynamicCatalog(sourceRows, trials, keyField, nameField) {
   return [...byKey.values()].sort((left, right) => Number(left.sortOrder || 0) - Number(right.sortOrder || 0));
 }
 
+function buildConversionVersionBreakdown(versionCatalog, convertedDeals) {
+  const versionsWithUnselected = [
+    ...versionCatalog,
+    { key: 'unselected', name: '未标记版本', sortOrder: 999 },
+  ];
+  return versionsWithUnselected.map((version) => ({
+    key: version.key,
+    name: version.name,
+    count: convertedDeals.filter((deal) => deal.versionKey === version.key).length,
+  })).filter((row) => row.count > 0);
+}
+
 function assignmentEventsForStaff(trial, staffId, channelKey, monthKey, asOfDate) {
   const cutoff = endOfDate(asOfDate);
   return (trial.assignments || []).filter((assignment) => (
@@ -361,9 +373,23 @@ export function buildPresaleTrialSnapshot({
       && dateOnly(trial.dealAt) >= entry.behaviorAt
     ))
   ));
+  const convertedDeals = convertedCohort.map((entry) => {
+    const purchaseTrial = allTrialsByCustomer.get(customerKey(entry.trial))
+      ?.filter((trial) => (
+        trial.isWon
+        && dateOnly(trial.trialCompletedAt) >= entry.behaviorAt
+        && dateOnly(trial.dealAt) >= entry.behaviorAt
+      ))
+      .sort((left, right) => left.dealAt.localeCompare(right.dealAt))[0];
+    return {
+      channelKey: entry.trial.channelKey,
+      versionKey: purchaseTrial?.purchasedVersionKey || 'unselected',
+    };
+  });
   const forecastTrials = currentTrials.filter((trial) => isForecastEligible(trial, monthKey, asOfDate));
   const versionCatalog = buildDynamicCatalog(versions, preparedTrials, 'expectedVersionKey', 'expectedVersionName');
   const versionByKey = new Map(versionCatalog.map((version) => [version.key, version]));
+  const purchasedVersionCatalog = buildDynamicCatalog(versions, preparedTrials, 'purchasedVersionKey', 'purchasedVersionName');
   const pricedForecastTrials = forecastTrials.filter((trial) => trial.expectedVersionKey && versionPrice(trial, versionByKey) > 0);
   const nearDeadlineTrials = operationalTrials.filter((trial) => trial.riskState === 'near');
   const overdueTrials = operationalTrials.filter((trial) => trial.riskState === 'overdue');
@@ -460,6 +486,14 @@ export function buildPresaleTrialSnapshot({
       ...buildChannelStatus(conversionRate, channelBehavior.length),
     };
   });
+  const conversionVersionBreakdown = buildConversionVersionBreakdown(purchasedVersionCatalog, convertedDeals);
+  const conversionVersionBreakdownByChannel = Object.fromEntries(distribution.map((channel) => [
+    channel.key,
+    buildConversionVersionBreakdown(
+      purchasedVersionCatalog,
+      convertedDeals.filter((deal) => deal.channelKey === channel.key),
+    ),
+  ]));
 
   const staffById = new Map(staff.map((row) => [String(row.id), row]));
   preparedTrials.forEach((trial) => (trial.assignments || []).forEach((assignment) => {
@@ -593,6 +627,8 @@ export function buildPresaleTrialSnapshot({
     riskAlerts,
     comparisonRows: buildComparisonRows(toComparisonMetrics(kpis), previousMetrics),
     channelConversion,
+    conversionVersionBreakdown,
+    conversionVersionBreakdownByChannel,
     staffLoadsByChannel,
     extensionCandidates,
     trials: preparedTrials,
