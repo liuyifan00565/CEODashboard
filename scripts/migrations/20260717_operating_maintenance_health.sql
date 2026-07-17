@@ -66,8 +66,22 @@ WHERE NOT EXISTS (
     AND `cost_row`.`refund_amount_yuan` IS NOT NULL
 );
 
-ALTER TABLE `fact_revenue_order`
-  DROP FOREIGN KEY `fk_fact_revenue_order_channel_source_id`;
+-- 老库可能从未建过该外键（建表脚本是在已应用后才补加约束的），
+-- MySQL 没有 DROP FOREIGN KEY IF EXISTS，先查 information_schema 再决定是否 DROP。
+SET @fk_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.TABLE_CONSTRAINTS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'fact_revenue_order'
+    AND CONSTRAINT_NAME = 'fk_fact_revenue_order_channel_source_id'
+    AND CONSTRAINT_TYPE = 'FOREIGN KEY'
+);
+SET @drop_fk_sql = IF(@fk_exists > 0,
+  'ALTER TABLE `fact_revenue_order` DROP FOREIGN KEY `fk_fact_revenue_order_channel_source_id`',
+  'SELECT 1');
+PREPARE drop_fk_stmt FROM @drop_fk_sql;
+EXECUTE drop_fk_stmt;
+DEALLOCATE PREPARE drop_fk_stmt;
 ALTER TABLE `fact_revenue_order`
   ADD CONSTRAINT `fk_fact_revenue_order_channel_source_id`
   FOREIGN KEY (`channel_source_id`) REFERENCES `dim_channel_source` (`source_id`)
