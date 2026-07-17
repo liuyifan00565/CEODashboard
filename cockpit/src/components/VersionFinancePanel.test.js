@@ -64,9 +64,9 @@ test('places both totals under the version title instead of inside the ring', ()
 test('renders a scannable six-column table for the four right-side versions', () => {
   assert.match(css, /\.vf-card-zone \{[\s\S]*?align-self: start;/);
   assert.match(source, /function versionShare\(version, totalUnits\)/);
-  assert.match(source, /function versionDotColor\(index\)/);
+  assert.match(source, /function versionDotColor\(index, tokens\)/);
   assert.match(source, /const tableRows = versions\.map\(\(version, index\) => \(\{[\s\S]*?share: versionShare\(version, countTotal\),/);
-  assert.match(source, /dotColor: versionDotColor\(index\),/);
+  assert.match(source, /dotColor: versionDotColor\(index, tokens\),/);
   assert.match(source, /<table className="vf-version-table"/);
   assert.match(source, /<th scope="col">版本<\/th>/);
   assert.match(source, /<th scope="col">单价<\/th>/);
@@ -79,7 +79,7 @@ test('renders a scannable six-column table for the four right-side versions', ()
   assert.match(css, /\.vf-version-table-wrap\s*\{[\s\S]*?overflow-x:\s*auto;/);
   assert.match(css, /\.vf-version-table\s*\{[\s\S]*?width:\s*100%;[\s\S]*?border-collapse:\s*separate;/);
   assert.match(css, /\.vf-version-table th,[\s\S]*?\.vf-version-table td\s*\{[\s\S]*?padding: 13px 12px;[\s\S]*?border-bottom: 1px solid rgba\(218, 226, 255, \.055\);/);
-  assert.match(css, /\.vf-version-table thead th\s*\{[\s\S]*?background:\s*rgba\(0, 0, 0, \.055\);[\s\S]*?color: rgba\(239,251,255,\.42\);/);
+  assert.match(css, /\.vf-version-table thead th\s*\{[\s\S]*?background:\s*rgba\(0, 0, 0, \.055\);[\s\S]*?color: var\(--faint\);/);
   assert.match(css, /\.vf-version-table__row:hover,[\s\S]*?\.vf-version-table__row:focus-visible\s*\{[\s\S]*?background:\s*var\(--glass-cell-hover\);/);
   assert.match(css, /\.vf-version-table__name-inner\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?gap:\s*12px;/);
   assert.match(css, /\.vf-version-table__dot\s*\{[\s\S]*?width:\s*8px;[\s\S]*?border-radius:\s*999px;/);
@@ -94,7 +94,7 @@ test('adds a concise operating insight under the version half ring', () => {
 
   assert.match(source, /<p className="vf-insight">/);
   assert.match(source, /启航版贡献主要销量，卓越版贡献最高回款，定制版保持高客单补充。/);
-  assert.match(css, /\.vf-insight \{[\s\S]*?position: absolute;[\s\S]*?left: 24px;[\s\S]*?bottom: 18px;[\s\S]*?max-width: 430px;[\s\S]*?margin: 0;[\s\S]*?color: rgba\(239,251,255,\.62\);/);
+  assert.match(css, /\.vf-insight \{[\s\S]*?position: absolute;[\s\S]*?left: 24px;[\s\S]*?bottom: 18px;[\s\S]*?max-width: 430px;[\s\S]*?margin: 0;[\s\S]*?color: var\(--muted\);/);
   assert.doesNotMatch(insightBlock, /box-shadow:/);
 });
 
@@ -156,10 +156,10 @@ test('opens the matching secondary modal from any point on a version table row',
   assert.match(css, /\.vf-version-table__row:hover,[\s\S]*?\.vf-version-table__row:focus-visible \{/);
 });
 
-test('keeps the version half ring calm and labels only the two largest versions', () => {
-  assert.match(source, /const isMajorLabel = index < 2;/);
-  assert.match(source, /label:\s*\{[\s\S]*?show: isMajorLabel,/);
-  assert.match(source, /labelLine:\s*\{[\s\S]*?show: isMajorLabel,/);
+test('keeps the version half ring calm and labels all four primary versions', () => {
+  assert.match(source, /label:\s*\{[\s\S]*?show: false,/);
+  assert.match(source, /labelLine:\s*\{[\s\S]*?show: false,/);
+  assert.match(source, /data: versions\.map\(\(version, index\) => \{[\s\S]*?label:\s*\{\s*show: true,\s*\},[\s\S]*?labelLine:\s*\{\s*show: true,/);
   assert.match(source, /center: \['49\.5%', '68%'\]/);
   assert.match(source, /shadowBlur: 5,/);
   assert.match(source, /shadowColor: 'rgba\(155, 123, 255, \.08\)'/);
@@ -175,15 +175,17 @@ test('keeps the version half ring calm and labels only the two largest versions'
 test('uses restrained silver-rose selected state and softer table deltas', () => {
   assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?background: rgba\(124, 77, 239, \.64\);/);
   assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?box-shadow: 0 0 16px rgba\(155, 123, 255, \.20\), 0 1px 8px rgba\(0, 0, 0, 0\.28\);/);
-  assert.match(css, /\.vf-metric-switch__btn \{[\s\S]*?color: rgba\(255,255,255,\.65\);/);
+  assert.match(css, /\.vf-metric-switch__btn \{[\s\S]*?color: var\(--muted\);/);
   assert.match(css, /\.vf-metric-switch__btn--active,[\s\S]*?\.vf-metric-switch__btn--active:hover \{[\s\S]*?color: #fff;/);
   assert.doesNotMatch(css, /\.vf-metric-switch__thumb \{[\s\S]*?background: var\(--control-solid\);/);
   assert.match(css, /\.vf-version-table__mom \{[\s\S]*?opacity: \.82;[\s\S]*?text-shadow: none;/);
 });
 
-test('keeps the overview version row aligned to the large recovery card height', () => {
-  assert.match(dashboardCss, /\.dash-secondary-grid\{\s*flex:1;min-height:0;display:grid;gap:16px;\s*grid-template-columns:minmax\(0,1\.6fr\) minmax\(0,1fr\);\s*grid-template-rows:minmax\(326px,1fr\) minmax\(326px,342px\);/);
-  assert.match(dashboardCss, /\.dash-secondary-cell--version\{grid-area:version\}/);
+test('keeps the overview version panel in its own compact full-width row', () => {
+  assert.match(dashboardCss, /\.dash-version-row\{\s*flex:none;\s*min-width:0;/);
+  assert.match(dashboardCss, /@media \(min-width:1181px\)\{[\s\S]*?\.dash-version-row \.vf-panel\{\s*height:262px;\s*min-height:262px;\s*overflow:hidden;/);
+  assert.match(dashboardCss, /\.dash-secondary-grid\{[\s\S]*?grid-template-areas:\s*"trend finance";/);
+  assert.doesNotMatch(dashboardCss, /\.dash-secondary-cell--version\{grid-area:version\}/);
 });
 
 test('shows four primary version table rows with original facts and count share', () => {

@@ -1,3 +1,12 @@
+更新时间: 2026-07-17 22:10 CST
+更新内容: 新增超级管理员、管理员、员工三级账号体系，强制首次改密、账户管理，以及 21 Sheet 全量导入和一键清空能力。
+
+更新时间: 2026-07-17 16:50 CST
+更新内容: 目标维护接通金额、开户数和订单数的目标/实际字段；权威公司月度或订单年份的实际值改为只读，保存与导入同步拒绝无效覆盖。
+
+更新时间: 2026-07-17 11:50 CST
+更新内容: 首页日级指标、外部算力实时查询与定时落库统一采用北京时间 D-1 完整日，月累计截止 D-1。
+
 更新时间: 2026-07-16 23:30 CST
 更新内容: 售前试用看板改用 MySQL 明细接口，延期通过事务接口持久化；本地 Docker 初始化试用结构与验收种子，不再使用前端演示快照开关。
 
@@ -238,7 +247,12 @@ DB_PORT=3306
 DB_USERNAME=root
 DB_PASSWORD=your-mysql-password
 DB_NAME=ceo_dashboard
+AUTH_DEV_AUTO_LOGIN=false
 ```
+
+执行 `npm run db:migrate` 后，登录接口会严格按 `super_admin`、`admin`、`employee` 三个角色授权；未知角色默认无权限。所有角色都可查看经营、算力和交付看板并修改本人密码，管理员及以上可写业务数据和进入维护页，只有超级管理员可管理账户、下载/导入完整工作簿和清空业务数据。生产环境不会自动登录；开发环境也只有显式设置 `AUTH_DEV_AUTO_LOGIN=true` 才会启用自动登录。
+
+数据库没有可用账号时，可运行 `npm run seed:user -- <用户名> <至少8位密码> <显示名称> super_admin true` 创建首个超级管理员。存量账号和临时密码账号登录后必须先改密。详细权限、21 Sheet 模板、清空范围和操作约束见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。
 
 当前首页回款文案保持“回款”，实际值优先来自 `fact_revenue_daily.recovered_amount_yuan`，按月份和渠道扣减 `biz_channel_cost_monthly.refund_amount_yuan` 后聚合；当日级回款表没有数据时，才回退到 `fact_sales_member_monthly.recovered_amount_yuan`。`/api/dashboard-data` 会返回 `kpi.monthRefund` 和 `kpi.yearRefund`，用于展示本月和年度累计退款额。月目标、年度目标和渠道目标统一来自 `biz_target_monthly.target_amount_yuan`，且只统计 `staff_id IS NULL` 的部门级目标；渠道目标直接按 `biz_target_monthly.channel_id` 关联 `dim_channel` 汇总。部门级目标继续参与渠道和公司汇总，但渠道人员下钻只使用 `fact_revenue_order` 或 `fact_sales_member_monthly` 中带 `staff_id` 的真实人员业绩；无人员事实时显示空状态，不把“线上销售部”等部门名称当作人员。导入完整数据库后，年度累计实际会按当年 1 月到当前月的日级净回款累计，不再只等于单月销售人员月表回款，也不会显示旧 mock。
 

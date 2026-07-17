@@ -624,7 +624,7 @@
   --mnt-target-name-width: 186px;
   --mnt-target-period-width: 172px;
   --mnt-target-head-height: 54px;
-  --mnt-target-row-height: 142px;
+  --mnt-target-row-height: 196px;
   overflow: hidden;
   overflow-y: auto;
 }
@@ -1078,8 +1078,8 @@
 }
 
 .mnt-target-cell-main {
-  height: 74px;
-  min-height: 74px;
+  height: 128px;
+  min-height: 128px;
 }
 
 .mnt-target-progress-slot {
@@ -1117,6 +1117,38 @@
 
 .mnt-target-edit-row .mnt-target-input {
   font-size: 12px;
+}
+
+.mnt-target-count-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px;
+  width: 118px;
+  min-height: 26px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--txt) 30%, var(--line-2));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--glass-cell-hover) 66%, transparent);
+  color: var(--muted);
+  font-size: 10px;
+  box-sizing: border-box;
+}
+
+.mnt-target-count-wrap input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--txt);
+  font: inherit;
+  text-align: right;
+}
+
+.mnt-target-count-wrap input:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .mnt-target-input-wrap,

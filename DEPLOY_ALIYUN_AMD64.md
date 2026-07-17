@@ -1,7 +1,16 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
+更新时间: 2026-07-17 22:10:00 CST
+更新内容: 补充账号系统迁移、生产自动登录禁用、首个超级管理员初始化和登录态验收要求。
+
+更新时间: 2026-07-17 11:50:00 CST
+更新内容: 外部算力实时查询与 `sync:compute` 定时落库统一截止到北京时间 D-1 完整日；月初自动同步上月完整月。
+
+更新时间: 2026-07-17 11:00:00 CST
+更新内容: 交付包改用共享迁移 manifest，旧卷先建立迁移台账，再按基础表、完整性、运行时、经营维护、算力和售前顺序升级；补齐关键 schema 并统一版本跳过与恢复指引。
+
 更新时间: 2026-07-17 10:32:43 CST
-更新内容: `cockpit` 容器内置算力同步定时器，每天北京时间 00:10 自动执行外部算力 API 落库并回填本月逐日
+更新内容: `cockpit` 容器内置算力同步定时器，每天北京时间 00:10 自动执行外部算力 API 落库并回填报告月逐日
           开户数，部署后无需宿主机 crontab；手动 `npm run sync:compute` 保留用于首次初始化和跨月补数。
 
 更新时间: 2026-07-16 23:30:00 CST
@@ -30,7 +39,7 @@
 
 ## 1) 打包
 
-在项目根目录执行：
+打包机需安装 Docker（含 buildx）和 Node.js 20+。在项目根目录执行：
 
 ```bash
 bash scripts/package_aliyun_amd64.sh
@@ -70,15 +79,20 @@ deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 - `images/ceodashboard-cockpit-*.tar.gz`：应用镜像，`linux/amd64`
 - `images/mysql-8.4-amd64.tar.gz`：MySQL 镜像，`linux/amd64`
 - `docker/db-init/ceo_dashboard_full.sql`：MySQL 空卷首次初始化数据
+- `docker/migrations/manifest.tsv`：唯一迁移执行清单；记录版本、包内文件、依赖阶段和是否属于启动必需版本
 - `docker/migrations/20260709_compute_token_usage_tables.sql`：升级时补齐算力表结构
 - `docker/migrations/20260713_cost_components.sql`：升级时拆分渠道月运营成本与人力成本，并修复渠道月份唯一键
 - `docker/migrations/20260714_self_operated_revenue_tables.sql`：升级时补齐自营收入订单级事实表，用于导入真实 Excel 明细
 - `docker/migrations/20260714_revenue_monthly_tables.sql`：升级时补齐公司级月度回款事实表
+- `docker/migrations/20260714_database_integrity.sql`：建立年度回款选源、公司月度金额守恒分摊、统一退款、父组织优先的有效目标、部门月度覆盖、迁移台账、自然唯一键和应用写入表自增主键
+- `docker/migrations/20260715_runtime_schema.sql`：建立登录角色、账号和会话表，并补齐订单导入运行时字段
+- `docker/migrations/20260717_operating_maintenance_health.sql`：补齐经营看板与数据维护共同依赖的成本、退款结构及约束健康修复
+- `docker/migrations/20260717_revenue_reporting_cutoff.sql`：统一实际回款、版本、续费、交付、开户和算力事实的北京时间 D-1 报告截止日
 - `docker/migrations/20260716_compute_usage_daily_upsert_key.sql`：升级时补齐算力日汇总的周期起点唯一键
 - `docker/migrations/20260716_compute_customer_snapshot_level_key.sql`：升级时补齐算力客户快照版本级 dedup key
 - `docker/migrations/20260716_presale_trial_tables.sql`：空库或旧版本升级时建立售前试用生命周期、行为、人员归属与延期流水表
 - `docker/migrations/20260717_presale_trial_customer_fields.sql`：幂等补充客户开户日期与实际购买版本字段、索引和外键，并把实际付款列改为可空；不用意向版本或预计金额回填未知实际值
-- `docker/migrations/20260714_database_integrity.sql`：文件名虽较早，但安装/升级脚本固定在其它迁移之后最后执行；建立年度回款选源、公司月度金额守恒分摊、统一退款、父组织优先的有效目标、部门月度覆盖、迁移台账、自然唯一键和应用写入表自增主键
+- `docker/migrations/20260717_account_system.sql`：建立固定三级角色、首次改密与账号审计结构，并迁移存量账号角色
 
 ## 2.1) 导入真实自营收入 Excel
 
@@ -116,6 +130,8 @@ DB_PASSWORD=your-production-mysql-password
 DB_NAME=ceo_dashboard
 PORT=5174
 COCKPIT_PORT=5174
+NODE_ENV=production
+AUTH_DEV_AUTO_LOGIN=false
 APP_IMAGE_REPO=ceodashboard-cockpit
 APP_IMAGE_TAG=aliyun-amd64-YYYYMMDD-HHMMSS
 
@@ -156,12 +172,14 @@ bash update.sh /opt/ceodashboard
 `install.sh` 和 `update.sh` 都会：
 
 - 导入包内离线镜像。
-- 复制 `docker-compose.yml`、`.env.example`、初始化 SQL 和迁移 SQL。
+- 复制 `docker-compose.yml`、`.env.example`、初始化 SQL、迁移 manifest 和迁移 SQL；部署目录中旧的迁移 SQL 会先清理，避免已移除文件继续执行。
 - 如果包内带 `.env`，先备份服务器旧 `.env` 再覆盖。
 - 校验 `.env` 必填项，禁止示例密码上线。
 - 只启动 MySQL，并等待 `mysqladmin ping` 就绪。
 - 停止旧 `cockpit` 容器，确保迁移期间没有本项目应用继续写库。
-- 先按文件名顺序执行其它 `docker/migrations/*.sql`，最后执行 `20260714_database_integrity.sql`，不删除 MySQL 数据卷；数据库完整性迁移可重复执行并记录到 `schema_migrations`。算力客户快照 dedup key 迁移 `20260716_compute_customer_snapshot_level_key.sql` 会随包一起执行。
+- 在读取任何历史版本前先执行 `CREATE TABLE IF NOT EXISTS schema_migrations`，兼容没有迁移台账的旧数据卷。
+- 严格按 `docker/migrations/manifest.tsv` 执行“基础表 → 完整性 → runtime → 经营维护 → 算力唯一键 → 售前 → account”依赖顺序；已存在的版本跳过，每个文件成功后才写入台账。
+- `account` 阶段执行 `20260717_account_system.sql`，建立固定三级角色、账号生命周期字段和管理审计表；现有 `admin` 账号提升为超级管理员，所有存量账号首次登录强制改密。
 - 数据库迁移成功后再启动或切换到新版 `cockpit` 容器。
 - 等待 `http://127.0.0.1:${COCKPIT_PORT}/api/health` 最多 120 秒。
 
@@ -177,7 +195,7 @@ MySQL 数据使用 Docker named volume `ceodashboard_db_data` 持久化；升级
 docker exec ceodashboard-cockpit npm run sync:compute -- --page-size=500
 ```
 
-该命令默认写入本月自然月至当前时间窗口，重复执行依赖唯一键 upsert 去重；同一天同一自然月起点重复执行时，周期汇总表只保留最新一次快照；客户快照按日期、手机号、客户名和版本等级去重。
+该命令默认写入北京时间报告月首日至 D-1 23:59:59 的完整窗口；每月 1 日自动同步上月完整月。重复执行依赖唯一键 upsert 去重；同一报告日重复执行时，周期汇总表只保留最终快照；客户快照按日期、手机号、客户名和版本等级去重。
 
 ## 5) 运维验收
 
@@ -187,11 +205,17 @@ docker compose -f docker-compose.yml ps
 docker image inspect ceodashboard-cockpit:$(grep '^APP_IMAGE_TAG=' .env | cut -d= -f2) mysql:8.4 --format '{{join .RepoTags ","}} {{.Os}}/{{.Architecture}}'
 curl -fsS http://127.0.0.1:5174/api/health
 curl -fsS http://127.0.0.1:5174/
-curl -fsS http://127.0.0.1:5174/api/dashboard-data
-curl -fsS 'http://127.0.0.1:5174/api/presale-trials?month=YYYY-MM'
 docker exec ceodashboard-db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT version,applied_at FROM schema_migrations ORDER BY applied_at; SELECT TABLE_NAME,COLUMN_NAME,EXTRA FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND EXTRA LIKE '\''%auto_increment%'\'' ORDER BY TABLE_NAME;"'
 docker exec ceodashboard-db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT COLUMN_NAME,IS_NULLABLE,COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='\''fact_presale_trial'\'' AND COLUMN_NAME IN ('\''account_opened_date'\'','\''purchased_version_id'\'','\''actual_deal_amount_yuan'\'');"'
 ```
+
+业务接口要求登录，不能再用匿名 `curl` 验证。浏览器中分别以超级管理员、管理员和员工登录并检查权限矩阵；首次迁移后先为存量账号完成强制改密。若数据库没有账号，在受控终端内执行：
+
+```bash
+docker exec ceodashboard-cockpit npm run seed:user -- admin '请替换为至少8位的临时密码' '超级管理员' super_admin true
+```
+
+生产环境无论 `AUTH_DEV_AUTO_LOGIN` 配置为何都不会自动登录，仍应明确设置为 `false`。临时密码只通过安全渠道交付，不写入命令历史、工单或日志。
 
 健康检查返回 `"aiAvailable":true` 代表 `DASHSCOPE_API_KEY` 已被服务端读取。
 
@@ -207,4 +231,5 @@ http://服务器内网或本机:5174
 - `APP_IMAGE_TAG is required`：检查服务器 `/opt/ceodashboard/.env` 是否来自本次包。
 - `aiAvailable:false`：检查 `ENV_KEY_STATUS.txt` 和服务器 `.env` 的 `DASHSCOPE_API_KEY` 是否为 `SET`。
 - 健康检查超时：执行 `docker compose -f docker-compose.yml logs --tail 200 cockpit db`。
+- 日志提示数据库结构版本落后：回到本次交付包目录执行 `bash update.sh /opt/ceodashboard`；生产镜像内不执行源码迁移命令。
 - 业务数据为空：确认首次启动前 `docker/db-init/ceo_dashboard_full.sql` 已在包内，且 MySQL 卷首次初始化时不是旧空卷。

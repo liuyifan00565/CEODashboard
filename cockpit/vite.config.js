@@ -9,7 +9,30 @@ import { handleDashboardDataRequest } from './server/dashboardData.js'
 import { handleMaintenanceImportRequest } from './server/maintenanceImport.js'
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js'
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js'
-import { handleAuthLoginRequest, handleAuthLogoutRequest, handleAuthMeRequest, requireMaintenanceAccess } from './server/auth.js'
+import {
+  handleAuthChangePasswordRequest,
+  handleAuthLoginRequest,
+  handleAuthLogoutRequest,
+  handleAuthMeRequest,
+  requireAccountManagement,
+  requireAuth,
+  requireBulkImportAccess,
+  requireClearDataAccess,
+  requireMaintenanceAccess,
+  requireMaintenanceWriteAccess,
+  requireWriteBusinessData,
+} from './server/auth.js'
+import {
+  handleAdminAccountsRequest,
+  handleAdminAccountPasswordRequest,
+  handleAdminAccountResetPasswordRequest,
+  handleAdminAccountUpdateRequest,
+} from './server/adminAccounts.js'
+import {
+  handleAdminDataClearRequest,
+  handleAdminDataImportRequest,
+  handleAdminDataTemplateRequest,
+} from './server/adminData.js'
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
 import { loadLocalEnv } from './server/env.js'
 import { verifyDatabaseSchema } from './server/schemaVersion.js'
@@ -55,7 +78,7 @@ export default defineConfig({
           handleHealthRequest(req, res)
         })
         server.middlewares.use('/api/ai/analyze', (req, res) => {
-          handleAiAnalyzeRequest(req, res).catch((err) => {
+          requireAuth(handleAiAnalyzeRequest)(req, res).catch((err) => {
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
             }
@@ -63,7 +86,7 @@ export default defineConfig({
           })
         })
         server.middlewares.use('/api/ai/hover-cue', (req, res) => {
-          handleAiHoverCueRequest(req, res).catch((err) => {
+          requireAuth(handleAiHoverCueRequest)(req, res).catch((err) => {
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
@@ -71,7 +94,12 @@ export default defineConfig({
           })
         })
         server.middlewares.use('/api/dashboard-data', (req, res) => {
-          handleDashboardDataRequest(req, res)
+          requireAuth(handleDashboardDataRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `经营数据接口异常：${err.message}` }))
+          })
         })
         server.middlewares.use('/api/presale-trials', (req, res) => {
           if (req.method !== 'GET') {
@@ -79,7 +107,12 @@ export default defineConfig({
             res.end(JSON.stringify({ error: 'Method Not Allowed' }))
             return
           }
-          handlePresaleTrialDataRequest(req, res)
+          requireAuth(handlePresaleTrialDataRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `售前试用数据接口异常：${err.message}` }))
+          })
         })
         server.middlewares.use('/api/presale-trial-extensions', (req, res) => {
           if (req.method !== 'POST') {
@@ -87,15 +120,35 @@ export default defineConfig({
             res.end(JSON.stringify({ error: 'Method Not Allowed' }))
             return
           }
-          handlePresaleTrialExtensionRequest(req, res)
+          requireWriteBusinessData(handlePresaleTrialExtensionRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }))
+          })
         })
         server.middlewares.use('/api/compute-data', (req, res) => {
-          handleComputeDataRequest(req, res)
+          requireAuth(handleComputeDataRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `算力数据接口异常：${err.message}` }))
+          })
         })
         server.middlewares.use('/api/compute-customers', (req, res) => {
-          handleComputeCustomersRequest(req, res)
+          requireAuth(handleComputeCustomersRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `算力客户接口异常：${err.message}` }))
+          })
         })
         server.middlewares.use('/api/maintenance/data', (req, res) => {
+          if (req.method !== 'GET') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
           requireMaintenanceAccess(handleMaintenanceDataRequest)(req, res).catch((err) => {
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -104,7 +157,12 @@ export default defineConfig({
           })
         })
         server.middlewares.use('/api/maintenance/import', (req, res) => {
-          requireMaintenanceAccess(handleMaintenanceImportRequest)(req, res).catch((err) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requireMaintenanceWriteAccess(handleMaintenanceImportRequest)(req, res).catch((err) => {
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
@@ -112,7 +170,12 @@ export default defineConfig({
           })
         })
         server.middlewares.use('/api/maintenance/save', (req, res) => {
-          requireMaintenanceAccess(handleMaintenanceSaveRequest)(req, res).catch((err) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requireMaintenanceWriteAccess(handleMaintenanceSaveRequest)(req, res).catch((err) => {
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
@@ -120,6 +183,11 @@ export default defineConfig({
           })
         })
         server.middlewares.use('/api/auth/login', (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
           handleAuthLoginRequest(req, res).catch((err) => {
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -128,6 +196,11 @@ export default defineConfig({
           })
         })
         server.middlewares.use('/api/auth/logout', (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
           handleAuthLogoutRequest(req, res).catch((err) => {
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -136,11 +209,77 @@ export default defineConfig({
           })
         })
         server.middlewares.use('/api/auth/me', (req, res) => {
+          if (req.method !== 'GET') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
           handleAuthMeRequest(req, res).catch((err) => {
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `登录状态查询接口异常：${err.message}` }))
+          })
+        })
+        server.middlewares.use('/api/auth/change-password', (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          handleAuthChangePasswordRequest(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `修改密码接口异常：${err.message}` }))
+          })
+        })
+        server.middlewares.use((req, res, next) => {
+          const pathname = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`).pathname
+          let handler = null
+          let guard = null
+          let label = ''
+
+          if (pathname === '/api/admin/accounts' && (req.method === 'GET' || req.method === 'POST')) {
+            handler = handleAdminAccountsRequest
+            guard = requireAccountManagement
+            label = '账户管理接口异常'
+          } else if (/^\/api\/admin\/accounts\/\d+$/.test(pathname) && req.method === 'PATCH') {
+            handler = handleAdminAccountUpdateRequest
+            guard = requireAccountManagement
+            label = '账户更新接口异常'
+          } else if (/^\/api\/admin\/accounts\/\d+\/password$/.test(pathname) && req.method === 'PUT') {
+            handler = handleAdminAccountPasswordRequest
+            guard = requireAccountManagement
+            label = '账户密码接口异常'
+          } else if (/^\/api\/admin\/accounts\/\d+\/reset-password$/.test(pathname) && req.method === 'POST') {
+            handler = handleAdminAccountResetPasswordRequest
+            guard = requireAccountManagement
+            label = '密码重置接口异常'
+          } else if (pathname === '/api/admin/data/template' && req.method === 'GET') {
+            handler = handleAdminDataTemplateRequest
+            guard = requireBulkImportAccess
+            label = '完整模板接口异常'
+          } else if (pathname === '/api/admin/data/import' && req.method === 'POST') {
+            handler = handleAdminDataImportRequest
+            guard = requireBulkImportAccess
+            label = '完整导入接口异常'
+          } else if (pathname === '/api/admin/data/clear' && req.method === 'POST') {
+            handler = handleAdminDataClearRequest
+            guard = requireClearDataAccess
+            label = '业务数据清空接口异常'
+          }
+
+          if (!handler) {
+            next()
+            return
+          }
+
+          guard(handler)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `${label}：${err.message}` }))
           })
         })
       },

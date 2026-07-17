@@ -1,8 +1,11 @@
 # Compute API Integration
 
+更新时间: 2026-07-17 11:45:00 CST
+更新内容: 实时看板与定时落库统一截止到北京时间 D-1 完整日；首页日卡改为“昨日开户数”，月累计只统计到 D-1。
+
 更新时间: 2026-07-17 10:32:43 CST
 更新内容: 生产服务内置算力同步定时器（server/computeSyncScheduler.js，每天北京时间 00:10，失败 30 分钟重试
-          一次），定时运行含本月逐日开户数回填实现停机自愈；`npm run sync:compute` 保留用于手动初始化与
+          一次），定时运行含报告月逐日开户数回填实现停机自愈；`npm run sync:compute` 保留用于手动初始化与
           跨月补数。已按 2026-06-01 至 2026-07-16 完成一次开户数历史回填（覆盖当月合计与上月环比所需范围）。
 
 更新时间: 2026-07-16 22:04:08 CST
@@ -121,8 +124,8 @@ COMPUTE_CUSTOMER_BOARD_PATH
 算力数据读取路径（2026-07-16 起全部改为直读本地库，外部接口仅由同步脚本调用）：
 
 - `/api/dashboard-data`：只生成本地 MySQL 经营快照，不再实时调用外部算力接口；这是前端首屏的优先读取入口。
-- `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的算力表（`fact_compute_platform_period`、`fact_compute_customer_summary_period`、`fact_compute_usage_daily`、`fact_compute_level_deduct_period`、`fact_compute_usage_range_period`、`fact_compute_customer_snapshot`、`fact_opening_account_daily`），返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）、`computeResourceHealth`，SQL 与 `/api/dashboard-data` 的算力段互为镜像，口径一致。首页开户卡使用的 `computeOverview.monthOpeningCustomers`（本月自然月 `SUM(opening_count)`）与 `yesterdayOpeningCustomers`（最新 `stat_date` 行）来自 `fact_opening_account_daily`。前端在 `/api/dashboard-data` 成功后后台调用该接口；本地库尚无算力数据时返回 503 并提示先运行同步脚本。
-- `/api/compute-customers?page=&pageSize=`（`server/computeDb.js`）：直读 `fact_compute_customer_snapshot` 最新快照日分页，返回 `{ rows, total, page, pageSize }`（含 `salesOwner`/`successOwner` 真实负责人）。`App` 在 `/api/compute-data` 就绪后，于后台按 `pageSize=200` 从 `page=1` 开始循环调用该接口，每页到达后立即按手机号合并进客户表（不整体替换、不阻塞其它区块渲染），直到某页返回的行数少于 `pageSize` 或已合并数量达到 `total` 为止。该流程不依赖算力页是否已经打开；算力页只展示同步状态和已合并结果。
+- `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的算力表（`fact_compute_platform_period`、`fact_compute_customer_summary_period`、`fact_compute_usage_daily`、`fact_compute_level_deduct_period`、`fact_compute_usage_range_period`、`fact_compute_customer_snapshot`、`fact_opening_account_daily`），返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）、`computeResourceHealth`，SQL 与 `/api/dashboard-data` 的算力段互为镜像，口径一致。首页开户卡使用的 `computeOverview.monthOpeningCustomers`（北京时间 D-1 所在报告月内 `SUM(opening_count)`）与 `yesterdayOpeningCustomers`（严格取 D-1）来自 `fact_opening_account_daily`。前端在 `/api/dashboard-data` 成功后后台调用该接口；本地库尚无算力数据时返回 503 并提示先运行同步脚本。
+- `/api/compute-customers?page=&pageSize=`（`server/computeDb.js`）：直读 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日并分页，返回 `{ rows, total, page, pageSize }`（含 `salesOwner`/`successOwner` 真实负责人）。`App` 在 `/api/compute-data` 就绪后，于后台按 `pageSize=200` 从 `page=1` 开始循环调用该接口，每页到达后立即按手机号合并进客户表（不整体替换、不阻塞其它区块渲染），直到某页返回的行数少于 `pageSize` 或已合并数量达到 `total` 为止。该流程不依赖算力页是否已经打开；算力页只展示同步状态和已合并结果。
 
 页面数据新鲜度等于最近一次 `npm run sync:compute` 的落库时间（当前按每日执行设计）。外部接口的实时请求逻辑仍保留在 `server/computeApi.js`，仅供同步脚本和排查外部接口配置使用，不再参与页面加载。
 
@@ -139,7 +142,7 @@ GET /api/v1/customer-management/getCustomerBoardList
 
 `getPlatformBoard` 使用 `{ start_time, end_time }`，提供算力总容量、新增算力、消耗算力、近 30 日用量趋势和容量趋势。
 
-`getCustomerBoardList` 使用客户筛选、分页和排序参数，当前看板默认按算力用量排序，实时只读取 20 条客户明细用于表格排行，并保留接口返回的 `total` 作为接口侧客户总数。该接口提供客户数、客户算力用量/余额、新开客户/店铺、平均回复率、版本消耗、用量区间分布和客户明细排行。`/api/compute-data` 会对该接口发起三类请求：近 30 个完整日窗口用于算力页概览和客户排行；本月自然月至昨日 23:59:59 窗口只取 `new_customer_num` 作为本月开户卡；昨日完整日窗口只取 `new_customer_num` 作为昨日开户卡。后续完整客户历史应由数据库同步任务增量写入，再由看板查询本地库。客户表展示的是分页明细按手机号合并后的去重结果，和接口汇总的 `customer_num`/`total` 不是同一个口径；若接口按实时用量排序时发生分页漂移，去重后明细数会小于接口总客户数。
+`getCustomerBoardList` 使用客户筛选、分页和排序参数，当前看板默认按算力用量排序，实时只读取 20 条客户明细用于表格排行，并保留接口返回的 `total` 作为接口侧客户总数。该接口提供客户数、客户算力用量/余额、新开客户/店铺、平均回复率、版本消耗、用量区间分布和客户明细排行。`/api/compute-data` 会对该接口发起三类请求：截至北京时间 D-1 的近 30 个完整日窗口用于算力页概览和客户排行；本月首日至 D-1 窗口只取 `new_customer_num` 作为本月开户卡；D-1 单个完整日窗口只取 `new_customer_num` 作为昨日开户卡。后续完整客户历史应由数据库同步任务增量写入，再由看板查询本地库。客户表展示的是分页明细按手机号合并后的去重结果，和接口汇总的 `customer_num`/`total` 不是同一个口径；若接口按实时用量排序时发生分页漂移，去重后明细数会小于接口总客户数。
 
 ## 定时落库脚本
 
@@ -155,7 +158,7 @@ GET /api/v1/customer-management/getCustomerBoardList
 npm run sync:compute -- --page-size=500
 ```
 
-脚本默认读取本月自然月至当前时间窗口，分页拉取 `getCustomerBoardList` 客户明细并写入本地 MySQL。常规同步还会单独请求昨日 00:00:00-23:59:59 的 `getCustomerBoardList.new_customer_num`，写入 `fact_opening_account_daily`，供开户数二级弹窗按真实日粒度展示。写入使用 upsert/替换同日同来源，重复执行不会重复造数；同一天同一自然月起点再次执行时，周期汇总表会先清理当天旧 `end_time` 快照，只保留最新一次。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 MySQL 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
+脚本默认读取北京时间报告月首日至 D-1 23:59:59 的完整窗口；每月 1 日会把上月作为报告月，避免产生起点晚于终点的空窗口。它分页拉取 `getCustomerBoardList` 客户明细并写入本地 MySQL，还会单独请求 D-1 00:00:00-23:59:59 的 `new_customer_num`，写入 `fact_opening_account_daily`，供开户数二级弹窗按真实日粒度展示。写入使用 upsert/替换同日同来源，重复执行不会重复造数；同一报告日再次执行时，周期汇总表会先清理旧 `end_time` 快照，只保留最终版本。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 MySQL 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
 
 一次性回填当前月逐日开户数：
 
@@ -184,7 +187,7 @@ computeCustomerRows
 computeResourceHealth
 ```
 
-`computeOverview` 在外部接口模式下还会包含 `yesterdayOpeningCustomers` 和 `monthOpeningCustomers`，用于覆盖经营总览首页的“昨日开户数”和“本月开户数”。
+`computeOverview` 在外部接口模式下还会包含 `yesterdayOpeningCustomers` 和 `monthOpeningCustomers`，用于覆盖经营总览首页的“昨日开户数”和“本月开户数”。`todayOpeningCustomers` 只作为滚动升级兼容字段暂时保留，值与昨日字段相同。
 
 因此前端 `ComputeUsagePage` 不需要直接知道外部接口；它读取 `App` 后台同步后写入的运行时快照，并接收同步状态用于展示进度。
 当前合并版本中，本地 MySQL dashboard 快照失败时应用仍显示 dashboard 数据错误态；`/api/compute-data` 可单独用于排查外部算力接口配置。

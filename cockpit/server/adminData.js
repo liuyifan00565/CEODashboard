@@ -1,0 +1,862 @@
+import { createHash } from 'node:crypto';
+
+import { WORKBOOK_TEMPLATE_VERSION } from '../src/lib/adminDataWorkbookSchema.js';
+import { verifyPassword } from './auth.js';
+import {
+  ADMIN_DATA_TEMPLATE_FILE_NAME,
+  AdminDataValidationError,
+  createAdminDataTemplateBuffer,
+  parseAdminDataWorkbook,
+  readBinaryRequest,
+  requestWorkbookFileName,
+} from './adminDataWorkbook.js';
+import {
+  BusinessWriteLockError,
+  acquireBusinessWriteLock,
+  releaseBusinessWriteLock,
+} from './businessWriteLock.js';
+import { createDbConnection, queryRows } from './db.js';
+import { readJsonBody, sendJson } from './maintenanceImport.js';
+
+export const CLEAR_CONFIRMATION_TEXT = '清空全部业务数据';
+
+export const IMPORT_REPLACE_TABLES = Object.freeze([
+  'fact_presale_trial_extension',
+  'fact_presale_trial_assignment',
+  'fact_presale_trial_behavior',
+  'fact_presale_trial',
+  'fact_revenue_order',
+  'fact_revenue_channel_monthly',
+  'fact_revenue_monthly_override',
+  'fact_version_sales_daily',
+  'fact_renewal_daily',
+  'fact_opening_account_daily',
+  'fact_revenue_daily',
+  'fact_sales_member_monthly',
+  'fact_delivery_order',
+  'biz_target_monthly',
+  'biz_channel_cost_monthly',
+  'biz_labor_cost_monthly',
+  'biz_delivery_target_monthly',
+  'biz_compute_target_monthly',
+]);
+
+const CLEAR_BEFORE_COMPUTE = Object.freeze([
+  'fact_presale_trial_extension',
+  'fact_presale_trial_assignment',
+  'fact_presale_trial_behavior',
+  'fact_presale_trial',
+  'fact_revenue_order',
+  'fact_revenue_channel_monthly',
+  'fact_revenue_monthly_override',
+  'fact_renewal_daily',
+  'fact_version_sales_daily',
+  'fact_opening_account_daily',
+  'fact_revenue_daily',
+  'fact_sales_member_monthly',
+  'fact_delivery_order',
+]);
+
+const CLEAR_AFTER_COMPUTE = Object.freeze([
+  'biz_delivery_target_monthly',
+  'biz_target_monthly',
+  'biz_channel_cost_monthly',
+  'biz_labor_cost_monthly',
+  'biz_compute_target_monthly',
+  'fact_ai_interaction',
+  'dim_channel_source',
+  'dim_staff',
+  'dim_product_version',
+  'dim_channel',
+  'dim_department',
+]);
+
+const CLEAR_COMPUTE_TABLES = Object.freeze([
+  'fact_compute_customer_snapshot',
+  'fact_compute_customer_summary_period',
+  'fact_compute_level_deduct_period',
+  'fact_compute_platform_period',
+  'fact_compute_usage_range_period',
+  'fact_compute_customer_daily',
+  'fact_compute_resource_health_daily',
+  'fact_compute_usage_daily',
+  'fact_compute_usage_distribution_daily',
+  'fact_compute_version_consumption_daily',
+]);
+
+export const PRESERVED_DATA_TABLES = Object.freeze([
+  'dim_user',
+  'dim_role',
+  'user_session',
+  'schema_migrations',
+  'biz_ai_config',
+  'dim_ai_scene',
+  'dim_menu',
+  'dim_compute_level',
+  'dim_compute_resource',
+  'dim_compute_usage_bucket',
+  'import_batch',
+  'import_error',
+  'admin_audit_log',
+]);
+
+class AdminDataOperationError extends Error {
+  constructor(message, code, statusCode = 400) {
+    super(message);
+    this.name = 'AdminDataOperationError';
+    this.code = code;
+    this.statusCode = statusCode;
+  }
+}
+
+async function lockAndRequireActorPermission(connection, actorUserId, permissionColumn) {
+  const actors = await queryRows(
+    connection,
+    `SELECT u.password_hash, u.is_enabled, u.must_change_password,
+            r.role_key, r.can_bulk_import, r.can_clear_data
+       FROM dim_user AS u
+       INNER JOIN dim_role AS r ON r.role_key = u.role
+      WHERE u.user_id = ?
+      LIMIT 1
+      FOR UPDATE`,
+    [actorUserId],
+  );
+  const actor = actors[0];
+  const hasPermission = actor?.[permissionColumn] === 1;
+  if (
+    !actor
+    || actor.is_enabled !== 1
+    || actor.must_change_password !== 0
+    || actor.role_key !== 'super_admin'
+    || hasPermission !== true
+  ) {
+    throw new AdminDataOperationError('当前账号无此操作权限', 'ADMIN_PERMISSION_REVOKED', 403);
+  }
+  return actor;
+}
+
+function hashBuffer(buffer) {
+  return createHash('sha256').update(buffer).digest('hex');
+}
+
+function hashRow(sheetName, row) {
+  const values = Object.fromEntries(Object.entries(row).filter(([key]) => key !== '__rowNumber'));
+  return createHash('sha256').update(JSON.stringify([sheetName, values])).digest('hex');
+}
+
+function databaseKey(value) {
+  if (value == null) return value;
+  return String(value)
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleLowerCase('en-US');
+}
+
+class DatabaseKeyMap extends Map {
+  set(key, value) {
+    return super.set(databaseKey(key), value);
+  }
+
+  get(key) {
+    return super.get(databaseKey(key));
+  }
+}
+
+function idMap(rows, keyField, idField) {
+  return new DatabaseKeyMap(rows.map((row) => [row[keyField], row[idField]]));
+}
+
+function boolInt(value) {
+  return value ? 1 : 0;
+}
+
+async function safeEnd(connection) {
+  try {
+    await connection?.end?.();
+  } catch {
+    // Closing a request-scoped connection must not mask the business result.
+  }
+}
+
+async function safeRollback(connection) {
+  try {
+    await connection.rollback();
+  } catch {
+    // Preserve the original transaction error.
+  }
+}
+
+async function safeReleaseLock(connection) {
+  try {
+    await releaseBusinessWriteLock(connection);
+  } catch {
+    // Closing the connection releases MySQL advisory locks as a final fallback.
+  }
+}
+
+export async function recordAdminAudit(connection, {
+  actorUserId,
+  actionType,
+  status,
+  targetType = 'business_data',
+  targetId = null,
+  metadata = null,
+  errorSummary = null,
+}) {
+  const [result] = await connection.execute(
+    `INSERT INTO admin_audit_log
+       (actor_user_id, target_user_id, action_type, status, target_type, target_id, metadata_json, error_summary)
+     VALUES (?, NULL, ?, ?, ?, ?, ?, ?)`,
+    [
+      actorUserId,
+      actionType,
+      status,
+      targetType,
+      targetId,
+      metadata == null ? null : JSON.stringify(metadata),
+      errorSummary == null ? null : String(errorSummary).slice(0, 4000),
+    ],
+  );
+  return result?.insertId ?? null;
+}
+
+async function safeRecordAudit(connection, details) {
+  try {
+    return await recordAdminAudit(connection, details);
+  } catch {
+    return null;
+  }
+}
+
+async function deactivateMissing(connection, table, keyField, desiredValues, assignment) {
+  if (!desiredValues.length) {
+    await connection.execute(`UPDATE \`${table}\` SET ${assignment}`);
+    return;
+  }
+  const placeholders = desiredValues.map(() => '?').join(', ');
+  await connection.execute(
+    `UPDATE \`${table}\` SET ${assignment} WHERE \`${keyField}\` NOT IN (${placeholders})`,
+    desiredValues,
+  );
+}
+
+async function upsertMasterData(connection, sheets) {
+  for (const row of sheets['01_组织']) {
+    await connection.execute(
+      `INSERT INTO dim_department
+         (department_code, department_name, parent_id, sort_order, is_enabled)
+       VALUES (?, ?, NULL, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         department_name = VALUES(department_name), parent_id = NULL,
+         sort_order = VALUES(sort_order), is_enabled = VALUES(is_enabled)`,
+      [row.department_code, row.department_name, row.sort_order, boolInt(row.is_enabled)],
+    );
+  }
+  for (const row of sheets['03_渠道']) {
+    await connection.execute(
+      `INSERT INTO dim_channel
+         (channel_key, channel_name, parent_id, zone_name, city_list_json, is_enabled)
+       VALUES (?, ?, NULL, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         channel_name = VALUES(channel_name), parent_id = NULL, zone_name = VALUES(zone_name),
+         city_list_json = VALUES(city_list_json), is_enabled = VALUES(is_enabled)`,
+      [row.channel_key, row.channel_name, row.zone_name, row.city_list_json, boolInt(row.is_enabled)],
+    );
+  }
+  for (const row of sheets['05_产品版本']) {
+    await connection.execute(
+      `INSERT INTO dim_product_version
+         (version_key, version_name, standard_price_yuan, version_type, sort_order, is_trial, is_enabled)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         version_name = VALUES(version_name), standard_price_yuan = VALUES(standard_price_yuan),
+         version_type = VALUES(version_type), sort_order = VALUES(sort_order),
+         is_trial = VALUES(is_trial), is_enabled = VALUES(is_enabled)`,
+      [
+        row.version_key,
+        row.version_name,
+        row.standard_price_yuan,
+        row.version_type,
+        row.sort_order,
+        boolInt(row.is_trial),
+        boolInt(row.is_enabled),
+      ],
+    );
+  }
+
+  const departments = idMap(await queryRows(connection, 'SELECT department_id, department_code FROM dim_department'), 'department_code', 'department_id');
+  const channels = idMap(await queryRows(connection, 'SELECT channel_id, channel_key FROM dim_channel'), 'channel_key', 'channel_id');
+  const versions = idMap(await queryRows(connection, 'SELECT version_id, version_key FROM dim_product_version'), 'version_key', 'version_id');
+
+  for (const row of sheets['01_组织']) {
+    await connection.execute(
+      'UPDATE dim_department SET parent_id = ? WHERE department_code = ?',
+      [departments.get(row.parent_department_code) ?? null, row.department_code],
+    );
+  }
+  for (const row of sheets['03_渠道']) {
+    await connection.execute(
+      'UPDATE dim_channel SET parent_id = ? WHERE channel_key = ?',
+      [channels.get(row.parent_channel_key) ?? null, row.channel_key],
+    );
+  }
+  for (const row of sheets['02_人员']) {
+    await connection.execute(
+      `INSERT INTO dim_staff
+         (staff_code, staff_name, department_id, channel_key, external_bi_user_id,
+          is_sales, is_delivery, is_success, is_enabled)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         staff_name = VALUES(staff_name), department_id = VALUES(department_id),
+         channel_key = VALUES(channel_key), external_bi_user_id = VALUES(external_bi_user_id),
+         is_sales = VALUES(is_sales), is_delivery = VALUES(is_delivery),
+         is_success = VALUES(is_success), is_enabled = VALUES(is_enabled)`,
+      [
+        row.staff_code,
+        row.staff_name,
+        departments.get(row.department_code) ?? null,
+        row.channel_key,
+        row.external_bi_user_id,
+        boolInt(row.is_sales),
+        boolInt(row.is_delivery),
+        boolInt(row.is_success),
+        boolInt(row.is_enabled),
+      ],
+    );
+  }
+  for (const row of sheets['04_渠道来源']) {
+    await connection.execute(
+      `INSERT INTO dim_channel_source (source_code, source_name, channel_id, is_excluded)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         source_name = VALUES(source_name), channel_id = VALUES(channel_id),
+         is_excluded = VALUES(is_excluded)`,
+      [row.source_code, row.source_name, channels.get(row.channel_key) ?? null, boolInt(row.is_excluded)],
+    );
+  }
+
+  await deactivateMissing(connection, 'dim_department', 'department_code', sheets['01_组织'].map((row) => row.department_code), 'is_enabled = 0');
+  await deactivateMissing(connection, 'dim_staff', 'staff_code', sheets['02_人员'].map((row) => row.staff_code), 'is_enabled = 0');
+  await deactivateMissing(connection, 'dim_channel', 'channel_key', sheets['03_渠道'].map((row) => row.channel_key), 'is_enabled = 0');
+  await deactivateMissing(connection, 'dim_channel_source', 'source_code', sheets['04_渠道来源'].map((row) => row.source_code), 'is_excluded = 1');
+  await deactivateMissing(connection, 'dim_product_version', 'version_key', sheets['05_产品版本'].map((row) => row.version_key), 'is_enabled = 0');
+
+  const staff = idMap(await queryRows(connection, 'SELECT staff_id, staff_code FROM dim_staff'), 'staff_code', 'staff_id');
+  const sources = idMap(await queryRows(connection, 'SELECT source_id, source_code FROM dim_channel_source'), 'source_code', 'source_id');
+  return { departments, channels, versions, staff, sources };
+}
+
+async function insertTargetsAndCosts(connection, sheets, refs) {
+  for (const row of sheets['10_组织目标']) {
+    await connection.execute(
+      `INSERT INTO biz_target_monthly
+         (\`year_month\`, department_id, staff_id, channel_id, version_id,
+          target_amount_yuan, target_opening_count, target_order_count)
+       VALUES (?, ?, NULL, NULL, NULL, ?, ?, ?)`,
+      [
+        row.year_month,
+        refs.departments.get(row.department_code),
+        row.target_amount_yuan,
+        row.target_opening_count,
+        row.target_order_count,
+      ],
+    );
+  }
+  for (const row of sheets['14_人员月目标']) {
+    await connection.execute(
+      `INSERT INTO biz_target_monthly
+         (\`year_month\`, department_id, staff_id, channel_id, version_id,
+          target_amount_yuan, target_opening_count, target_order_count)
+       VALUES (?, NULL, ?, ?, ?, ?, ?, ?)`,
+      [
+        row.year_month,
+        refs.staff.get(row.staff_code),
+        refs.channels.get(row.channel_key) ?? null,
+        refs.versions.get(row.version_key) ?? null,
+        row.target_amount_yuan,
+        row.target_opening_count,
+        row.target_order_count,
+      ],
+    );
+  }
+  for (const row of sheets['11_组织实际']) {
+    await connection.execute(
+      `INSERT INTO fact_revenue_monthly_override
+         (\`year_month\`, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        row.year_month,
+        refs.departments.get(row.department_code),
+        refs.channels.get(row.channel_key) ?? null,
+        row.recovered_amount_yuan,
+        row.actual_opening_count,
+        row.order_count,
+      ],
+    );
+  }
+  for (const row of sheets['12_渠道成本']) {
+    await connection.execute(
+      `INSERT INTO biz_channel_cost_monthly
+         (\`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
+        row.year_month,
+        refs.channels.get(row.channel_key),
+        row.operations_amount_yuan,
+        row.labor_amount_yuan,
+        row.refund_amount_yuan,
+      ],
+    );
+  }
+  for (const row of sheets['13_人力成本']) {
+    await connection.execute(
+      `INSERT INTO biz_labor_cost_monthly (\`year_month\`, cost_type, department_id, amount_yuan)
+       VALUES (?, ?, ?, ?)`,
+      [row.year_month, row.cost_type, refs.departments.get(row.department_code) ?? null, row.amount_yuan],
+    );
+  }
+}
+
+async function insertRevenueFacts(connection, sheets, refs, fileName) {
+  for (const row of sheets['20_公司月回款']) {
+    await connection.execute(
+      `INSERT INTO fact_revenue_channel_monthly
+         (\`year_month\`, record_level, channel_id, source_name_raw, gross_amount_yuan,
+          refund_amount_yuan, source_workbook, source_sheet, source_row_no, import_batch_id, source_row_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+      [
+        row.year_month,
+        row.record_level,
+        refs.channels.get(row.channel_key) ?? null,
+        row.source_name_raw,
+        row.gross_amount_yuan,
+        row.refund_amount_yuan,
+        fileName,
+        '20_公司月回款',
+        row.__rowNumber,
+        hashRow('20_公司月回款', row),
+      ],
+    );
+  }
+  for (const row of sheets['21_自营订单']) {
+    await connection.execute(
+      `INSERT INTO fact_revenue_order
+         (stat_date, staff_id, sales_name_raw, channel_id, channel_source_id, channel_name_raw,
+          version_id, version_name_raw, order_no, customer_name, wechat_group_name, system_owner_name,
+          sales_amount_yuan, price_amount_yuan, refund_amount_yuan, order_type, remark, other_note,
+          source_workbook, source_sheet, source_row_no, import_batch_id, source_row_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+      [
+        row.stat_date,
+        refs.staff.get(row.staff_code) ?? null,
+        row.sales_name_raw,
+        refs.channels.get(row.channel_key) ?? null,
+        refs.sources.get(row.source_code) ?? null,
+        row.channel_name_raw,
+        refs.versions.get(row.version_key) ?? null,
+        row.version_name_raw,
+        row.order_no,
+        row.customer_name,
+        row.wechat_group_name,
+        row.system_owner_name,
+        row.sales_amount_yuan,
+        row.price_amount_yuan,
+        row.refund_amount_yuan,
+        row.order_type,
+        row.remark,
+        row.other_note,
+        fileName,
+        '21_自营订单',
+        row.__rowNumber,
+        hashRow('21_自营订单', row),
+      ],
+    );
+  }
+  for (const row of sheets['22_回款日报']) {
+    await connection.execute(
+      `INSERT INTO fact_revenue_daily
+         (stat_date, channel_id, staff_id, department_id, version_id, order_type,
+          recovered_amount_yuan, actual_opening_count, order_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        row.stat_date,
+        refs.channels.get(row.channel_key) ?? null,
+        refs.staff.get(row.staff_code) ?? null,
+        refs.departments.get(row.department_code) ?? null,
+        refs.versions.get(row.version_key) ?? null,
+        row.order_type,
+        row.recovered_amount_yuan,
+        row.actual_opening_count,
+        row.order_count,
+      ],
+    );
+  }
+  const openingIdRows = sheets['23_开户日报'].length
+    ? await queryRows(connection, 'SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM fact_opening_account_daily')
+    : [];
+  let nextOpeningId = Number(openingIdRows[0]?.next_id || 1);
+  for (const row of sheets['23_开户日报']) {
+    await connection.execute(
+      `INSERT INTO fact_opening_account_daily
+         (id, stat_date, channel_id, staff_id, opening_count, opening_metric_type)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        nextOpeningId,
+        row.stat_date,
+        refs.channels.get(row.channel_key) ?? null,
+        refs.staff.get(row.staff_code) ?? null,
+        row.opening_count,
+        row.opening_metric_type,
+      ],
+    );
+    nextOpeningId += 1;
+  }
+  let nextVersionSalesId = 1;
+  for (const row of sheets['24_版本销售']) {
+    await connection.execute(
+      `INSERT INTO fact_version_sales_daily
+         (id, stat_date, version_id, channel_id, units, recovered_amount_yuan, mom_rate)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        nextVersionSalesId,
+        row.stat_date,
+        refs.versions.get(row.version_key),
+        refs.channels.get(row.channel_key) ?? null,
+        row.units,
+        row.recovered_amount_yuan,
+        row.mom_rate,
+      ],
+    );
+    nextVersionSalesId += 1;
+  }
+  let nextRenewalId = 1;
+  for (const row of sheets['25_续费日报']) {
+    await connection.execute(
+      `INSERT INTO fact_renewal_daily
+         (id, stat_date, channel_id, version_id, due_count, renewed_count, renewal_amount_yuan)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        nextRenewalId,
+        row.stat_date,
+        refs.channels.get(row.channel_key) ?? null,
+        refs.versions.get(row.version_key) ?? null,
+        row.due_count,
+        row.renewed_count,
+        row.renewal_amount_yuan,
+      ],
+    );
+    nextRenewalId += 1;
+  }
+}
+
+async function insertPresaleFacts(connection, sheets, refs) {
+  for (const row of sheets['30_售前试用']) {
+    await connection.execute(
+      `INSERT INTO fact_presale_trial
+         (trial_code, customer_code, customer_name, channel_id, config_owner_id,
+          account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
+          trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
+          first_login_at, initialization_completed_at, product_sync_completed_at,
+          script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at,
+          actual_deal_amount_yuan, status, data_origin)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        row.trial_code,
+        row.customer_code,
+        row.customer_name,
+        refs.channels.get(row.channel_key),
+        refs.staff.get(row.config_owner_staff_code) ?? null,
+        row.account_opened_date,
+        refs.versions.get(row.expected_version_key) ?? null,
+        refs.versions.get(row.purchased_version_key) ?? null,
+        row.expected_price_yuan,
+        row.trial_start_date,
+        row.base_expiry_date,
+        row.current_expiry_date,
+        row.total_extension_days,
+        row.first_login_at,
+        row.initialization_completed_at,
+        row.product_sync_completed_at,
+        row.script_supplement_completed_at,
+        row.trial_completed_at,
+        row.deal_at,
+        row.cancelled_at,
+        row.lost_at,
+        row.actual_deal_amount_yuan,
+        row.status,
+        row.data_origin,
+      ],
+    );
+  }
+  const trials = idMap(await queryRows(connection, 'SELECT trial_id, trial_code FROM fact_presale_trial'), 'trial_code', 'trial_id');
+  for (const row of sheets['31_试用行为']) {
+    await connection.execute(
+      `INSERT INTO fact_presale_trial_behavior
+         (trial_id, behavior_type, behavior_at, source, payload_json)
+       VALUES (?, ?, ?, ?, ?)`,
+      [trials.get(row.trial_code), row.behavior_type, row.behavior_at, row.source, row.payload_json],
+    );
+  }
+  for (const row of sheets['32_试用归属']) {
+    await connection.execute(
+      `INSERT INTO fact_presale_trial_assignment
+         (trial_id, channel_id, staff_id, assigned_at, ended_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        trials.get(row.trial_code),
+        refs.channels.get(row.channel_key),
+        refs.staff.get(row.staff_code),
+        row.assigned_at,
+        row.ended_at,
+        row.created_by,
+      ],
+    );
+  }
+  for (const row of sheets['33_试用延期']) {
+    await connection.execute(
+      `INSERT INTO fact_presale_trial_extension
+         (trial_id, additional_days, previous_expiry_date, new_expiry_date, reason,
+          requested_by, approved_by, created_by, request_key, approved_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        trials.get(row.trial_code),
+        row.additional_days,
+        row.previous_expiry_date,
+        row.new_expiry_date,
+        row.reason,
+        row.requested_by,
+        row.approved_by,
+        row.created_by,
+        row.request_key,
+        row.approved_at,
+      ],
+    );
+  }
+}
+
+export async function persistValidatedAdminData(connection, parsed, { fileName }) {
+  for (const table of IMPORT_REPLACE_TABLES) {
+    if (table === 'fact_opening_account_daily') {
+      await connection.execute(
+        `DELETE FROM \`${table}\`
+         WHERE opening_metric_type IS NULL OR opening_metric_type <> 'external_compute_new_customer'`,
+      );
+    } else {
+      await connection.execute(`DELETE FROM \`${table}\``);
+    }
+  }
+  const refs = await upsertMasterData(connection, parsed.sheets);
+  await insertTargetsAndCosts(connection, parsed.sheets, refs);
+  await insertRevenueFacts(connection, parsed.sheets, refs, fileName);
+  await insertPresaleFacts(connection, parsed.sheets, refs);
+}
+
+function validationAuditMetadata(error, details) {
+  return {
+    fileName: details.fileName,
+    sha256: details.sha256,
+    templateVersion: error.templateVersion ?? null,
+    rowCounts: error.rowCounts ?? {},
+    errorCount: error.errors?.length ?? 1,
+  };
+}
+
+export async function importAdminDataWorkbook(buffer, {
+  actorUserId,
+  fileName = 'admin-full-data.xlsx',
+  connectionFactory = createDbConnection,
+} = {}) {
+  const binary = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  const sha256 = hashBuffer(binary);
+  let parsed;
+  try {
+    parsed = parseAdminDataWorkbook(binary);
+  } catch (error) {
+    const connection = await connectionFactory();
+    await safeRecordAudit(connection, {
+      actorUserId,
+      actionType: 'bulk_import',
+      status: 'failed',
+      targetId: sha256,
+      metadata: validationAuditMetadata(error, { fileName, sha256 }),
+      errorSummary: error.message,
+    });
+    await safeEnd(connection);
+    throw error;
+  }
+
+  const metadata = {
+    fileName,
+    sha256,
+    templateVersion: parsed.templateVersion,
+    rowCounts: parsed.rowCounts,
+    totalRows: Object.values(parsed.rowCounts).reduce((sum, count) => sum + count, 0),
+  };
+  const connection = await connectionFactory();
+  let locked = false;
+  let transactionStarted = false;
+  try {
+    locked = await acquireBusinessWriteLock(connection, 0);
+    if (!locked) throw new BusinessWriteLockError();
+    await connection.beginTransaction();
+    transactionStarted = true;
+    await lockAndRequireActorPermission(connection, actorUserId, 'can_bulk_import');
+    await persistValidatedAdminData(connection, parsed, { fileName });
+    const auditId = await recordAdminAudit(connection, {
+      actorUserId,
+      actionType: 'bulk_import',
+      status: 'success',
+      targetId: sha256,
+      metadata,
+    });
+    await connection.commit();
+    transactionStarted = false;
+    return { ok: true, auditId, ...metadata };
+  } catch (error) {
+    if (transactionStarted) await safeRollback(connection);
+    await safeRecordAudit(connection, {
+      actorUserId,
+      actionType: 'bulk_import',
+      status: 'failed',
+      targetId: sha256,
+      metadata,
+      errorSummary: error.message,
+    });
+    throw error;
+  } finally {
+    if (locked) await safeReleaseLock(connection);
+    await safeEnd(connection);
+  }
+}
+
+export function buildClearTableOrder(existingTableNames) {
+  const existing = new Set(existingTableNames || []);
+  const ordered = [...CLEAR_BEFORE_COMPUTE, ...CLEAR_COMPUTE_TABLES, ...CLEAR_AFTER_COMPUTE];
+  return ordered.filter((name, index) => existing.has(name) && ordered.indexOf(name) === index);
+}
+
+async function listDatabaseTables(connection) {
+  const rows = await queryRows(
+    connection,
+    'SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = ?',
+    ['BASE TABLE'],
+  );
+  return rows.map((row) => row.TABLE_NAME || row.table_name).filter(Boolean);
+}
+
+export async function clearAdminData({
+  actorUserId,
+  password,
+  confirmation,
+  connectionFactory = createDbConnection,
+  passwordVerifier = verifyPassword,
+} = {}) {
+  const connection = await connectionFactory();
+  const baseMetadata = { confirmationMatched: confirmation === CLEAR_CONFIRMATION_TEXT };
+  let locked = false;
+  let transactionStarted = false;
+  try {
+    if (confirmation !== CLEAR_CONFIRMATION_TEXT) {
+      throw new AdminDataOperationError(`确认短语必须完整输入“${CLEAR_CONFIRMATION_TEXT}”`, 'CLEAR_CONFIRMATION_MISMATCH');
+    }
+    locked = await acquireBusinessWriteLock(connection, 0);
+    if (!locked) throw new BusinessWriteLockError();
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const actor = await lockAndRequireActorPermission(connection, actorUserId, 'can_clear_data');
+    if (!await passwordVerifier(String(password || ''), actor.password_hash)) {
+      throw new AdminDataOperationError('当前密码不正确', 'INVALID_CURRENT_PASSWORD');
+    }
+    const tableOrder = buildClearTableOrder(await listDatabaseTables(connection));
+    const cleared = [];
+    for (const table of tableOrder) {
+      const [result] = await connection.execute(`DELETE FROM \`${table}\``);
+      cleared.push({ table, rows: Number(result?.affectedRows || 0) });
+    }
+    const totalRows = cleared.reduce((sum, item) => sum + item.rows, 0);
+    const metadata = { ...baseMetadata, cleared, totalRows };
+    const auditId = await recordAdminAudit(connection, {
+      actorUserId,
+      actionType: 'clear_business_data',
+      status: 'success',
+      metadata,
+    });
+    await connection.commit();
+    transactionStarted = false;
+    return { ok: true, auditId, cleared, totalRows };
+  } catch (error) {
+    if (transactionStarted) await safeRollback(connection);
+    await safeRecordAudit(connection, {
+      actorUserId,
+      actionType: 'clear_business_data',
+      status: 'failed',
+      metadata: baseMetadata,
+      errorSummary: error.message,
+    });
+    throw error;
+  } finally {
+    if (locked) await safeReleaseLock(connection);
+    await safeEnd(connection);
+  }
+}
+
+function requirePermission(req, res, permission) {
+  if (req.user?.permissions?.[permission] === true) return true;
+  sendJson(res, 403, { error: '当前账号无此操作权限', code: 'FORBIDDEN' });
+  return false;
+}
+
+function sendOperationError(res, error) {
+  const payload = {
+    error: error.message || '数据操作失败',
+    code: error.code || 'ADMIN_DATA_OPERATION_FAILED',
+  };
+  if (error instanceof AdminDataValidationError) {
+    payload.errors = error.errors;
+    payload.rowCounts = error.rowCounts;
+    payload.templateVersion = error.templateVersion;
+  }
+  sendJson(res, error.statusCode || 500, payload);
+}
+
+export async function handleAdminDataTemplateRequest(req, res) {
+  if (!requirePermission(req, res, 'canBulkImport')) return;
+  const buffer = createAdminDataTemplateBuffer();
+  res.writeHead(200, {
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(ADMIN_DATA_TEMPLATE_FILE_NAME)}`,
+    'Content-Length': buffer.length,
+    'Cache-Control': 'no-store',
+    'X-Workbook-Template-Version': WORKBOOK_TEMPLATE_VERSION,
+  });
+  res.end(buffer);
+}
+
+export async function handleAdminDataImportRequest(req, res) {
+  if (!requirePermission(req, res, 'canBulkImport')) return;
+  try {
+    const buffer = await readBinaryRequest(req);
+    const result = await importAdminDataWorkbook(buffer, {
+      actorUserId: req.user.id,
+      fileName: requestWorkbookFileName(req),
+    });
+    sendJson(res, 200, result);
+  } catch (error) {
+    if (!res.headersSent) sendOperationError(res, error);
+  }
+}
+
+export async function handleAdminDataClearRequest(req, res) {
+  if (!requirePermission(req, res, 'canClearData')) return;
+  try {
+    const body = await readJsonBody(req, 64 * 1024);
+    const result = await clearAdminData({
+      actorUserId: req.user.id,
+      password: body?.password,
+      confirmation: body?.confirmation,
+    });
+    sendJson(res, 200, result);
+  } catch (error) {
+    if (!res.headersSent) sendOperationError(res, error);
+  }
+}

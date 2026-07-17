@@ -381,6 +381,7 @@ function DistributionDetailPanel({ snapshot, selectedChannel, onClearChannel }) 
 
 function ExtensionPanel({
   snapshot,
+  canWriteBusinessData,
   statusFilter,
   onStatusFilterChange,
   extensionDrafts,
@@ -401,7 +402,9 @@ function ExtensionPanel({
       <header className="dlv-extension-head">
         <div>
           <h3 id="delivery-extension-title">试用到期与延期</h3>
-          <p>{snapshot.canExtend ? '独立查看全部渠道的到期状态；延期会写入数据库并叠加到已有天数' : '历史月份仅供回看；请切回本月办理延期'}</p>
+          <p>{canWriteBusinessData
+            ? (snapshot.canExtend ? '独立查看全部渠道的到期状态；延期会写入数据库并叠加到已有天数' : '历史月份仅供回看；请切回本月办理延期')
+            : '当前账号为只读权限，可查看到期与延期记录。'}</p>
         </div>
         <div className="dlv-extension-head__actions">
           {extensionNotice && <span className="dlv-extension-notice" role="status">{extensionNotice}</span>}
@@ -413,7 +416,7 @@ function ExtensionPanel({
         {visibleCandidates.map((candidate) => {
           const state = extensionStatus(candidate);
           return (
-            <article className="dlv-extension-row" role="listitem" key={candidate.id}>
+            <article className={`dlv-extension-row${canWriteBusinessData ? '' : ' dlv-extension-row--readonly'}`} role="listitem" key={candidate.id}>
               <div className="dlv-extension-row__identity">
                 <b>{candidate.customerName}</b>
                 <span>{candidate.channelName} · {candidate.configOwner || '未配置负责人'} · {candidate.expectedVersionName}</span>
@@ -424,29 +427,33 @@ function ExtensionPanel({
                 {candidate.extensionDays > 0 && <em>累计延长 {candidate.extensionDays} 天</em>}
               </div>
               <span className={`dlv-status dlv-status--${state.tone}`}>{state.label}</span>
-              <label className="dlv-extension-control">
-                <span>延期</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="365"
-                  step="1"
-                  value={extensionDrafts[candidate.id] ?? 7}
-                  onChange={(event) => onDraftChange(candidate.id, event.target.value)}
-                  aria-label={`${candidate.customerName}延期天数`}
-                  disabled={!snapshot.canExtend || Boolean(submittingTrialId)}
-                />
-                <i>天</i>
-              </label>
-              <button
-                className="dlv-extension-button"
-                type="button"
-                onClick={() => onExtend(candidate.id)}
-                disabled={!snapshot.canExtend || Boolean(submittingTrialId)}
-                aria-busy={submittingTrialId === candidate.id}
-              >
-                {submittingTrialId === candidate.id ? '正在保存' : '确认延期'}
-              </button>
+              {canWriteBusinessData && (
+                <>
+                  <label className="dlv-extension-control">
+                    <span>延期</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="365"
+                      step="1"
+                      value={extensionDrafts[candidate.id] ?? 7}
+                      onChange={(event) => onDraftChange(candidate.id, event.target.value)}
+                      aria-label={`${candidate.customerName}延期天数`}
+                      disabled={!snapshot.canExtend || Boolean(submittingTrialId)}
+                    />
+                    <i>天</i>
+                  </label>
+                  <button
+                    className="dlv-extension-button"
+                    type="button"
+                    onClick={() => onExtend(candidate.id)}
+                    disabled={!snapshot.canExtend || Boolean(submittingTrialId)}
+                    aria-busy={submittingTrialId === candidate.id}
+                  >
+                    {submittingTrialId === candidate.id ? '正在保存' : '确认延期'}
+                  </button>
+                </>
+              )}
             </article>
           );
         })}
@@ -548,7 +555,7 @@ function StaffCustomerModal({ staff, channelName, returnFocusElement, onClose })
   );
 }
 
-export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER }) {
+export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, canWriteBusinessData = false }) {
   const tokens = useThemeTokens();
   const [monthKey, setMonthKey] = useState(DEFAULT_PRESALE_TRIAL_MONTH);
   const [distributionMetric, setDistributionMetric] = useState('count');
@@ -617,6 +624,10 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER }) 
 
   async function handleExtendTrial(trialId) {
     const days = Number(extensionDrafts[trialId] ?? 7);
+    if (!canWriteBusinessData) {
+      setExtensionNotice('当前账号没有业务数据写入权限');
+      return;
+    }
     if (!snapshot?.canExtend) {
       setExtensionNotice('历史月份不可修改，请切回本月办理延期');
       return;
@@ -823,6 +834,7 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER }) 
 
           <ExtensionPanel
             snapshot={snapshot}
+            canWriteBusinessData={canWriteBusinessData}
             statusFilter={extensionStatusFilter}
             onStatusFilterChange={setExtensionStatusFilter}
             extensionDrafts={extensionDrafts}

@@ -15,6 +15,14 @@ import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import test from 'node:test';
 
 const appSource = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
+const agentInstructionsUrl = new URL('../../AGENTS.md', import.meta.url);
+const agentInstructionsTarget = (() => {
+  try {
+    return readlinkSync(agentInstructionsUrl);
+  } catch {
+    return readFileSync(agentInstructionsUrl, 'utf8').trim();
+  }
+})();
 const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf8');
 const dashboardCss = readFileSync(new URL('./dashboard.css', import.meta.url), 'utf8');
 const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
@@ -38,10 +46,14 @@ const openingMetricCardsCss = readFileSync(new URL('./components/OpeningMetricCa
 const computePageSource = readFileSync(new URL('./components/ComputeUsagePage.jsx', import.meta.url), 'utf8');
 const computePageCss = readFileSync(new URL('./components/ComputeUsagePage.css', import.meta.url), 'utf8');
 const maintenancePageSource = readFileSync(new URL('./components/MaintenancePage.jsx', import.meta.url), 'utf8');
+const updateMonitorPageSource = maintenancePageSource.match(
+  /const UpdateMonitorMaintenancePage[\s\S]*?(?=const PresaleTrialMaintenancePage)/,
+)?.[0] ?? '';
 const maintenancePageCss = readFileSync(new URL('./components/MaintenancePage.css', import.meta.url), 'utf8');
 const maintenanceImportDialogSource = readFileSync(new URL('./components/MaintenanceImportDialog.jsx', import.meta.url), 'utf8');
 const searchResultBorderSource = readFileSync(new URL('./components/SearchResultBorder.jsx', import.meta.url), 'utf8');
 const sidebarSource = readFileSync(new URL('./components/Sidebar.jsx', import.meta.url), 'utf8');
+const permissionsSource = readFileSync(new URL('./lib/permissions.js', import.meta.url), 'utf8');
 const expandableSearchSource = readFileSync(new URL('./components/ExpandableSearch.jsx', import.meta.url), 'utf8');
 const glassSurfaceCss = readFileSync(new URL('./components/GlassSurface/GlassSurface.css', import.meta.url), 'utf8');
 const uiRulesGuidance = readFileSync(new URL('../../agent-docs/ui-rules.md', import.meta.url), 'utf8');
@@ -166,7 +178,7 @@ test('keeps only compute usage in the compute trend chart with clear non-fluores
   assert.match(computePageSource, /label:\s*\{[\s\S]*?show:\s*true[\s\S]*?color:\s*usagePeakLabelColor,[\s\S]*?fontWeight:\s*780,[\s\S]*?formatter:\s*\(params\) => formatWan\(params\.value\)[\s\S]*?textBorderColor:\s*usePlainChartText \? 'transparent' : 'rgba\(13,0,22,\.82\)'[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.82\)'/);
   assert.doesNotMatch(computePageSource, /label:\s*value === maxUsage \?/);
   assert.doesNotMatch(computePageSource, /textShadowColor:\s*'rgba\(255,74,255,\.78\)'/);
-  assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(59,174,110,\.22\)'/);
+  assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(224,164,92,\.26\)'/);
   assert.match(computePageSource, /itemStyle:\s*\{[\s\S]*?color:\s*usagePeakLineColor,[\s\S]*?borderColor:\s*'#ffffff'/);
   assert.match(computePageSource, /barCategoryGap:\s*'42%'/);
   assert.doesNotMatch(computePageSource, /目标用量/);
@@ -231,7 +243,7 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(mockSource, /monthLabel: currentMonthLabel\(\)/);
   assert.doesNotMatch(mockSource, /monthLabel: '2026年6月'/);
   assert.match(appSource, /import LoginPage from '\.\/components\/LoginPage';/);
-  assert.match(appSource, /import \{ fetchCurrentUser, logout \} from '\.\/lib\/auth';/);
+  assert.match(appSource, /import \{ AUTH_REFRESH_EVENT, fetchCurrentUser, logout \} from '\.\/lib\/auth';/);
   assert.doesNotMatch(appSource, /const LOGIN_DISABLED_USER/);
   assert.match(appSource, /const \[authState, setAuthState\] = useState\(\{ status: 'loading', user: null \}\);/);
   assert.match(appSource, /const sidebarBrandMeta = META\.monthLabel;/);
@@ -263,7 +275,7 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(sidebarTitleBlock, /font-weight:\s*760;/);
   assert.match(sidebarMetaBlock, /display:\s*block;/);
   assert.match(sidebarMetaBlock, /text-align:\s*left;/);
-  assert.match(sidebarAccountBlock, /grid-template-columns:\s*34px minmax\(0,1fr\) 30px;/);
+  assert.match(sidebarAccountBlock, /grid-template-columns:\s*28px minmax\(0,1fr\) 30px 30px;/);
   assert.match(sidebarAccountBlock, /border-bottom:\s*1px solid var\(--line\);/);
   assert.match(sidebarLogoutBlock, /width:\s*30px;/);
   assert.match(sidebarLogoutBlock, /background:\s*transparent;/);
@@ -286,12 +298,12 @@ test('separates the FuKe brand from a compact account action row', () => {
 });
 
 test('restores login gate and hides data maintenance for roles without maintenance access', () => {
-  assert.match(appSource, /function canAccessMaintenance\(user\) \{/);
-  assert.match(appSource, /return user\?\.permissions\?\.canAccessMaintenance !== false;/);
-  assert.match(appSource, /const canUseMaintenance = canAccessMaintenance\(authState\.user\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode && canUseMaintenance\s*\? MAINTENANCE_SIDEBAR_ITEMS\s*:\s*DASHBOARD_SIDEBAR_ITEMS\.filter\(\(item\) => item\.key !== 'data-maintenance' \|\| canUseMaintenance\);/);
+  assert.match(permissionsSource, /return user\.permissions\?\.\[permission\] === true;/);
+  assert.match(appSource, /const canUseMaintenance = hasPermission\(authState\.user, PERMISSIONS\.ACCESS_MAINTENANCE\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
   assert.match(appSource, /if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?if \(!canUseMaintenance\) return;[\s\S]*?setMaintenanceMode\(true\);/);
-  assert.match(appSource, /if \(authState\.status === 'unauthenticated'\) \{[\s\S]*?<LoginPage onLoggedIn=\{\(user\) => setAuthState\(\{ status: 'authenticated', user \}\)\} \/>/);
+  assert.match(appSource, /if \(authState\.status === 'unauthenticated'\) \{[\s\S]*?<LoginPage onLoggedIn=\{\(user\) => \{ setAuthError\(''\); setAuthState\(\{ status: 'authenticated', user \}\); \}\} \/>/);
+  assert.match(appSource, /if \(authState\.status === 'error'\) \{[\s\S]*?role="alert"[\s\S]*?\{authError\}[\s\S]*?onClick=\{refreshIdentity\}>重新尝试<\/button>/);
   assert.match(appSource, /async function handleLogout\(\) \{[\s\S]*?await logout\(\);[\s\S]*?setAuthState\(\{ status: 'unauthenticated', user: null \}\);/);
 });
 
@@ -299,11 +311,11 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.match(appSource, /import \{[\s\S]*?META,[\s\S]*?MENU,[\s\S]*?MAINTENANCE_MENU,[\s\S]*?getDashboardChannelKey,[\s\S]*?\} from '\.\/data\/mock';/);
   assert.doesNotMatch(appSource, /getDashboardMenuLabel\(activeMenu\)/);
   assert.match(appSource, /const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU\[0\]\?\.key \?\? 'target-maintenance';/);
-  assert.match(appSource, /const MAINTENANCE_HOME_ITEM = \{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' \};/);
-  assert.match(appSource, /const MAINTENANCE_SIDEBAR_ITEMS = \[\s*MAINTENANCE_HOME_ITEM,\s*\.\.\.MAINTENANCE_MENU\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\),\s*\];/);
+  assert.match(permissionsSource, /\{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' \}/);
+  assert.match(permissionsSource, /items\.push\(\.\.\.menuItems\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);/);
   assert.match(appSource, /const \[maintenanceMode,\s*setMaintenanceMode\] = useState\(false\);/);
   assert.match(appSource, /const \[activeMaintenanceMenu,\s*setActiveMaintenanceMenu\] = useState\(DEFAULT_MAINTENANCE_MENU\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode && canUseMaintenance\s*\? MAINTENANCE_SIDEBAR_ITEMS\s*:\s*DASHBOARD_SIDEBAR_ITEMS\.filter\(\(item\) => item\.key !== 'data-maintenance' \|\| canUseMaintenance\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
   assert.match(appSource, /const sidebarActive = maintenanceMode \? activeMaintenanceMenu : activeMenu;/);
   assert.match(appSource, /const sidebarTransitionKey = maintenanceMode \? 'maintenance' : 'dashboard';/);
   assert.doesNotMatch(appSource, /`数据维护 · \$\{activeMaintenanceLabel\}`/);
@@ -328,7 +340,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--sidebar/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--active/);
-  assert.equal(readlinkSync(new URL('../../AGENTS.md', import.meta.url)), 'agent-docs/instructions.md');
+  assert.equal(agentInstructionsTarget, 'agent-docs/instructions.md');
   assert.match(agentInstructionsGuidance, /agent-docs\/ui-rules\.md/);
   assert.match(uiRulesGuidance, /Cards\/buttons reuse the existing glass system/);
 });
@@ -347,13 +359,13 @@ test('uses a 220px icon and text management sidebar with restrained hierarchy', 
   const sidebarNameBlock = cssRuleBody(sidebarCss, '.sb-name');
   const sidebarSectionBlock = cssRuleBody(sidebarCss, '.sb-section-title');
 
-  assert.match(appSource, /const DASHBOARD_SIDEBAR_ITEMS = \[[\s\S]*?\.\.\.MENU\.map[\s\S]*?key: 'data-maintenance'[\s\S]*?section: '系统'/);
+  assert.match(permissionsSource, /buildDashboardMenu[\s\S]*?key: 'data-maintenance'[\s\S]*?section: '系统'/);
   assert.doesNotMatch(appSource, /search-history|搜索记录/);
   assert.doesNotMatch(appSource, /channel-analysis/);
   assert.doesNotMatch(appSource, /customer-conversion/);
   assert.doesNotMatch(appSource, /name: '渠道分析'/);
   assert.doesNotMatch(appSource, /name: '客户转化'/);
-  assert.match(appSource, /const MAINTENANCE_SIDEBAR_ITEMS = \[\s*MAINTENANCE_HOME_ITEM,\s*\.\.\.MAINTENANCE_MENU\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\),\s*\];/);
+  assert.match(permissionsSource, /buildMaintenanceMenu[\s\S]*?section: '数据维护'[\s\S]*?section: '系统管理'/);
   assert.match(dashboardCss, /\.dash-aside\{[\s\S]*?width:220px;[\s\S]*?padding:18px 12px;/);
   assert.match(sidebarSource, /<nav className=\{`sb-root sb-root--\$\{visiblePhase\}`\} aria-label="主导航" data-transition-key=\{transitionKey\}>/);
   assert.match(sidebarSource, /<button[\s\S]*?type="button"[\s\S]*?className=\{`sb-item\$\{item\.key === visibleActive \? ' sb-item--active' : ''\}`\}[\s\S]*?aria-label=\{item\.name\}[\s\S]*?title=\{item\.name\}/);
@@ -396,14 +408,15 @@ test('smooths the sidebar swap between dashboard and data maintenance modes', ()
   assert.match(sidebarCss, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
-test('renders data maintenance as four independent pages instead of the dashboard grid', () => {
+test('renders data maintenance as independent pages instead of the dashboard grid', () => {
   assert.match(appSource, /const loadMaintenancePageChunk = \(\) => import\('\.\/components\/MaintenancePage'\);/);
   assert.match(appSource, /const MaintenancePage = lazy\(loadMaintenancePageChunk\);/);
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
   assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\('overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
   assert.match(appSource, /const \[dashboardDataVersion, setDashboardDataVersion\] = useState\(0\);/);
-  assert.match(appSource, /\}, \[authState\.status, dashboardDataVersion\]\);/);
-  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?onDataChanged=\{\(\) => setDashboardDataVersion\(\(version\) => version \+ 1\)\}[\s\S]*?\/>[\s\S]*?\) : isComputePage \? \(/);
+  assert.match(appSource, /\}, \[authState\.status, authState\.user\?\.id, authState\.user\?\.mustChangePassword, dashboardDataVersion\]\);/);
+  assert.match(appSource, /loadComputeData\(\)[\s\S]*dashboardDataState\.status,[\s\S]*dashboardDataVersion,[\s\S]*\]\);/);
+  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isComputePage \? \(/);
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{ activePage = 'target-maintenance', onDataChanged \}\)/);
   assert.match(maintenancePageSource, /function handleImported\(\) \{[\s\S]*?onDataChanged\?\.\(\);/);
   assert.match(maintenancePageSource, /setDataVersion\(\(v\) => v \+ 1\);[\s\S]*?markSaved\(\);[\s\S]*?onDataChanged\?\.\(\);/);
@@ -412,6 +425,7 @@ test('renders data maintenance as four independent pages instead of the dashboar
   assert.match(maintenancePageSource, /'cost-maintenance': CostMaintenancePage/);
   assert.match(maintenancePageSource, /'org-maintenance': OrgMaintenancePage/);
   assert.match(maintenancePageSource, /'channel-maintenance': ChannelMaintenancePage/);
+  assert.match(maintenancePageSource, /'presale-trial-maintenance': PresaleTrialMaintenancePage/);
 });
 
 test('keeps lazy page switches silent without the loading page text', () => {
@@ -474,8 +488,8 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
     maintenancePageSource,
     /\{group\.structureLabel \|\| \(group\.type === 'monthly' \? '月度数据' : '日级数据'\)\}/,
   );
-  assert.doesNotMatch(maintenancePageSource, /<th>数据表<\/th>/);
-  assert.doesNotMatch(maintenancePageSource, /<td><code>\{group\.table\}<\/code><\/td>/);
+  assert.doesNotMatch(updateMonitorPageSource, /<th>数据表<\/th>/);
+  assert.doesNotMatch(updateMonitorPageSource, /<td><code>\{group\.table\}<\/code><\/td>/);
   assert.doesNotMatch(maintenancePageSource, /UPDATE_MONITOR_FILTER_OPTIONS/);
   assert.doesNotMatch(maintenancePageSource, /statusFilter/);
   assert.doesNotMatch(maintenancePageSource, /className="mnt-update-filterbar"/);
@@ -507,7 +521,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
 test('builds the target and cost maintenance pages from reference matrix content', () => {
   assert.match(maintenancePageSource, /MAINTENANCE_PERIOD_COLUMNS/);
   assert.match(maintenancePageSource, /import \{ fetchMaintenanceData \} from '\.\.\/data\/maintenanceLiveData\.js';/);
-  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree \};/);
+  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy \};/);
   assert.match(maintenancePageSource, /下载模板/);
   assert.match(maintenancePageSource, /Excel导入/);
   assert.match(maintenancePageSource, /保存目标/);
@@ -637,8 +651,8 @@ test('uses fixed 15-day compute trend sliders that only pan left and right', () 
   assert.doesNotMatch(computePageSource, /zoomLock:\s*false/);
   assert.match(computePageSource, /realtime:\s*true/);
   assert.match(computePageSource, /borderColor:\s*'rgba\(155,123,255,\.30\)'/);
-  assert.match(computePageSource, /fillerColor:\s*'rgba\(155,123,255,\.16\)'/);
-  assert.match(computePageSource, /shadowColor:\s*'rgba\(155,123,255,\.28\)'/);
+  assert.match(computePageSource, /fillerColor:\s*'rgba\(224,164,92,\.16\)'/);
+  assert.match(computePageSource, /shadowColor:\s*'rgba\(224,164,92,\.28\)'/);
   assert.match(computePageSource, /shadowBlur:\s*16/);
   assert.match(computePageSource, /className="cpu-trend-echart"/);
   assert.match(computePageCss, /\.cpu-trend-chart \{[\s\S]*?position:\s*relative;/);
@@ -688,7 +702,7 @@ test('adds a linked full-width compute supply-demand card below usage trend', ()
 });
 
 test('uses the overview half-ring palette for compute donut charts', () => {
-  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#8A63F5'[\s\S]*?'#2E9BDE'[\s\S]*?'#C93FA5'[\s\S]*?'#4F5BE8'[\s\S]*?'rgba\(148, 163, 184, \.18\)'[\s\S]*?'#9B7BFF'[\s\S]*?'#3B82F6'[\s\S]*?'#8B93A7'/);
+  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#8A63F5'[\s\S]*?'#2E9BDE'[\s\S]*?'#C93FA5'[\s\S]*?'#C9822E'[\s\S]*?'rgba\(148, 163, 184, \.18\)'[\s\S]*?'#9B7BFF'[\s\S]*?'#3B82F6'[\s\S]*?'#8B93A7'/);
   assert.doesNotMatch(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#9EDCFF'[\s\S]*?\];/);
   assert.match(computePageSource, /function applyComputeRingPalette\(data\)/);
   assert.match(computePageSource, /sort\(\(a, b\) => b\.value - a\.value\)/);
@@ -1005,7 +1019,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /online: \{ color: '#8A63F5', swatch: '#8A63F5' \}/);
   assert.match(operatingOverviewSource, /south: \{ color: '#2E9BDE', swatch: '#2E9BDE' \}/);
   assert.match(operatingOverviewSource, /east: \{ color: '#C93FA5', swatch: '#C93FA5' \}/);
-  assert.match(operatingOverviewSource, /agent: \{ color: '#4F5BE8', swatch: '#4F5BE8' \}/);
+  assert.match(operatingOverviewSource, /agent: \{ color: '#C9822E', swatch: '#C9822E' \}/);
   assert.match(operatingOverviewSource, /animationDuration:\s*900/);
   assert.match(operatingOverviewSource, /radius:\s*\['45%', '76%'\]/);
   assert.match(operatingOverviewSource, /center:\s*\['49\.5%', '68%'\]/);
@@ -1083,7 +1097,7 @@ test('uses low-saturation dashboard controls in focused secondary interfaces', (
 test('renders the presale trial delivery dashboard as a compact decision workspace', () => {
   assert.match(deliveryPanelSource, /const DEFAULT_DELIVERY_LOADER = loadPresaleTrialDashboard;/);
   assert.doesNotMatch(deliveryPanelSource, /VITE_ENABLE_PRESALE_TRIAL_DEMO|EMPTY_DELIVERY_LOADER|localStorage/);
-  assert.match(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = DEFAULT_DELIVERY_LOADER \}\)/);
+  assert.match(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = DEFAULT_DELIVERY_LOADER, canWriteBusinessData = false \}\)/);
   assert.doesNotMatch(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = (?:async )?\(\) =>/);
   assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">交付看板<\/h2>/);
   assert.match(deliveryPanelSource, /售前试用转化与配置负载/);

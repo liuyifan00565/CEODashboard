@@ -1,7 +1,7 @@
 import { queryRows } from './db.js';
 
 const DATA_GROUPS = [
-  { key: 'revenue', name: '日级经营回款', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_revenue_daily', dateColumn: 'stat_date' }] },
+  { key: 'revenue', name: '日级经营回款', structureLabel: '事实表 · 日级数据', type: 'daily', canonicalRevenue: true, sources: [{ table: 'fact_revenue_daily', dateColumn: 'stat_date' }] },
   { key: 'companyRevenue', name: '公司月度回款', structureLabel: '事实表 · 月度数据', type: 'monthly', sources: [{ table: 'fact_revenue_channel_monthly', dateColumn: 'year_month' }] },
   { key: 'revenueOrder', name: '回款订单', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_revenue_order', dateColumn: 'stat_date' }] },
   { key: 'target', name: '目标数据', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_target_monthly', dateColumn: 'year_month' }] },
@@ -22,14 +22,21 @@ const DATA_GROUPS = [
   ] },
   { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_delivery_order', dateColumn: 'delivery_date' }] },
   { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_delivery_target_monthly', dateColumn: 'year_month' }] },
+  { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial', dateColumn: 'updated_at', seedFilter: "`data_origin` <> 'local_seed'" }] },
+  { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_behavior', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
+  { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_assignment', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
+  { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_extension', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
 ];
 
 const STATUS_LABELS = {
-  updated: '今日已更新',
-  current_month: '本月有数据',
+  updated: '已更新至 D-1',
+  current_month: '要求月有数据',
   stale: '延迟',
   empty: '无数据',
   error: '异常',
+  ahead: '超前数据异常',
+  not_due: '未到统计期',
+  freshness: '同步正常',
 };
 
 function formatChinaDate(date) {
@@ -47,8 +54,53 @@ function monthOf(dateText) {
   return String(dateText || '').slice(0, 7);
 }
 
+function addDays(dateText, days) {
+  const [year, month, day] = String(dateText).split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 function addOneYear(year) {
   return `${Number(year) + 1}-01-01`;
+}
+
+function addOneMonth(yearMonth) {
+  const [year, month] = String(yearMonth).split('-').map(Number);
+  if (month === 12) return `${year + 1}-01`;
+  return `${year}-${String(month + 1).padStart(2, '0')}`;
+}
+
+export function reportingExpectationForYear(year, today) {
+  const selectedYear = Number(year);
+  const reportingDate = addDays(today, -1);
+  const reportingYear = Number(reportingDate.slice(0, 4));
+  const periodStart = `${selectedYear}-01-01`;
+  const periodEnd = addOneYear(selectedYear);
+  if (selectedYear > reportingYear) {
+    return {
+      reportingDate,
+      expectedDailyDate: '',
+      expectedMonth: '',
+      periodStart,
+      periodEnd,
+      aheadDailyStart: periodStart,
+      aheadMonthStart: `${selectedYear}-01`,
+      notDue: true,
+    };
+  }
+  const expectedDailyDate = selectedYear < reportingYear ? `${selectedYear}-12-31` : reportingDate;
+  const expectedMonth = monthOf(expectedDailyDate);
+  return {
+    reportingDate,
+    expectedDailyDate,
+    expectedMonth,
+    periodStart,
+    periodEnd,
+    aheadDailyStart: addDays(expectedDailyDate, 1),
+    aheadMonthStart: addOneMonth(expectedMonth),
+    notDue: false,
+  };
 }
 
 function diffDays(fromDate, toDate) {
@@ -64,27 +116,83 @@ function diffMonthStartDays(fromMonth, toMonth) {
   return diffDays(`${fromMonth}-01`, `${toMonth}-01`);
 }
 
-async function readDailySource(connection, source, year) {
-  const start = `${year}-01-01`;
-  const end = addOneYear(year);
+async function readDailySource(connection, source, expectation) {
+  const seedFilter = source.seedFilter ? `${source.seedFilter} AND ` : '';
   const rows = await queryRows(
     connection,
-    `SELECT DATE_FORMAT(MAX(\`${source.dateColumn}\`), '%Y-%m-%d') AS latest_value, COUNT(*) AS row_count FROM \`${source.table}\` WHERE \`${source.dateColumn}\` >= ? AND \`${source.dateColumn}\` < ?`,
-    [start, end],
+    `SELECT DATE_FORMAT(MAX(\`${source.dateColumn}\`), '%Y-%m-%d') AS latest_value, COUNT(*) AS row_count FROM \`${source.table}\` WHERE ${seedFilter}\`${source.dateColumn}\` >= ? AND \`${source.dateColumn}\` < ?`,
+    [expectation.periodStart, expectation.periodEnd],
   );
   return rows[0] ?? {};
 }
 
-async function readMonthlySource(connection, source, year) {
+async function readCanonicalRevenueGroup(connection, expectation) {
+  const [rows, aheadRows] = await Promise.all([
+    queryRows(connection, `
+      SELECT DATE_FORMAT(MAX(stat_date), '%Y-%m-%d') AS latest_value,
+             COUNT(*) AS row_count,
+             GROUP_CONCAT(DISTINCT source_kind ORDER BY source_kind SEPARATOR ',') AS source_kind
+      FROM v_revenue_gross_canonical
+      WHERE stat_date >= ? AND stat_date < ?
+    `, [expectation.periodStart, expectation.periodEnd]),
+    queryRows(connection, `
+      SELECT
+        (SELECT COUNT(*) FROM fact_revenue_daily WHERE stat_date >= ? AND stat_date < ?)
+        + (SELECT COUNT(*) FROM fact_revenue_order WHERE stat_date >= ? AND stat_date < ?)
+        + (SELECT COUNT(*) FROM fact_revenue_channel_monthly WHERE \`year_month\` >= ? AND \`year_month\` < ?)
+        + (SELECT COUNT(*) FROM fact_revenue_monthly_override WHERE \`year_month\` >= ? AND \`year_month\` < ?)
+        AS ahead_count
+    `, [
+      expectation.aheadDailyStart,
+      expectation.periodEnd,
+      expectation.aheadDailyStart,
+      expectation.periodEnd,
+      expectation.aheadMonthStart,
+      expectation.periodEnd.slice(0, 7),
+      expectation.aheadMonthStart,
+      expectation.periodEnd.slice(0, 7),
+    ]),
+  ]);
+  return { ...(rows[0] ?? {}), ahead_count: Number(aheadRows[0]?.ahead_count || 0) };
+}
+
+async function readMonthlySource(connection, source, year, expectation) {
   const rows = await queryRows(
     connection,
-    `SELECT MAX(\`${source.dateColumn}\`) AS latest_value, COUNT(*) AS row_count FROM \`${source.table}\` WHERE \`${source.dateColumn}\` LIKE ?`,
-    [`${year}-%`],
+    `SELECT MAX(\`${source.dateColumn}\`) AS latest_value,
+            COUNT(*) AS row_count,
+            SUM(\`${source.dateColumn}\` = ?) AS expected_count
+     FROM \`${source.table}\`
+     WHERE \`${source.dateColumn}\` LIKE ?`,
+    [expectation.expectedMonth || `${year}-01`, `${year}-%`],
   );
   return rows[0] ?? {};
 }
 
-function mapGroupStatus({ group, latestValue, rowCount, today, currentMonth }) {
+function mapGroupStatus({ group, latestValue, rowCount, expectedCount, aheadCount, expectation, today }) {
+  if (aheadCount > 0) {
+    return {
+      status: 'ahead',
+      statusLabel: STATUS_LABELS.ahead,
+      lagDays: 0,
+    };
+  }
+
+  if (expectation.notDue) {
+    if (group.type !== 'monthly' && rowCount > 0) {
+      return {
+        status: 'ahead',
+        statusLabel: STATUS_LABELS.ahead,
+        lagDays: 0,
+      };
+    }
+    return {
+      status: 'not_due',
+      statusLabel: STATUS_LABELS.not_due,
+      lagDays: null,
+    };
+  }
+
   if (!rowCount || !latestValue) {
     return {
       status: 'empty',
@@ -94,46 +202,69 @@ function mapGroupStatus({ group, latestValue, rowCount, today, currentMonth }) {
   }
 
   if (group.type === 'monthly') {
-    const latestMonth = monthOf(latestValue);
-    const current = latestMonth >= currentMonth;
+    const current = expectedCount > 0;
     return {
       status: current ? 'current_month' : 'stale',
       statusLabel: current ? STATUS_LABELS.current_month : STATUS_LABELS.stale,
-      lagDays: current ? 0 : diffMonthStartDays(latestMonth, currentMonth),
+      lagDays: current ? 0 : diffMonthStartDays(monthOf(latestValue), expectation.expectedMonth),
     };
   }
 
-  const current = String(latestValue) >= today;
+  if (group.type === 'freshness') {
+    const ahead = String(latestValue) > today;
+    const current = String(latestValue) >= expectation.expectedDailyDate;
+    return {
+      status: ahead ? 'ahead' : current ? 'updated' : 'stale',
+      statusLabel: ahead ? STATUS_LABELS.ahead : current ? STATUS_LABELS.freshness : STATUS_LABELS.stale,
+      lagDays: ahead || current ? 0 : diffDays(String(latestValue), expectation.expectedDailyDate),
+    };
+  }
+
+  const ahead = String(latestValue) > expectation.expectedDailyDate;
+  const current = String(latestValue) === expectation.expectedDailyDate;
   return {
-    status: current ? 'updated' : 'stale',
-    statusLabel: current ? STATUS_LABELS.updated : STATUS_LABELS.stale,
-    lagDays: current ? 0 : diffDays(String(latestValue), today),
+    status: ahead ? 'ahead' : current ? 'updated' : 'stale',
+    statusLabel: ahead ? STATUS_LABELS.ahead : current ? STATUS_LABELS.updated : STATUS_LABELS.stale,
+    lagDays: ahead || current ? 0 : diffDays(String(latestValue), expectation.expectedDailyDate),
   };
 }
 
-async function buildGroupSnapshot(connection, group, { year, today, currentMonth }) {
+async function buildGroupSnapshot(connection, group, { year, expectation, today }) {
   const tables = group.sources.map((source) => source.table);
   try {
-    const rows = await Promise.all(group.sources.map((source) => (
-      group.type === 'monthly'
-        ? readMonthlySource(connection, source, year)
-        : readDailySource(connection, source, year)
-    )));
+    const rows = group.canonicalRevenue
+      ? [await readCanonicalRevenueGroup(connection, expectation)]
+      : await Promise.all(group.sources.map((source) => (
+        group.type === 'monthly'
+          ? readMonthlySource(connection, source, year, expectation)
+          : readDailySource(connection, source, expectation)
+      )));
     const sourceSnapshots = rows.map((row) => ({
       latestValue: row.latest_value ? String(row.latest_value).slice(0, group.type === 'monthly' ? 7 : 10) : '',
       rowCount: Number(row.row_count || 0),
+      expectedCount: Number(row.expected_count || 0),
+      aheadCount: Number(row.ahead_count || 0),
     }));
     const hasEmptySource = sourceSnapshots.some((source) => !source.rowCount || !source.latestValue);
     const rowCount = sourceSnapshots.reduce((sum, source) => sum + source.rowCount, 0);
     const latestValue = hasEmptySource
       ? ''
       : sourceSnapshots.map((source) => source.latestValue).sort()[0];
+    const hasMissingExpectedSource = group.type === 'monthly'
+      && sourceSnapshots.some((source) => source.expectedCount === 0);
+    const expectedCount = hasMissingExpectedSource
+      ? 0
+      : sourceSnapshots.reduce((sum, source) => sum + source.expectedCount, 0);
+    const aheadCount = sourceSnapshots.reduce((sum, source) => sum + source.aheadCount, 0);
+    const sourceKind = rows.map((row) => row.source_kind).filter(Boolean).join(',');
     const status = mapGroupStatus({
       group,
       latestValue,
       rowCount: hasEmptySource ? 0 : rowCount,
+      expectedCount,
+      aheadCount,
+      expectation,
       today,
-      currentMonth,
     });
     return {
       key: group.key,
@@ -144,6 +275,9 @@ async function buildGroupSnapshot(connection, group, { year, today, currentMonth
       type: group.type,
       latestValue,
       rowCount,
+      expectedCount,
+      aheadCount,
+      sourceKind: String(sourceKind),
       ...status,
     };
   } catch (err) {
@@ -173,21 +307,28 @@ function makeSummary(groups) {
       summary[group.status] += 1;
     }
     return summary;
-  }, { total: 0, updated: 0, currentMonth: 0, stale: 0, empty: 0, error: 0 });
+  }, { total: 0, updated: 0, currentMonth: 0, stale: 0, empty: 0, error: 0, ahead: 0, notDue: 0 });
 }
 
-export async function buildUpdateMonitorSnapshot(connection, { year = 2026, now = new Date() } = {}) {
+export async function buildUpdateMonitorSnapshot(connection, { year, now = new Date() } = {}) {
   const today = formatChinaDate(now);
-  const currentMonth = monthOf(today);
+  const selectedYear = Number.isInteger(Number(year))
+    ? Number(year)
+    : Number(addDays(today, -1).slice(0, 4));
+  const expectation = reportingExpectationForYear(selectedYear, today);
   const groups = await Promise.all(DATA_GROUPS.map((group) => buildGroupSnapshot(connection, group, {
-    year,
+    year: selectedYear,
+    expectation,
     today,
-    currentMonth,
   })));
   return {
     checkedAt: now.toISOString(),
+    year: selectedYear,
     today,
-    currentMonth,
+    expectedDailyDate: expectation.expectedDailyDate,
+    currentMonth: expectation.expectedMonth,
+    reportMonth: expectation.expectedMonth,
+    notDue: expectation.notDue,
     summary: makeSummary(groups),
     groups,
   };

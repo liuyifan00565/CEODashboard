@@ -813,6 +813,10 @@
   transition: background .16s ease;
 }
 
+.dlv-extension-row--readonly {
+  grid-template-columns: minmax(210px, 1.2fr) minmax(150px, .8fr) auto;
+}
+
 .dlv-extension-row:hover { background: var(--glass-cell-hover); }
 
 .dlv-extension-row__identity,
@@ -1338,7 +1342,7 @@
 }
 
 .dlv-version-group:nth-child(4n) .dlv-version-group__swatch {
-  background: var(--brand-purple-2);
+  background: var(--semantic-goal);
 }
 
 .dlv-version-group__head h4 {

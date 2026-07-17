@@ -9,7 +9,8 @@ test('target maintenance organization tree filters the yearly target rows', () =
   assert.match(maintenancePageSource, /function targetRowBelongsToOrg\(row, selectedOrgIds\) \{/);
   assert.match(maintenancePageSource, /rowId\.startsWith\(summaryPrefix\) && selectedOrgIds\.has\(rowId\.slice\(summaryPrefix\.length\)\)/);
   assert.match(maintenancePageSource, /const visibleTargetRows = useMemo\(\(\) => \{/);
-  assert.match(maintenancePageSource, /return rowList\.filter\(\(row\) => targetRowBelongsToOrg\(row, selectedOrgIds\)\);/);
-  assert.match(maintenancePageSource, /meta=\{`\$\{visibleTargetUserCount\} 人`\}/);
+  assert.match(maintenancePageSource, /const deptRows = rowList\.filter\(\(row\) => row\.type === 'department'\);/);
+  assert.match(maintenancePageSource, /return deptRows\.filter\(\(row\) => targetRowBelongsToOrg\(row, selectedOrgIds\)\);/);
+  assert.match(maintenancePageSource, /meta=\{`\$\{visibleDeptCount\} 个部门`\}/);
   assert.match(maintenancePageSource, /\{visibleTargetRows\.map\(\(row\) => \(/);
 });

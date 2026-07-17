@@ -23,10 +23,10 @@ const STAFF = [
 
 test('buildTargetSnapshot keeps department rows and rolls up staff actuals', () => {
   const targets = [
-    { year_month: '2026-01', department_id: 1002, staff_id: null, target_amount_yuan: 1000000 },
+    { year_month: '2026-01', department_id: 1002, staff_id: null, target_amount_yuan: 1000000, target_opening_count: 10, target_order_count: 20 },
     { year_month: '2026-01', staff_id: 2098, target_amount_yuan: 9990000 },
   ];
-  const revenue = [{ ym: '2026-01', staff_id: 2001, amt: 800000, deals: 3 }];
+  const revenue = [{ ym: '2026-01', staff_id: 2001, amt: 800000, deals: 3, openings: 7 }];
   const { rows, orgTree } = buildTargetSnapshot({ departments: DEPARTMENTS, staff: STAFF, targets, revenue });
 
   const dept = rows.find((r) => r.id === 'summary-1002');
@@ -34,12 +34,18 @@ test('buildTargetSnapshot keeps department rows and rolls up staff actuals', () 
   assert.equal(dept.name, '线上销售部');
   assert.equal(dept.periods.m01.target, 100);
   assert.equal(dept.periods.m01.actual, 80);
+  assert.equal(dept.periods.m01.targetOpenings, 10);
+  assert.equal(dept.periods.m01.actualOpenings, 7);
+  assert.equal(dept.periods.m01.targetOrders, 20);
+  assert.equal(dept.periods.m01.actualOrders, 3);
   assert.equal(dept.periods.m01.pct, 80);
   assert.equal(dept.periods.m01.status, 'warning');
 
   const all = rows.find((r) => r.id === 'summary-all');
   assert.equal(all.type, 'department');
   assert.equal(all.periods.m01.target, 100);
+  assert.equal(all.periods.q1.targetOpenings, 10);
+  assert.equal(all.periods.year.actualOrders, 3);
   assert.ok(!rows.some((r) => String(r.id).startsWith('user-')));
   assert.ok(!rows.some((r) => r.id === 'user-2099'));
   assert.ok(!rows.some((r) => r.id === 'user-2098'));
@@ -126,7 +132,10 @@ test('buildCostSnapshot builds channel costs plus derived sales and independent 
   ];
   const costs = [{ year_month: '2026-01', channel_id: 3001, operations_amount_yuan: 500000, labor_amount_yuan: 200000, refund_amount_yuan: 120000 }];
   const revenue = [{ ym: '2026-01', channel_id: 3001, amt: 1050000, deals: 5 }];
-  const labor = [{ year_month: '2026-01', cost_type: 'marketing', amount_yuan: 270000 }];
+  const labor = [
+    { year_month: '2026-01', cost_type: 'sales', amount_yuan: 540000 },
+    { year_month: '2026-01', cost_type: 'marketing', amount_yuan: 270000 },
+  ];
   const { channels: nav, rows, laborRows } = buildCostSnapshot({ channels, costs, revenue, labor });
 
   assert.equal(nav[0].id, 'all');
@@ -143,20 +152,20 @@ test('buildCostSnapshot builds channel costs plus derived sales and independent 
   assert.equal(ch.periods.m01.netRecovered, 93);
   assert.equal(ch.periods.m01.deals, 5);
   assert.equal(ch.periods.m01.refund, 12);
-  assert.equal(ch.periods.m01.roi, 0.33);
+  assert.equal(ch.periods.m01.roi, 1.33);
 
   const all = rows.find((r) => r.id === 'summary-all');
   assert.equal(all.type, 'group');
   assert.equal(all.periods.m01.operations, 50);
-  assert.equal(all.periods.m01.labor, 20);
-  assert.equal(all.periods.m01.totalCost, 70);
+  assert.equal(all.periods.m01.labor, 54);
+  assert.equal(all.periods.m01.totalCost, 104);
   assert.equal(all.periods.m01.refund, 12);
 
   const sales = laborRows.find((row) => row.costType === 'sales');
   const marketing = laborRows.find((row) => row.costType === 'marketing');
   assert.equal(sales.name, '销售部人力成本');
   assert.equal(sales.editable, false);
-  assert.equal(sales.periods.m01.cost, 20);
+  assert.equal(sales.periods.m01.cost, 54);
   assert.equal(marketing.name, '市场部人力成本');
   assert.equal(marketing.editable, true);
   assert.equal(marketing.periods.m01.cost, 27);
@@ -172,6 +181,21 @@ test('buildCostSnapshot gives every channel an editable zero labor cost for an e
   assert.equal(east.periods.m01.operations, 0);
   assert.equal(east.periods.m01.labor, 0);
   assert.equal(east.periods.m01.laborConfigured, false);
+});
+
+test('buildCostSnapshot switches from legacy sales labor only after every enabled channel is configured', () => {
+  const channels = [
+    { channel_id: 3001, channel_name: '线上', is_enabled: 1 },
+    { channel_id: 3002, channel_name: '线下', is_enabled: 1 },
+  ];
+  const labor = [{ year_month: '2026-01', cost_type: 'sales', amount_yuan: 540000 }];
+  const costs = [
+    { year_month: '2026-01', channel_id: 3001, labor_amount_yuan: 200000 },
+    { year_month: '2026-01', channel_id: 3002, labor_amount_yuan: 400000 },
+  ];
+  const { rows, laborRows } = buildCostSnapshot({ channels, costs, labor });
+  assert.equal(rows.find((row) => row.id === 'summary-all').periods.m01.labor, 60);
+  assert.equal(laborRows.find((row) => row.costType === 'sales').periods.m01.cost, 60);
 });
 
 test('buildCostSnapshot preserves refund-only months and unconfigured labor', () => {
@@ -224,7 +248,7 @@ test('buildCostSnapshot keeps disabled channel facts in the all-channel total on
 
   const all = rows.find((row) => row.id === 'summary-all');
   assert.equal(all.periods.m01.operations, 10);
-  assert.equal(all.periods.m01.labor, 30);
+  assert.equal(all.periods.m01.labor, 0);
   assert.equal(all.periods.m01.actual, 100);
   assert.equal(all.periods.m01.refund, 20);
   assert.equal(all.periods.m01.netRecovered, 80);

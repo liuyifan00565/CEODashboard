@@ -1,7 +1,7 @@
 # 新同事环境搭建说明
 
-更新时间: 2026-07-07 15:45:00 CST
-更新内容: 在启动步骤前补醒目提示——种子 SQL（docker/db-init/ceo_dashboard_full.sql）已 gitignore 不在仓库，clone 后该目录为空，必须向前端负责人索取文件放进 docker/db-init/ 后再 docker compose up，否则数据库为空。
+更新时间: 2026-07-17 22:10:00 CST
+更新内容: 同步三级账号权限、首次强制改密、数据库迁移和 5174 端口；移除已失效的旧功能分支与种子 SQL 提示。
 
 本文档面向**新加入项目的同事**，目标是让你在 20 分钟内把 CEO 经营驾驶舱在本机跑起来，且环境与线上阿里云一致。
 
@@ -12,10 +12,11 @@
 ```bash
 git clone https://github.com/ttoswar/CEODashboard.git CEODashboard
 cd CEODashboard
-git checkout codex/ai-mascot-3d-model
+git checkout main
+git pull --ff-only
 ```
 
-> ⚠️ **必须切到 `codex/ai-mascot-3d-model` 分支**。最新代码（数据维护页、本地 Docker 联调环境、dashboard 聚合修复等）都在这个 feature 分支上，`main` 是落后的。clone 后默认在 main，不切分支会缺功能。
+日常开发请从最新 `main` 创建自己的功能分支；不要继续使用已合并的旧功能分支。
 
 ### 2. 安装 Docker Desktop
 
@@ -32,13 +33,18 @@ git checkout codex/ai-mascot-3d-model
 
 ```bash
 docker compose up -d --build
+docker compose exec cockpit npm run db:migrate
 ```
 
 首次启动会拉 MySQL 8.4 和 Node 20 镜像、安装 npm 依赖、自动导入 `ceo_dashboard` 完整数据，约 3~5 分钟。后续启动只需几秒。
 
-> ⚠️ **启动前先要种子 SQL**：`docker/db-init/ceo_dashboard_full.sql` 含真实业务数据，已 gitignore **不在仓库里**，clone 下来这个目录是空的。**必须向前端负责人索取该文件**，放进 `docker/db-init/` 后再 `docker compose up`，否则数据库是空的、页面没数据。
+`docker/db-init/ceo_dashboard_full.sql` 已随仓库维护，空数据卷首次启动会自动初始化；已有数据卷必须执行上面的迁移命令。迁移后若数据库没有账号，可创建首个超级管理员：
 
-完成后打开浏览器：**http://127.0.0.1:5173**
+```bash
+docker compose exec cockpit npm run seed:user -- admin '请替换为至少8位的临时密码' '超级管理员' super_admin true
+```
+
+完成后打开浏览器：**http://127.0.0.1:5174**。首次登录会要求修改临时密码。
 
 ### 4. 配置通义 API Key（AI 分析功能）
 
@@ -55,17 +61,20 @@ DASHSCOPE_API_KEY=sk-xxxx
 DASHSCOPE_MODEL=qwen3.7-max-2026-05-20
 DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 DASHSCOPE_ENABLE_THINKING=false
+AUTH_DEV_AUTO_LOGIN=false
 ```
+
+生产环境始终关闭自动登录。只有非生产环境显式设置 `AUTH_DEV_AUTO_LOGIN=true` 才会启用开发自动登录。
 
 > 数据库连接（`DB_*`）**不用你配**——`docker-compose.yml` 已写好，容器内自动指向数据库服务。`cockpit/.env.local` 里如果 `DB_HOST` 是 `127.0.0.1`，在 Docker 环境下会被 compose 的 `DB_HOST=db` 覆盖，无需改动。
 
 ### 5. 验证
 
 ```bash
-curl http://127.0.0.1:5173/api/dashboard-data
+curl http://127.0.0.1:5174/api/health
 ```
 
-返回 JSON 且含 `"source":"mysql"` 即正常。浏览器打开驾驶舱，数据应为真实聚合数据。
+返回 JSON 且健康状态正常即表示服务已启动。`/api/dashboard-data` 等业务接口现在必须登录，请在浏览器登录后验证经营、算力和交付页面。
 
 ## 日常开发
 
@@ -99,9 +108,10 @@ npm run dev
 | `docker compose up` 报连不上 Docker | 先确认 Docker Desktop 已启动且托盘图标为运行状态 |
 | `/api/dashboard-data` 报错 | `docker compose logs db` 看数据库是否 healthy；首次启动未导完数据时稍等 |
 | AI 分析接口 500 | 检查 `cockpit/.env.local` 的 `DASHSCOPE_API_KEY` 是否填了正确值 |
-| 端口 5173/3306 被占 | 改 `docker-compose.yml` 的端口映射，或停掉占用程序 |
+| 端口 5174/3306 被占 | 改 `docker-compose.yml` 的端口映射，或停掉占用程序 |
+| 登录后要求改密 | 存量账号和临时密码账号的正常安全门禁；按页面提示先修改密码 |
 
 ## 说明
 
 - 本文档面向**本地开发联调**（Docker + Vite dev）。生产部署到阿里云见 `DEPLOY_ALIYUN_AMD64.md`。
-- 数据库种子数据（`docker/db-init/*.sql`）含真实业务数据，已 gitignore，不入库；如需种子文件请联系前端负责人。
+- 账号、工作簿导入与清空操作见 `doc/account-system-data-governance.md`；真实密码和生产密钥不得提交到仓库。

@@ -150,6 +150,18 @@ test('mapAndValidate 日期类型列（withDay）从序列号还原完整日期'
   assert.equal(rows[0].d, '2026-09-01');
 });
 
+test('mapAndValidate 日期时间列同时支持 Excel 序列号和手填时间', () => {
+  const cfg = {
+    pageKey: 'datetime-col',
+    sheetName: null,
+    columns: [{ field: 'at', header: '事件时间', required: true, type: 'datetime' }],
+    uniqueKey: ['at'],
+  };
+  const { rows, errors } = mapAndValidate(['事件时间'], [[46266.5], ['2026/09/02 9:05']], cfg);
+  assert.equal(errors.length, 0);
+  assert.deepEqual(rows.map((row) => row.at), ['2026-09-01 12:00:00', '2026-09-02 09:05:00']);
+});
+
 test('buildTemplateWorkbook 生成表头与示例并可被重新解析', () => {
   const bytes = buildTemplateWorkbook(TARGET_CONFIG);
   const wb = XLSX.read(bytes, { type: 'array' });

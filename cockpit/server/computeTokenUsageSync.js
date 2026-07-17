@@ -1,9 +1,12 @@
+// 更新时间: 2026-07-17 11:30:00 CST
+// 更新内容: 外部算力 API 落库窗口固定截止到北京时间 D-1 完整日，月初自动回落到上月完整月。
 // 更新时间: 2026-07-16 20:21:37 CST
 // 更新内容: 移除日表 target_points 的写死 0 写入——该字段无外部数据源且页面不消费，交由表默认值 0 处理。
 // 更新时间: 2026-07-16 14:24:00 CST
 // 更新内容: 同步脚本新增真实日级开户数拉取，默认写入昨日开户，并支持本月逐日回填。
 // 更新时间: 2026-07-16 12:06:00 CST
 // 更新内容: 外部算力 API 落库窗口统一为本月自然月至当前时间。
+import { withBusinessWriteLock } from './businessWriteLock.js';
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -25,6 +28,12 @@ function stringValue(value) {
 function monthStartUnix(date) {
   const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
   const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1);
+  return Math.floor((utcStart - BEIJING_OFFSET_MS) / 1000);
+}
+
+function dayStartUnix(date) {
+  const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
+  const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate());
   return Math.floor((utcStart - BEIJING_OFFSET_MS) / 1000);
 }
 
@@ -185,9 +194,10 @@ function dedupeCustomerRows(snapshotDate, rows = []) {
 }
 
 export function buildComputeSyncWindow(now = new Date()) {
-  const end_time = Math.floor(now.getTime() / 1000);
+  const end_time = dayStartUnix(now) - 1;
+  const reportingDay = new Date(end_time * 1000);
   return {
-    start_time: monthStartUnix(now),
+    start_time: monthStartUnix(reportingDay),
     end_time,
     snapshot_date: beijingDateFromUnix(end_time),
   };
@@ -506,7 +516,7 @@ async function pruneSameDayPeriodSnapshots(connection, window) {
   );
 }
 
-export async function persistComputeTokenUsage(connection, snapshot) {
+async function writeComputeTokenUsage(connection, snapshot) {
   const result = {
     platformPeriods: 0,
     usageDays: 0,
@@ -516,16 +526,21 @@ export async function persistComputeTokenUsage(connection, snapshot) {
     usageRanges: 0,
     openingDays: 0,
   };
+  await pruneSameDayPeriodSnapshots(connection, snapshot.window);
+  result.platformPeriods = await upsertPlatformPeriod(connection, snapshot.window, snapshot.platformBoard ?? {});
+  result.usageDays = await upsertUsageDaily(connection, snapshot.platformBoard ?? {});
+  result.customerSummaries = await upsertCustomerSummary(connection, snapshot.window, snapshot.customerBoard ?? {});
+  result.customerSnapshots = await upsertCustomerSnapshots(connection, snapshot.window.snapshot_date, snapshot.customerRows ?? []);
+  result.levelPeriods = await upsertLevelPeriods(connection, snapshot.window, snapshot.customerBoard ?? {});
+  result.usageRanges = await upsertUsageRanges(connection, snapshot.window, snapshot.customerBoard ?? {});
+  result.openingDays = await upsertOpeningDailyRows(connection, snapshot.openingDailyRows ?? []);
+  return result;
+}
+
+async function inTransaction(connection, work) {
   await connection.beginTransaction();
   try {
-    await pruneSameDayPeriodSnapshots(connection, snapshot.window);
-    result.platformPeriods = await upsertPlatformPeriod(connection, snapshot.window, snapshot.platformBoard ?? {});
-    result.usageDays = await upsertUsageDaily(connection, snapshot.platformBoard ?? {});
-    result.customerSummaries = await upsertCustomerSummary(connection, snapshot.window, snapshot.customerBoard ?? {});
-    result.customerSnapshots = await upsertCustomerSnapshots(connection, snapshot.window.snapshot_date, snapshot.customerRows ?? []);
-    result.levelPeriods = await upsertLevelPeriods(connection, snapshot.window, snapshot.customerBoard ?? {});
-    result.usageRanges = await upsertUsageRanges(connection, snapshot.window, snapshot.customerBoard ?? {});
-    result.openingDays = await upsertOpeningDailyRows(connection, snapshot.openingDailyRows ?? []);
+    const result = await work();
     await connection.commit();
     return result;
   } catch (err) {
@@ -534,14 +549,25 @@ export async function persistComputeTokenUsage(connection, snapshot) {
   }
 }
 
+export async function persistComputeTokenUsage(connection, snapshot) {
+  return withBusinessWriteLock(connection, () => inTransaction(
+    connection,
+    () => writeComputeTokenUsage(connection, snapshot),
+  ));
+}
+
 export async function persistOpeningDailyRows(connection, rows = []) {
-  await connection.beginTransaction();
-  try {
-    const openingDays = await upsertOpeningDailyRows(connection, rows);
-    await connection.commit();
-    return { openingDays };
-  } catch (err) {
-    await connection.rollback();
-    throw err;
-  }
+  return withBusinessWriteLock(connection, () => inTransaction(connection, async () => ({
+    openingDays: await upsertOpeningDailyRows(connection, rows),
+  })));
+}
+
+export async function persistComputeSync(connection, snapshot, openingRows = null) {
+  return withBusinessWriteLock(connection, () => inTransaction(connection, async () => {
+    const result = await writeComputeTokenUsage(connection, snapshot);
+    const openingBackfill = openingRows == null
+      ? null
+      : { openingDays: await upsertOpeningDailyRows(connection, openingRows) };
+    return { ...result, openingBackfill };
+  }));
 }

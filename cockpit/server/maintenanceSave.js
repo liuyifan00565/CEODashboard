@@ -1,6 +1,9 @@
 import { createDbConnection, queryRows } from './db.js';
 import { WAN_TO_YUAN, readJsonBody, sendJson, resolveDepartmentChannelId } from './maintenanceImport.js';
 import { buildDepartmentChannelKeyMap } from './departmentChannel.js';
+import { withBusinessWriteLock } from './businessWriteLock.js';
+import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
+import { chinaReportingMonth, isActualMonthDue } from './reportingCutoff.js';
 
 function isTempId(value, prefix) {
   return String(value || '').startsWith(prefix);
@@ -83,6 +86,22 @@ async function saveDepartmentTargetAmount(connection, { departmentId, yearMonth,
   );
 }
 
+async function saveDepartmentTargetCount(connection, { departmentId, yearMonth, channelId, field, value }) {
+  const allowedFields = new Set(['target_opening_count', 'target_order_count']);
+  if (!allowedFields.has(field)) throw new Error(`目标计数字段非法：${field}`);
+  const openingCount = field === 'target_opening_count' ? Math.round(Number(value || 0)) : 0;
+  const orderCount = field === 'target_order_count' ? Math.round(Number(value || 0)) : 0;
+  await connection.execute(
+    `INSERT INTO biz_target_monthly
+       (\`year_month\`, department_id, staff_id, channel_id, target_amount_yuan, target_opening_count, target_order_count)
+     VALUES (?, ?, NULL, ?, 0, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       channel_id = VALUES(channel_id),
+       ${field} = VALUES(${field})`,
+    [yearMonth, departmentId, channelId, openingCount, orderCount],
+  );
+}
+
 async function saveDepartmentActualAmount(connection, { departmentId, yearMonth, channelId, amountWan }) {
   const amountYuan = WAN_TO_YUAN(amountWan);
   await connection.execute(
@@ -96,10 +115,27 @@ async function saveDepartmentActualAmount(connection, { departmentId, yearMonth,
   );
 }
 
-export async function saveTarget(connection, rows) {
+async function saveDepartmentActualCount(connection, { departmentId, yearMonth, channelId, field, value }) {
+  const allowedFields = new Set(['actual_opening_count', 'order_count']);
+  if (!allowedFields.has(field)) throw new Error(`实际计数字段非法：${field}`);
+  const openingCount = field === 'actual_opening_count' ? Math.round(Number(value || 0)) : 0;
+  const orderCount = field === 'order_count' ? Math.round(Number(value || 0)) : 0;
+  await connection.execute(
+    `INSERT INTO fact_revenue_monthly_override
+       (\`year_month\`, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
+     VALUES (?, ?, ?, 0, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       channel_id = VALUES(channel_id),
+       ${field} = VALUES(${field})`,
+    [yearMonth, departmentId, channelId, openingCount, orderCount],
+  );
+}
+
+export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
   let written = 0;
   let skipped = 0;
   const errors = [];
+  const actualWritePolicyByYear = new Map();
   for (const row of rows) {
     const departmentId = Number(row.department_id);
     const yearMonth = String(row.year_month || '');
@@ -132,21 +168,98 @@ export async function saveTarget(connection, rows) {
       });
       rowWritten = true;
     }
-    if (hasOwnValue(row, 'actual_amount_wan')) {
-      if (channelId == null) {
+    if (hasOwnValue(row, 'target_opening_count')) {
+      await saveDepartmentTargetCount(connection, {
+        departmentId,
+        yearMonth,
+        channelId,
+        field: 'target_opening_count',
+        value: row.target_opening_count,
+      });
+      rowWritten = true;
+    }
+    if (hasOwnValue(row, 'target_order_count')) {
+      await saveDepartmentTargetCount(connection, {
+        departmentId,
+        yearMonth,
+        channelId,
+        field: 'target_order_count',
+        value: row.target_order_count,
+      });
+      rowWritten = true;
+    }
+
+    const hasActualFields = ['actual_amount_wan', 'actual_opening_count', 'order_count']
+      .some((field) => hasOwnValue(row, field));
+    if (hasActualFields) {
+      if (!isActualMonthDue(yearMonth, now)) {
         skipped += 1;
         errors.push({
-          field: 'actual_amount_wan',
-          message: `department_id=${departmentId} 无法唯一映射到启用经营渠道，实际回款未保存`,
+          field: 'actual',
+          message: `实际完成月份 ${yearMonth} 晚于 D-1 报告月 ${chinaReportingMonth(now)}，未保存；未来月份仍可维护目标计划。`,
         });
-      } else {
-        await saveDepartmentActualAmount(connection, {
-          departmentId,
-          yearMonth,
-          channelId,
-          amountWan: row.actual_amount_wan,
+        if (rowWritten) written += 1;
+        continue;
+      }
+      const year = yearMonth.slice(0, 4);
+      if (!actualWritePolicyByYear.has(year)) {
+        actualWritePolicyByYear.set(year, await getRevenueActualWritePolicy(connection, year));
+      }
+      const writePolicy = actualWritePolicyByYear.get(year);
+      const requestedActualFields = [
+        { rowField: 'actual_amount_wan', policyField: 'amount' },
+        { rowField: 'actual_opening_count', policyField: 'openings' },
+        { rowField: 'order_count', policyField: 'orders' },
+      ].filter(({ rowField }) => hasOwnValue(row, rowField));
+      const blockedActualFields = requestedActualFields.filter(({ policyField }) => (
+        (writePolicy.fields?.[policyField] ?? writePolicy).writable === false
+      ));
+      const writableActualFields = requestedActualFields.filter(({ policyField }) => (
+        (writePolicy.fields?.[policyField] ?? writePolicy).writable !== false
+      ));
+      if (blockedActualFields.length) {
+        skipped += 1;
+        const messages = blockedActualFields.map(({ policyField }) => (
+          (writePolicy.fields?.[policyField] ?? writePolicy).message
+        ));
+        errors.push({ field: 'actual', message: [...new Set(messages)].join('；') });
+      }
+      if (writableActualFields.length && channelId == null) {
+        skipped += 1;
+        errors.push({
+          field: 'actual',
+          message: `department_id=${departmentId} 无法唯一映射到启用经营渠道，实际完成未保存`,
         });
-        rowWritten = true;
+      } else if (writableActualFields.length) {
+        if (writableActualFields.some(({ rowField }) => rowField === 'actual_amount_wan')) {
+          await saveDepartmentActualAmount(connection, {
+            departmentId,
+            yearMonth,
+            channelId,
+            amountWan: row.actual_amount_wan,
+          });
+          rowWritten = true;
+        }
+        if (writableActualFields.some(({ rowField }) => rowField === 'actual_opening_count')) {
+          await saveDepartmentActualCount(connection, {
+            departmentId,
+            yearMonth,
+            channelId,
+            field: 'actual_opening_count',
+            value: row.actual_opening_count,
+          });
+          rowWritten = true;
+        }
+        if (writableActualFields.some(({ rowField }) => rowField === 'order_count')) {
+          await saveDepartmentActualCount(connection, {
+            departmentId,
+            yearMonth,
+            channelId,
+            field: 'order_count',
+            value: row.order_count,
+          });
+          rowWritten = true;
+        }
       }
     }
     if (rowWritten) written += 1;
@@ -167,6 +280,11 @@ async function deleteCostChannels(connection, deletions = [], year) {
       errors.push({ field: 'channel_id', message: `删除渠道 ID 非法，跳过：${idText}` });
       continue;
     }
+    if (await channelHasFactReferences(connection, channelId)) {
+      skipped += 1;
+      errors.push({ field: 'channel_id', message: `渠道仍被经营事实引用，禁止删除并保留历史归因：${idText}` });
+      continue;
+    }
     const [updateResult] = await connection.execute('UPDATE dim_channel SET is_enabled = 0 WHERE channel_id = ?', [channelId]);
     deleted += Number(updateResult?.affectedRows || 0);
     if (/^\d{4}$/.test(yearText)) {
@@ -175,6 +293,42 @@ async function deleteCostChannels(connection, deletions = [], year) {
     }
   }
   return { deleted, skipped, errors };
+}
+
+async function channelHasFactReferences(connection, channelId) {
+  const rows = await queryRows(connection, `
+    SELECT (
+      EXISTS(SELECT 1 FROM fact_opening_account_daily WHERE channel_id = ? LIMIT 1)
+      OR EXISTS(SELECT 1 FROM fact_renewal_daily WHERE channel_id = ? LIMIT 1)
+      OR EXISTS(SELECT 1 FROM fact_revenue_daily WHERE channel_id = ? LIMIT 1)
+      OR EXISTS(SELECT 1 FROM fact_sales_member_monthly WHERE channel_id = ? LIMIT 1)
+      OR EXISTS(SELECT 1 FROM fact_version_sales_daily WHERE channel_id = ? LIMIT 1)
+      OR EXISTS(SELECT 1 FROM fact_revenue_monthly_override WHERE channel_id = ? LIMIT 1)
+      OR EXISTS(SELECT 1 FROM fact_revenue_channel_monthly WHERE channel_id = ? LIMIT 1)
+      OR EXISTS(SELECT 1 FROM fact_revenue_order WHERE channel_id = ? LIMIT 1)
+      OR EXISTS(
+        SELECT 1
+        FROM fact_revenue_order revenue_order
+        JOIN dim_channel_source source ON source.source_id = revenue_order.channel_source_id
+        WHERE source.channel_id = ?
+        LIMIT 1
+      )
+    ) AS is_referenced
+  `, Array(9).fill(channelId));
+  return Number(rows[0]?.is_referenced || 0) === 1;
+}
+
+async function sourceHasFactReferences(connection, sourceCode) {
+  const rows = await queryRows(connection, `
+    SELECT EXISTS(
+      SELECT 1
+      FROM fact_revenue_order revenue_order
+      JOIN dim_channel_source source ON source.source_id = revenue_order.channel_source_id
+      WHERE source.source_code = ?
+      LIMIT 1
+    ) AS is_referenced
+  `, [sourceCode]);
+  return Number(rows[0]?.is_referenced || 0) === 1;
 }
 
 /** 成本维护：可先新增 dim_channel，再按 (year_month, channel_id) 原子 upsert 运营与人力成本，最后处理渠道删除。 */
@@ -197,7 +351,7 @@ export async function saveCost(connection, rows, groups = [], deletions = [], ye
     }
     const amountYuan = WAN_TO_YUAN(row.operations_amount_wan);
     const laborYuan = row.labor_amount_wan == null ? null : WAN_TO_YUAN(row.labor_amount_wan);
-    const refundYuan = WAN_TO_YUAN(row.refund_amount_wan);
+    const refundYuan = row.refund_amount_wan == null ? null : WAN_TO_YUAN(row.refund_amount_wan);
     await connection.execute(
       `INSERT INTO biz_channel_cost_monthly (\`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan)
        VALUES (?, ?, ?, ?, ?)
@@ -312,6 +466,11 @@ async function deleteChannelGroups(connection, groupDeletions = [], errors = [])
       errors.push({ field: 'channel_id', message: `删除渠道大类 ID 非法，跳过：${idText}` });
       continue;
     }
+    if (await channelHasFactReferences(connection, channelId)) {
+      skipped += 1;
+      errors.push({ field: 'channel_id', message: `渠道大类仍被经营事实引用，禁止删除并保留历史归因：${idText}` });
+      continue;
+    }
     const [sourceResult] = await connection.execute('UPDATE dim_channel_source SET channel_id = NULL, is_excluded = 1 WHERE channel_id = ?', [channelId]);
     const [channelResult] = await connection.execute('UPDATE dim_channel SET is_enabled = 0 WHERE channel_id = ?', [channelId]);
     deleted += Number(sourceResult?.affectedRows || 0) + Number(channelResult?.affectedRows || 0);
@@ -385,6 +544,11 @@ export async function saveChannel(connection, rows, deletions = [], groups = [],
   for (const code of deletions) {
     const sourceCode = String(code || '');
     if (!sourceCode) continue;
+    if (await sourceHasFactReferences(connection, sourceCode)) {
+      skipped += 1;
+      errors.push({ field: 'source_code', message: `渠道来源仍被收入事实引用，禁止删除并保留历史归因：${sourceCode}` });
+      continue;
+    }
     const [result] = await connection.execute('DELETE FROM dim_channel_source WHERE source_code = ?', [sourceCode]);
     deleted += Number(result?.affectedRows || 0);
   }
@@ -421,32 +585,48 @@ const SAVERS = {
 export async function persistSave(pageKey, body) {
   const saver = SAVERS[pageKey];
   if (!saver) {
-    return { written: 0, skipped: 0, deleted: 0, errors: [{ field: '', message: `未配置的保存页：${pageKey}` }], summary: `未配置的保存页：${pageKey}` };
+    return { failed: true, statusCode: 400, written: 0, skipped: 0, deleted: 0, errors: [{ field: '', message: `未配置的保存页：${pageKey}` }], summary: `未配置的保存页：${pageKey}` };
   }
   const connection = await createDbConnection();
   try {
-    await connection.beginTransaction();
-    const result = await saver(connection, body || {});
-    await connection.commit();
-    return {
-      written: result.written,
-      skipped: result.skipped,
-      deleted: result.deleted || 0,
-      errors: result.errors,
-      summary: `已写入 ${result.written} 行，跳过 ${result.skipped} 行，删除 ${result.deleted || 0} 行。`,
-    };
-  } catch (err) {
-    await connection.rollback();
-    return {
-      written: 0,
-      skipped: 0,
-      deleted: 0,
-      errors: [{ field: '', message: `保存失败已回滚：${err.message}` }],
-      summary: `保存失败已回滚：${err.message}`,
-    };
+    return await withBusinessWriteLock(connection, async () => {
+      try {
+        await connection.beginTransaction();
+        const result = await saver(connection, body || {});
+        await connection.commit();
+        return {
+          written: result.written,
+          skipped: result.skipped,
+          deleted: result.deleted || 0,
+          errors: result.errors,
+          summary: `已写入 ${result.written} 行，跳过 ${result.skipped} 行，删除 ${result.deleted || 0} 行。`,
+        };
+      } catch (err) {
+        try {
+          await connection.rollback();
+        } catch {
+          // 原始写库错误优先返回；连接异常时 rollback 也可能失败。
+        }
+        return {
+          failed: true,
+          statusCode: 500,
+          written: 0,
+          skipped: 0,
+          deleted: 0,
+          errors: [{ field: '', message: `保存失败已回滚：${err.message}` }],
+          summary: `保存失败已回滚：${err.message}`,
+        };
+      }
+    });
   } finally {
     await connection.end();
   }
+}
+
+export function maintenanceWriteStatus(result) {
+  if (result?.failed) return Number(result.statusCode) || 500;
+  if (Number(result?.written || 0) + Number(result?.deleted || 0) === 0) return 422;
+  return 200;
 }
 
 /**
@@ -473,8 +653,19 @@ export async function handleMaintenanceSaveRequest(req, res) {
     return;
   }
 
-  const result = await persistSave(pageKey, body);
-  sendJson(res, 200, {
+  let result;
+  try {
+    result = await persistSave(pageKey, body);
+  } catch (error) {
+    if (error?.statusCode === 409) {
+      sendJson(res, 409, { error: error.message, code: error.code });
+      return;
+    }
+    throw error;
+  }
+  const status = maintenanceWriteStatus(result);
+  sendJson(res, status, {
+    ...(status >= 400 ? { error: result.failed ? result.summary : (result.errors?.[0]?.message || '保存未产生任何写入') } : {}),
     pageKey,
     year: year ?? null,
     written: result.written,

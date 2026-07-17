@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 11:30:00 CST
+// 更新内容: 算力接口落库窗口固定为北京时间本月至 D-1，并覆盖月初回落上月的边界与业务写锁。
 // 更新时间: 2026-07-16 14:24:00 CST
 // 更新内容: 回归覆盖同步脚本默认写入昨日开户数，并支持日级开户行持久化。
 // 更新时间: 2026-07-16 12:06:00 CST
@@ -11,9 +13,11 @@ import {
   loadExternalComputeTokenUsageSnapshot,
   loadExternalOpeningDailyRows,
   persistComputeTokenUsage,
+  persistComputeSync,
+  persistOpeningDailyRows,
 } from './computeTokenUsageSync.js';
 
-function makeConnection() {
+function makeConnection({ lockAcquired = true } = {}) {
   const events = [];
   const statements = [];
   return {
@@ -29,17 +33,32 @@ function makeConnection() {
       events.push('rollback');
     },
     async execute(sql, params = []) {
-      statements.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      if (normalized.includes('GET_LOCK')) {
+        events.push('get-lock');
+        return [[{ acquired: lockAcquired ? 1 : 0 }]];
+      }
+      if (normalized.includes('RELEASE_LOCK')) {
+        events.push('release-lock');
+        return [[{ released: 1 }]];
+      }
+      statements.push({ sql: normalized, params });
       return [{ affectedRows: 1 }];
     },
   };
 }
 
-test('buildComputeSyncWindow uses current natural Beijing month through now', () => {
+test('buildComputeSyncWindow uses the Beijing reporting month through D-1', () => {
   assert.deepEqual(buildComputeSyncWindow(new Date('2026-07-16T10:00:00+08:00')), {
     start_time: 1782835200,
-    end_time: 1784167200,
-    snapshot_date: '2026-07-16',
+    end_time: 1784131199,
+    snapshot_date: '2026-07-15',
+  });
+
+  assert.deepEqual(buildComputeSyncWindow(new Date('2026-08-01T00:30:00+08:00')), {
+    start_time: 1782835200,
+    end_time: 1785513599,
+    snapshot_date: '2026-07-31',
   });
 });
 
@@ -112,8 +131,8 @@ test('loadExternalComputeTokenUsageSnapshot reads every customer page once', asy
   assert.deepEqual(snapshot.openingDailyRows, [{ date: '2026-07-15', openingCount: 154 }]);
   assert.deepEqual(snapshot.window, {
     start_time: 1782835200,
-    end_time: 1784167200,
-    snapshot_date: '2026-07-16',
+    end_time: 1784131199,
+    snapshot_date: '2026-07-15',
   });
 });
 
@@ -194,7 +213,7 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
     ],
   });
 
-  assert.deepEqual(connection.events, ['begin', 'commit']);
+  assert.deepEqual(connection.events, ['get-lock', 'begin', 'commit', 'release-lock']);
   assert.deepEqual(result, {
     platformPeriods: 1,
     usageDays: 1,
@@ -224,4 +243,41 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
   ]);
   assert.deepEqual(openingDeletes.map((entry) => entry.params), [['2026-07-15']]);
   assert.deepEqual(openingInserts.map((entry) => entry.params.slice(1)), [['2026-07-15', 13]]);
+});
+
+test('persistComputeTokenUsage returns 409 without starting a transaction when the business write lock is busy', async () => {
+  const connection = makeConnection({ lockAcquired: false });
+  await assert.rejects(
+    persistComputeTokenUsage(connection, { window: {} }),
+    (error) => error.code === 'BUSINESS_WRITE_LOCKED' && error.statusCode === 409,
+  );
+  assert.deepEqual(connection.events, ['get-lock']);
+  assert.deepEqual(connection.statements, []);
+});
+
+test('persistOpeningDailyRows holds the business write lock for its whole transaction', async () => {
+  const connection = makeConnection();
+  const result = await persistOpeningDailyRows(connection, [{ date: '2026-07-15', openingCount: 13 }]);
+  assert.deepEqual(result, { openingDays: 1 });
+  assert.deepEqual(connection.events, ['get-lock', 'begin', 'commit', 'release-lock']);
+  assert.equal(connection.statements.some((entry) => entry.sql.startsWith('DELETE FROM fact_opening_account_daily')), true);
+  assert.equal(connection.statements.some((entry) => entry.sql.startsWith('INSERT INTO fact_opening_account_daily')), true);
+});
+
+test('persistComputeSync keeps snapshot and opening backfill in one lock and one transaction', async () => {
+  const connection = makeConnection();
+  const snapshot = {
+    window: { start_time: 1, end_time: 2, snapshot_date: '2026-07-15' },
+    platformBoard: {},
+    customerBoard: {},
+    customerRows: [],
+    openingDailyRows: [],
+  };
+  const result = await persistComputeSync(connection, snapshot, [
+    { date: '2026-07-14', openingCount: 11 },
+  ]);
+  assert.deepEqual(connection.events, ['get-lock', 'begin', 'commit', 'release-lock']);
+  assert.deepEqual(result.openingBackfill, { openingDays: 1 });
+  assert.equal(connection.events.filter((event) => event === 'get-lock').length, 1);
+  assert.equal(connection.events.filter((event) => event === 'begin').length, 1);
 });

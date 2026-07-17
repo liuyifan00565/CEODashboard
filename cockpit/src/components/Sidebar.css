@@ -83,7 +83,7 @@
 .sb-account {
   min-width: 0;
   display: grid;
-  grid-template-columns: 34px minmax(0,1fr) 30px;
+  grid-template-columns: 28px minmax(0,1fr) 30px 30px;
   align-items: center;
   gap: 8px;
   margin: 0 2px 14px;
@@ -91,22 +91,26 @@
   border-bottom: 1px solid var(--line);
 }
 
-/* 账号位主题开关：太阳=白底深icon（当前深色，点击去浅色），月亮=深底白icon。 */
+.sb-account-avatar,
 .sb-account-theme {
   width: 28px;
   height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
   border: 1px solid var(--line-2);
   border-radius: 50%;
   background: var(--glass-cell);
   color: var(--txt);
-  cursor: pointer;
   font: inherit;
   font-size: 12px;
   font-weight: 720;
+}
+
+/* 账号位主题开关：太阳=白底深icon（当前深色，点击去浅色），月亮=深底白icon。 */
+.sb-account-theme {
+  padding: 0;
+  cursor: pointer;
   transition: transform .2s ease, border-color .2s ease, background .2s ease, color .2s ease;
 }
 
@@ -158,6 +162,14 @@
   min-width: 0;
   display: grid;
   align-items: center;
+  gap: 2px;
+}
+
+.sb-account-copy small {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 .sb-account-copy b {
@@ -171,6 +183,18 @@
   white-space: nowrap;
 }
 
+.sb-account-copy em {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-account-action,
 .sb-account-logout {
   width: 30px;
   height: 30px;
@@ -187,6 +211,7 @@
   transition: transform .2s ease, border-color .2s ease, background .2s ease, color .2s ease;
 }
 
+.sb-account-action:hover,
 .sb-account-logout:hover {
   transform: translateY(-1px);
   border-color: var(--line);
@@ -194,6 +219,7 @@
   color: var(--txt);
 }
 
+.sb-account-action:focus-visible,
 .sb-account-logout:focus-visible {
   outline: 2px solid var(--focus-outline);
   outline-offset: 2px;

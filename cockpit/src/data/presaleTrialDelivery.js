@@ -1,28 +1,25 @@
+// 更新时间: 2026-07-17 11:48:00 CST
+// 更新内容: 售前交付默认月份改为北京时间 D-1 所属月，避免月初和年初请求尚未完成的 D0 月份。
+import { chinaReportingDateKey } from '../lib/reportingDate.js';
+
 /** @typedef {'good' | 'risk' | 'neutral'} ComparisonTone */
 /** @typedef {'good' | 'warn' | 'risk' | 'neutral'} BusinessStatusTone */
 
+import { notifyAuthResponse } from '../lib/auth.js';
+
 export const DELIVERY_CAPACITY_LIMIT = 14;
 export const NEAR_DEADLINE_DAYS = 5;
-
-const CHINA_TIME_ZONE = 'Asia/Shanghai';
-
-function chinaTodayYMD(now = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: CHINA_TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
-  const byType = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${byType.year}-${byType.month}-${byType.day}`;
-}
 
 function previousMonthKey(monthKey) {
   const [year, month] = monthKey.split('-').map(Number);
   return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
 }
 
-export const DEFAULT_PRESALE_TRIAL_MONTH = chinaTodayYMD().slice(0, 7);
+export function resolveDefaultPresaleTrialMonth(now = new Date()) {
+  return chinaReportingDateKey(now).slice(0, 7);
+}
+
+export const DEFAULT_PRESALE_TRIAL_MONTH = resolveDefaultPresaleTrialMonth();
 export const PRESALE_TRIAL_MONTH_OPTIONS = Object.freeze([
   Object.freeze({ value: DEFAULT_PRESALE_TRIAL_MONTH, label: '本月' }),
   Object.freeze({ value: previousMonthKey(DEFAULT_PRESALE_TRIAL_MONTH), label: '上月' }),
@@ -606,6 +603,7 @@ export function buildPresaleTrialSnapshot({
 
 async function fetchJson(fetchImpl, url, options) {
   const response = await fetchImpl(url, options);
+  notifyAuthResponse(response);
   let payload = null;
   try {
     payload = await response.json();

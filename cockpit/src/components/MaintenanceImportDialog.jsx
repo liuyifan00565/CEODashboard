@@ -7,6 +7,7 @@ import {
   mapAndValidate,
   matchColumns,
 } from '../lib/excelImport.js';
+import { authAwareFetch } from '../lib/auth.js';
 import './MaintenanceImportDialog.css';
 import GlassSelect from './GlassSelect.jsx';
 
@@ -128,11 +129,11 @@ export default function MaintenanceImportDialog({ config, configs, onClose, onIm
         }
       }
       if (importConfigs.length > 1 && imports.length === 0) {
-        setSubmitError('未在 Excel 中识别到“组织目标”或“组织实际完成”工作表，请重新下载模板后填写。');
+        setSubmitError(`未在 Excel 中识别到可导入工作表；支持：${importConfigs.map((item) => item.sheetName || item.label).join('、')}。请重新下载模板后填写。`);
         setPhase('parsed');
         return;
       }
-      const resp = await fetch('/api/maintenance/import', {
+      const resp = await authAwareFetch('/api/maintenance/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(imports.length ? {

@@ -28,6 +28,8 @@ export default function Sidebar({
   brandTitle = '福客经营驾驶舱',
   brandMeta = '',
   accountLabel = '',
+  accountRoleLabel = '',
+  onChangePassword,
   onLogout,
   theme = 'dark',
   onThemeChange,
@@ -87,6 +89,7 @@ export default function Sidebar({
   const visibleActive = isSettled ? active : transitionState.active;
   const visiblePhase = transitionState.transitionKey === transitionKey ? transitionState.phase : 'leaving';
   const sections = groupItemsBySection(visibleItems);
+  const accountInitial = accountLabel.trim().charAt(0) || '用';
   const nextTheme = theme === 'light' ? 'dark' : 'light';
   const themeLabel = theme === 'light' ? '切换到深色主题' : '切换到浅色主题';
 
@@ -128,7 +131,7 @@ export default function Sidebar({
             {brandMeta && <small>{brandMeta}</small>}
           </span>
         </div>
-        {(accountLabel || onThemeChange || onLogout) && (
+        {(accountLabel || onThemeChange || onChangePassword || onLogout) && (
           <div className="sb-account" aria-label={accountLabel ? `账号 ${accountLabel}` : '账号操作'}>
             {onThemeChange ? (
               <button
@@ -141,14 +144,21 @@ export default function Sidebar({
                 <AppIcon name={theme === 'light' ? 'moon' : 'sun'} size={15} />
               </button>
             ) : (
-              <span className="sb-account-theme" aria-hidden="true">
-                {accountLabel.trim().charAt(0) || '用'}
-              </span>
+              <span className="sb-account-avatar" aria-hidden="true">{accountInitial}</span>
             )}
-            {accountLabel && (
-              <span className="sb-account-copy">
-                <b>{accountLabel}</b>
-              </span>
+            <span className="sb-account-copy">
+              {accountLabel && (
+                <>
+                  <small>当前账号</small>
+                  <b>{accountLabel}</b>
+                  {accountRoleLabel && <em>{accountRoleLabel}</em>}
+                </>
+              )}
+            </span>
+            {onChangePassword && (
+              <button type="button" className="sb-account-action" onClick={onChangePassword} aria-label="修改密码" title="修改密码">
+                <AppIcon name="key" size={15} />
+              </button>
             )}
             {onLogout && (
               <button type="button" className="sb-account-logout" onClick={onLogout} aria-label="退出登录" title="退出登录">

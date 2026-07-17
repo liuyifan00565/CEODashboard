@@ -1,26 +1,55 @@
 /*
- * 更新时间: 2026-07-16 19:08:00 CST
- * 更新内容: 恢复 lyf 账号查看数据维护权限的回归测试。
+ * 更新时间: 2026-07-17 18:00:00 CST
+ * 更新内容: 覆盖三级权限 fail-closed、开发自动登录开关、强制改密门禁与本人改密会话策略。
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  hashPassword,
-  verifyPassword,
-  parseCookies,
+  authenticationGateError,
+  changeCurrentUserPassword,
   createSession,
-  getSessionUser,
   deleteSession,
-  hasMaintenanceAccess,
-  getAutoLoginProfile,
-  shouldSkipAutoLogin,
   ensureAutoLoginUser,
+  getAutoLoginProfile,
+  getSessionUser,
+  hasMaintenanceAccess,
+  hasPermission,
+  hashPassword,
+  isDevAutoLoginEnabled,
+  isSecureRequest,
+  parseCookies,
+  permissionsFromRow,
+  shouldSkipAutoLogin,
+  validatePassword,
+  verifyPassword,
+  requireAuth,
+  requireMaintenanceAccess,
 } from './auth.js';
+
+import { resolveSeedRole } from './seedAuthUser.js';
+
+test('production cookies are always Secure and forwarded proto lists use their first value', () => {
+  assert.equal(isSecureRequest({ headers: {} }, { NODE_ENV: 'production' }), true);
+  assert.equal(isSecureRequest({ headers: { 'x-forwarded-proto': 'https, http' } }, { NODE_ENV: 'development' }), true);
+  assert.equal(isSecureRequest({ headers: { 'x-forwarded-proto': 'http, https' } }, { NODE_ENV: 'development' }), false);
+});
+
+function permissionRow(role, enabled) {
+  return {
+    role,
+    can_write_business_data: enabled ? 1 : 0,
+    can_access_maintenance: enabled ? 1 : 0,
+    can_manage_accounts: enabled ? 1 : 0,
+    can_bulk_import: enabled ? 1 : 0,
+    can_clear_data: enabled ? 1 : 0,
+  };
+}
 
 function makeConn({ userRow, sessionExpired = false } = {}) {
   const execs = [];
   const conn = {
+    async end() {},
     async execute(sql, params = []) {
       const normalized = String(sql).trim();
       if (/^INSERT INTO user_session/i.test(normalized)) {
@@ -41,94 +70,159 @@ function makeConn({ userRow, sessionExpired = false } = {}) {
   return { conn, execs };
 }
 
-test('hashPassword produces a salted hash that verifyPassword accepts, and rejects wrong passwords', async () => {
-  const hash = await hashPassword('correct horse battery staple');
-  assert.match(hash, /^[0-9a-f]{32}:[0-9a-f]+$/);
-  assert.equal(await verifyPassword('correct horse battery staple', hash), true);
-  assert.equal(await verifyPassword('wrong password', hash), false);
-});
+function makeResponse() {
+  return {
+    statusCode: null,
+    payload: null,
+    writeHead(statusCode) { this.statusCode = statusCode; },
+    end(body) { this.payload = body ? JSON.parse(body) : null; },
+  };
+}
 
-test('hashPassword salts each call differently even for the same password', async () => {
-  const first = await hashPassword('same-password');
-  const second = await hashPassword('same-password');
+test('hashPassword uses independent salts and verifyPassword rejects bad input', async () => {
+  const first = await hashPassword('correct horse battery staple');
+  const second = await hashPassword('correct horse battery staple');
+  assert.match(first, /^[0-9a-f]{32}:[0-9a-f]+$/);
   assert.notEqual(first, second);
-});
-
-test('verifyPassword rejects malformed stored hashes instead of throwing', async () => {
-  assert.equal(await verifyPassword('anything', ''), false);
+  assert.equal(await verifyPassword('correct horse battery staple', first), true);
+  assert.equal(await verifyPassword('wrong password', first), false);
   assert.equal(await verifyPassword('anything', 'not-a-valid-hash'), false);
 });
 
-test('parseCookies reads the session cookie out of a raw Cookie header', () => {
-  const cookies = parseCookies({ headers: { cookie: 'foo=bar; ceo_session=abc123; baz=qux' } });
+test('password validation enforces the 8–128 character contract', () => {
+  assert.equal(validatePassword('12345678'), '12345678');
+  assert.throws(() => validatePassword('1234567'), /8–128/);
+  assert.throws(() => validatePassword('x'.repeat(129)), /8–128/);
+});
+
+test('parseCookies reads session and skip-auto-login cookies', () => {
+  const request = { headers: { cookie: 'foo=bar; ceo_session=abc123; ceo_skip_auto_login=1' } };
+  const cookies = parseCookies(request);
   assert.equal(cookies.get('ceo_session'), 'abc123');
-  assert.equal(cookies.get('foo'), 'bar');
+  assert.equal(shouldSkipAutoLogin(request), true);
+  assert.equal(parseCookies({ headers: {} }).size, 0);
 });
 
-test('parseCookies returns an empty map when there is no Cookie header', () => {
-  const cookies = parseCookies({ headers: {} });
-  assert.equal(cookies.size, 0);
+test('role permissions use explicit booleans and unknown roles always fail closed', () => {
+  assert.deepEqual(permissionsFromRow(permissionRow('super_admin', true)), {
+    canWriteBusinessData: true,
+    canAccessMaintenance: true,
+    canManageAccounts: true,
+    canBulkImport: true,
+    canClearData: true,
+  });
+  assert.deepEqual(permissionsFromRow({
+    ...permissionRow('admin', false),
+    can_write_business_data: 1,
+    can_access_maintenance: 1,
+  }), {
+    canWriteBusinessData: true,
+    canAccessMaintenance: true,
+    canManageAccounts: false,
+    canBulkImport: false,
+    canClearData: false,
+  });
+  assert.deepEqual(permissionsFromRow(permissionRow('employee', false)), {
+    canWriteBusinessData: false,
+    canAccessMaintenance: false,
+    canManageAccounts: false,
+    canBulkImport: false,
+    canClearData: false,
+  });
+  assert.deepEqual(permissionsFromRow(permissionRow('legacy_owner', true)), {
+    canWriteBusinessData: false,
+    canAccessMaintenance: false,
+    canManageAccounts: false,
+    canBulkImport: false,
+    canClearData: false,
+  });
 });
 
-test('createSession inserts a session row and returns a token usable by getSessionUser', async () => {
-  const { conn, execs } = makeConn({
-    userRow: { user_id: 1, username: 'ceo', display_name: 'CEO', role: 'admin', can_access_maintenance: 1, is_enabled: 1 },
-  });
-  const token = await createSession(conn, 1);
-  assert.equal(typeof token, 'string');
-  assert.equal(token.length, 64);
-  assert.equal(execs.length, 1);
-  assert.match(execs[0].sql, /INSERT INTO user_session/);
-
-  const user = await getSessionUser(conn, token);
-  assert.deepEqual(user, {
-    id: 1,
-    username: 'ceo',
-    displayName: 'CEO',
-    role: 'admin',
-    permissions: { canAccessMaintenance: true },
-  });
-});
-
-test('getSessionUser restores maintenance access for the lyf account', async () => {
-  const { conn } = makeConn({
-    userRow: { user_id: 3, username: 'lyf', display_name: 'lyf', role: 'lyf', can_access_maintenance: 0, is_enabled: 1 },
-  });
-
-  const user = await getSessionUser(conn, 'token');
-
-  assert.deepEqual(user, {
-    id: 3,
-    username: 'lyf',
-    displayName: 'lyf',
-    role: 'lyf',
-    permissions: { canAccessMaintenance: true },
-  });
-  assert.equal(hasMaintenanceAccess(user), true);
-});
-
-test('hasMaintenanceAccess defaults legacy users to allowed', () => {
-  assert.equal(hasMaintenanceAccess({ role: 'admin' }), true);
-  assert.equal(hasMaintenanceAccess({ permissions: { canAccessMaintenance: true } }), true);
+test('permission checks only accept the literal boolean true', () => {
+  assert.equal(hasPermission({ permissions: { canAccessMaintenance: true } }, 'canAccessMaintenance'), true);
+  assert.equal(hasPermission({ permissions: { canAccessMaintenance: 1 } }, 'canAccessMaintenance'), false);
   assert.equal(hasMaintenanceAccess({ permissions: { canAccessMaintenance: false } }), false);
+  assert.equal(hasMaintenanceAccess({ role: 'admin' }), false);
 });
 
-test('default auto login profile is a maintenance-enabled admin account', () => {
+test('authentication gate returns 428 only for an authenticated temporary-password user', () => {
+  assert.deepEqual(authenticationGateError(null), { status: 401, payload: { error: '请先登录' } });
+  assert.deepEqual(authenticationGateError({ mustChangePassword: true }), {
+    status: 428,
+    payload: { error: '请先修改临时密码', code: 'PASSWORD_CHANGE_REQUIRED' },
+  });
+  assert.equal(authenticationGateError({ mustChangePassword: false }), null);
+});
+
+test('auto login requires an explicit non-production switch', () => {
+  assert.equal(isDevAutoLoginEnabled({}), false);
+  assert.equal(isDevAutoLoginEnabled({ AUTH_DEV_AUTO_LOGIN: 'true', NODE_ENV: 'development' }), true);
+  assert.equal(isDevAutoLoginEnabled({ AUTH_DEV_AUTO_LOGIN: 'TRUE', NODE_ENV: 'test' }), true);
+  assert.equal(isDevAutoLoginEnabled({ AUTH_DEV_AUTO_LOGIN: 'true', NODE_ENV: 'production' }), false);
   assert.deepEqual(getAutoLoginProfile({}), {
     username: 'admin',
     password: '12345678',
-    displayName: '管理员',
-    role: 'admin',
+    displayName: '开发超管',
+    role: 'super_admin',
   });
 });
 
-test('shouldSkipAutoLogin is controlled by the logout skip cookie', () => {
-  assert.equal(shouldSkipAutoLogin({ headers: { cookie: 'ceo_skip_auto_login=1' } }), true);
-  assert.equal(shouldSkipAutoLogin({ headers: { cookie: 'ceo_skip_auto_login=0' } }), false);
-  assert.equal(shouldSkipAutoLogin({ headers: {} }), false);
+test('seed-user defaults only the admin username to super admin', () => {
+  assert.equal(resolveSeedRole('admin'), 'super_admin');
+  assert.equal(resolveSeedRole('manager'), 'employee');
+  assert.equal(resolveSeedRole('manager', 'admin'), 'admin');
+  assert.throws(() => resolveSeedRole('manager', 'legacy_owner'), /角色必须为/);
 });
 
-test('ensureAutoLoginUser creates the default admin account when it is missing', async () => {
+test('createSession and getSessionUser return the complete super-admin payload', async () => {
+  const { conn, execs } = makeConn({
+    userRow: {
+      user_id: 1,
+      username: 'ceo',
+      display_name: 'CEO',
+      is_enabled: 1,
+      must_change_password: 0,
+      ...permissionRow('super_admin', true),
+    },
+  });
+  const token = await createSession(conn, 1);
+  assert.equal(token.length, 64);
+  assert.match(execs[0].sql, /INSERT INTO user_session/);
+  assert.deepEqual(await getSessionUser(conn, token), {
+    id: 1,
+    username: 'ceo',
+    displayName: 'CEO',
+    role: 'super_admin',
+    mustChangePassword: false,
+    permissions: {
+      canWriteBusinessData: true,
+      canAccessMaintenance: true,
+      canManageAccounts: true,
+      canBulkImport: true,
+      canClearData: true,
+    },
+  });
+});
+
+test('getSessionUser rejects expired and disabled sessions', async () => {
+  const expired = makeConn({ sessionExpired: true });
+  assert.equal(await getSessionUser(expired.conn, 'some-token'), null);
+  assert.equal(await getSessionUser(expired.conn, ''), null);
+
+  const disabled = makeConn({
+    userRow: {
+      user_id: 2,
+      username: 'disabled',
+      display_name: 'Disabled',
+      is_enabled: 0,
+      must_change_password: 0,
+      ...permissionRow('admin', false),
+    },
+  });
+  assert.equal(await getSessionUser(disabled.conn, 'token'), null);
+});
+
+test('ensureAutoLoginUser creates a non-temporary development super admin', async () => {
   const execs = [];
   let selectCount = 0;
   const conn = {
@@ -140,10 +234,10 @@ test('ensureAutoLoginUser creates the default admin account when it is missing',
         return [[{
           user_id: 7,
           username: 'admin',
-          display_name: '管理员',
-          role: 'admin',
+          display_name: '开发超管',
           is_enabled: 1,
-          can_access_maintenance: 1,
+          must_change_password: 0,
+          ...permissionRow('super_admin', true),
         }]];
       }
       if (/^INSERT INTO dim_user/i.test(normalized)) {
@@ -154,45 +248,112 @@ test('ensureAutoLoginUser creates the default admin account when it is missing',
     },
   };
 
-  const user = await ensureAutoLoginUser(conn, {
-    username: 'admin',
-    password: '12345678',
-    displayName: '管理员',
-    role: 'admin',
-  });
-
+  const user = await ensureAutoLoginUser(conn);
   assert.equal(selectCount, 2);
   assert.equal(execs.length, 1);
-  assert.match(execs[0].sql, /INSERT INTO dim_user/);
-  assert.equal(execs[0].params[0], 'admin');
-  assert.equal(execs[0].params[2], '管理员');
-  assert.equal(execs[0].params[3], 'admin');
-  assert.deepEqual(user, {
-    id: 7,
-    username: 'admin',
-    displayName: '管理员',
-    role: 'admin',
-    permissions: { canAccessMaintenance: true },
+  assert.match(execs[0].sql, /must_change_password/);
+  assert.equal(execs[0].params[3], 'super_admin');
+  assert.equal(user.role, 'super_admin');
+  assert.equal(user.mustChangePassword, false);
+  assert.equal(user.permissions.canManageAccounts, true);
+});
+
+test('changeCurrentUserPassword keeps the current session and removes all other sessions', async () => {
+  const oldHash = await hashPassword('old-password');
+  const calls = [];
+  const connection = {
+    async beginTransaction() { calls.push(['begin']); },
+    async commit() { calls.push(['commit']); },
+    async rollback() { calls.push(['rollback']); },
+    async execute(sql, params = []) {
+      const normalized = String(sql).replace(/\s+/g, ' ').trim();
+      calls.push([normalized, params]);
+      if (normalized.startsWith('SELECT user_id, password_hash')) {
+        return [[{ user_id: 5, password_hash: oldHash, is_enabled: 1 }]];
+      }
+      return [{ affectedRows: 1 }];
+    },
+  };
+
+  await changeCurrentUserPassword(connection, {
+    userId: 5,
+    currentSessionToken: 'keep-this-token',
+    currentPassword: 'old-password',
+    newPassword: 'new-password',
   });
+
+  const update = calls.find(([sql]) => String(sql).startsWith('UPDATE dim_user'));
+  assert.equal(await verifyPassword('new-password', update[1][0]), true);
+  assert.ok(calls.some(([sql, params]) =>
+    String(sql).includes('DELETE FROM user_session WHERE user_id = ? AND session_token <> ?')
+      && params[1] === 'keep-this-token'));
+  const audit = calls.find(([sql]) => String(sql).startsWith('INSERT INTO admin_audit_log'));
+  assert.match(audit[0], /action_type, status/);
+  assert.match(audit[0], /target_type, target_id, metadata_json, error_summary/);
+  assert.doesNotMatch(JSON.stringify(audit[1]), /old-password|new-password/);
+  assert.equal(calls.at(-1)[0], 'commit');
 });
 
-test('getSessionUser returns null for a missing or expired session', async () => {
-  const { conn } = makeConn({ sessionExpired: true });
-  assert.equal(await getSessionUser(conn, 'some-token'), null);
-  assert.equal(await getSessionUser(conn, ''), null);
+test('changeCurrentUserPassword rolls back when the current password is wrong', async () => {
+  const oldHash = await hashPassword('old-password');
+  const calls = [];
+  const connection = {
+    async beginTransaction() { calls.push(['begin']); },
+    async commit() { calls.push(['commit']); },
+    async rollback() { calls.push(['rollback']); },
+    async execute(sql) {
+      calls.push([String(sql).replace(/\s+/g, ' ').trim()]);
+      if (String(sql).includes('FROM dim_user')) {
+        return [[{ user_id: 5, password_hash: oldHash, is_enabled: 1 }]];
+      }
+      return [{ affectedRows: 1 }];
+    },
+  };
+  await assert.rejects(() => changeCurrentUserPassword(connection, {
+    userId: 5,
+    currentSessionToken: 'token',
+    currentPassword: 'wrong-password',
+    newPassword: 'new-password',
+  }), /当前密码错误/);
+  assert.equal(calls.at(-1)[0], 'rollback');
+  assert.equal(calls.some(([sql]) => String(sql).startsWith('UPDATE dim_user')), false);
 });
 
-test('getSessionUser returns null for a disabled account even with a valid session row', async () => {
-  const { conn } = makeConn({
-    userRow: { user_id: 2, username: 'disabled', display_name: 'Disabled', role: 'admin', is_enabled: 0 },
-  });
-  assert.equal(await getSessionUser(conn, 'token'), null);
-});
-
-test('deleteSession issues a DELETE keyed on the session token', async () => {
+test('deleteSession issues a token-scoped delete', async () => {
   const { conn, execs } = makeConn();
   await deleteSession(conn, 'token-to-remove');
-  assert.equal(execs.length, 1);
   assert.match(execs[0].sql, /DELETE FROM user_session WHERE session_token = \?/);
   assert.deepEqual(execs[0].params, ['token-to-remove']);
+});
+
+test('requireAuth returns 401 before a protected presale reader runs', async () => {
+  const { conn } = makeConn();
+  const response = makeResponse();
+  let called = false;
+  const protectedHandler = requireAuth(() => { called = true; }, {
+    createConnection: async () => conn,
+  });
+
+  await protectedHandler({ headers: {} }, response);
+
+  assert.equal(response.statusCode, 401);
+  assert.deepEqual(response.payload, { error: '请先登录' });
+  assert.equal(called, false);
+});
+
+test('requireMaintenanceAccess returns 403 for a logged-in readonly user', async () => {
+  const { conn } = makeConn({
+    userRow: { user_id: 3, username: 'lyf', display_name: 'lyf', role: 'lyf', can_access_maintenance: 0, is_enabled: 1 },
+  });
+  const response = makeResponse();
+  let called = false;
+  const protectedHandler = requireMaintenanceAccess(() => { called = true; }, {
+    createConnection: async () => conn,
+  });
+
+  await protectedHandler({ headers: { cookie: 'ceo_session=readonly-token' } }, response);
+
+  assert.equal(response.statusCode, 403);
+  assert.deepEqual(response.payload, { error: '当前账号无数据维护权限' });
+  assert.equal(called, false);
 });

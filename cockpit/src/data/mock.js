@@ -1,16 +1,19 @@
+// 更新时间: 2026-07-17 11:48:00 CST
+// 更新内容: 首页与算力 mock 的报告月、默认累计范围统一截止北京时间 D-1，并兼容旧 todayOpeningCustomers 字段。
 // 更新时间: 2026-07-16 17:15:00 CST
 // 更新内容: 首页开户卡把今日开户改为昨日开户，匹配每日 0 点同步完整日数据的口径。
 // 更新时间: 2026-07-16 10:28:55 CST
 // 更新内容: 首页开户卡只使用接口明确的今日与本月开户数字段，避免被客户总数覆盖。
 import { calculateRenewalOverview, getRenewalChannelBreakdown } from '../lib/renewal.js';
+import { chinaReportingDateKey, reportingMonthToDateRange } from '../lib/reportingDate.js';
 
 function currentMonthParts(date = new Date()) {
-  const year = date.getFullYear();
-  const monthIndex = date.getMonth();
-  const month = monthIndex + 1;
+  const reportingDate = chinaReportingDateKey(date);
+  const [year, month] = reportingDate.split('-').map(Number);
+  const monthIndex = month - 1;
   const monthKey = String(month).padStart(2, '0');
   const lastDay = String(new Date(year, monthIndex + 1, 0).getDate()).padStart(2, '0');
-  return { year, month, monthKey, lastDay };
+  return { year, month, monthKey, lastDay, reportingDate };
 }
 
 function currentMonthLabel() {
@@ -18,9 +21,8 @@ function currentMonthLabel() {
   return `${year}年${month}月`;
 }
 
-function currentMonthDateRange() {
-  const { year, monthKey, lastDay } = currentMonthParts();
-  return [`${year}-${monthKey}-01`, `${year}-${monthKey}-${lastDay}`];
+function currentMonthDateRange(date = new Date()) {
+  return reportingMonthToDateRange(date);
 }
 
 export const META = {
@@ -58,7 +60,7 @@ export const KPI_DERIVED = {
   yearYoY: +((KPI.yearRecovered - KPI.lastYearSameRecovered) / KPI.lastYearSameRecovered * 100).toFixed(1), // +13.0
   costRatio: +(KPI.totalCost / KPI.monthRecovered * 100).toFixed(1),         // 32.1 费比
   channelRoi: +(KPI.monthRecovered / KPI.totalCost).toFixed(2),              // 3.12 销售投入 ROI
-  roi: +(KPI.monthRecovered / KPI.operationsCost).toFixed(2),                // 5.06 ROI
+  roi: +(KPI.monthRecovered / KPI.totalCost).toFixed(2),                     // 3.12 总成本 ROI
 };
 
 export const OPERATING_OVERVIEW_METRICS = {
@@ -80,11 +82,11 @@ export const OPENING_ACCOUNT_METRICS = [
 
 function syncOpeningMetricsFromComputeSnapshot(overview) {
   const monthValue = overview?.monthOpeningCustomers;
-  const yesterdayValue = overview?.yesterdayOpeningCustomers;
-  if (monthValue == null && yesterdayValue == null) return;
+  const completedDayValue = overview?.yesterdayOpeningCustomers ?? overview?.todayOpeningCustomers;
+  if (monthValue == null && completedDayValue == null) return;
   OPENING_ACCOUNT_METRICS.forEach((metric) => {
     if (metric.key === 'month-openings' && monthValue != null) metric.value = round0(monthValue);
-    if (metric.key === 'yesterday-openings' && yesterdayValue != null) metric.value = round0(yesterdayValue);
+    if (metric.key === 'yesterday-openings' && completedDayValue != null) metric.value = round0(completedDayValue);
   });
 }
 
@@ -477,6 +479,7 @@ export const COMPUTE_OVERVIEW = {
   newStores: 1174,
   monthOpeningCustomers: null,
   yesterdayOpeningCustomers: null,
+  todayOpeningCustomers: null,
   averageReplyRate: 70,
   totalCustomers: 4905,
 };
@@ -500,8 +503,8 @@ const COMPUTE_USAGE_TREND_BY_DATE = new Map(COMPUTE_USAGE_TREND.map((row) => [co
 
 export const COMPUTE_VERSION_CONSUMPTION = [
   { name: '试用版', value: 2, color: '#94A3B8' },
-  { name: '企业版', value: 3, color: '#5B62F0' },
-  { name: '旗舰版', value: 5, color: '#38BDF8' },
+  { name: '企业版', value: 3, color: '#C9822E' },
+  { name: '旗舰版', value: 5, color: '#E0A45C' },
   { name: '免费版', value: 3, color: '#9B7BFF' },
   { name: '卓越版', value: 37, color: '#8A63F5' },
   { name: '创世版', value: 28, color: '#2E9BDE' },
@@ -511,7 +514,7 @@ export const COMPUTE_VERSION_CONSUMPTION = [
 
 export const COMPUTE_USAGE_DISTRIBUTION = [
   { name: '算力用量=0', value: 75, color: '#94A3B8' },
-  { name: '0<算力用量<=100', value: 3, color: '#5B62F0' },
+  { name: '0<算力用量<=100', value: 3, color: '#C9822E' },
   { name: '100<算力用量<=1000', value: 5, color: '#3B82F6' },
   { name: '1000<算力用量<=5000', value: 7, color: '#C93FA5' },
   { name: '5000<算力用量<=10000', value: 5, color: '#2E9BDE' },
@@ -537,7 +540,7 @@ export const COMPUTE_RESOURCE_HEALTH = [
   { key: 'smart-eye', name: '会眼智宝', usage: 10.8, trend: '+1.6%', state: '稳态调用', tone: 'neutral', color: '#5B62F0' },
   { key: 'vision', name: '视频识别', usage: 9.6, trend: '-1.4%', state: '低峰运行', tone: 'neutral', color: '#C93FA5' },
   { key: 'guard', name: '后置回复拦截', usage: 6.8, trend: '+0.9%', state: '需关注', tone: 'warn', color: '#D6536E' },
-  { key: 'dialog-test', name: '对话测试', usage: 5.2, trend: '+0.4%', state: '轻量验证', tone: 'neutral', color: '#38BDF8' },
+  { key: 'dialog-test', name: '对话测试', usage: 5.2, trend: '+0.4%', state: '轻量验证', tone: 'neutral', color: '#C9822E' },
 ];
 
 export function getComputeOverview() {
@@ -849,22 +852,22 @@ export function getYearlyTrend() {
   return YEARLY_TREND;
 }
 
-// 广告ROI 小卡：与开户数小卡同款样式，环比读取 COST_TREND 上一条（上月）广告投入 + KPI.lastMonthRecovered。
+// 总成本 ROI 小卡：环比读取 COST_TREND 上一条（上月）总成本 + KPI.lastMonthRecovered。
 export function getAdRoiMetric() {
   const previousRow = COST_TREND.length > 1 ? COST_TREND[COST_TREND.length - 2] : null;
-  const previousAdCost = Number(previousRow?.adCost) || 0;
-  const previousRoi = previousAdCost ? KPI.lastMonthRecovered / previousAdCost : 0;
+  const previousTotalCost = Number(previousRow?.totalCost) || 0;
+  const previousRoi = previousTotalCost ? KPI.lastMonthRecovered / previousTotalCost : 0;
   const roi = KPI_DERIVED.roi;
   const delta = previousRoi ? +(((roi - previousRoi) / previousRoi) * 100).toFixed(1) : 0;
 
   return {
     key: 'ad-roi',
-    title: '广告ROI',
+    title: '总成本ROI',
     value: roi,
     unit: '',
     delta,
     compareLabel: '较上月',
-    keywords: ['广告ROI', 'ROI', '投入产出比', '广告'],
+    keywords: ['总成本ROI', 'ROI', '投入产出比', '总成本'],
   };
 }
 
@@ -1145,6 +1148,7 @@ export const MAINTENANCE_MENU = [
   { key: 'target-maintenance', name: '目标维护', icon: 'target' },
   { key: 'org-maintenance', name: '组织维护', icon: 'organization' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
+  { key: 'presale-trial-maintenance', name: '售前试用导入', icon: 'delivery' },
   { key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor' },
 ];
 
@@ -1196,7 +1200,8 @@ function costPeriod(operations, labor, actual, deals = 0, refund = 0) {
   const safeActual = Math.max(0, Math.round(Number(actual || 0)));
   const safeDeals = Math.max(0, Math.round(Number(deals || 0)));
   const safeRefund = Math.max(0, Math.round(Number(refund || 0)));
-  const roi = totalCost ? +((safeActual - totalCost) / totalCost).toFixed(2) : 0;
+  const netRecovered = safeActual - safeRefund;
+  const roi = totalCost ? +(netRecovered / totalCost).toFixed(2) : 0;
   return { operations: safeOperations, labor: safeLabor, totalCost, actual: safeActual, deals: safeDeals, refund: safeRefund, roi };
 }
 
@@ -1356,6 +1361,7 @@ export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
     'cost-maintenance': { title: '成本维护', scope: '全部渠道', saveText: '保存成本' },
     'org-maintenance': { title: '组织维护', scope: 'BI销售 21 人 / 卫瓴人员 28 人', saveText: '保存组织' },
     'channel-maintenance': { title: '渠道维护', scope: '卫瓴线索来源字典', saveText: '保存渠道' },
+    'presale-trial-maintenance': { title: '售前试用导入', scope: '真实生命周期 / 行为 / 人员归属', saveText: 'Excel 导入' },
   };
   return meta[pageKey] ?? meta['target-maintenance'];
 }
@@ -1437,7 +1443,7 @@ function mergeColors(nextRows, existingRows, key = 'name') {
   const colorByKey = new Map(existingRows.map((row) => [row[key], row.color]));
   return nextRows.map((row, index) => ({
     ...row,
-    color: row.color ?? colorByKey.get(row[key]) ?? ['#8A63F5', '#2E9BDE', '#5B62F0', '#C93FA5', '#9B7BFF', '#4F5BE8'][index % 6],
+    color: row.color ?? colorByKey.get(row[key]) ?? ['#8A63F5', '#2E9BDE', '#5B62F0', '#C93FA5', '#9B7BFF', '#C9822E'][index % 6],
   }));
 }
 
@@ -1529,6 +1535,9 @@ export function applyDashboardDataSnapshot(snapshot) {
     }
     if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'yesterdayOpeningCustomers')) {
       COMPUTE_OVERVIEW.yesterdayOpeningCustomers = null;
+    }
+    if (!Object.prototype.hasOwnProperty.call(snapshot.computeOverview, 'todayOpeningCustomers')) {
+      COMPUTE_OVERVIEW.todayOpeningCustomers = null;
     }
     assignObject(COMPUTE_OVERVIEW, snapshot.computeOverview);
   }

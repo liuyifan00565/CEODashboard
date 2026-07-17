@@ -4,21 +4,18 @@ import { fileURLToPath } from 'node:url';
 
 import { createDbConnection, queryRows } from '../server/db.js';
 import { loadLocalEnv } from '../server/env.js';
+import { MIGRATION_MANIFEST } from '../server/migrationManifest.js';
 
 const cockpitRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repositoryRoot = path.resolve(cockpitRoot, '..');
 
-export const MIGRATIONS = Object.freeze([
-  { version: '20260709_compute_token_usage', file: 'scripts/create_compute_token_usage_tables.sql' },
-  { version: '20260713_cost_components', file: 'scripts/migrate_cost_components.sql' },
-  { version: '20260714_self_operated_revenue', file: 'scripts/create_self_operated_revenue_tables.sql' },
-  { version: '20260714_revenue_monthly', file: 'scripts/create_revenue_monthly_tables.sql' },
-  { version: '20260714_database_integrity', file: 'scripts/migrate_database_integrity.sql' },
-  { version: '20260715_runtime_schema', file: 'scripts/migrations/20260715_runtime_schema.sql' },
-  { version: '20260716_compute_usage_daily_upsert_key', file: 'scripts/migrations/20260716_compute_usage_daily_upsert_key.sql' },
-  { version: '20260716_compute_customer_snapshot_level_key', file: 'scripts/migrations/20260716_compute_customer_snapshot_level_key.sql' },
-  { version: '20260717_target_effective_nonzero_ancestor', file: 'scripts/migrations/20260717_target_effective_nonzero_ancestor.sql' },
-]);
+export const MIGRATIONS = Object.freeze(MIGRATION_MANIFEST.map((migration) => Object.freeze({
+  version: migration.version,
+  file: migration.sourceFile,
+  packageFile: migration.packageFile,
+  phase: migration.phase,
+  required: migration.required,
+})));
 
 const MIGRATION_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS schema_migrations (
