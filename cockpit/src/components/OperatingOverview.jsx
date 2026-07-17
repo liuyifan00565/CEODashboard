@@ -8,6 +8,7 @@ import {
   REVENUE_STRUCTURE,
   getChannelCompletionRows,
 } from '../data/mock';
+import { channelCompletionBarBackground } from '../lib/channelCompletionBar';
 import { matchesSearchTerm } from '../lib/searchMatch';
 import { useThemeTokens } from '../lib/theme';
 import './OperatingOverview.css';
@@ -420,6 +421,14 @@ function OperatingSituation({ structure, subLabel = '实际回款 / 目标回款
             }}
             title={`查看${row.name}人员明细`}
           >
+            <span
+              className="op-channel-fill"
+              style={{
+                width: `${Math.min(Math.max(Number(row.completion) || 0, 0), 100)}%`,
+                background: channelCompletionBarBackground(row),
+              }}
+              aria-hidden="true"
+            />
             <span
               className="op-channel-swatch"
               style={{ background: row.swatch, boxShadow: `0 0 12px ${row.swatch}55` }}

@@ -119,6 +119,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 人员回款条形：相对榜首缩放的平涂品牌紫条 */
+.ch-member-bar {
+  margin-top: 8px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bar-track);
+  border: 1px solid var(--bar-track-border);
+  overflow: hidden;
+}
+
+.ch-member-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-mid);
+}
+
 @media (max-width: 640px) {
   .ch-member-main {
     align-items: flex-start;
