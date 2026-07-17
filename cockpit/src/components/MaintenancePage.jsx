@@ -473,7 +473,6 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                 <th>最新日期/月</th>
                 <th>记录数</th>
                 <th>落后</th>
-                <th>数据表</th>
               </tr>
             </thead>
             <tbody>
@@ -491,7 +490,6 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                   <td>{group.latestValue || '—'}</td>
                   <td>{Number(group.rowCount || 0).toLocaleString('zh-CN')}</td>
                   <td>{formatLagDays(group.lagDays)}</td>
-                  <td><code>{group.table}</code></td>
                 </tr>
               ))}
             </tbody>
