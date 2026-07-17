@@ -22,20 +22,9 @@ function completionPointColor(value, tokens) {
   return isRiskCompletion(value) ? tokens.chartRiskPoint : Number(value) >= 100 ? tokens.semanticGoal : tokens.chartRateLine;
 }
 
-// 银紫玫瑰纵向渐变：银(淡薰) → 紫 → 玫瑰
+// 实际柱：品牌紫平涂，不再使用纵向渐变
 function actualBarColor(tokens) {
-  return {
-    type: 'linear',
-    x: 0,
-    y: 0,
-    x2: 0,
-    y2: 1,
-    colorStops: [
-      { offset: 0, color: tokens.accentLine },
-      { offset: 0.55, color: tokens.chartActualBarBottom },
-      { offset: 1, color: tokens.accentEnd },
-    ],
-  };
+  return tokens.chartActualBarBottom;
 }
 
 // 目标柱：淡灰紫（低透明），作为背景宽柱后退
@@ -79,7 +68,7 @@ function buildBarTrendOption({ trend, labelKey, tokens }) {
       textStyle: { color: faint, fontSize: 13 },
       data: [
         { name: '目标', icon: 'roundRect', itemStyle: { color: targetBarColor(tokens), opacity: targetOpacity } },
-        { name: '回款', icon: 'roundRect', itemStyle: { color: tokens.accentEnd } },
+        { name: '回款', icon: 'roundRect', itemStyle: { color: actualBarColor(tokens) } },
         { name: '完成率', icon: 'circle', itemStyle: { color: tokens.chartRateLine } },
       ],
     },
@@ -90,7 +79,7 @@ function buildBarTrendOption({ trend, labelKey, tokens }) {
       backgroundColor: tokens.chartTooltipBg,
       borderColor: 'rgba(190, 175, 255, 0.24)',
       borderWidth: 1,
-      extraCssText: 'border-radius:16px; backdrop-filter:blur(24px) saturate(145%); -webkit-backdrop-filter:blur(24px) saturate(145%); box-shadow:0 18px 60px rgba(0,0,0,.45), 0 0 36px rgba(142,134,255,.18); padding:10px 12px;',
+      extraCssText: 'border-radius:16px; backdrop-filter:blur(24px) saturate(145%); -webkit-backdrop-filter:blur(24px) saturate(145%); box-shadow:0 18px 60px rgba(0,0,0,.45), 0 0 36px rgba(124,77,239,.18); padding:10px 12px;',
       textStyle: { color: txt, fontSize: 14 },
       valueFormatter: null,
       formatter: (params) => {
@@ -192,7 +181,7 @@ function buildBarTrendOption({ trend, labelKey, tokens }) {
           width: 2.8,
           opacity: 0.9,
           shadowBlur: 6,
-          shadowColor: 'rgba(185, 182, 232, 0.36)',
+          shadowColor: 'rgba(155, 123, 255, 0.30)',
         },
         itemStyle: { color: ({ value } = {}) => completionPointColor(value, tokens), borderColor: tokens.chartPointBorder, borderWidth: 1.5 },
         label: {

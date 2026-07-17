@@ -2,41 +2,41 @@ import { useEffect, useState } from 'react';
 
 const FALLBACK_TOKENS = {
   theme: 'dark',
-  text: '#F7F8FC',
-  muted: '#B9C2D4',
-  faint: 'rgba(185,194,212,.62)',
-  chartText: '#F7F8FC',
-  chartMuted: '#B9C2D4',
-  chartGrid: 'rgba(226,234,255,.070)',
-  chartAxis: 'rgba(226,234,255,.28)',
-  chartBar: '#8E86FF',
-  chartBarCurrent: '#8E86FF',
-  chartBarMuted: 'rgba(184,156,255,.22)',
-  chartBarFaint: 'rgba(148,163,184,.18)',
-  chartBarFaintCurrent: 'rgba(184,156,255,.16)',
-  chartTooltipBg: 'rgba(9,14,28,.88)',
+  text: '#F8FAFC',
+  muted: '#B7C0CC',
+  faint: 'rgba(183,192,204,.64)',
+  chartText: '#F8FAFC',
+  chartMuted: '#B7C0CC',
+  chartGrid: 'rgba(255,255,255,.08)',
+  chartAxis: 'rgba(255,255,255,.24)',
+  chartBar: '#8A63F5',
+  chartBarCurrent: '#8A63F5',
+  chartBarMuted: 'rgba(138,99,245,.26)',
+  chartBarFaint: 'rgba(255,255,255,.12)',
+  chartBarFaintCurrent: 'rgba(138,99,245,.16)',
+  chartTooltipBg: 'rgba(14,15,17,.94)',
   chartTooltipBorder: 'rgba(255,255,255,.12)',
-  chartPointer: 'rgba(184,156,255,.07)',
-  chartPointBorder: '#060914',
-  progressMid: '#8E86FF',
-  progressGold: '#C9A96B',
-  accentStart: '#8E86FF',
-  accentMid: '#B89CFF',
-  accentEnd: '#E4B8D7',
-  accentLine: '#D9D1FF',
-  accentGradientX: 'linear-gradient(90deg,#8E86FF 0%,#B89CFF 46%,#E4B8D7 100%)',
-  accentGradientY: 'linear-gradient(180deg,#B89CFF 0%,#8E86FF 100%)',
-  semanticRisk: '#F06A8B',
-  semanticGoal: '#C9A96B',
-  semanticCapacity: '#7EA7FF',
-  semanticSuccessMuted: '#A6C878',
-  chartCyan: '#62C3CD',
-  chartActualBarTop: '#B89CFF',
-  chartActualBarBottom: '#8E86FF',
-  chartTargetBar: 'rgba(255,255,255,0.13)',
-  chartRateLine: '#B9B6E8',
-  chartRiskPoint: '#F06A8B',
-  chartGoalLine: '#C9A96B',
+  chartPointer: 'rgba(155,123,255,.07)',
+  chartPointBorder: '#08090A',
+  progressMid: '#9B7BFF',
+  progressGold: '#3BAE6E',
+  accentStart: '#7C4DEF',
+  accentMid: '#9B7BFF',
+  accentEnd: '#C93FA5',
+  accentLine: '#C9BAFF',
+  accentGradientX: '#9B7BFF',
+  accentGradientY: '#9B7BFF',
+  semanticRisk: '#D6536E',
+  semanticGoal: '#3BAE6E',
+  semanticCapacity: '#38BDF8',
+  semanticSuccessMuted: '#52B788',
+  chartCyan: '#2E9BDE',
+  chartActualBarTop: '#8A63F5',
+  chartActualBarBottom: '#8A63F5',
+  chartTargetBar: 'rgba(255,255,255,0.12)',
+  chartRateLine: '#C9BAFF',
+  chartRiskPoint: '#D6536E',
+  chartGoalLine: '#3BAE6E',
 };
 
 function cssVar(styles, name, fallback) {
@@ -107,4 +107,31 @@ export function useThemeTokens() {
   }, []);
 
   return tokens;
+}
+
+const THEME_STORAGE_KEY = 'ceo-dashboard-theme';
+
+// 主题开关：优先读本地存储，其次跟随系统偏好；切换时写回 data-theme 与本地存储。
+export function useDashboardTheme() {
+  const [theme, setTheme] = useState(() => {
+    if (typeof window === 'undefined') return 'dark';
+    try {
+      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (stored === 'light' || stored === 'dark') return stored;
+    } catch {
+      // 本地存储不可用时跟随系统
+    }
+    return window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark';
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // 存储被禁用时仅应用到当前文档
+    }
+  }, [theme]);
+
+  return { theme, setTheme };
 }

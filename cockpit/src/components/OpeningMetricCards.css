@@ -36,7 +36,7 @@
 .opening-metric-card:hover,
 .opening-metric-card:focus-visible {
   transform: translateY(-2px);
-  border-color: rgba(255,255,255,.34);
+  border-color: var(--card-hover-border);
   box-shadow: var(--glass-shadow);
   outline: none;
 }
@@ -158,7 +158,7 @@
   grid-column: 1;
   justify-self: start;
   align-self: start;
-  color: rgba(239,251,255,.86);
+  color: var(--txt);
   font-size: 15px;
   font-weight: 800;
 }

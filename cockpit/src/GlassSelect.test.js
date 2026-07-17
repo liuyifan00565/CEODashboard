@@ -38,7 +38,7 @@ test('GlassSelect marks the selected option with a check and stays in sync with 
 test('GlassSelect panel uses the silver-purple glass system instead of white', () => {
   assert.match(selectCss, /\.glass-select__panel[\s\S]*?background:\s*linear-gradient\(180deg, rgba\(29, 34, 68, 0\.96\), rgba\(11, 15, 35, 0\.96\)\)/);
   assert.match(selectCss, /border: 1px solid rgba\(190, 175, 255, 0\.24\)/);
-  assert.match(selectCss, /box-shadow:[\s\S]*?0 0 36px rgba\(142, 134, 255, 0\.18\)/);
-  assert.match(selectCss, /\.is-selected[\s\S]*?background:\s*linear-gradient\(\s*90deg,\s*rgba\(142, 134, 255, 0\.24\),\s*rgba\(228, 184, 215, 0\.16\)\s*\)/);
+  assert.match(selectCss, /box-shadow:[\s\S]*?0 0 36px rgba\(124, 77, 239, 0\.18\)/);
+  assert.match(selectCss, /\.is-selected[\s\S]*?background:\s*rgba\(124, 77, 239, 0\.20\)/);
   assert.doesNotMatch(selectCss, /background:\s*#fff|background:\s*white/);
 });

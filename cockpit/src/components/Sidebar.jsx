@@ -29,6 +29,8 @@ export default function Sidebar({
   brandMeta = '',
   accountLabel = '',
   onLogout,
+  theme = 'dark',
+  onThemeChange,
 }) {
   const [transitionState, setTransitionState] = useState(() => ({
     items,
@@ -85,7 +87,8 @@ export default function Sidebar({
   const visibleActive = isSettled ? active : transitionState.active;
   const visiblePhase = transitionState.transitionKey === transitionKey ? transitionState.phase : 'leaving';
   const sections = groupItemsBySection(visibleItems);
-  const accountInitial = accountLabel.trim().charAt(0) || '用';
+  const nextTheme = theme === 'light' ? 'dark' : 'light';
+  const themeLabel = theme === 'light' ? '切换到深色主题' : '切换到浅色主题';
 
   return (
     <GlassSurface
@@ -125,13 +128,28 @@ export default function Sidebar({
             {brandMeta && <small>{brandMeta}</small>}
           </span>
         </div>
-        {accountLabel && (
-          <div className="sb-account" aria-label={`当前账号 ${accountLabel}`}>
-            <span className="sb-account-avatar" aria-hidden="true">{accountInitial}</span>
-            <span className="sb-account-copy">
-              <small>当前账号</small>
-              <b>{accountLabel}</b>
-            </span>
+        {(accountLabel || onThemeChange || onLogout) && (
+          <div className="sb-account" aria-label={accountLabel ? `账号 ${accountLabel}` : '账号操作'}>
+            {onThemeChange ? (
+              <button
+                type="button"
+                className={`sb-account-theme sb-account-theme--${theme === 'light' ? 'moon' : 'sun'}`}
+                onClick={() => onThemeChange(nextTheme)}
+                aria-label={themeLabel}
+                title={themeLabel}
+              >
+                <AppIcon name={theme === 'light' ? 'moon' : 'sun'} size={15} />
+              </button>
+            ) : (
+              <span className="sb-account-theme" aria-hidden="true">
+                {accountLabel.trim().charAt(0) || '用'}
+              </span>
+            )}
+            {accountLabel && (
+              <span className="sb-account-copy">
+                <b>{accountLabel}</b>
+              </span>
+            )}
             {onLogout && (
               <button type="button" className="sb-account-logout" onClick={onLogout} aria-label="退出登录" title="退出登录">
                 <AppIcon name="logout" size={15} />

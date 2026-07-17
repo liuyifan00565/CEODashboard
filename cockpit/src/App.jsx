@@ -39,6 +39,7 @@ import { DEFAULT_FILTER_RANGE, getFilteredKpiCards } from './lib/filterKpiCards'
 import { buildCardCompanionCue } from './lib/mascotCompanion';
 import { matchesSearchTerm } from './lib/searchMatch';
 import { fetchCurrentUser, logout } from './lib/auth';
+import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
@@ -79,6 +80,7 @@ function canAccessMaintenance(user) {
 }
 
 export default function App() {
+  const { theme, setTheme } = useDashboardTheme();
   const [activeMenu, setActiveMenu] = useState('overview');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [activeMaintenanceMenu, setActiveMaintenanceMenu] = useState(DEFAULT_MAINTENANCE_MENU);
@@ -467,6 +469,8 @@ export default function App() {
             brandMeta={sidebarBrandMeta}
             accountLabel={sidebarAccountLabel}
             onLogout={handleLogout}
+            theme={theme}
+            onThemeChange={setTheme}
           />
           <div className="dash-sidebar-search">
             <ExpandableSearch

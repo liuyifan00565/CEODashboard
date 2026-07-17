@@ -5,7 +5,7 @@ import AppIcon from './AppIcon';
 import MultiSegmented from './MultiSegmented';
 import Segmented from './Segmented';
 import { KPI, META, getKpiSeries, getRenewalModalData, getRevenueOrderRows, VERSIONS } from '../data/mock';
-import { deltaColor, fmtDelta, progressGradient } from '../lib/format';
+import { deltaColor, fmtDelta, progressFill } from '../lib/format';
 import { useThemeTokens } from '../lib/theme';
 import './KpiModal.css';
 
@@ -132,7 +132,7 @@ function trendInsight(trendText, mom, isRenewal = false) {
 }
 
 function modalDeltaColor(value) {
-  return value >= 0 ? deltaColor(value) : '#D86C87';
+  return value >= 0 ? deltaColor(value) : '#D6536E';
 }
 
 function signedMetricWithUnit(value, unit, decimals = 0) {
@@ -204,16 +204,8 @@ function buildCostSummary(sel, cardUnit) {
   ];
 }
 
-function modalBarColor(active) {
-  return new echarts.graphic.LinearGradient(0, 0, 0, 1, active
-    ? [
-        { offset: 0, color: '#B89CFF' },
-        { offset: 1, color: '#8E86FF' },
-      ]
-    : [
-        { offset: 0, color: 'rgba(184,156,255,0.22)' },
-        { offset: 1, color: 'rgba(142,134,255,0.12)' },
-      ]);
+function modalBarColor(active, tokens) {
+  return active ? tokens.chartBarCurrent : tokens.chartBarMuted;
 }
 
 export default function KpiModal({ card, onClose }) {
@@ -342,17 +334,17 @@ export default function KpiModal({ card, onClose }) {
           data: series.map((d, i) => ({
             value: d.value,
             itemStyle: {
-              color: modalBarColor(i === selIndex),
+              color: modalBarColor(i === selIndex, tokens),
               borderRadius: [8, 8, 3, 3],
               opacity: i === selIndex ? 1 : 0.48,
               shadowBlur: i === selIndex ? 16 : 0,
-              shadowColor: i === selIndex ? 'rgba(184,156,255,0.22)' : 'transparent',
+              shadowColor: i === selIndex ? 'rgba(155,123,255,0.22)' : 'transparent',
             },
           })),
           emphasis: {
             focus: 'series',
             itemStyle: {
-              color: modalBarColor(true),
+              color: modalBarColor(true, tokens),
               opacity: 1,
             },
           },
@@ -484,7 +476,7 @@ export default function KpiModal({ card, onClose }) {
                   className="km-summary-progress-fill"
                   style={{
                     width: `${Math.min(Number(goalSummary.rate) || 0, 100)}%`,
-                    background: progressGradient(goalSummary.rate),
+                    background: progressFill(goalSummary.rate),
                   }}
                 />
               </span>

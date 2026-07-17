@@ -39,6 +39,10 @@
   filter: drop-shadow(0 0 10px rgba(255,255,255,.22));
 }
 
+:root[data-theme="light"] .sb-brand-logo {
+  filter: none;
+}
+
 .sb-brand-logo .paint-container {
   width: 100%;
   height: 100%;
@@ -57,7 +61,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: rgba(247,248,252,.92);
+  color: var(--txt);
   font-size: 14px;
   font-weight: 760;
   line-height: 1.08;
@@ -68,7 +72,7 @@
 .sb-brand-copy small {
   min-width: 0;
   display: block;
-  color: rgba(247,248,252,.54);
+  color: var(--faint);
   font-size: 12px;
   font-weight: 650;
   line-height: 1.1;
@@ -79,46 +83,88 @@
 .sb-account {
   min-width: 0;
   display: grid;
-  grid-template-columns: 28px minmax(0,1fr) 30px;
+  grid-template-columns: 34px minmax(0,1fr) 30px;
   align-items: center;
   gap: 8px;
   margin: 0 2px 14px;
   padding: 8px 4px 12px;
-  border-bottom: 1px solid rgba(255,255,255,.055);
+  border-bottom: 1px solid var(--line);
 }
 
-.sb-account-avatar {
+/* 账号位主题开关：太阳=白底深icon（当前深色，点击去浅色），月亮=深底白icon。 */
+.sb-account-theme {
   width: 28px;
   height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   border: 1px solid var(--line-2);
   border-radius: 50%;
   background: var(--glass-cell);
-  color: rgba(247,248,252,.82);
+  color: var(--txt);
+  cursor: pointer;
+  font: inherit;
   font-size: 12px;
   font-weight: 720;
+  transition: transform .2s ease, border-color .2s ease, background .2s ease, color .2s ease;
+}
+
+.sb-account-theme--sun {
+  border-color: rgba(255,255,255,.86);
+  background: #FFFFFF;
+  color: #111827;
+  box-shadow: 0 1px 8px rgba(255,255,255,.14);
+}
+
+.sb-account-theme--sun svg {
+  color: #111827 !important;
+  stroke: #111827 !important;
+}
+
+.sb-account-theme--moon {
+  border-color: rgba(17,24,39,.84);
+  background: #111827;
+  color: #FFFFFF;
+  box-shadow: 0 1px 8px rgba(17,24,39,.18);
+}
+
+.sb-account-theme--moon svg {
+  color: #FFFFFF !important;
+  stroke: #FFFFFF !important;
+}
+
+.sb-account-theme:hover {
+  transform: translateY(-1px);
+  border-color: var(--card-hover-border);
+}
+
+.sb-account-theme--sun:hover {
+  border-color: #FFFFFF;
+  background: #FFFFFF;
+}
+
+.sb-account-theme--moon:hover {
+  border-color: #111827;
+  background: #111827;
+}
+
+.sb-account-theme:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: 2px;
 }
 
 .sb-account-copy {
   min-width: 0;
   display: grid;
-  gap: 2px;
-}
-
-.sb-account-copy small {
-  color: rgba(247,248,252,.36);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
+  align-items: center;
 }
 
 .sb-account-copy b {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: rgba(247,248,252,.74);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 650;
   line-height: 1.15;
@@ -135,7 +181,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: rgba(247,248,252,.42);
+  color: var(--faint);
   font-size: 11px;
   cursor: pointer;
   transition: transform .2s ease, border-color .2s ease, background .2s ease, color .2s ease;
@@ -160,7 +206,7 @@
 .sb-section-title {
   display: block;
   margin: 0 8px 8px;
-  color: rgba(255,255,255,.34);
+  color: var(--faint);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
@@ -214,8 +260,8 @@
   width: 3px;
   height: 18px;
   border-radius: 999px;
-  background: linear-gradient(180deg,#A994FF,#7F6BFF);
-  box-shadow: 0 0 12px rgba(127,107,255,.28);
+  background: var(--accent-mid);
+  box-shadow: none;
   opacity: 0;
   transition: opacity .26s cubic-bezier(.22,1,.36,1), transform .26s cubic-bezier(.22,1,.36,1);
 }
@@ -243,8 +289,8 @@
   width: 3px;
   height: 18px;
   border-radius: 999px;
-  background: linear-gradient(180deg,#A994FF,#7F6BFF);
-  box-shadow: 0 0 12px rgba(127,107,255,.28);
+  background: var(--accent-mid);
+  box-shadow: none;
   opacity: 1;
 }
 
@@ -260,7 +306,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: rgba(255,255,255,.62);
+  color: var(--muted);
   font-size: 14px;
   font-weight: 500;
   line-height: 1.2;
@@ -269,11 +315,11 @@
 }
 
 .sb-item:hover .sb-name {
-  color: rgba(255,255,255,.78);
+  color: var(--muted);
 }
 
 .sb-item--active .sb-name {
-  color: rgba(255,255,255,.92);
+  color: var(--txt);
   font-weight: 600;
 }
 

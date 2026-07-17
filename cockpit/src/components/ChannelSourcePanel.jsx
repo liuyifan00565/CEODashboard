@@ -3,17 +3,29 @@ import { createPortal } from 'react-dom';
 import { CHANNEL_SOURCE_BREAKDOWN } from '../data/mock';
 import { buildChannelSourceBreakdown, channelSourcePeriodLabel } from '../lib/channelSourceBreakdown';
 import EChart from './EChart';
+import { useThemeTokens } from '../lib/theme';
 import './ChannelSourcePanel.css';
 
+// 平涂系列色：品牌紫/青/绿/品红/琥珀/靛蓝，尾部两档中性灰收纳长尾与"其他"（固定顺序，双主题各配一档，已过 CVD 校验）
 const SOURCE_RING_COLORS = [
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#8E86FF' }, { offset: 1, color: '#E4B8D7' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#B89CFF' }, { offset: 1, color: '#D9D1FF' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#9B6FAD' }, { offset: 1, color: '#E4B8D7' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#C9A96B' }, { offset: 1, color: '#E3D2A4' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#7EA7FF' }, { offset: 1, color: '#D9D1FF' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#62C3CD' }, { offset: 1, color: '#B9DDE1' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#A6C878' }, { offset: 1, color: '#D6DEB5' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#68748A' }, { offset: 1, color: '#AAB2C0' }] },
+  '#8A63F5',
+  '#2E9BDE',
+  '#C93FA5',
+  '#4F5BE8',
+  '#9B7BFF',
+  '#3B82F6',
+  '#8B93A7',
+  '#68748A',
+];
+const SOURCE_RING_COLORS_LIGHT = [
+  '#6D3AE3',
+  '#0C74AB',
+  '#B72E92',
+  '#4338CA',
+  '#8455F0',
+  '#1D4ED8',
+  '#64748B',
+  '#94A3B8',
 ];
 
 function formatWan(value) {
@@ -59,6 +71,7 @@ function SourceRanking({ rows }) {
 }
 
 export default function ChannelSourcePanel({ channelKey = 'all' }) {
+  const tokens = useThemeTokens();
   const [detailOpen, setDetailOpen] = useState(false);
   const rows = buildChannelSourceBreakdown(CHANNEL_SOURCE_BREAKDOWN, channelKey);
   const periodLabel = channelSourcePeriodLabel(rows);
@@ -76,7 +89,7 @@ export default function ChannelSourcePanel({ channelKey = 'all' }) {
 
   const option = useMemo(() => ({
     animationDuration: 650,
-    color: SOURCE_RING_COLORS,
+    color: tokens.theme === 'light' ? SOURCE_RING_COLORS_LIGHT : SOURCE_RING_COLORS,
     tooltip: {
       trigger: 'item',
       confine: true,
@@ -99,8 +112,8 @@ export default function ChannelSourcePanel({ channelKey = 'all' }) {
       left: '50%',
       top: '41%',
       textAlign: 'center',
-      textStyle: { color: '#F7F8FC', fontSize: 22, fontWeight: 750 },
-      subtextStyle: { color: 'rgba(185,194,212,.62)', fontSize: 11, lineHeight: 20 },
+      textStyle: { color: tokens.chartText, fontSize: 22, fontWeight: 750 },
+      subtextStyle: { color: tokens.faint, fontSize: 11, lineHeight: 20 },
     },
     series: [{
       name: '成交来源',
@@ -117,7 +130,7 @@ export default function ChannelSourcePanel({ channelKey = 'all' }) {
         shadowBlur: 22,
         shadowColor: 'rgba(0,0,0,.32)',
       },
-      emphasis: { scaleSize: 4, itemStyle: { shadowBlur: 24, shadowColor: 'rgba(184,156,255,.20)' } },
+      emphasis: { scaleSize: 4, itemStyle: { shadowBlur: 24, shadowColor: 'rgba(155,123,255,.20)' } },
       label: {
         show: true,
         position: 'outside',
@@ -127,8 +140,8 @@ export default function ChannelSourcePanel({ channelKey = 'all' }) {
         distanceToLabelLine: 2,
         formatter: ({ name, percent }) => `{name|${name}}\n{percent|${percent}%}`,
         rich: {
-          name: { color: '#B9C2D4', fontSize: 11, fontWeight: 700, lineHeight: 15 },
-          percent: { color: 'rgba(185,194,212,.62)', fontSize: 10, fontWeight: 650, lineHeight: 14 },
+          name: { color: tokens.chartMuted, fontSize: 11, fontWeight: 700, lineHeight: 15 },
+          percent: { color: tokens.faint, fontSize: 10, fontWeight: 650, lineHeight: 14 },
         },
       },
       labelLine: {
@@ -136,7 +149,7 @@ export default function ChannelSourcePanel({ channelKey = 'all' }) {
         length: 10,
         length2: 8,
         smooth: 0.2,
-        lineStyle: { color: 'rgba(217,209,255,.42)', width: 1 },
+        lineStyle: { color: tokens.chartAxis, width: 1 },
       },
       labelLayout: (params) => ({
         dy: params.dataIndex === 1 ? 10 : params.dataIndex === 5 ? -8 : 0,
@@ -149,7 +162,7 @@ export default function ChannelSourcePanel({ channelKey = 'all' }) {
         dealCount: row.dealCount,
       })),
     }],
-  }), [donutRows, totalRecovered]);
+  }), [donutRows, totalRecovered, tokens]);
 
   const modal = detailOpen ? (
     <div className="source-detail-overlay" role="dialog" aria-modal="true" aria-labelledby="source-detail-title">

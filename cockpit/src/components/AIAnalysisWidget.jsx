@@ -681,7 +681,7 @@ export default function AIAnalysisWidget({
             glowIntensity={2.2}
             coneSpread={25}
             animated
-            colors={['#8E86FF', '#E4B8D7', '#C9A96B']}
+            colors={['#8A63F5', '#C93FA5', '#2E9BDE']}
           >
             <section className="ai-card-inner" aria-label="AI 分析对话框">
               <header className="ai-card-head">

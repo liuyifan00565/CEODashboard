@@ -11,14 +11,13 @@
 // 更新时间: 2026-07-16 18:55:00 CST
 // 更新内容: 覆盖算力页高低用量和低余额全版本统计，并锁定趋势滑动条15天窗口。
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import test from 'node:test';
 
 const appSource = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
 const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf8');
 const dashboardCss = readFileSync(new URL('./dashboard.css', import.meta.url), 'utf8');
 const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
-const projectAgentGuidance = readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8');
 const agentInstructionsGuidance = readFileSync(new URL('../../agent-docs/instructions.md', import.meta.url), 'utf8');
 const kpiModalSource = readFileSync(new URL('./components/KpiModal.jsx', import.meta.url), 'utf8');
 const kpiModalCss = readFileSync(new URL('./components/KpiModal.css', import.meta.url), 'utf8');
@@ -157,17 +156,17 @@ test('keeps only compute usage in the compute trend chart with clear non-fluores
   assert.match(computePageSource, /itemWidth:\s*18/);
   assert.match(computePageSource, /itemHeight:\s*12/);
   assert.match(computePageSource, /itemGap:\s*22/);
-  assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*8,[\s\S]*?\}/);
+  assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
   assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'bar'/);
   assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
   assert.match(computePageSource, /const usagePeakLineColor = tokens\.semanticGoal;/);
-  assert.match(computePageSource, /const usagePeakLabelColor = '#F7F8FC';/);
+  assert.match(computePageSource, /const usagePeakLabelColor = tokens\.chartText;/);
   assert.match(computePageSource, /const maxUsage = Math\.max\(\.\.\.usage\);/);
   assert.match(computePageSource, /const usagePeakLineData = usage\.map\(\(value\) => \(\{/);
-  assert.match(computePageSource, /label:\s*\{[\s\S]*?show:\s*true[\s\S]*?color:\s*usagePeakLabelColor,[\s\S]*?fontWeight:\s*780,[\s\S]*?formatter:\s*\(params\) => formatWan\(params\.value\)[\s\S]*?textBorderColor:\s*'rgba\(13,0,22,\.82\)'[\s\S]*?textBorderWidth:\s*2[\s\S]*?textShadowColor:\s*'rgba\(0,0,0,\.82\)'[\s\S]*?textShadowBlur:\s*6/);
+  assert.match(computePageSource, /label:\s*\{[\s\S]*?show:\s*true[\s\S]*?color:\s*usagePeakLabelColor,[\s\S]*?fontWeight:\s*780,[\s\S]*?formatter:\s*\(params\) => formatWan\(params\.value\)[\s\S]*?textBorderColor:\s*usePlainChartText \? 'transparent' : 'rgba\(13,0,22,\.82\)'[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.82\)'/);
   assert.doesNotMatch(computePageSource, /label:\s*value === maxUsage \?/);
   assert.doesNotMatch(computePageSource, /textShadowColor:\s*'rgba\(255,74,255,\.78\)'/);
-  assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(201,169,107,\.26\)'/);
+  assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(59,174,110,\.22\)'/);
   assert.match(computePageSource, /itemStyle:\s*\{[\s\S]*?color:\s*usagePeakLineColor,[\s\S]*?borderColor:\s*'#ffffff'/);
   assert.match(computePageSource, /barCategoryGap:\s*'42%'/);
   assert.doesNotMatch(computePageSource, /目标用量/);
@@ -251,7 +250,8 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(sidebarSource, /<span className="sb-brand-logo" aria-hidden="true">[\s\S]*?<MetallicPaint[\s\S]*?imageSrc="\/logo-black\.png"[\s\S]*?\/>[\s\S]*?<\/span>/);
   assert.match(sidebarSource, /<b>\{brandTitle\}<\/b>/);
   assert.match(sidebarSource, /\{brandMeta && <small>\{brandMeta\}<\/small>\}/);
-  assert.match(sidebarSource, /<div className="sb-account" aria-label=\{`当前账号 \$\{accountLabel\}`\}>/);
+  assert.match(sidebarSource, /<div className="sb-account" aria-label=\{accountLabel \? `账号 \$\{accountLabel\}` : '账号操作'\}>/);
+  assert.match(sidebarSource, /className=\{`sb-account-theme sb-account-theme--\$\{theme === 'light' \? 'moon' : 'sun'\}`\}/);
   assert.match(sidebarSource, /className="sb-account-logout"[\s\S]*?aria-label="退出登录"[\s\S]*?<AppIcon name="logout"/);
   assert.match(sidebarBrandBlock, /min-height:\s*48px;/);
   assert.doesNotMatch(sidebarBrandBlock, /border-bottom:/);
@@ -263,8 +263,8 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(sidebarTitleBlock, /font-weight:\s*760;/);
   assert.match(sidebarMetaBlock, /display:\s*block;/);
   assert.match(sidebarMetaBlock, /text-align:\s*left;/);
-  assert.match(sidebarAccountBlock, /grid-template-columns:\s*28px minmax\(0,1fr\) 30px;/);
-  assert.match(sidebarAccountBlock, /border-bottom:\s*1px solid rgba\(255,255,255,\.055\);/);
+  assert.match(sidebarAccountBlock, /grid-template-columns:\s*34px minmax\(0,1fr\) 30px;/);
+  assert.match(sidebarAccountBlock, /border-bottom:\s*1px solid var\(--line\);/);
   assert.match(sidebarLogoutBlock, /width:\s*30px;/);
   assert.match(sidebarLogoutBlock, /background:\s*transparent;/);
   assert.match(mainBlock, /padding:\s*18px clamp\(12px,2vw,28px\) 24px;/);
@@ -328,7 +328,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--sidebar/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--active/);
-  assert.match(projectAgentGuidance, /agent-docs\/instructions\.md/);
+  assert.equal(readlinkSync(new URL('../../AGENTS.md', import.meta.url)), 'agent-docs/instructions.md');
   assert.match(agentInstructionsGuidance, /agent-docs\/ui-rules\.md/);
   assert.match(uiRulesGuidance, /Cards\/buttons reuse the existing glass system/);
 });
@@ -366,13 +366,13 @@ test('uses a 220px icon and text management sidebar with restrained hierarchy', 
   assert.match(sidebarItemBlock, /border-radius:\s*12px;/);
   assert.match(sidebarNameBlock, /font-size:\s*14px;/);
   assert.match(sidebarNameBlock, /font-weight:\s*500;/);
-  assert.match(sidebarNameBlock, /color:\s*rgba\(255,255,255,\.62\);/);
+  assert.match(sidebarNameBlock, /color:\s*var\(--muted\);/);
   assert.match(sidebarSectionBlock, /font-size:\s*12px;/);
-  assert.match(sidebarSectionBlock, /color:\s*rgba\(255,255,255,\.34\);/);
+  assert.match(sidebarSectionBlock, /color:\s*var\(--faint\);/);
   assert.match(sidebarSectionBlock, /letter-spacing:\s*\.08em;/);
   assert.match(sidebarCss, /\.sb-icon\s*\{[\s\S]*?width:\s*16px;[\s\S]*?height:\s*16px;/);
   assert.match(sidebarCss, /\.sb-item--active\s*\{[\s\S]*?background:\s*rgba\(255,255,255,\.065\);[\s\S]*?border-color:\s*rgba\(255,255,255,\.08\);/);
-  assert.match(sidebarCss, /\.sb-item--active::before\s*\{[\s\S]*?width:\s*3px;[\s\S]*?height:\s*18px;[\s\S]*?background:\s*linear-gradient\(180deg,#A994FF,#7F6BFF\);/);
+  assert.match(sidebarCss, /\.sb-item--active::before\s*\{[\s\S]*?width:\s*3px;[\s\S]*?height:\s*18px;[\s\S]*?background:\s*var\(--accent-mid\);/);
   assert.doesNotMatch(sidebarNameBlock, /position:\s*absolute/);
   assert.doesNotMatch(sidebarNameBlock, /opacity:\s*0/);
   assert.doesNotMatch(sidebarSource, /<div className="sb-title">导航<\/div>/);
@@ -459,7 +459,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(updateSummaryCardBlock, /box-shadow:\s*var\(--glass-shadow\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card::before\s*\{[\s\S]*?background:\s*var\(--mnt-update-tone\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card--increase\s*\{\s*--mnt-update-tone:\s*var\(--semantic-success-muted\);/);
-  assert.match(maintenancePageCss, /\.mnt-update-summary-card--stale\s*\{\s*--mnt-update-tone:\s*var\(--accent-gold-soft\);/);
+  assert.match(maintenancePageCss, /\.mnt-update-summary-card--stale\s*\{\s*--mnt-update-tone:\s*var\(--semantic-warning\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card--empty\s*\{\s*--mnt-update-tone:\s*var\(--muted\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card--error\s*\{\s*--mnt-update-tone:\s*var\(--semantic-risk\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-check\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?clip:\s*rect\(0,\s*0,\s*0,\s*0\);/);
@@ -582,9 +582,9 @@ test('keeps cost maintenance sticky first columns opaque while horizontally scro
   const sharedFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix th:first-child,');
   const costFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix--cost th:first-child,');
 
-  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*#[0-9a-fA-F]{6};/);
+  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*rgba\(0,0,0,\.14\);/);
   assert.ok(costFirstColumnIndex > sharedFirstColumnIndex);
-  assert.match(maintenancePageCss, /\.mnt-matrix--cost th:first-child,\s*[\s\S]*?\.mnt-matrix--labor td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-bg\);[\s\S]*?backdrop-filter:\s*none;/);
+  assert.match(maintenancePageCss, /\.mnt-matrix--cost th:first-child,\s*[\s\S]*?\.mnt-matrix--labor td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-bg\);[\s\S]*?backdrop-filter:\s*blur\(14px\);/);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost tbody tr:hover td:first-child,\s*[\s\S]*?\.mnt-matrix--labor tbody tr:hover td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-hover-bg\);/);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost tbody tr\.mnt-row--selected td:first-child,\s*[\s\S]*?\.mnt-matrix--labor tbody tr\.mnt-row--selected td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-selected-bg\);/);
 });
@@ -636,9 +636,9 @@ test('uses fixed 15-day compute trend sliders that only pan left and right', () 
   assert.doesNotMatch(computePageSource, /sliderWindowSpan/);
   assert.doesNotMatch(computePageSource, /zoomLock:\s*false/);
   assert.match(computePageSource, /realtime:\s*true/);
-  assert.match(computePageSource, /borderColor:\s*'rgba\(184,156,255,\.30\)'/);
-  assert.match(computePageSource, /fillerColor:\s*'rgba\(201,169,107,\.16\)'/);
-  assert.match(computePageSource, /shadowColor:\s*'rgba\(201,169,107,\.28\)'/);
+  assert.match(computePageSource, /borderColor:\s*'rgba\(155,123,255,\.30\)'/);
+  assert.match(computePageSource, /fillerColor:\s*'rgba\(155,123,255,\.16\)'/);
+  assert.match(computePageSource, /shadowColor:\s*'rgba\(155,123,255,\.28\)'/);
   assert.match(computePageSource, /shadowBlur:\s*16/);
   assert.match(computePageSource, /className="cpu-trend-echart"/);
   assert.match(computePageCss, /\.cpu-trend-chart \{[\s\S]*?position:\s*relative;/);
@@ -688,7 +688,7 @@ test('adds a linked full-width compute supply-demand card below usage trend', ()
 });
 
 test('uses the overview half-ring palette for compute donut charts', () => {
-  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#8E86FF'[\s\S]*?'#B89CFF'[\s\S]*?'#E4B8D7'[\s\S]*?'#C9A96B'[\s\S]*?'rgba\(148, 163, 184, \.18\)'[\s\S]*?'#D9D1FF'[\s\S]*?'#A6C878'[\s\S]*?'#F06A8B'/);
+  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#8A63F5'[\s\S]*?'#2E9BDE'[\s\S]*?'#C93FA5'[\s\S]*?'#4F5BE8'[\s\S]*?'rgba\(148, 163, 184, \.18\)'[\s\S]*?'#9B7BFF'[\s\S]*?'#3B82F6'[\s\S]*?'#8B93A7'/);
   assert.doesNotMatch(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#9EDCFF'[\s\S]*?\];/);
   assert.match(computePageSource, /function applyComputeRingPalette\(data\)/);
   assert.match(computePageSource, /sort\(\(a, b\) => b\.value - a\.value\)/);
@@ -941,14 +941,14 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-eyebrow">年度经营进度<\/span>/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-eyebrow">年度节奏<\/span>/);
   assert.match(operatingOverviewSource, /const annualChannelRows = getChannelCompletionRows\('year'\);/);
-  assert.match(operatingOverviewSource, /const annualStructure = useMemo\(\(\) => buildChannelStructure\(annualChannelRows, REVENUE_STRUCTURE\.year\), \[annualChannelRows\]\);/);
+  assert.match(operatingOverviewSource, /const annualStructure = useMemo\(\(\) => buildChannelStructure\(annualChannelRows, REVENUE_STRUCTURE\.year, tokens\), \[annualChannelRows, tokens\]\);/);
   assert.match(operatingOverviewSource, /const ANNUAL_STRUCTURE_META = \{[\s\S]*?seriesName: '回款结构'/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-summary-label">年度累计回款<\/span>/);
   assert.doesNotMatch(operatingOverviewSource, /<span className="op-summary-label">本月回款<\/span>/);
   assert.match(operatingOverviewSource, /<div className="op-month-primary-value-row op-annual-primary-value-row">[\s\S]*?<b>\{formatWan\(KPI\.yearRecovered\)\}万<\/b>[\s\S]*?<span className="op-primary-target-inline">\/ \{formatWan\(KPI\.yearTarget\)\}万<\/span>/);
   assert.match(operatingOverviewSource, /<div className="op-month-primary-value-row">[\s\S]*?<b>\{formatWan\(KPI\.monthRecovered\)\}万<\/b>[\s\S]*?<span className="op-primary-target-inline">\/ \{formatWan\(KPI\.monthTarget\)\}万<\/span>/);
   assert.doesNotMatch(operatingOverviewSource, /op-primary-target-inline">\/ 目标/);
-  assert.match(operatingOverviewCss, /\.op-primary-target-inline\s*\{[\s\S]*?color:\s*rgba\(247,248,252,\.52\);/);
+  assert.match(operatingOverviewCss, /\.op-primary-target-inline\s*\{[\s\S]*?color:\s*var\(--faint\);/);
   assert.match(operatingOverviewSource, /年度完成率/);
   assert.doesNotMatch(operatingOverviewSource, /年度缺口/);
   assert.match(operatingOverviewSource, /className="op-annual-grid"[\s\S]*?op-annual-primary[\s\S]*?<AnnualRecoveryStructure[\s\S]*?<OperatingSituation/);
@@ -977,14 +977,14 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewSource, /CHANNEL_PERIOD_OPTIONS/);
   assert.doesNotMatch(operatingOverviewSource, /<Segmented/);
   assert.match(operatingOverviewSource, /<EChart[\s\S]*?className="op-channel-chart"[\s\S]*?option=\{option\}[\s\S]*?onEvents=\{chartEvents\}[\s\S]*?onBlankClick=\{onBlankClick\}[\s\S]*?style=\{\{ height: '100%' \}\}/);
-  assert.match(operatingOverviewSource, /buildChannelStructure\(monthChannelRows, REVENUE_STRUCTURE\.month\)/);
+  assert.match(operatingOverviewSource, /buildChannelStructure\(monthChannelRows, REVENUE_STRUCTURE\.month, tokens\)/);
   assert.match(operatingOverviewSource, /isStructureOnly:\s*true/);
   assert.match(operatingOverviewSource, /!params\.data\.isStructureOnly/);
   assert.match(operatingOverviewSource, /\.\.\.channelItems\.map\(\(row\) => \(\{[\s\S]*?key:\s*row\.key,/);
   assert.match(operatingOverviewSource, /const incompleteGap = Math\.max\(0, totalTarget - totalRecovered\);/);
   assert.match(operatingOverviewSource, /name: '未完成'/);
   assert.match(operatingOverviewSource, /isIncomplete:\s*true/);
-  assert.match(operatingOverviewSource, /swatch:\s*'#8E86FF'/);
+  assert.match(operatingOverviewSource, /swatch:\s*'#8A63F5'/);
   assert.match(operatingOverviewSource, /swatch:\s*'rgba\(255,255,255,\.28\)'/);
   assert.match(operatingOverviewSource, /style="--op-channel-tooltip-accent: \$\{swatch\};"/);
   assert.match(operatingOverviewSource, /class="op-channel-tooltip__marker"/);
@@ -1002,10 +1002,10 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /const riskBaseline = Math\.min\(100, completion\);/);
   assert.match(operatingOverviewSource, /risk: row\.warn \|\| rowCompletion < riskBaseline,/);
   assert.match(operatingOverviewSource, /\{row\.risk && <span className="op-channel-risk">风险<\/span>\}/);
-  assert.match(operatingOverviewSource, /colorStops: \[\{ offset: 0, color: '#8E86FF' \}, \{ offset: 1, color: '#E4B8D7' \}\]/);
-  assert.match(operatingOverviewSource, /colorStops: \[\{ offset: 0, color: '#B89CFF' \}, \{ offset: 1, color: '#D9D1FF' \}\]/);
-  assert.match(operatingOverviewSource, /colorStops: \[\{ offset: 0, color: '#9B6FAD' \}, \{ offset: 1, color: '#E4B8D7' \}\]/);
-  assert.match(operatingOverviewSource, /colorStops: \[\{ offset: 0, color: '#C9A96B' \}, \{ offset: 1, color: '#E3D2A4' \}\]/);
+  assert.match(operatingOverviewSource, /online: \{ color: '#8A63F5', swatch: '#8A63F5' \}/);
+  assert.match(operatingOverviewSource, /south: \{ color: '#2E9BDE', swatch: '#2E9BDE' \}/);
+  assert.match(operatingOverviewSource, /east: \{ color: '#C93FA5', swatch: '#C93FA5' \}/);
+  assert.match(operatingOverviewSource, /agent: \{ color: '#4F5BE8', swatch: '#4F5BE8' \}/);
   assert.match(operatingOverviewSource, /animationDuration:\s*900/);
   assert.match(operatingOverviewSource, /radius:\s*\['45%', '76%'\]/);
   assert.match(operatingOverviewSource, /center:\s*\['49\.5%', '68%'\]/);
@@ -1014,7 +1014,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /percent:\s*\{[\s\S]*?fontSize:\s*10,[\s\S]*?fontWeight:\s*850[\s\S]*?textShadowBlur:\s*7/);
   assert.match(operatingOverviewSource, /borderRadius:\s*8,/);
   assert.match(operatingOverviewSource, /borderColor:\s*'rgba\(255, 255, 255, \.11\)'/);
-  assert.match(operatingOverviewSource, /shadowColor:\s*'rgba\(184, 156, 255, \.08\)'/);
+  assert.match(operatingOverviewSource, /shadowColor:\s*'rgba\(155, 123, 255, \.08\)'/);
   assert.doesNotMatch(operatingOverviewSource, /const isMajorLabel = index < 2 && !item\.isEmpty && Number\(item\.value\) > 0;/);
   assert.match(operatingOverviewCss, /\.op-channel-chart-wrap::before\s*\{[\s\S]*?content:\s*none;/);
   assert.match(operatingOverviewCss, /\.op-channel-tooltip\s*\{[\s\S]*?background:\s*[\s\S]*?rgba\(18, 19, 28, \.62\);/);
@@ -1038,7 +1038,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.doesNotMatch(operatingOverviewCss, /\.op-annual-capsule\s*\{/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-annual-chart\s*\{/);
   assert.match(operatingOverviewCss, /\.op-month-grid\s*\{[\s\S]*?grid-template-columns:\s*minmax\(330px, 1\.02fr\) minmax\(340px, \.8fr\) minmax\(330px, 1\.08fr\);/);
-  assert.match(operatingOverviewCss, /\.op-recovery-structure\s*\{[\s\S]*?border-left:\s*1px solid rgba\(255,255,255,\.035\);[\s\S]*?border-right:\s*1px solid rgba\(255,255,255,\.035\);/);
+  assert.match(operatingOverviewCss, /\.op-recovery-structure\s*\{[\s\S]*?border-left:\s*1px solid var\(--line\);[\s\S]*?border-right:\s*1px solid var\(--line\);/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-channel-center/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-panel--channel/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-search-result--channel/);
@@ -1064,7 +1064,7 @@ test('places a collapsed annual recovery summary above monthly operating progres
   assert.match(operatingOverviewCss, /\.op-panel--annual\.is-expanded \.op-annual-details\s*\{[\s\S]*?grid-template-rows:\s*1fr;[\s\S]*?opacity:\s*1;/);
   assert.match(operatingOverviewCss, /\.op-annual-summary-progress\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) auto;/);
   assert.match(operatingOverviewCss, /\.op-annual-progress-track\s*\{[\s\S]*?height:\s*14px;[\s\S]*?border-radius:\s*999px;[\s\S]*?background:\s*var\(--bar-track\);/);
-  assert.match(operatingOverviewCss, /\.op-annual-fill\s*\{[\s\S]*?background:\s*linear-gradient\(135deg, rgba\(142,134,255,\.78\), rgba\(228,184,215,\.62\)\);/);
+  assert.match(operatingOverviewCss, /\.op-annual-fill\s*\{[\s\S]*?background:\s*var\(--bar-good\);/);
   assert.doesNotMatch(operatingOverviewSource, /op-annual-progress-footer/);
   assert.doesNotMatch(operatingOverviewCss, /\.op-annual-progress-meta\s*\{/);
   assert.doesNotMatch(operatingOverviewSource, /overviewMetrics\.annualTimeProgress/);
@@ -1074,10 +1074,10 @@ test('places a collapsed annual recovery summary above monthly operating progres
 });
 
 test('uses low-saturation dashboard controls in focused secondary interfaces', () => {
-  assert.match(kpiModalCss, /\.km-controls \.sgm-thumb\s*\{[\s\S]*?background:\s*linear-gradient\(135deg, rgba\(142,134,255,\.64\), rgba\(228,184,215,\.44\)\);/);
-  assert.match(kpiModalCss, /\.km-controls \.msgm-btn--active,[\s\S]*?\.km-controls \.msgm-btn--active:hover\s*\{[\s\S]*?background:\s*linear-gradient\(135deg, rgba\(142,134,255,\.62\), rgba\(228,184,215,\.42\)\);/);
+  assert.match(kpiModalCss, /\.km-controls \.sgm-thumb\s*\{[\s\S]*?background:\s*rgba\(124,77,239,\.60\);/);
+  assert.match(kpiModalCss, /\.km-controls \.msgm-btn--active,[\s\S]*?\.km-controls \.msgm-btn--active:hover\s*\{[\s\S]*?background:\s*rgba\(124,77,239,\.55\);/);
   assert.doesNotMatch(kpiModalCss, /\.km-controls[\s\S]*?var\(--control-solid\)/);
-  assert.match(indexCss, /--control-solid:#8E86FF;/);
+  assert.match(indexCss, /--control-solid:#7C4DEF;/);
 });
 
 test('renders the presale trial delivery dashboard as a compact decision workspace', () => {
@@ -1175,16 +1175,16 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
 
 test('gives the version panel the same hover halo as the monthly trend panel without styling the delivery page root', () => {
   assert.match(dashboardCss, /\.dash-secondary-cell \.mt-panel,\s*[\s\S]*?\.dash-version-row \.vf-panel\s*\{[\s\S]*?isolation:isolate;[\s\S]*?transition:border-color \.22s ease, box-shadow \.22s ease;/);
-  assert.match(dashboardCss, /\.dash-secondary-cell \.mt-panel:hover,\s*[\s\S]*?\.dash-version-row \.vf-panel:hover,\s*[\s\S]*?\.dash-version-row \.vf-panel:focus-within\s*\{[\s\S]*?border-color:rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:var\(--glass-shadow\);/);
+  assert.match(dashboardCss, /\.dash-secondary-cell \.mt-panel:hover,\s*[\s\S]*?\.dash-version-row \.vf-panel:hover,\s*[\s\S]*?\.dash-version-row \.vf-panel:focus-within\s*\{[\s\S]*?border-color:var\(--card-hover-border\);[\s\S]*?box-shadow:var\(--glass-shadow\);/);
   assert.doesNotMatch(dashboardCss, /\.dash-secondary-delivery \.dlv-panel:(?:hover|focus-within)/);
 });
 
 test('gives every dashboard card the shared hover halo', () => {
   assert.match(operatingOverviewCss, /\.op-panel\s*\{[\s\S]*?transition:\s*border-color \.22s ease, box-shadow \.22s ease;/);
-  assert.match(operatingOverviewCss, /\.op-panel:hover,\s*[\s\S]*?\.op-panel:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
-  assert.match(openingMetricCardsCss, /\.opening-metric-card:hover,\s*[\s\S]*?\.opening-metric-card:focus-visible\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
-  assert.match(computePageCss, /\.cpu-kpi-slot--clickable:hover \.cpu-kpi,\s*[\s\S]*?\.cpu-kpi-slot--clickable:focus-within \.cpu-kpi\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
-  assert.match(computePageCss, /\.cpu-panel:hover,\s*[\s\S]*?\.cpu-panel:focus-within\s*\{[\s\S]*?border-color:\s*rgba\(255,255,255,\.34\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(operatingOverviewCss, /\.op-panel:hover,\s*[\s\S]*?\.op-panel:focus-within\s*\{[\s\S]*?border-color:\s*var\(--card-hover-border\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(openingMetricCardsCss, /\.opening-metric-card:hover,\s*[\s\S]*?\.opening-metric-card:focus-visible\s*\{[\s\S]*?border-color:\s*var\(--card-hover-border\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(computePageCss, /\.cpu-kpi-slot--clickable:hover \.cpu-kpi,\s*[\s\S]*?\.cpu-kpi-slot--clickable:focus-within \.cpu-kpi\s*\{[\s\S]*?border-color:\s*var\(--card-hover-border\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(computePageCss, /\.cpu-panel:hover,\s*[\s\S]*?\.cpu-panel:focus-within\s*\{[\s\S]*?border-color:\s*var\(--card-hover-border\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
 });
 
 test('keeps search result boxes highlighted with persistent edge borders', () => {
@@ -1203,7 +1203,7 @@ test('keeps search result boxes highlighted with persistent edge borders', () =>
   assert.match(searchResultBorderSource, /className="search-result-border__content"/);
   assert.match(dashboardCss, /\.search-result-border\[data-search-match="true"\]::before\{[\s\S]*?opacity:\.78;/);
   assert.match(dashboardCss, /\.search-result-border\[data-search-match="true"\]::after\{[\s\S]*?opacity:\.22;/);
-  assert.match(dashboardCss, /\.search-result-border\[data-search-current="true"\]::before\{[\s\S]*?opacity:1;[\s\S]*?border-color:rgba\(228,184,215,\.62\);/);
+  assert.match(dashboardCss, /\.search-result-border\[data-search-current="true"\]::before\{[\s\S]*?opacity:1;[\s\S]*?border-color:rgba\(155,123,255,\.62\);/);
   assert.match(dashboardCss, /\.search-result-border\[data-search-current="true"\]::after\{[\s\S]*?opacity:\.32;/);
   assert.doesNotMatch(dashboardCss, /@keyframes searchResultSoftGlow|@keyframes searchResultSoftFill/);
   assert.doesNotMatch(dashboardCss, /animation:searchResultSoft/);
@@ -1229,8 +1229,8 @@ test('keeps the current search result highlight edge-only without full-card purp
   assert.doesNotMatch(currentSearchBorderBlock, /animation:/);
   assert.doesNotMatch(currentSearchContentBlock, /box-shadow:/);
   assert.doesNotMatch(currentSearchBackgroundBlock, /transform:\s*scale/);
-  assert.match(dashboardCss, /\.search-result-border::before\{[\s\S]*?border:1px solid rgba\(228,184,215,\.38\);/);
-  assert.match(dashboardCss, /\.search-result-border::after\{[\s\S]*?background:rgba\(228,184,215,\.045\);/);
+  assert.match(dashboardCss, /\.search-result-border::before\{[\s\S]*?border:1px solid rgba\(155,123,255,\.38\);/);
+  assert.match(dashboardCss, /\.search-result-border::after\{[\s\S]*?background:rgba\(155,123,255,\.045\);/);
   assert.doesNotMatch(computePageCss, /\.cpu-kpi-slot\[data-search-current="true"\],[\s\S]*?filter:\s*drop-shadow/);
   assert.doesNotMatch(computePageCss, /\.cpu-panel\[data-search-current="true"\][\s\S]*?box-shadow:[\s\S]*?rgba\(96,0,255/);
 });
