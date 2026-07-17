@@ -533,31 +533,26 @@ function makeStaffSalesMemberRows(salesRows, latestMonth, latestYear) {
         key: `staff-${staffId}`,
         group: channelKey,
         name: row.staff_name,
-        monthTarget: 0,
         monthRecovered: 0,
-        yearTarget: 0,
         yearRecovered: 0,
       };
 
       if (row.year_month === latestMonth) {
-        current.monthTarget += num(row.target_wan);
         current.monthRecovered += num(row.recovered_wan);
       }
 
-      current.yearTarget += num(row.target_wan);
       current.yearRecovered += num(row.recovered_wan);
       memberMap.set(key, current);
     });
 
-  return [...memberMap.values()].map((row) => completionRow({
-    ...row,
-    target: round0(row.monthTarget),
+  return [...memberMap.values()].map((row) => ({
+    key: row.key,
+    group: row.group,
+    name: row.name,
     recovered: round0(row.monthRecovered),
-    monthTarget: round0(row.monthTarget),
     monthRecovered: round0(row.monthRecovered),
-    yearTarget: round0(row.yearTarget),
     yearRecovered: round0(row.yearRecovered),
-  }));
+  })).sort((a, b) => b.recovered - a.recovered);
 }
 
 function makeSalesMemberRows({
@@ -1020,19 +1015,11 @@ export async function buildDashboardSnapshot(connection) {
                COALESCE(s.staff_name, o.sales_name_raw, CONCAT('销售', o.staff_id)) AS staff_name,
                ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
                COALESCE(c.channel_name, o.channel_name_raw, ${CHANNEL_NAME_BY_KEY_SQL(STAFF_OR_FACT_CHANNEL_KEY_SQL)}) AS channel_name,
-               ROUND(SUM(o.sales_amount_yuan) / 10000, 2) AS recovered_wan,
-               ROUND(COALESCE(MAX(t.target_amount_yuan), 0) / 10000, 2) AS target_wan
+               ROUND(SUM(o.sales_amount_yuan) / 10000, 2) AS recovered_wan
         FROM fact_revenue_order o
         LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
         LEFT JOIN dim_department d ON d.department_id = s.department_id
         LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
-        LEFT JOIN (
-          SELECT \`year_month\`, staff_id, SUM(target_amount_yuan) AS target_amount_yuan
-          FROM biz_target_monthly
-          WHERE staff_id IS NOT NULL
-          GROUP BY \`year_month\`, staff_id
-        ) t ON t.staff_id = o.staff_id
-           AND t.\`year_month\` = DATE_FORMAT(o.stat_date, '%Y-%m')
         WHERE o.stat_date >= ? AND o.stat_date < ?
         GROUP BY DATE_FORMAT(o.stat_date, '%Y-%m'), o.staff_id, s.staff_name, o.sales_name_raw,
                  ${STAFF_OR_FACT_CHANNEL_KEY_SQL},
@@ -1046,19 +1033,11 @@ export async function buildDashboardSnapshot(connection) {
         SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, r.staff_id, s.staff_name,
                ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
                COALESCE(c.channel_name, ${CHANNEL_NAME_BY_KEY_SQL(STAFF_OR_FACT_CHANNEL_KEY_SQL)}) AS channel_name,
-               ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan,
-               ROUND(COALESCE(MAX(t.target_amount_yuan), 0) / 10000, 2) AS target_wan
+               ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
         FROM v_revenue_gross_canonical r
         JOIN dim_staff s ON s.staff_id = r.staff_id
         LEFT JOIN dim_department d ON d.department_id = s.department_id
         LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
-        LEFT JOIN (
-          SELECT \`year_month\`, staff_id, SUM(target_amount_yuan) AS target_amount_yuan
-          FROM biz_target_monthly
-          WHERE staff_id IS NOT NULL
-          GROUP BY \`year_month\`, staff_id
-        ) t ON t.staff_id = r.staff_id
-           AND t.\`year_month\` = DATE_FORMAT(r.stat_date, '%Y-%m')
         WHERE r.stat_date >= ? AND r.stat_date < ?
         GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m'), r.staff_id, s.staff_name,
                  ${STAFF_OR_FACT_CHANNEL_KEY_SQL},

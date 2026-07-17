@@ -1,7 +1,8 @@
-export const WORKBOOK_TEMPLATE_VERSION = '2026.07.17-v1';
+export const WORKBOOK_TEMPLATE_VERSION = '2026.07.17-v2';
 
 const column = (field, header, type = 'string', options = {}) => ({ field, header, type, ...options });
 const INT_MAX = 2147483647;
+const CHINA_TIME_ZONE = 'Asia/Shanghai';
 // MySQL DECIMAL(18, 2) upper bound. Keep the source as text so static analysis
 // does not imply JavaScript can represent every 18-digit decimal exactly.
 const MONEY_MAX = Number('9999999999999999.99');
@@ -119,19 +120,6 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
       column('cost_type', '成本类型', 'enum', { required: true, values: ['sales', 'marketing', 'delivery'] }),
       column('department_code', '组织编码', 'string', { maxLength: 50 }),
       column('amount_yuan', '成本金额(元)', 'number', money({ required: true, min: 0 })),
-    ],
-  },
-  {
-    name: '14_人员月目标',
-    naturalKey: ['year_month', 'staff_code'],
-    columns: [
-      column('year_month', '目标月份', 'month', { required: true }),
-      column('staff_code', '人员编码', 'string', { required: true, maxLength: 50 }),
-      column('channel_key', '渠道键', 'string', { maxLength: 50 }),
-      column('version_key', '版本键', 'string', { maxLength: 50 }),
-      column('target_amount_yuan', '回款目标(元)', 'number', money({ required: true, min: 0 })),
-      column('target_opening_count', '开户目标', 'integer', { required: true, min: 0, max: INT_MAX }),
-      column('target_order_count', '订单目标', 'integer', { required: true, min: 0, max: INT_MAX }),
     ],
   },
   {
@@ -307,8 +295,32 @@ function dateFromParts(year, month, day) {
   return `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`;
 }
 
+function chinaDateParts(value) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: CHINA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(value);
+  return Object.fromEntries(parts.map((part) => [part.type, part.value]));
+}
+
 function localDateString(value) {
-  return dateFromParts(value.getFullYear(), value.getMonth() + 1, value.getDate());
+  const rounded = new Date(Math.round(value.getTime() / 1000) * 1000);
+  const parts = chinaDateParts(rounded);
+  return dateFromParts(Number(parts.year), Number(parts.month), Number(parts.day));
+}
+
+function localDateTimeString(value) {
+  const rounded = new Date(Math.round(value.getTime() / 1000) * 1000);
+  const parts = chinaDateParts(rounded);
+  const date = dateFromParts(Number(parts.year), Number(parts.month), Number(parts.day));
+  if (!date) return null;
+  return `${date} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
 function excelDate(value) {
@@ -333,12 +345,10 @@ function excelMonth(value) {
 
 function normalizeDateTime(value) {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    const date = localDateString(value);
-    if (!date) return null;
-    return `${date} ${pad2(value.getHours())}:${pad2(value.getMinutes())}:${pad2(value.getSeconds())}`;
+    return localDateTimeString(value);
   }
   if (typeof value === 'number' && Number.isFinite(value)) {
-    return new Date(Date.UTC(1899, 11, 30) + value * 86400000).toISOString().slice(0, 19).replace('T', ' ');
+    return new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86400) * 1000).toISOString().slice(0, 19).replace('T', ' ');
   }
   const text = String(value ?? '').trim().replace('T', ' ');
   const match = text.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?:日)?(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
@@ -587,9 +597,6 @@ function addBusinessRuleErrors(sheets, errors) {
     ['11_组织实际', 'channel_key', '03_渠道', 'channel_key'],
     ['12_渠道成本', 'channel_key', '03_渠道', 'channel_key'],
     ['13_人力成本', 'department_code', '01_组织', 'department_code'],
-    ['14_人员月目标', 'staff_code', '02_人员', 'staff_code'],
-    ['14_人员月目标', 'channel_key', '03_渠道', 'channel_key'],
-    ['14_人员月目标', 'version_key', '05_产品版本', 'version_key'],
     ['20_公司月回款', 'channel_key', '03_渠道', 'channel_key'],
     ['21_自营订单', 'staff_code', '02_人员', 'staff_code'],
     ['21_自营订单', 'channel_key', '03_渠道', 'channel_key'],

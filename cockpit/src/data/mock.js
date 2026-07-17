@@ -273,14 +273,14 @@ export function getOperatingOverviewMetrics() {
 
 export function getSalesMemberRows(groupKey = 'online', period = 'month') {
   const safePeriod = period === 'year' ? 'year' : 'month';
-  return sortByCompletionDesc(SALES_MEMBER_ROWS
+  return SALES_MEMBER_ROWS
     .filter((row) => row.group === groupKey)
-    .map((row) => withCompletion({
+    .map((row) => ({
       key: row.key,
       name: row.name,
-      target: safePeriod === 'year' ? (row.yearTarget ?? row.target) : (row.monthTarget ?? row.target),
       recovered: safePeriod === 'year' ? (row.yearRecovered ?? row.recovered) : (row.monthRecovered ?? row.recovered),
-    })));
+    }))
+    .sort((a, b) => b.recovered - a.recovered);
 }
 
 function findChannel(channelKey) {

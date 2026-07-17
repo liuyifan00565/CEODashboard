@@ -34,7 +34,7 @@ function templateRows(sheetName, headers, generatedAt) {
     headers,
     ['template_version', WORKBOOK_TEMPLATE_VERSION],
     ['generated_at', generatedAt],
-    ['usage', '所有 21 个工作表均为必需；无数据的工作表也必须保留完整表头。金额统一使用元。'],
+    ['usage', '所有 20 个工作表均为必需；无数据的工作表也必须保留完整表头。金额统一使用元。'],
   ];
 }
 

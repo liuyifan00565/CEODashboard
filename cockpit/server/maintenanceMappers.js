@@ -208,7 +208,6 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
     }
   });
 
-  const targetByStaff = new Map();
   const targetByDept = new Map();
   targets.forEach((t) => {
     const mk = monthKeyFromYM(t.year_month);
@@ -221,10 +220,6 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
         orders: Number(t.target_order_count || 0),
       };
       return;
-    }
-    if (t.staff_id != null) {
-      if (!targetByStaff.has(t.staff_id)) targetByStaff.set(t.staff_id, {});
-      targetByStaff.get(t.staff_id)[mk] = roundWan(t.target_amount_yuan);
     }
   });
 
@@ -271,9 +266,11 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
     const childRollups = (childDeptIds.get(deptId) || []).map((id) => departmentRollup(id));
 
     const metricRollup = (metric, source) => ALL_MONTH_KEYS.map((mk, idx) => {
-      if (source === 'target' && directTarget[mk] != null) return Number(directTarget[mk][metric] || 0);
-      // 部门级目标：不再汇总人员目标，只累加子部门目标
-      if (source === 'target') return childRollups.reduce((sum, child) => sum + child[metric === 'amount' ? 'target' : metric === 'openings' ? 'targetOpenings' : 'targetOrders'][idx], 0);
+      if (source === 'target') {
+        const childSum = childRollups.reduce((sum, child) => sum + child[metric === 'amount' ? 'target' : metric === 'openings' ? 'targetOpenings' : 'targetOrders'][idx], 0);
+        if (childSum !== 0) return childSum;
+        return directTarget[mk] != null ? Number(directTarget[mk][metric] || 0) : 0;
+      }
       const staffSum = members.reduce((sum, st) => sum + Number(actualByStaff.get(st.staff_id)?.[mk]?.[metric] || 0), 0);
       const childField = metric === 'amount' ? 'actual' : metric === 'openings' ? 'actualOpenings' : 'actualOrders';
       const childSum = childRollups.reduce((sum, child) => sum + child[childField][idx], 0);
@@ -389,6 +386,11 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
   const rows = [];
   const sumAllChannels = (valueMap, mk) => [...valueMap.values()]
     .reduce((sum, values) => sum + (values?.[mk] || 0), 0);
+  const offlineChannelIds = channels
+    .filter((channel) => ['south', 'east'].includes(channel.channel_key) || ['华南线下', '华东线下'].includes(channel.channel_name))
+    .map((channel) => channel.channel_id);
+  const sumSelectedChannels = (valueMap, channelIds, mk) => channelIds
+    .reduce((sum, channelId) => sum + (valueMap.get(channelId)?.[mk] || 0), 0);
   const allCost = ALL_MONTH_KEYS.map((mk) => sumAllChannels(costByChannel, mk));
   const enabledChannelIds = channels.map((channel) => channel.channel_id);
   const channelLabor = ALL_MONTH_KEYS.map((mk) => sumAllChannels(laborByChannel, mk));
@@ -430,6 +432,24 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
     ),
   });
 
+  if (offlineChannelIds.length > 0) {
+    rows.push({
+      id: 'offline',
+      type: 'group',
+      name: '线下',
+      parentId: 'summary-all',
+      periods: buildCostPeriods(
+        ALL_MONTH_KEYS.map((mk) => sumSelectedChannels(costByChannel, offlineChannelIds, mk)),
+        ALL_MONTH_KEYS.map((mk) => sumSelectedChannels(laborByChannel, offlineChannelIds, mk)),
+        ALL_MONTH_KEYS.map((mk) => sumSelectedChannels(actualByChannel, offlineChannelIds, mk)),
+        ALL_MONTH_KEYS.map((mk) => sumSelectedChannels(dealsByChannel, offlineChannelIds, mk)),
+        ALL_MONTH_KEYS.map((mk) => sumSelectedChannels(refundByChannel, offlineChannelIds, mk)),
+        ALL_MONTH_KEYS.map((mk) => offlineChannelIds.every((channelId) => Boolean(laborConfiguredByChannel.get(channelId)?.[mk]))),
+        ALL_MONTH_KEYS.map((mk) => offlineChannelIds.some((channelId) => Boolean(refundConfiguredByChannel.get(channelId)?.[mk]))),
+      ),
+    });
+  }
+
   channels.forEach((c) => {
     const cb = costByChannel.get(c.channel_id) || {};
     const lb = laborByChannel.get(c.channel_id) || {};
@@ -442,7 +462,7 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
       id: String(c.channel_id),
       type: 'channel',
       name: c.channel_name,
-      parentId: 'summary-all',
+      parentId: offlineChannelIds.includes(c.channel_id) ? 'offline' : 'summary-all',
       periods: buildCostPeriods(
         ALL_MONTH_KEYS.map((mk) => cb[mk] || 0),
         ALL_MONTH_KEYS.map((mk) => lb[mk] || 0),
@@ -457,11 +477,12 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
 
   const navChannels = [
     { id: 'all', name: '全部渠道', kind: '全部', parentId: '' },
+    ...(offlineChannelIds.length > 0 ? [{ id: 'offline', name: '线下', kind: '合计', parentId: 'all' }] : []),
     ...channels.map((c) => ({
       id: String(c.channel_id),
       name: c.channel_name,
       kind: '明细',
-      parentId: c.parent_id != null ? String(c.parent_id) : 'all',
+      parentId: offlineChannelIds.includes(c.channel_id) ? 'offline' : (c.parent_id != null ? String(c.parent_id) : 'all'),
       enabled: Number(c.is_enabled) === 1,
     })),
   ];

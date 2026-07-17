@@ -22,9 +22,11 @@
 
 ## API
 
+<!-- Update time: 2026-07-17 23:40 CST | Update content: 渠道人员下钻改为只展示人员回款；人员级目标导入和人员目标 SQL 口径移除，目标继续只维护组织/渠道口径。 -->
+
 `/api/dashboard-data` 读取本地 MySQL 兼容库 `ceo_dashboard`，返回前端运行时快照。前端通过 `src/data/liveData.js` 拉取接口，再由 `src/data/mock.js` 的 `applyDashboardDataSnapshot` 覆盖页面数据。
 
-`/api/dashboard-data.deliveryRows` 继续返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的旧交付订单 / 人员目标聚合，以保持接口兼容。新的售前试用交付看板当前通过 `src/data/presaleTrialDelivery.js` 的异步加载器读取集中演示月快照，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户。
+`/api/dashboard-data.deliveryRows` 继续返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的旧交付订单 / 交付目标聚合，以保持接口兼容。新的售前试用交付看板当前通过 `src/data/presaleTrialDelivery.js` 的异步加载器读取集中演示月快照，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户。
 
 `/api/dashboard-data` 不实时调用外部算力接口，避免首页等待 token 服务。dashboard 快照就绪后，`App` 会在后台调用 `/api/compute-data` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。算力页只接收 token 同步状态和客户同步状态，用骨架屏/进度文案展示后台加载进度。
 
@@ -41,7 +43,7 @@
 - 本月回款、年度累计回款、月趋势实际值：统一先读取 `v_revenue_gross_canonical` 的毛回款，再减 `v_revenue_refund_canonical`。来源按自然年依次选择公司月度、真实订单、日报/维护覆盖；公司月度启用时只统计具备完整渠道拆分的月份，不用只有线上范围的订单补齐公司总额。
 - `/api/dashboard-data` 同时返回 `kpi.monthRefund` 和 `kpi.yearRefund`，月度和年度主卡在回款大数字右侧分别显示本月退款金额、年度累计退款金额。
 - `v_revenue_refund_canonical` 以成本维护的非 `NULL` 月渠道退款为优先值；`0` 表示人工明确覆盖为零，`NULL` 表示未维护并回退公司月度或订单来源退款。收入导入只写事实表退款，不再改写人工退款。所有来源都只在统一聚合阶段扣减一次；退款允许超过毛回款，并按月渠道补齐分摊尾差，无毛回款渠道生成负向调整。
-- `fact_sales_member_monthly.recovered_amount_yuan` 不再作为实际回款覆盖源。当订单级真实表启用时，即使同时存在公司月度事实，`salesMemberRows` 仍按订单 `staff_id` 汇总本月/年度目标和实际回款；没有订单时使用统一视图的部门明细。
+- `fact_sales_member_monthly.recovered_amount_yuan` 不再作为实际回款覆盖源。当订单级真实表启用时，即使同时存在公司月度事实，`salesMemberRows` 仍按订单 `staff_id` 汇总本月/年度实际回款；人员目标不再导入、查询或展示。没有人员订单时人员下钻显示空状态。
 - 本月目标、年度目标和月趋势目标使用 `biz_target_monthly.target_amount_yuan`，仅取 `staff_id IS NULL` 的部门级目标；本次公司业绩工作簿不导入目标。
 - 目标维护同时读取并汇总金额、开户数和订单数：目标写入 `biz_target_monthly.target_amount_yuan / target_opening_count / target_order_count`，手工实际写入 `fact_revenue_monthly_override.recovered_amount_yuan / actual_opening_count / order_count`，各字段独立更新，不因只编辑一项而清零其余项。只有能唯一映射到启用经营渠道的组织才能写入实际覆盖值；总部等无单一渠道的父级组织只能维护目标。若该自然年已由公司月度事实或真实订单选为权威回款源，维护页把实际完成显示为只读，保存与 Excel 导入都会拒绝写入注定不被 `v_revenue_gross_canonical` 采用的覆盖值，并提示应修改的权威来源。保存接口与 Excel 导入还会拒绝晚于 D-1 报告月的实际完成，但目标计划仍允许维护未来月份。同一月份存在父、子组织覆盖值时只采用最上层覆盖值；没有权威来源时继续使用日报/手工覆盖。统一视图输出毛回款，不包含运营成本或人力成本。
 

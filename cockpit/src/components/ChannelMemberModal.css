@@ -96,13 +96,7 @@
   border: 1px solid var(--line);
 }
 
-.ch-member-row--warn {
-  background: rgba(var(--warn-rgb), 0.09);
-  border-color: rgba(var(--warn-rgb), 0.24);
-}
-
-.ch-member-main,
-.ch-member-progress {
+.ch-member-main {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -110,7 +104,6 @@
 
 .ch-member-main {
   justify-content: space-between;
-  margin-bottom: 9px;
 }
 
 .ch-member-name {
@@ -123,30 +116,6 @@
   color: var(--muted);
   font-size: 14px;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.ch-member-bar {
-  position: relative;
-  flex: 1;
-  height: 8px;
-  border-radius: 99px;
-  background: var(--bar-track);
-  overflow: hidden;
-}
-
-.ch-member-bar span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 99px;
-}
-
-.ch-member-progress b {
-  flex: none;
-  min-width: 48px;
-  text-align: right;
-  color: var(--txt);
-  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 

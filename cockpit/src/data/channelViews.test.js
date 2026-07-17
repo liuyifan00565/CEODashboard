@@ -347,15 +347,15 @@ test('returns annual rhythm points anchored to annual KPI values', () => {
   assert.equal(points.find((point) => point.label === '12月目标').tone, 'target');
 });
 
-test('returns sorted sales member rows with personal targets and progress', () => {
+test('returns sorted sales member rows with revenue only', () => {
   const onlineMembers = getSalesMemberRows('online');
 
   assert.equal(onlineMembers.length, 10);
-  assert.ok(onlineMembers.every((member) => member.name && member.target > 0 && member.recovered >= 0));
-  assert.ok(onlineMembers.every((member, index, list) => index === 0 || list[index - 1].completion >= member.completion));
+  assert.ok(onlineMembers.every((member) => member.name && member.recovered >= 0));
+  assert.ok(onlineMembers.every((member, index, list) => index === 0 || list[index - 1].recovered >= member.recovered));
   assert.deepEqual(
     Object.keys(onlineMembers[0]).sort(),
-    ['completion', 'key', 'name', 'recovered', 'target'].sort()
+    ['key', 'name', 'recovered'].sort()
   );
 });
 

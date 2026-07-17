@@ -362,23 +362,6 @@ async function insertTargetsAndCosts(connection, sheets, refs) {
       ],
     );
   }
-  for (const row of sheets['14_人员月目标']) {
-    await connection.execute(
-      `INSERT INTO biz_target_monthly
-         (\`year_month\`, department_id, staff_id, channel_id, version_id,
-          target_amount_yuan, target_opening_count, target_order_count)
-       VALUES (?, NULL, ?, ?, ?, ?, ?, ?)`,
-      [
-        row.year_month,
-        refs.staff.get(row.staff_code),
-        refs.channels.get(row.channel_key) ?? null,
-        refs.versions.get(row.version_key) ?? null,
-        row.target_amount_yuan,
-        row.target_opening_count,
-        row.target_order_count,
-      ],
-    );
-  }
   for (const row of sheets['11_组织实际']) {
     await connection.execute(
       `INSERT INTO fact_revenue_monthly_override

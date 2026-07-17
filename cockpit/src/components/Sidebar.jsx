@@ -149,9 +149,8 @@ export default function Sidebar({
             <span className="sb-account-copy">
               {accountLabel && (
                 <>
-                  <small>当前账号</small>
+                  <small>{accountRoleLabel || '账号'}</small>
                   <b>{accountLabel}</b>
-                  {accountRoleLabel && <em>{accountRoleLabel}</em>}
                 </>
               )}
             </span>

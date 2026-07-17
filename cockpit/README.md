@@ -1,5 +1,5 @@
 更新时间: 2026-07-17 22:10 CST
-更新内容: 新增超级管理员、管理员、员工三级账号体系，强制首次改密、账户管理，以及 21 Sheet 全量导入和一键清空能力。
+更新内容: 新增超级管理员、管理员、员工三级账号体系，强制首次改密、账户管理，以及 20 Sheet 全量导入和一键清空能力。
 
 更新时间: 2026-07-17 16:50 CST
 更新内容: 目标维护接通金额、开户数和订单数的目标/实际字段；权威公司月度或订单年份的实际值改为只读，保存与导入同步拒绝无效覆盖。
@@ -184,7 +184,7 @@
 更新内容: 左下角福小客 AI 小人新增可选 Pixi Live2D 渲染层，缺少正式授权模型时自动保留现有 sprite 帧动画兜底。
 
 更新时间: 2026-07-08 11:45:00 CST
-更新内容: 首页目标口径继续与数据维护同步，只统计启用销售且有部门的人员目标；补充组织/渠道维护新增维表联动说明。
+更新内容: 首页目标口径继续与数据维护同步，只统计部门级目标；补充组织/渠道维护新增维表联动说明。
 
 更新时间: 2026-07-07 12:18:57 CST
 更新内容: 首页目标口径统一到 biz_target_monthly，版本销售聚合说明补充续费事实表预聚合规则。
@@ -252,9 +252,9 @@ AUTH_DEV_AUTO_LOGIN=false
 
 执行 `npm run db:migrate` 后，登录接口会严格按 `super_admin`、`admin`、`employee` 三个角色授权；未知角色默认无权限。所有角色都可查看经营、算力和交付看板并修改本人密码，管理员及以上可写业务数据和进入维护页，只有超级管理员可管理账户、下载/导入完整工作簿和清空业务数据。生产环境不会自动登录；开发环境也只有显式设置 `AUTH_DEV_AUTO_LOGIN=true` 才会启用自动登录。
 
-数据库没有可用账号时，可运行 `npm run seed:user -- <用户名> <至少8位密码> <显示名称> super_admin true` 创建首个超级管理员。存量账号和临时密码账号登录后必须先改密。详细权限、21 Sheet 模板、清空范围和操作约束见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。
+数据库没有可用账号时，可运行 `npm run seed:user -- <用户名> <至少8位密码> <显示名称> super_admin true` 创建首个超级管理员。存量账号和临时密码账号登录后必须先改密。详细权限、20 Sheet 模板、清空范围和操作约束见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。
 
-当前首页回款文案保持“回款”，实际值优先来自 `fact_revenue_daily.recovered_amount_yuan`，按月份和渠道扣减 `biz_channel_cost_monthly.refund_amount_yuan` 后聚合；当日级回款表没有数据时，才回退到 `fact_sales_member_monthly.recovered_amount_yuan`。`/api/dashboard-data` 会返回 `kpi.monthRefund` 和 `kpi.yearRefund`，用于展示本月和年度累计退款额。月目标、年度目标和渠道目标统一来自 `biz_target_monthly.target_amount_yuan`，且只统计 `staff_id IS NULL` 的部门级目标；渠道目标直接按 `biz_target_monthly.channel_id` 关联 `dim_channel` 汇总。部门级目标继续参与渠道和公司汇总，但渠道人员下钻只使用 `fact_revenue_order` 或 `fact_sales_member_monthly` 中带 `staff_id` 的真实人员业绩；无人员事实时显示空状态，不把“线上销售部”等部门名称当作人员。导入完整数据库后，年度累计实际会按当年 1 月到当前月的日级净回款累计，不再只等于单月销售人员月表回款，也不会显示旧 mock。
+当前首页回款文案保持“回款”，实际值优先来自 `fact_revenue_daily.recovered_amount_yuan`，按月份和渠道扣减 `biz_channel_cost_monthly.refund_amount_yuan` 后聚合；当日级回款表没有数据时，才回退到 `fact_sales_member_monthly.recovered_amount_yuan`。`/api/dashboard-data` 会返回 `kpi.monthRefund` 和 `kpi.yearRefund`，用于展示本月和年度累计退款额。月目标、年度目标和渠道目标统一来自 `biz_target_monthly.target_amount_yuan`，且只统计 `staff_id IS NULL` 的部门级目标；渠道目标直接按 `biz_target_monthly.channel_id` 关联 `dim_channel` 汇总。部门级目标继续参与渠道和公司汇总，但渠道人员下钻只使用 `fact_revenue_order` 中带 `staff_id` 的真实人员业绩并只展示人员回款；无人员事实时显示空状态，不把“线上销售部”等部门名称当作人员，也不展示人员目标。导入完整数据库后，年度累计实际会按当年 1 月到当前月的日级净回款累计，不再只等于单月销售人员月表回款，也不会显示旧 mock。
 
 渠道完成的实际回款优先来自 `dim_channel` + `fact_revenue_daily`，渠道投入来自 `biz_channel_cost_monthly`，人力成本来自 `biz_labor_cost_monthly`。`/api/dashboard-data` 同时返回 `costTrend`，按月输出 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`；总投入费比二级下钻中，全渠道视角展示 `totalCost`，单渠道视角只展示该渠道投放成本，并在底部补充全渠道总投入与广告/人力构成，人力成本不分摊到单渠道。版本销售先按 `fact_version_sales_daily` 聚合版本套数和回款，续费数据先按 `fact_renewal_daily.version_id` 聚合后再关联版本销售，避免一对多 JOIN 放大销售金额。开户和算力模块分别读取 `fact_opening_account_daily` 与算力事实表；外部算力 API 定时落库可执行 `npm run sync:compute -- --page-size=500`，重复执行依赖唯一键 upsert 去重。`/api/dashboard-data.deliveryRows` 继续保留 `fact_delivery_order` / `biz_delivery_target_monthly` 的旧聚合以兼容既有消费者，但新的售前试用交付看板不混用该数据。
 

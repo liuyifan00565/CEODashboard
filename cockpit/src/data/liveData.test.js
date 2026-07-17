@@ -158,8 +158,7 @@ test('applies mysql dashboard snapshot to mutable dashboard data exports', () =>
   assert.equal(KPI_CARDS.find((card) => card.key === 'month').value, 520);
   assert.equal(KPI_CARDS.find((card) => card.key === 'year').sub, '年度目标 4874 万');
   assert.equal(getChannelCompletionRows('month').find((row) => row.key === 'east').monthGap, 34);
-  assert.equal(getSalesMemberRows('east', 'month')[0].target, 120);
-  assert.equal(getSalesMemberRows('east', 'year')[0].target, 720);
+  assert.equal(getSalesMemberRows('east', 'month')[0].recovered, 86);
   assert.equal(getSalesMemberRows('east', 'year')[0].recovered, 430);
 });
 
