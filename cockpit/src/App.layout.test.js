@@ -17,6 +17,7 @@ const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf
 const dashboardCss = readFileSync(new URL('./dashboard.css', import.meta.url), 'utf8');
 const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
 const projectAgentGuidance = readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8');
+const agentInstructionsGuidance = readFileSync(new URL('../../agent-docs/instructions.md', import.meta.url), 'utf8');
 const kpiModalSource = readFileSync(new URL('./components/KpiModal.jsx', import.meta.url), 'utf8');
 const kpiModalCss = readFileSync(new URL('./components/KpiModal.css', import.meta.url), 'utf8');
 const monthlyTrendSource = readFileSync(new URL('./components/MonthlyTrend.jsx', import.meta.url), 'utf8');
@@ -325,7 +326,8 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--sidebar/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--active/);
-  assert.match(projectAgentGuidance, /agent-docs\/ui-rules\.md/);
+  assert.match(projectAgentGuidance, /agent-docs\/instructions\.md/);
+  assert.match(agentInstructionsGuidance, /agent-docs\/ui-rules\.md/);
   assert.match(uiRulesGuidance, /Cards\/buttons reuse the existing glass system/);
 });
 
