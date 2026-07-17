@@ -34,7 +34,7 @@ test('keeps the target maintenance name column outside the horizontal period scr
   assert.match(targetNameFadeBlock, /bottom:\s*0;/);
   assert.match(targetNameFadeBlock, /width:\s*40px;/);
   assert.match(targetNameFadeBlock, /pointer-events:\s*none;/);
-  assert.match(targetNameFadeBlock, /linear-gradient\(90deg,\s*rgba\(142,\s*134,\s*255,\s*\.055\)\s*0%,\s*rgba\(184,\s*156,\s*255,\s*\.034\)\s*42%,\s*rgba\(228,\s*184,\s*215,\s*\.018\)\s*72%,\s*rgba\(0,\s*0,\s*0,\s*0\)\s*100%\)/);
+  assert.match(targetNameFadeBlock, /linear-gradient\(90deg,\s*rgba\(124,\s*77,\s*239,\s*\.055\)\s*0%,\s*rgba\(155,\s*123,\s*255,\s*\.034\)\s*42%,\s*rgba\(155,\s*123,\s*255,\s*\.018\)\s*72%,\s*rgba\(0,\s*0,\s*0,\s*0\)\s*100%\)/);
   assert.match(maintenancePageCss, /\.mnt-matrix--target-name th:last-child,\s*[\s\S]*?\.mnt-matrix--target-name td:last-child\s*\{[\s\S]*?border-right:\s*1px solid rgba\(217,\s*209,\s*255,\s*\.045\);/);
   assert.match(targetNameTableBlock, /width:\s*var\(--mnt-target-name-width\);/);
   assert.match(targetScrollPaneBlock, /overflow-x:\s*auto;/);

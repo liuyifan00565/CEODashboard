@@ -48,6 +48,7 @@ import {
   hasPermission,
   PERMISSIONS,
 } from './lib/permissions';
+import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
@@ -77,6 +78,7 @@ function makeCompanionCueId(card) {
 }
 
 export default function App() {
+  const { theme, setTheme } = useDashboardTheme();
   const [activeMenu, setActiveMenu] = useState('overview');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [activeMaintenanceMenu, setActiveMaintenanceMenu] = useState(DEFAULT_MAINTENANCE_MENU);
@@ -539,6 +541,8 @@ export default function App() {
             accountRoleLabel={sidebarAccountRole}
             onChangePassword={() => setChangePasswordOpen(true)}
             onLogout={handleLogout}
+            theme={theme}
+            onThemeChange={setTheme}
           />
           <div className="dash-sidebar-search">
             <ExpandableSearch

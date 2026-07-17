@@ -37,14 +37,8 @@
 .cpu-skeleton-card,
 .cpu-skeleton-panel{
   border:1px solid var(--dashboard-card-border);
-  background:linear-gradient(
-    100deg,
-    rgba(255,255,255,.04) 40%,
-    rgba(255,255,255,.09) 50%,
-    rgba(255,255,255,.04) 60%
-  );
-  background-size:200% 100%;
-  animation:skeleton-shimmer 1.6s ease-in-out infinite;
+  background:var(--glass-cell);
+  animation:none;
 }
 
 @keyframes skeleton-shimmer{
@@ -75,7 +69,7 @@
   width:100%;display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:0 4px;border-radius:10px;
 }
 .search-wrap--sidebar .search-label{
-  color:rgba(255,255,255,.62);font-size:14px;font-weight:500;line-height:1;
+  color:var(--muted);font-size:14px;font-weight:500;line-height:1;
 }
 .search-wrap--sidebar .search-input{font-size:13px}
 .search-wrap--sidebar .search-count{min-width:40px;height:26px;padding:0 7px}
@@ -220,7 +214,7 @@
 .dash-secondary-cell .mt-panel:focus-within,
 .dash-version-row .vf-panel:hover,
 .dash-version-row .vf-panel:focus-within{
-  border-color:rgba(255,255,255,.34);
+  border-color:var(--card-hover-border);
   box-shadow:var(--glass-shadow);
 }
 .dash-secondary-cell .mt-title{font-size:16px;color:var(--txt)}
@@ -250,7 +244,7 @@
   }
   .dash-secondary-cell:hover::after,
   .dash-secondary-cell:focus-within::after{
-    border-color:rgba(255,255,255,.34);
+    border-color:var(--card-hover-border);
   }
   /* .dash-secondary-cell::after 是横跨整个单元格底部的装饰描边，:hover 会随鼠标落在单元格内任意子元素
      上而整条一起变亮。趋势图是单一可悬浮面板，这样没问题；但财务区现在拆成 4 张独立小卡，悬浮任意一张都会
@@ -303,13 +297,13 @@
 .search-result-border::before{
   inset:-2px;
   z-index:2;
-  border:1px solid rgba(228,184,215,.38);
-  box-shadow:0 0 0 1px rgba(228,184,215,.08),0 0 18px rgba(184,156,255,.20),0 0 34px rgba(142,134,255,.08);
+  border:1px solid rgba(155,123,255,.38);
+  box-shadow:0 0 0 1px rgba(155,123,255,.08),0 0 18px rgba(155,123,255,.20),0 0 34px rgba(124,77,239,.08);
 }
 .search-result-border::after{
   inset:0;
   z-index:0;
-  background:rgba(228,184,215,.045);
+  background:rgba(155,123,255,.045);
   transform:none;
 }
 .search-result-border[data-search-match="true"]::before{
@@ -323,8 +317,8 @@
 }
 .search-result-border[data-search-current="true"]::before{
   opacity:1;
-  border-color:rgba(228,184,215,.62);
-  box-shadow:0 0 0 1px rgba(228,184,215,.16),0 0 20px rgba(184,156,255,.24),0 0 40px rgba(142,134,255,.12);
+  border-color:rgba(155,123,255,.62);
+  box-shadow:0 0 0 1px rgba(155,123,255,.16),0 0 20px rgba(155,123,255,.24),0 0 40px rgba(124,77,239,.12);
 }
 .search-result-border[data-search-current="true"]::after{
   opacity:.32;

@@ -244,7 +244,7 @@ test('uses theme-specific AI dialog card backgrounds', () => {
 
   assert.match(componentSource, /backgroundColor="var\(--ai-card-bg\)"/);
   assert.doesNotMatch(componentSource, /backgroundColor="#120F17"/);
-  assert.match(darkBlock, /--ai-card-bg:#0B1020;/);
+  assert.match(darkBlock, /--ai-card-bg:#0E0F11;/);
   assert.match(lightBlock, /--ai-card-bg:/);
   assert.doesNotMatch(lightBlock, /--ai-card-bg:\s*#120F17;/);
 });

@@ -1,21 +1,31 @@
 import { queryRows } from './db.js';
 
 const DATA_GROUPS = [
-  { key: 'revenue', name: '经营回款', table: 'v_revenue_gross_canonical', type: 'daily', dateColumn: 'stat_date', canonicalRevenue: true },
-  { key: 'target', name: '目标数据', table: 'biz_target_monthly', type: 'monthly', dateColumn: 'year_month' },
-  { key: 'cost', name: '渠道成本', table: 'biz_channel_cost_monthly', type: 'monthly', dateColumn: 'year_month' },
-  { key: 'opening', name: '开户数', table: 'fact_opening_account_daily', type: 'daily', dateColumn: 'stat_date' },
-  { key: 'versionSales', name: '版本销售', table: 'fact_version_sales_daily', type: 'daily', dateColumn: 'stat_date' },
-  { key: 'renewal', name: '续费数据', table: 'fact_renewal_daily', type: 'daily', dateColumn: 'stat_date' },
-  { key: 'computeUsage', name: '算力用量', table: 'fact_compute_usage_daily', type: 'daily', dateColumn: 'stat_date' },
-  // 同步脚本写入的是 fact_compute_customer_snapshot（按 snapshot_date 每日快照），
-  // 旧表 fact_compute_customer_daily 已无写入方，监控它会永远显示"延迟"。
-  { key: 'computeCustomer', name: '算力客户', table: 'fact_compute_customer_snapshot', type: 'daily', dateColumn: 'snapshot_date' },
-  { key: 'presaleTrial', name: '售前试用主记录', table: 'fact_presale_trial', type: 'freshness', dateColumn: 'updated_at', seedFilter: "`data_origin` <> 'local_seed'" },
-  { key: 'presaleBehavior', name: '售前试用行为', table: 'fact_presale_trial_behavior', type: 'freshness', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" },
-  { key: 'presaleAssignment', name: '售前人员归属', table: 'fact_presale_trial_assignment', type: 'freshness', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" },
-  { key: 'presaleExtension', name: '售前延期流水', table: 'fact_presale_trial_extension', type: 'freshness', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" },
-  { key: 'deliveryTarget', name: '交付目标', table: 'biz_delivery_target_monthly', type: 'monthly', dateColumn: 'year_month' },
+  { key: 'revenue', name: '日级经营回款', structureLabel: '事实表 · 日级数据', type: 'daily', canonicalRevenue: true, sources: [{ table: 'fact_revenue_daily', dateColumn: 'stat_date' }] },
+  { key: 'companyRevenue', name: '公司月度回款', structureLabel: '事实表 · 月度数据', type: 'monthly', sources: [{ table: 'fact_revenue_channel_monthly', dateColumn: 'year_month' }] },
+  { key: 'revenueOrder', name: '回款订单', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_revenue_order', dateColumn: 'stat_date' }] },
+  { key: 'target', name: '目标数据', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_target_monthly', dateColumn: 'year_month' }] },
+  { key: 'cost', name: '渠道及人力成本', structureLabel: '2 张业务表 · 月度数据', type: 'monthly', sources: [
+    { table: 'biz_channel_cost_monthly', dateColumn: 'year_month' },
+    { table: 'biz_labor_cost_monthly', dateColumn: 'year_month' },
+  ] },
+  { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_opening_account_daily', dateColumn: 'stat_date' }] },
+  { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_version_sales_daily', dateColumn: 'stat_date' }] },
+  { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_renewal_daily', dateColumn: 'stat_date' }] },
+  { key: 'computeTarget', name: '算力目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_compute_target_monthly', dateColumn: 'year_month' }] },
+  { key: 'computeSync', name: '算力同步数据', structureLabel: '5 张事实表 · 日级数据', type: 'daily', sources: [
+    { table: 'fact_compute_usage_daily', dateColumn: 'stat_date' },
+    { table: 'fact_compute_customer_snapshot', dateColumn: 'snapshot_date' },
+    { table: 'fact_compute_resource_health_daily', dateColumn: 'stat_date' },
+    { table: 'fact_compute_usage_distribution_daily', dateColumn: 'stat_date' },
+    { table: 'fact_compute_version_consumption_daily', dateColumn: 'stat_date' },
+  ] },
+  { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_delivery_order', dateColumn: 'delivery_date' }] },
+  { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_delivery_target_monthly', dateColumn: 'year_month' }] },
+  { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial', dateColumn: 'updated_at', seedFilter: "`data_origin` <> 'local_seed'" }] },
+  { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_behavior', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
+  { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_assignment', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
+  { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_extension', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
 ];
 
 const STATUS_LABELS = {
@@ -106,11 +116,11 @@ function diffMonthStartDays(fromMonth, toMonth) {
   return diffDays(`${fromMonth}-01`, `${toMonth}-01`);
 }
 
-async function readDailyGroup(connection, group, expectation) {
-  const seedFilter = group.seedFilter ? `${group.seedFilter} AND ` : '';
+async function readDailySource(connection, source, expectation) {
+  const seedFilter = source.seedFilter ? `${source.seedFilter} AND ` : '';
   const rows = await queryRows(
     connection,
-    `SELECT DATE_FORMAT(MAX(\`${group.dateColumn}\`), '%Y-%m-%d') AS latest_value, COUNT(*) AS row_count FROM \`${group.table}\` WHERE ${seedFilter}\`${group.dateColumn}\` >= ? AND \`${group.dateColumn}\` < ?`,
+    `SELECT DATE_FORMAT(MAX(\`${source.dateColumn}\`), '%Y-%m-%d') AS latest_value, COUNT(*) AS row_count FROM \`${source.table}\` WHERE ${seedFilter}\`${source.dateColumn}\` >= ? AND \`${source.dateColumn}\` < ?`,
     [expectation.periodStart, expectation.periodEnd],
   );
   return rows[0] ?? {};
@@ -146,14 +156,14 @@ async function readCanonicalRevenueGroup(connection, expectation) {
   return { ...(rows[0] ?? {}), ahead_count: Number(aheadRows[0]?.ahead_count || 0) };
 }
 
-async function readMonthlyGroup(connection, group, year, expectation) {
+async function readMonthlySource(connection, source, year, expectation) {
   const rows = await queryRows(
     connection,
-    `SELECT MAX(\`${group.dateColumn}\`) AS latest_value,
+    `SELECT MAX(\`${source.dateColumn}\`) AS latest_value,
             COUNT(*) AS row_count,
-            SUM(\`${group.dateColumn}\` = ?) AS expected_count
-     FROM \`${group.table}\`
-     WHERE \`${group.dateColumn}\` LIKE ?`,
+            SUM(\`${source.dateColumn}\` = ?) AS expected_count
+     FROM \`${source.table}\`
+     WHERE \`${source.dateColumn}\` LIKE ?`,
     [expectation.expectedMonth || `${year}-01`, `${year}-%`],
   );
   return rows[0] ?? {};
@@ -220,34 +230,63 @@ function mapGroupStatus({ group, latestValue, rowCount, expectedCount, aheadCoun
 }
 
 async function buildGroupSnapshot(connection, group, { year, expectation, today }) {
+  const tables = group.sources.map((source) => source.table);
   try {
-    const row = group.canonicalRevenue
-      ? await readCanonicalRevenueGroup(connection, expectation)
-      : group.type === 'monthly'
-        ? await readMonthlyGroup(connection, group, year, expectation)
-        : await readDailyGroup(connection, group, expectation);
-    const latestValue = row.latest_value ? String(row.latest_value).slice(0, group.type === 'monthly' ? 7 : 10) : '';
-    const rowCount = Number(row.row_count || 0);
-    const expectedCount = Number(row.expected_count || 0);
-    const aheadCount = Number(row.ahead_count || 0);
-    const status = mapGroupStatus({ group, latestValue, rowCount, expectedCount, aheadCount, expectation, today });
+    const rows = group.canonicalRevenue
+      ? [await readCanonicalRevenueGroup(connection, expectation)]
+      : await Promise.all(group.sources.map((source) => (
+        group.type === 'monthly'
+          ? readMonthlySource(connection, source, year, expectation)
+          : readDailySource(connection, source, expectation)
+      )));
+    const sourceSnapshots = rows.map((row) => ({
+      latestValue: row.latest_value ? String(row.latest_value).slice(0, group.type === 'monthly' ? 7 : 10) : '',
+      rowCount: Number(row.row_count || 0),
+      expectedCount: Number(row.expected_count || 0),
+      aheadCount: Number(row.ahead_count || 0),
+    }));
+    const hasEmptySource = sourceSnapshots.some((source) => !source.rowCount || !source.latestValue);
+    const rowCount = sourceSnapshots.reduce((sum, source) => sum + source.rowCount, 0);
+    const latestValue = hasEmptySource
+      ? ''
+      : sourceSnapshots.map((source) => source.latestValue).sort()[0];
+    const hasMissingExpectedSource = group.type === 'monthly'
+      && sourceSnapshots.some((source) => source.expectedCount === 0);
+    const expectedCount = hasMissingExpectedSource
+      ? 0
+      : sourceSnapshots.reduce((sum, source) => sum + source.expectedCount, 0);
+    const aheadCount = sourceSnapshots.reduce((sum, source) => sum + source.aheadCount, 0);
+    const sourceKind = rows.map((row) => row.source_kind).filter(Boolean).join(',');
+    const status = mapGroupStatus({
+      group,
+      latestValue,
+      rowCount: hasEmptySource ? 0 : rowCount,
+      expectedCount,
+      aheadCount,
+      expectation,
+      today,
+    });
     return {
       key: group.key,
       name: group.name,
-      table: group.table,
+      structureLabel: group.structureLabel,
+      table: tables.join(', '),
+      tables,
       type: group.type,
       latestValue,
       rowCount,
       expectedCount,
       aheadCount,
-      sourceKind: row.source_kind ? String(row.source_kind) : '',
+      sourceKind: String(sourceKind),
       ...status,
     };
   } catch (err) {
     return {
       key: group.key,
       name: group.name,
-      table: group.table,
+      structureLabel: group.structureLabel,
+      table: tables.join(', '),
+      tables,
       type: group.type,
       latestValue: '',
       rowCount: 0,

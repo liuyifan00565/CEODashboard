@@ -22,5 +22,5 @@ test('renders the completion-rate line with a restrained stable glow', () => {
   const completionSeries = monthlyTrendSource.match(/name:\s*'完成率',[\s\S]*?data:\s*completion\.map/);
   assert.ok(completionSeries, 'completion-rate series should exist');
   assert.match(completionSeries[0], /shadowBlur:\s*6/);
-  assert.match(completionSeries[0], /shadowColor:\s*'rgba\(185, 182, 232, 0\.36\)'/);
+  assert.match(completionSeries[0], /shadowColor:\s*'rgba\(155, 123, 255, 0\.30\)'/);
 });

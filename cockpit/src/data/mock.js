@@ -503,22 +503,22 @@ const COMPUTE_USAGE_TREND_BY_DATE = new Map(COMPUTE_USAGE_TREND.map((row) => [co
 
 export const COMPUTE_VERSION_CONSUMPTION = [
   { name: '试用版', value: 2, color: '#94A3B8' },
-  { name: '企业版', value: 3, color: '#C9A96B' },
-  { name: '旗舰版', value: 5, color: '#E3D2A4' },
-  { name: '免费版', value: 3, color: '#F06A8B' },
-  { name: '卓越版', value: 37, color: '#8E86FF' },
-  { name: '创世版', value: 28, color: '#B89CFF' },
-  { name: '至尊版ultra', value: 1, color: '#E4B8D7' },
-  { name: '启航版', value: 31, color: '#D9D1FF' },
+  { name: '企业版', value: 3, color: '#5B62F0' },
+  { name: '旗舰版', value: 5, color: '#38BDF8' },
+  { name: '免费版', value: 3, color: '#9B7BFF' },
+  { name: '卓越版', value: 37, color: '#8A63F5' },
+  { name: '创世版', value: 28, color: '#2E9BDE' },
+  { name: '至尊版ultra', value: 1, color: '#C93FA5' },
+  { name: '启航版', value: 31, color: '#3B82F6' },
 ];
 
 export const COMPUTE_USAGE_DISTRIBUTION = [
   { name: '算力用量=0', value: 75, color: '#94A3B8' },
-  { name: '0<算力用量<=100', value: 3, color: '#C9A96B' },
-  { name: '100<算力用量<=1000', value: 5, color: '#F06A8B' },
-  { name: '1000<算力用量<=5000', value: 7, color: '#E4B8D7' },
-  { name: '5000<算力用量<=10000', value: 5, color: '#B89CFF' },
-  { name: '算力用量>10000', value: 10, color: '#8E86FF' },
+  { name: '0<算力用量<=100', value: 3, color: '#5B62F0' },
+  { name: '100<算力用量<=1000', value: 5, color: '#3B82F6' },
+  { name: '1000<算力用量<=5000', value: 7, color: '#C93FA5' },
+  { name: '5000<算力用量<=10000', value: 5, color: '#2E9BDE' },
+  { name: '算力用量>10000', value: 10, color: '#8A63F5' },
 ];
 
 export const COMPUTE_CUSTOMER_ROWS = [
@@ -535,12 +535,12 @@ export const COMPUTE_CUSTOMER_ROWS = [
 ];
 
 export const COMPUTE_RESOURCE_HEALTH = [
-  { key: 'reply', name: '自动回复', usage: 57.4, trend: '+6.8%', state: '高频稳定', tone: 'good', color: '#8E86FF' },
-  { key: 'sync', name: '商品同步', usage: 18.9, trend: '+2.1%', state: '增长可控', tone: 'neutral', color: '#B89CFF' },
-  { key: 'smart-eye', name: '会眼智宝', usage: 10.8, trend: '+1.6%', state: '稳态调用', tone: 'neutral', color: '#D9D1FF' },
-  { key: 'vision', name: '视频识别', usage: 9.6, trend: '-1.4%', state: '低峰运行', tone: 'neutral', color: '#E4B8D7' },
-  { key: 'guard', name: '后置回复拦截', usage: 6.8, trend: '+0.9%', state: '需关注', tone: 'warn', color: '#F06A8B' },
-  { key: 'dialog-test', name: '对话测试', usage: 5.2, trend: '+0.4%', state: '轻量验证', tone: 'neutral', color: '#C9A96B' },
+  { key: 'reply', name: '自动回复', usage: 57.4, trend: '+6.8%', state: '高频稳定', tone: 'good', color: '#8A63F5' },
+  { key: 'sync', name: '商品同步', usage: 18.9, trend: '+2.1%', state: '增长可控', tone: 'neutral', color: '#2E9BDE' },
+  { key: 'smart-eye', name: '会眼智宝', usage: 10.8, trend: '+1.6%', state: '稳态调用', tone: 'neutral', color: '#5B62F0' },
+  { key: 'vision', name: '视频识别', usage: 9.6, trend: '-1.4%', state: '低峰运行', tone: 'neutral', color: '#C93FA5' },
+  { key: 'guard', name: '后置回复拦截', usage: 6.8, trend: '+0.9%', state: '需关注', tone: 'warn', color: '#D6536E' },
+  { key: 'dialog-test', name: '对话测试', usage: 5.2, trend: '+0.4%', state: '轻量验证', tone: 'neutral', color: '#38BDF8' },
 ];
 
 export function getComputeOverview() {
@@ -1443,7 +1443,7 @@ function mergeColors(nextRows, existingRows, key = 'name') {
   const colorByKey = new Map(existingRows.map((row) => [row[key], row.color]));
   return nextRows.map((row, index) => ({
     ...row,
-    color: row.color ?? colorByKey.get(row[key]) ?? ['#8E86FF', '#B89CFF', '#D9D1FF', '#E4B8D7', '#F06A8B', '#C9A96B'][index % 6],
+    color: row.color ?? colorByKey.get(row[key]) ?? ['#8A63F5', '#2E9BDE', '#5B62F0', '#C93FA5', '#9B7BFF', '#4F5BE8'][index % 6],
   }));
 }
 

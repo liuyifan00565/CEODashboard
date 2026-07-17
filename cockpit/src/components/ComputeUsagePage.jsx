@@ -51,15 +51,16 @@ const CUSTOMER_COLUMN_FILTERS = [
 ];
 const CUSTOMER_PAGE_SIZE_OPTIONS = [10, 20, 50, 100, 200, 500];
 const DEFAULT_CUSTOMER_PAGE_SIZE = 20;
+// 平涂系列色：品牌紫/青/品红/琥珀 + 低透明中性槽位 + 靛蓝/绿/玫红（固定顺序，已过 CVD 校验）
 const COMPUTE_RING_COLORS = [
-  '#8E86FF',
-  '#B89CFF',
-  '#E4B8D7',
-  '#C9A96B',
+  '#8A63F5',
+  '#2E9BDE',
+  '#C93FA5',
+  '#4F5BE8',
   'rgba(148, 163, 184, .18)',
-  '#D9D1FF',
-  '#A6C878',
-  '#F06A8B',
+  '#9B7BFF',
+  '#3B82F6',
+  '#8B93A7',
 ];
 const COMPUTE_PIE_LABEL_SLOTS = {
   '试用版': { side: 'right', y: -82, align: 'left' },
@@ -381,8 +382,8 @@ function buildExecutiveSnapshot({ overview, trend, customerRows }) {
     activeAccountRate,
     usageDeltaLabel: `${usageDelta >= 0 ? '较前期 +' : '较前期 '}${formatPct(usageDeltaRate)}`,
     metrics: [
-      { label: '供需差', value: formatSignedInt(netCapacity) },
-      { label: '日峰值', value: formatWan(Math.max(...trend.map((point) => Number(point.usage) || 0), 0)) },
+      { label: '供需差', value: formatSignedInt(netCapacity), icon: 'compute' },
+      { label: '日峰值', value: formatWan(Math.max(...trend.map((point) => Number(point.usage) || 0), 0)), icon: 'monitor' },
       { label: '高用量客户', value: formatInt(highUsageCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.highUsage },
       { label: '低余额客户', value: formatInt(lowBalanceCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.lowBalance },
       { label: '低用量客户', value: formatInt(lowUsageCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.lowUsage },
@@ -517,7 +518,8 @@ function buildTrendOption({ trend, tokens }) {
     ],
   };
   const usagePeakLineColor = tokens.semanticGoal;
-  const usagePeakLabelColor = '#F7F8FC';
+  const usagePeakLabelColor = tokens.chartText;
+  const usePlainChartText = tokens.theme === 'light';
   const maxUsage = Math.max(...usage);
   const usagePeakLineData = usage.map((value) => ({
     value,
@@ -529,10 +531,10 @@ function buildTrendOption({ trend, tokens }) {
       fontSize: 12,
       fontWeight: 780,
       formatter: (params) => formatWan(params.value),
-      textBorderColor: 'rgba(13,0,22,.82)',
-      textBorderWidth: 2,
-      textShadowColor: 'rgba(0,0,0,.82)',
-      textShadowBlur: 6,
+      textBorderColor: usePlainChartText ? 'transparent' : 'rgba(13,0,22,.82)',
+      textBorderWidth: usePlainChartText ? 0 : 2,
+      textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.82)',
+      textShadowBlur: usePlainChartText ? 0 : 6,
     },
   }));
 
@@ -550,8 +552,8 @@ function buildTrendOption({ trend, tokens }) {
         color: txt,
         fontSize: 18,
         fontWeight: 850,
-        textShadowColor: 'rgba(0,0,0,.55)',
-        textShadowBlur: 8,
+        textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.55)',
+        textShadowBlur: usePlainChartText ? 0 : 8,
       },
       data: ['算力用量'],
     },
@@ -578,22 +580,22 @@ function buildTrendOption({ trend, tokens }) {
         maxValueSpan: sliderValueSpan,
         zoomLock: true,
         realtime: true,
-        borderColor: 'rgba(184,156,255,.30)',
+        borderColor: 'rgba(155,123,255,.30)',
         backgroundColor: 'rgba(255,255,255,.045)',
-        fillerColor: 'rgba(201,169,107,.16)',
+        fillerColor: 'rgba(155,123,255,.16)',
         handleStyle: {
           color: 'rgba(227,210,164,.86)',
-          borderColor: 'rgba(201,169,107,.62)',
+          borderColor: 'rgba(155,123,255,.62)',
           shadowBlur: 16,
-          shadowColor: 'rgba(201,169,107,.28)',
+          shadowColor: 'rgba(155,123,255,.28)',
         },
         dataBackground: {
           lineStyle: { color: 'rgba(255,255,255,.16)' },
           areaStyle: { color: 'rgba(255,255,255,.04)' },
         },
         selectedDataBackground: {
-          lineStyle: { color: 'rgba(201,169,107,.30)' },
-          areaStyle: { color: 'rgba(184,156,255,.08)' },
+          lineStyle: { color: 'rgba(155,123,255,.30)' },
+          areaStyle: { color: 'rgba(155,123,255,.08)' },
         },
         showDetail: false,
         brushSelect: false,
@@ -653,13 +655,13 @@ function buildTrendOption({ trend, tokens }) {
         symbolSize: 7,
         showSymbol: true,
         z: 4,
-        lineStyle: { color: usagePeakLineColor, width: 2.4, shadowBlur: 14, shadowColor: 'rgba(201,169,107,.26)' },
+        lineStyle: { color: usagePeakLineColor, width: 2.4, shadowBlur: 14, shadowColor: 'rgba(59,174,110,.22)' },
         itemStyle: {
           color: usagePeakLineColor,
           borderColor: '#ffffff',
           borderWidth: 2,
           shadowBlur: 12,
-          shadowColor: 'rgba(201,169,107,.26)',
+          shadowColor: 'rgba(59,174,110,.22)',
         },
         emphasis: {
           scale: true,
@@ -702,6 +704,7 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
   const capacityColor = tokens.semanticCapacity;
   const usageColor = tokens.chartActualBarBottom;
   const utilizationColor = tokens.semanticGoal;
+  const usePlainChartText = tokens.theme === 'light';
   const usageBarColor = {
     type: 'linear',
     x: 0,
@@ -728,8 +731,8 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
         color: txt,
         fontSize: 18,
         fontWeight: 850,
-        textShadowColor: 'rgba(0,0,0,.55)',
-        textShadowBlur: 8,
+        textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.55)',
+        textShadowBlur: usePlainChartText ? 0 : 8,
       },
       data: ['算力总容量', '算力用量', '利用率'],
     },
@@ -873,7 +876,7 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
         smooth: true,
         symbol: 'circle',
         symbolSize: 7,
-        lineStyle: { color: utilizationColor, width: 2.2, shadowBlur: 12, shadowColor: 'rgba(201,169,107,.24)' },
+        lineStyle: { color: utilizationColor, width: 2.2, shadowBlur: 12, shadowColor: 'rgba(59,174,110,.20)' },
         itemStyle: { color: utilizationColor, borderColor: 'rgba(255,255,255,.92)', borderWidth: 1.5 },
         emphasis: { focus: 'series' },
         data: utilization,
@@ -894,6 +897,7 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
 
 function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false }) {
   const colors = data.map((item) => item.color);
+  const usePlainChartText = tokens.theme === 'light';
 
   return {
     backgroundColor: 'transparent',
@@ -953,8 +957,8 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontWeight: 820,
               lineHeight: 18,
               overflow: 'none',
-              textShadowColor: 'rgba(0,0,0,.52)',
-              textShadowBlur: 8,
+              textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.52)',
+              textShadowBlur: usePlainChartText ? 0 : 8,
             },
             value: {
               color: tokens.chartText,
@@ -962,8 +966,8 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
               fontWeight: 780,
               lineHeight: 18,
               overflow: 'none',
-              textShadowColor: 'rgba(0,0,0,.52)',
-              textShadowBlur: 8,
+              textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.52)',
+              textShadowBlur: usePlainChartText ? 0 : 8,
             },
           },
         },
@@ -1408,6 +1412,9 @@ export default function ComputeUsagePage({
               </button>
             ) : (
               <span className="cpu-command__metric" key={metric.label}>
+                <span className="cpu-command__metric-icon" aria-hidden="true">
+                  <AppIcon name={metric.icon ?? 'monitor'} size={13} />
+                </span>
                 <b>{metric.value}</b>
                 <em>{metric.label}</em>
               </span>

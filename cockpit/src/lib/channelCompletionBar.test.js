@@ -9,46 +9,46 @@ import {
 test('uses red below 80, purple from 80 to 119.9, and gold at 120 percent or above', () => {
   assert.equal(
     channelCompletionBarBackground({ key: 'online', completion: 120 }, '#E7E2FF'),
-    COLOR.goldGradient
+    COLOR.goldFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'online', completion: 119.9 }, '#E7E2FF'),
-    COLOR.goodGradient
+    COLOR.goodFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'online', completion: 112 }, '#E7E2FF'),
-    COLOR.goodGradient
+    COLOR.goodFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'online', completion: 100 }, '#E7E2FF'),
-    COLOR.goodGradient
+    COLOR.goodFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'online', completion: 87.5 }, '#E7E2FF'),
-    COLOR.goodGradient
+    COLOR.goodFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'south', completion: 80 }, '#E7E2FF'),
-    COLOR.goodGradient
+    COLOR.goodFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'east', completion: 70 }, '#E7E2FF'),
-    COLOR.warnGradient
+    COLOR.warnFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'agent', completion: 55 }, '#E7E2FF'),
-    COLOR.warnGradient
+    COLOR.warnFill
   );
 });
 
-test('keeps non-four-region rows on the original progress gradient rule', () => {
+test('keeps non-four-region rows on the original progress fill rule', () => {
   assert.equal(
     channelCompletionBarBackground({ key: 'online-01', completion: 70 }, '#E7E2FF'),
-    COLOR.warnGradient
+    COLOR.warnFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'delivery-01', completion: 56 }, '#E7E2FF'),
-    COLOR.warnGradient
+    COLOR.warnFill
   );
 });
 
