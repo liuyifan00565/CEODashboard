@@ -371,10 +371,10 @@ function formatLagDays(value) {
 }
 
 const UPDATE_MONITOR_SUMMARY = [
-  { key: 'increase', label: '增加' },
-  { key: 'stale', label: '延迟' },
-  { key: 'empty', label: '无数据' },
-  { key: 'error', label: '异常' },
+  { key: 'increase', label: '已到数' },
+  { key: 'stale', label: '更新延迟' },
+  { key: 'empty', label: '暂无数据' },
+  { key: 'error', label: '检查异常' },
 ];
 const UPDATE_MONITOR_STATUS_CLASS = {
   updated: 'mnt-update-status--updated',
@@ -451,15 +451,21 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
               >
                 <span className="mnt-update-summary-card-head">
                   <span>{item.label}</span>
+                  <span className="mnt-update-summary-filter" aria-hidden="true">
+                    {selected ? '✓ 已筛选' : '＋ 筛选'}
+                  </span>
                   <input
                     className="mnt-update-summary-check"
                     type="checkbox"
                     checked={selected}
                     onChange={() => toggleStatusFilter(item.key)}
-                    aria-label={`筛选${item.label}`}
+                    aria-label={`筛选${item.label}数据组`}
                   />
                 </span>
-                <strong>{getUpdateMonitorSummaryValue(summary, item.key)}</strong>
+                <span className="mnt-update-summary-value">
+                  <strong>{getUpdateMonitorSummaryValue(summary, item.key)}</strong>
+                  <span className="mnt-update-summary-unit">个数据组</span>
+                </span>
               </label>
             );
           })}
