@@ -66,7 +66,7 @@ test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source
     biz_channel_cost_monthly: { latest_value: '2026-07', row_count: 3 },
     biz_labor_cost_monthly: { latest_value: '2026-06', row_count: 4 },
     fact_compute_usage_daily: { latest_value: '2026-07-14', row_count: 10 },
-    fact_compute_customer_daily: { latest_value: '2026-07-14', row_count: 8 },
+    fact_compute_customer_snapshot: { latest_value: '2026-07-14', row_count: 8 },
     fact_compute_resource_health_daily: { latest_value: '2026-07-14', row_count: 6 },
     fact_compute_usage_distribution_daily: { latest_value: null, row_count: 0 },
     fact_compute_version_consumption_daily: { latest_value: '2026-07-14', row_count: 5 },
@@ -116,7 +116,7 @@ const DATA_GROUPS = [
   { key: 'computeTarget', name: '算力目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_compute_target_monthly', dateColumn: 'year_month' }] },
   { key: 'computeSync', name: '算力同步数据', structureLabel: '5 张事实表 · 日级数据', type: 'daily', sources: [
     { table: 'fact_compute_usage_daily', dateColumn: 'stat_date' },
-    { table: 'fact_compute_customer_daily', dateColumn: 'stat_date' },
+    { table: 'fact_compute_customer_snapshot', dateColumn: 'snapshot_date' },
     { table: 'fact_compute_resource_health_daily', dateColumn: 'stat_date' },
     { table: 'fact_compute_usage_distribution_daily', dateColumn: 'stat_date' },
     { table: 'fact_compute_version_consumption_daily', dateColumn: 'stat_date' },

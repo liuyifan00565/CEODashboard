@@ -486,7 +486,9 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                 <tr key={group.key} className={group.status === 'error' ? 'mnt-row--muted' : ''}>
                   <td className="mnt-name-cell mnt-update-name-cell">
                     <strong>{group.name}</strong>
-                    <span className="mnt-update-name-meta">{group.type === 'monthly' ? '月度数据' : '日级数据'}</span>
+                    <span className="mnt-update-name-meta">
+                      {group.structureLabel || (group.type === 'monthly' ? '月度数据' : '日级数据')}
+                    </span>
                   </td>
                   <td>
                     <span className={`mnt-update-status ${UPDATE_MONITOR_STATUS_CLASS[group.status] ?? UPDATE_MONITOR_STATUS_CLASS.empty}`}>

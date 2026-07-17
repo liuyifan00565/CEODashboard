@@ -470,6 +470,10 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageSource, /const pageRenderKey = activePage === 'update-monitor-maintenance'\s*\n\s*\? `\$\{activePage\}-\$\{year\}`\s*\n\s*: `\$\{activePage\}-\$\{year\}-\$\{dataVersion\}`;/);
   assert.match(maintenancePageSource, /key=\{pageRenderKey\}/);
   assert.match(maintenancePageSource, /visibleGroups\.map/);
+  assert.match(
+    maintenancePageSource,
+    /\{group\.structureLabel \|\| \(group\.type === 'monthly' \? '月度数据' : '日级数据'\)\}/,
+  );
   assert.doesNotMatch(maintenancePageSource, /<th>数据表<\/th>/);
   assert.doesNotMatch(maintenancePageSource, /<td><code>\{group\.table\}<\/code><\/td>/);
   assert.doesNotMatch(maintenancePageSource, /UPDATE_MONITOR_FILTER_OPTIONS/);

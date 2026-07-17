@@ -18,6 +18,62 @@ function makeConnection(responsesByTable = {}) {
   };
 }
 
+test('buildUpdateMonitorSnapshot follows the 12 live-schema business groups', async () => {
+  const connection = makeConnection();
+  const snapshot = await buildUpdateMonitorSnapshot(connection, {
+    year: 2026,
+    now: new Date('2026-07-14T02:00:00Z'),
+  });
+
+  assert.deepEqual(snapshot.groups.map(({ key, name, structureLabel }) => ({ key, name, structureLabel })), [
+    { key: 'revenue', name: '日级经营回款', structureLabel: '事实表 · 日级数据' },
+    { key: 'companyRevenue', name: '公司月度回款', structureLabel: '事实表 · 月度数据' },
+    { key: 'revenueOrder', name: '回款订单', structureLabel: '事实表 · 日级数据' },
+    { key: 'target', name: '目标数据', structureLabel: '业务表 · 月度数据' },
+    { key: 'cost', name: '渠道及人力成本', structureLabel: '2 张业务表 · 月度数据' },
+    { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据' },
+    { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据' },
+    { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据' },
+    { key: 'computeTarget', name: '算力目标', structureLabel: '业务表 · 月度数据' },
+    { key: 'computeSync', name: '算力同步数据', structureLabel: '5 张事实表 · 日级数据' },
+    { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据' },
+    { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据' },
+  ]);
+
+  const calledTables = new Set(connection.calls.map((call) => call.table));
+  assert.equal(calledTables.size, 17);
+  assert.equal(calledTables.has('fact_revenue_monthly_override'), false);
+  assert.equal(calledTables.has('fact_sales_member_monthly'), false);
+});
+
+test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source', async () => {
+  const connection = makeConnection({
+    biz_channel_cost_monthly: { latest_value: '2026-07', row_count: 3 },
+    biz_labor_cost_monthly: { latest_value: '2026-06', row_count: 4 },
+    fact_compute_usage_daily: { latest_value: '2026-07-14', row_count: 10 },
+    fact_compute_customer_snapshot: { latest_value: '2026-07-14', row_count: 8 },
+    fact_compute_resource_health_daily: { latest_value: '2026-07-14', row_count: 6 },
+    fact_compute_usage_distribution_daily: { latest_value: null, row_count: 0 },
+    fact_compute_version_consumption_daily: { latest_value: '2026-07-14', row_count: 5 },
+  });
+
+  const snapshot = await buildUpdateMonitorSnapshot(connection, {
+    year: 2026,
+    now: new Date('2026-07-14T02:00:00Z'),
+  });
+  const cost = snapshot.groups.find((group) => group.key === 'cost');
+  const compute = snapshot.groups.find((group) => group.key === 'computeSync');
+
+  assert.equal(cost.rowCount, 7);
+  assert.equal(cost.latestValue, '2026-06');
+  assert.equal(cost.status, 'stale');
+  assert.equal(compute.rowCount, 29);
+  assert.equal(compute.latestValue, '');
+  assert.equal(compute.status, 'empty');
+  const customerSnapshotCall = connection.calls.find((call) => call.table === 'fact_compute_customer_snapshot');
+  assert.match(customerSnapshotCall.sql, /MAX\(`snapshot_date`\)/);
+});
+
 test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', async () => {
   const connection = makeConnection({
     fact_revenue_daily: { latest_value: '2026-08-14', row_count: 12 },
@@ -44,7 +100,7 @@ test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', a
   assert.equal(snapshot.summary.updated, 1);
   assert.equal(snapshot.summary.currentMonth, 1);
   assert.equal(snapshot.summary.stale, 1);
-  assert.equal(snapshot.summary.empty, 6);
+  assert.equal(snapshot.summary.empty, 8);
   assert.equal(snapshot.summary.error, 1);
 });
 
