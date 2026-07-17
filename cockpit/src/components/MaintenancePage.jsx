@@ -371,10 +371,10 @@ function formatLagDays(value) {
 }
 
 const UPDATE_MONITOR_SUMMARY = [
-  { key: 'increase', label: '增加' },
-  { key: 'stale', label: '延迟' },
-  { key: 'empty', label: '无数据' },
-  { key: 'error', label: '异常' },
+  { key: 'increase', label: '已到数' },
+  { key: 'stale', label: '更新延迟' },
+  { key: 'empty', label: '暂无数据' },
+  { key: 'error', label: '检查异常' },
 ];
 const UPDATE_MONITOR_STATUS_CLASS = {
   updated: 'mnt-update-status--updated',
@@ -451,15 +451,21 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
               >
                 <span className="mnt-update-summary-card-head">
                   <span>{item.label}</span>
+                  <span className="mnt-update-summary-filter" aria-hidden="true">
+                    {selected ? '✓ 已筛选' : '＋ 筛选'}
+                  </span>
                   <input
                     className="mnt-update-summary-check"
                     type="checkbox"
                     checked={selected}
                     onChange={() => toggleStatusFilter(item.key)}
-                    aria-label={`筛选${item.label}`}
+                    aria-label={`筛选${item.label}数据组`}
                   />
                 </span>
-                <strong>{getUpdateMonitorSummaryValue(summary, item.key)}</strong>
+                <span className="mnt-update-summary-value">
+                  <strong>{getUpdateMonitorSummaryValue(summary, item.key)}</strong>
+                  <span className="mnt-update-summary-unit">个数据组</span>
+                </span>
               </label>
             );
           })}
@@ -473,7 +479,6 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                 <th>最新日期/月</th>
                 <th>记录数</th>
                 <th>落后</th>
-                <th>数据表</th>
               </tr>
             </thead>
             <tbody>
@@ -481,7 +486,9 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                 <tr key={group.key} className={group.status === 'error' ? 'mnt-row--muted' : ''}>
                   <td className="mnt-name-cell mnt-update-name-cell">
                     <strong>{group.name}</strong>
-                    <span className="mnt-update-name-meta">{group.type === 'monthly' ? '月度数据' : '日级数据'}</span>
+                    <span className="mnt-update-name-meta">
+                      {group.structureLabel || (group.type === 'monthly' ? '月度数据' : '日级数据')}
+                    </span>
                   </td>
                   <td>
                     <span className={`mnt-update-status ${UPDATE_MONITOR_STATUS_CLASS[group.status] ?? UPDATE_MONITOR_STATUS_CLASS.empty}`}>
@@ -491,7 +498,6 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                   <td>{group.latestValue || '—'}</td>
                   <td>{Number(group.rowCount || 0).toLocaleString('zh-CN')}</td>
                   <td>{formatLagDays(group.lagDays)}</td>
-                  <td><code>{group.table}</code></td>
                 </tr>
               ))}
             </tbody>

@@ -11,6 +11,7 @@
   --accent-gradient-y:#9B7BFF;
   --semantic-risk:#D6536E;
   --semantic-goal:#3BAE6E;
+  --semantic-warning:#F59E0B;
   --semantic-capacity:#38BDF8;
   --semantic-success-muted:#52B788;
   --chart-cyan:#2E9BDE;
@@ -132,6 +133,7 @@
   --accent-gradient-y:#6D3AE3;
   --semantic-risk:#BE123C;
   --semantic-goal:#15803D;
+  --semantic-warning:#B45309;
   --semantic-capacity:#0369A1;
   --semantic-success-muted:#15803D;
   --chart-cyan:#0C74AB;

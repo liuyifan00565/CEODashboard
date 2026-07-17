@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 CST
+// 更新内容: 覆盖数据更新看板语义状态卡片、筛选胶囊和响应式布局。
 // 更新时间: 2026-07-16 23:48:00 CST
 // 更新内容: 覆盖算力经营判断小卡用图标和选中态表示可筛选，移除点击提示文字。
 // 更新时间: 2026-07-16 23:32:00 CST
@@ -17,6 +19,7 @@ const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf
 const dashboardCss = readFileSync(new URL('./dashboard.css', import.meta.url), 'utf8');
 const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
 const projectAgentGuidance = readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8');
+const agentInstructionsGuidance = readFileSync(new URL('../../agent-docs/instructions.md', import.meta.url), 'utf8');
 const kpiModalSource = readFileSync(new URL('./components/KpiModal.jsx', import.meta.url), 'utf8');
 const kpiModalCss = readFileSync(new URL('./components/KpiModal.css', import.meta.url), 'utf8');
 const monthlyTrendSource = readFileSync(new URL('./components/MonthlyTrend.jsx', import.meta.url), 'utf8');
@@ -326,7 +329,8 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--sidebar/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--active/);
-  assert.match(projectAgentGuidance, /agent-docs\/ui-rules\.md/);
+  assert.match(projectAgentGuidance, /agent-docs\/instructions\.md/);
+  assert.match(agentInstructionsGuidance, /agent-docs\/ui-rules\.md/);
   assert.match(uiRulesGuidance, /Cards\/buttons reuse the existing glass system/);
 });
 
@@ -428,7 +432,10 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageSource, /const isReadonlyPage = READONLY_MAINTENANCE_PAGES\.has\(activePage\);/);
   assert.match(maintenancePageSource, /showWriteActions=\{!isReadonlyPage\}/);
   assert.match(maintenancePageSource, /数据组更新状态/);
-  assert.match(maintenancePageSource, /\{ key: 'increase', label: '增加' \},\s*\n\s*\{ key: 'stale', label: '延迟' \}/);
+  assert.match(
+    maintenancePageSource,
+    /\{ key: 'increase', label: '已到数' \},\s*\n\s*\{ key: 'stale', label: '更新延迟' \},\s*\n\s*\{ key: 'empty', label: '暂无数据' \},\s*\n\s*\{ key: 'error', label: '检查异常' \}/,
+  );
   assert.match(maintenancePageSource, /return Number\(summary\.updated \|\| 0\) \+ Number\(summary\.currentMonth \|\| 0\);/);
   assert.match(maintenancePageSource, /const UPDATE_MONITOR_REFRESH_MS = 60 \* 60 \* 1000;/);
   assert.match(maintenancePageSource, /function formatUpdateMonitorAge\(value, nowMs = Date\.now\(\)\)/);
@@ -438,15 +445,38 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageSource, /selectedFilters\.some\(\(key\) => isUpdateMonitorGroupInFilter\(group, key\)\)/);
   assert.match(maintenancePageSource, /function toggleStatusFilter\(key\)/);
   assert.match(maintenancePageSource, /className="mnt-update-summary-card-head"/);
+  assert.match(maintenancePageSource, /className="mnt-update-summary-filter" aria-hidden="true"/);
+  assert.match(maintenancePageSource, /\{selected \? '✓ 已筛选' : '＋ 筛选'\}/);
+  assert.match(maintenancePageSource, /className="mnt-update-summary-value"/);
+  assert.match(maintenancePageSource, /className="mnt-update-summary-unit">个数据组<\/span>/);
   assert.match(maintenancePageSource, /className="mnt-update-summary-check"/);
   assert.match(maintenancePageSource, /type="checkbox"/);
   assert.doesNotMatch(maintenancePageSource, /aria-pressed=\{selected\}/);
+  assert.doesNotMatch(maintenancePageSource, /mnt-update-summary-description/);
+  const updateSummaryCardBlock = cssRuleBody(maintenancePageCss, '.mnt-update-summary-card');
+  assert.match(updateSummaryCardBlock, /border:\s*1px solid var\(--line-2\);/);
+  assert.match(updateSummaryCardBlock, /background:\s*transparent;/);
+  assert.match(updateSummaryCardBlock, /backdrop-filter:\s*var\(--glass-blur\);/);
+  assert.match(updateSummaryCardBlock, /box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(maintenancePageCss, /\.mnt-update-summary-card::before\s*\{[\s\S]*?background:\s*var\(--mnt-update-tone\);/);
+  assert.match(maintenancePageCss, /\.mnt-update-summary-card--increase\s*\{\s*--mnt-update-tone:\s*var\(--semantic-success-muted\);/);
+  assert.match(maintenancePageCss, /\.mnt-update-summary-card--stale\s*\{\s*--mnt-update-tone:\s*var\(--accent-gold-soft\);/);
+  assert.match(maintenancePageCss, /\.mnt-update-summary-card--empty\s*\{\s*--mnt-update-tone:\s*var\(--muted\);/);
+  assert.match(maintenancePageCss, /\.mnt-update-summary-card--error\s*\{\s*--mnt-update-tone:\s*var\(--semantic-risk\);/);
+  assert.match(maintenancePageCss, /\.mnt-update-summary-check\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?clip:\s*rect\(0,\s*0,\s*0,\s*0\);/);
+  assert.match(maintenancePageCss, /@media \(max-width:\s*720px\)\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
   assert.match(maintenancePageSource, /数据拉取 \$\{formatUpdateMonitorAge\(lastLoadedAt \|\| monitor\?\.checkedAt, relativeNow\)\}/);
   assert.match(maintenancePageSource, /window\.setInterval\(\(\) => \{\s*\n\s*setDataVersion\(\(v\) => v \+ 1\);\s*\n\s*\}, UPDATE_MONITOR_REFRESH_MS\)/);
   assert.match(maintenancePageSource, /setLastLoadedAt\(new Date\(\)\.toISOString\(\)\);/);
   assert.match(maintenancePageSource, /const pageRenderKey = activePage === 'update-monitor-maintenance'\s*\n\s*\? `\$\{activePage\}-\$\{year\}`\s*\n\s*: `\$\{activePage\}-\$\{year\}-\$\{dataVersion\}`;/);
   assert.match(maintenancePageSource, /key=\{pageRenderKey\}/);
   assert.match(maintenancePageSource, /visibleGroups\.map/);
+  assert.match(
+    maintenancePageSource,
+    /\{group\.structureLabel \|\| \(group\.type === 'monthly' \? '月度数据' : '日级数据'\)\}/,
+  );
+  assert.doesNotMatch(maintenancePageSource, /<th>数据表<\/th>/);
+  assert.doesNotMatch(maintenancePageSource, /<td><code>\{group\.table\}<\/code><\/td>/);
   assert.doesNotMatch(maintenancePageSource, /UPDATE_MONITOR_FILTER_OPTIONS/);
   assert.doesNotMatch(maintenancePageSource, /statusFilter/);
   assert.doesNotMatch(maintenancePageSource, /className="mnt-update-filterbar"/);
@@ -460,7 +490,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageCss, /\.mnt-update-summary\s*\{/);
   assert.match(maintenancePageCss, /grid-template-columns: repeat\(4, minmax\(88px, 1fr\)\)/);
   assert.doesNotMatch(maintenancePageCss, /grid-template-columns: repeat\(2, minmax\(120px, 1fr\)\)/);
-  assert.match(maintenancePageCss, /\.mnt-update-summary-card--increase strong/);
+  assert.match(maintenancePageCss, /\.mnt-update-summary-value strong\s*\{[\s\S]*?color: var\(--mnt-update-tone\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card--selected/);
   assert.match(maintenancePageCss, /justify-content: space-between/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card \.mnt-update-summary-card-head\s*\{[\s\S]*?display: flex;[\s\S]*?justify-content: space-between;[\s\S]*?width: 100%;/);
