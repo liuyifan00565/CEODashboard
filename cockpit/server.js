@@ -146,7 +146,7 @@ const server = http.createServer((req, res) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
-      res.end(JSON.stringify({ error: `售前试用接口异常：${err.message}` }));
+      res.end(JSON.stringify({ error: `售前试用数据接口异常：${err.message}` }));
     });
     return;
   }

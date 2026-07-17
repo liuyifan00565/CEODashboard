@@ -2,7 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { applyRefundsToRecoveredRows, mapDashboardRowsToSnapshot, chinaTodayYMD } from './dashboardData.js';
+import {
+  applyRefundsToRecoveredRows,
+  buildDashboardSnapshot,
+  chinaOpeningReportingWindow,
+  chinaReportingDates,
+  chinaTodayYMD,
+  dashboardFactWindow,
+  mapDashboardRowsToSnapshot,
+} from './dashboardData.js';
 
 test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   const snapshot = mapDashboardRowsToSnapshot({
@@ -99,6 +107,7 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   assert.equal(snapshot.kpi.adCost, 77);
   assert.equal(snapshot.kpi.operationsCost, 77);
   assert.equal(snapshot.kpi.laborCost, 109);
+  assert.equal(snapshot.kpiDerived.roi, 2.8);
   assert.equal(snapshot.kpiDerived.monthCompletion, 125);
   assert.equal(snapshot.kpiDerived.yearCompletion, 10.7);
   assert.equal(snapshot.operatingOverviewMetrics.remainingMonthlyRequired, 726);
@@ -109,7 +118,7 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   assert.equal(snapshot.monthlyTrend.at(-1).recovered, 520);
   assert.equal(snapshot.channelRoi.find((row) => row.key === 'online').investment, 71);
   assert.deepEqual(snapshot.costTrend.map((row) => [row.yearMonth, row.adCost, row.laborCost, row.totalCost]), [
-    ['2026-05', 55, 94, 149],
+    ['2026-05', 55, 72, 127],
     ['2026-06', 77, 109, 186],
   ]);
   assert.deepEqual(snapshot.costTrend.map((row) => row.operationsCost), [55, 77]);
@@ -118,21 +127,38 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   assert.deepEqual(snapshot.renewalRows[0].periods.month, { due: 20, renewed: 18, revenue: 88, prevDue: 18, prevRenewed: 15 });
   assert.deepEqual(snapshot.renewalRows[0].periods.year, { due: 0, renewed: 0, revenue: 0, prevDue: 0, prevRenewed: 0 });
   assert.equal(snapshot.salesMemberRows.find((row) => row.key === 'staff-2004').group, 'east');
+  assert.deepEqual(snapshot.openingAccountMetrics[1], {
+    key: 'yesterday-openings',
+    title: '昨日开户数',
+    metric: 'yesterdayOpenings',
+    value: 12,
+    unit: '户',
+    delta: 20,
+    compareLabel: '较前日',
+    keywords: ['开户', '昨日开户数'],
+  });
 });
 
-test('falls back to legacy sales plus marketing labor only when channel labor is wholly unconfigured', () => {
+test('falls back to legacy sales plus marketing labor until every enabled channel labor is configured', () => {
   const snapshot = mapDashboardRowsToSnapshot({
     latestMonth: '2026-06',
-    channelCosts: [{ channel_key: 'east', operations_wan: 18, labor_wan: null }],
+    channels: [
+      { channel_key: 'online', channel_name: '线上' },
+      { channel_key: 'east', channel_name: '华东线下' },
+    ],
+    channelCosts: [
+      { channel_key: 'online', operations_wan: 30, labor_wan: 20 },
+      { channel_key: 'east', operations_wan: 18, labor_wan: null },
+    ],
     laborCosts: [
       { cost_type: 'sales', amount_wan: 54 },
       { cost_type: 'marketing', amount_wan: 27 },
     ],
   });
 
-  assert.equal(snapshot.kpi.operationsCost, 18);
+  assert.equal(snapshot.kpi.operationsCost, 48);
   assert.equal(snapshot.kpi.laborCost, 81);
-  assert.equal(snapshot.kpi.totalCost, 99);
+  assert.equal(snapshot.kpi.totalCost, 129);
   assert.equal(snapshot.costTrend[0].laborCost, 81);
 });
 
@@ -149,6 +175,181 @@ test('chinaTodayYMD 在任意进程时区下都返回北京时间当地的今天
     assert.equal(today.day, 1);
   } finally {
     globalThis.Date.now = realNow;
+  }
+});
+
+test('chinaReportingDates 固定返回北京时间 D-1 与 D-2', () => {
+  const beijingJuly17Morning = Date.UTC(2026, 6, 17, 9, 0) - 8 * 3600 * 1000;
+  assert.deepEqual(chinaReportingDates(beijingJuly17Morning), {
+    today: '2026-07-17',
+    todayYearMonth: '2026-07',
+    reportingDate: '2026-07-16',
+    previousDate: '2026-07-15',
+  });
+
+  const beijingMonthStart = Date.UTC(2026, 7, 1, 0, 30) - 8 * 3600 * 1000;
+  assert.deepEqual(chinaReportingDates(beijingMonthStart), {
+    today: '2026-08-01',
+    todayYearMonth: '2026-08',
+    reportingDate: '2026-07-31',
+    previousDate: '2026-07-30',
+  });
+});
+
+test('dashboard fact windows exclude Beijing D0 while keeping historical periods complete', () => {
+  const beijingJuly17Morning = Date.UTC(2026, 6, 17, 9, 0) - 8 * 3600 * 1000;
+
+  assert.deepEqual(dashboardFactWindow('2026-07', beijingJuly17Morning), {
+    today: '2026-07-17',
+    todayYearMonth: '2026-07',
+    reportingDate: '2026-07-16',
+    previousDate: '2026-07-15',
+    reportingMonth: '2026-07',
+    monthStart: '2026-07-01',
+    monthEndExclusive: '2026-07-17',
+    yearStart: '2026-01-01',
+    yearEndExclusive: '2026-07-17',
+  });
+
+  const historicalMonthInCurrentYear = dashboardFactWindow('2026-06', beijingJuly17Morning);
+  assert.equal(historicalMonthInCurrentYear.monthEndExclusive, '2026-07-01');
+  assert.equal(historicalMonthInCurrentYear.yearEndExclusive, '2026-07-17');
+
+  const historicalYear = dashboardFactWindow('2025-12', beijingJuly17Morning);
+  assert.equal(historicalYear.monthEndExclusive, '2026-01-01');
+  assert.equal(historicalYear.yearEndExclusive, '2026-01-01');
+});
+
+test('local opening fallback uses the D-1 reporting month and has no month-start gap', () => {
+  const beijingAugustFirst = Date.UTC(2026, 7, 1, 0, 30) - 8 * 3600 * 1000;
+  assert.deepEqual(chinaOpeningReportingWindow(beijingAugustFirst), {
+    currentMonthStart: '2026-07-01',
+    currentMonthEndExclusive: '2026-08-01',
+    previousMonthStart: '2026-06-01',
+    previousMonthEndExclusive: '2026-07-01',
+    reportingDate: '2026-07-31',
+    previousDate: '2026-07-30',
+  });
+});
+
+test('current-month operating pace counts only completed D-1 days', () => {
+  const beijingJuly17Morning = Date.UTC(2026, 6, 17, 9, 0) - 8 * 3600 * 1000;
+  const realNow = Date.now;
+  globalThis.Date.now = () => beijingJuly17Morning;
+  try {
+    const snapshot = mapDashboardRowsToSnapshot({ latestMonth: '2026-07' });
+    assert.equal(snapshot.operatingOverviewMetrics.monthTimeProgress, 53.3);
+  } finally {
+    globalThis.Date.now = realNow;
+  }
+});
+
+test('database snapshot caps D0/future facts and future month overrides at the Beijing reporting month', async () => {
+  const beijingAugustFirst = Date.UTC(2026, 7, 1, 0, 30) - 8 * 3600 * 1000;
+  const realNow = Date.now;
+  const previousOverride = process.env.DASHBOARD_MONTH_OVERRIDE;
+  const calls = [];
+  const computeCandidates = [
+    { stat_date: '2026-07-31', usage_points: 10000, added_points: 0, capacity_points: 20000, target_points: 25000 },
+    { stat_date: '2026-08-01', usage_points: 90000, added_points: 0, capacity_points: 90000, target_points: 90000 },
+    { stat_date: '2026-08-02', usage_points: 80000, added_points: 0, capacity_points: 80000, target_points: 80000 },
+  ];
+  const connection = {
+    async execute(sql, params = []) {
+      calls.push({ sql, params });
+      if (sql.includes('AS previousMonth')) return [[{ previousMonth: '2026-06' }]];
+      if (sql.includes('INFORMATION_SCHEMA.TABLES')) return [[]];
+      if (sql.includes('SELECT stat_date, usage_points, added_points, capacity_points, target_points')) {
+        return [computeCandidates.filter((row) => row.stat_date < params[0])];
+      }
+      return [[]];
+    },
+  };
+
+  globalThis.Date.now = () => beijingAugustFirst;
+  process.env.DASHBOARD_MONTH_OVERRIDE = '2026-09';
+  try {
+    const snapshot = await buildDashboardSnapshot(connection);
+
+    assert.deepEqual(
+      calls.filter(({ sql, params }) => (sql.match(/\?/g) ?? []).length !== params.length),
+      [],
+      'every generated SQL statement must bind all D-1 boundary placeholders',
+    );
+    assert.equal(snapshot.meta.monthLabel, '2026年7月');
+    assert.deepEqual(snapshot.computeUsageTrend.map((row) => row.range), ['2026-07-31']);
+
+    const yearlyRevenue = calls.find(({ sql }) => sql.includes('SELECT YEAR(r.stat_date)'));
+    assert.deepEqual(yearlyRevenue?.params, ['2026-08-01']);
+
+    const delivery = calls.find(({ sql }) => sql.includes('FROM fact_delivery_order d'));
+    assert.deepEqual(delivery?.params, ['2026-07-01', '2026-08-01']);
+
+    const renewal = calls.find(({ sql }) => sql.includes("SELECT 'month' AS period_kind"));
+    assert.deepEqual(renewal?.params.slice(-2), ['2026-07-31', '2026-07-30']);
+
+    const computeLatestQueries = calls.filter(({ sql }) => sql.includes('fact_compute') && sql.includes('MAX(stat_date)'));
+    assert.ok(computeLatestQueries.length >= 5);
+    assert.ok(computeLatestQueries.every(({ sql, params }) => (
+      (sql.includes('stat_date < ?') || sql.includes('stat_date < (SELECT today FROM reporting_boundary)'))
+      && params.includes('2026-08-01')
+    )));
+  } finally {
+    globalThis.Date.now = realNow;
+    if (previousOverride === undefined) delete process.env.DASHBOARD_MONTH_OVERRIDE;
+    else process.env.DASHBOARD_MONTH_OVERRIDE = previousOverride;
+  }
+});
+
+test('order and authoritative monthly branches bind the same completed-day/report-month caps', async () => {
+  const beijingAugustFirst = Date.UTC(2026, 7, 1, 0, 30) - 8 * 3600 * 1000;
+  const realNow = Date.now;
+  const previousOverride = process.env.DASHBOARD_MONTH_OVERRIDE;
+  const calls = [];
+  const connection = {
+    async execute(sql, params = []) {
+      calls.push({ sql, params });
+      if (sql.includes('AS previousMonth')) return [[{ previousMonth: '2026-06' }]];
+      if (sql.includes('INFORMATION_SCHEMA.TABLES')) return [[{ exists: 1 }]];
+      if (sql.startsWith('SELECT 1 FROM fact_revenue_order')) return [[{ exists: 1 }]];
+      if (sql.startsWith('SELECT 1 FROM v_revenue_company_monthly_allocated')) return [[{ exists: 1 }]];
+      return [[]];
+    },
+  };
+
+  globalThis.Date.now = () => beijingAugustFirst;
+  process.env.DASHBOARD_MONTH_OVERRIDE = '2026-07';
+  try {
+    await buildDashboardSnapshot(connection);
+
+    assert.deepEqual(
+      calls.filter(({ sql, params }) => (sql.match(/\?/g) ?? []).length !== params.length),
+      [],
+    );
+    assert.deepEqual(
+      calls.find(({ sql }) => sql.startsWith('SELECT 1 FROM fact_revenue_order'))?.params,
+      ['2026-01-01', '2026-08-01'],
+    );
+    assert.deepEqual(
+      calls.find(({ sql }) => sql.startsWith('SELECT 1 FROM v_revenue_company_monthly_allocated'))?.params,
+      ['2026', '2026-07'],
+    );
+    assert.deepEqual(
+      calls.find(({ sql }) => sql.includes('FROM fact_revenue_order o') && sql.includes('COALESCE(v.version_name'))?.params,
+      ['2026-07-01', '2026-08-01'],
+    );
+    assert.deepEqual(
+      calls.find(({ sql }) => sql.includes('source_orders'))?.params,
+      ['2026-07-01', '2026-08-01'],
+    );
+    assert.deepEqual(
+      calls.find(({ sql }) => sql.includes('FROM v_revenue_company_monthly_allocated m'))?.params,
+      ['2026', '2026-07'],
+    );
+  } finally {
+    globalThis.Date.now = realNow;
+    if (previousOverride === undefined) delete process.env.DASHBOARD_MONTH_OVERRIDE;
+    else process.env.DASHBOARD_MONTH_OVERRIDE = previousOverride;
   }
 });
 
@@ -500,20 +701,22 @@ test('keeps current-year monthly trend isolated while retaining refund-only curr
   assert.deepEqual(refundOnly.monthlyTrend.map((row) => [row.month, row.recovered]), [['7月', -5]]);
 });
 
-test('selects dashboard business month from explicit override or the latest real fact month', () => {
+test('selects dashboard business month only from completed facts through the Beijing reporting month', () => {
   const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
 
   assert.match(source, /const TEMP_DASHBOARD_MONTH_OVERRIDE = '';/);
   assert.match(source, /async function selectDashboardBusinessMonth/);
-  assert.match(source, /process\.env\.DASHBOARD_MONTH_OVERRIDE \|\| TEMP_DASHBOARD_MONTH_OVERRIDE \|\| await loadLatestActualMonth\(connection\)/);
+  assert.match(source, /const requestedMonth = process\.env\.DASHBOARD_MONTH_OVERRIDE[\s\S]*await loadLatestActualMonth\(connection\)/);
+  assert.match(source, /return requestedMonth > reportingMonth \? reportingMonth : requestedMonth/);
   assert.match(source, /async function loadLatestActualMonth/);
-  assert.match(source, /DATE_FORMAT\(MAX\(stat_date\), '%Y-%m'\) AS actual_month[\s\S]*FROM v_revenue_gross_canonical/);
+  assert.match(source, /DATE_FORMAT\(MAX\(stat_date\), '%Y-%m'\) AS actual_month[\s\S]*FROM v_revenue_gross_canonical[\s\S]*WHERE stat_date < \?/);
   assert.ok(source.includes('MAX(\\`year_month\\`) AS actual_month'));
-  assert.match(source, /FROM v_revenue_refund_canonical[\s\S]*refund_amount_yuan <> 0/);
+  assert.match(source, /FROM v_revenue_refund_canonical[\s\S]*refund_amount_yuan <> 0[\s\S]*\\`year_month\\` <= \?/);
+  assert.match(source, /latestRows\[0\]\?\.latestMonth \|\| dates\.reportingDate\.slice\(0, 7\)/);
   assert.doesNotMatch(source, /SELECT MAX\(\\`year_month\\`\) AS actual_month[\s\S]*FROM fact_sales_member_monthly/);
   assert.match(source, /FROM fact_revenue_order/);
   assert.match(source, /LEFT JOIN dim_channel_source cs ON cs\.source_id = o\.channel_source_id/);
-  assert.match(source, /GROUP BY sourceKey, sourceName, channelKey[\s\S]*?\[`\$\{latestMonth\}-01`, nextMonthBoundary\]\) : Promise\.resolve\(\[\]\)/);
+  assert.match(source, /GROUP BY sourceKey, sourceName, channelKey[\s\S]*?\[factWindow\.monthStart, factWindow\.monthEndExclusive\]\) : Promise\.resolve\(\[\]\)/);
   assert.match(source, /const latestMonth = await selectDashboardBusinessMonth\(connection\);/);
   assert.doesNotMatch(source, /SELECT MAX\(`year_month`\) AS latestMonth FROM fact_sales_member_monthly/);
 });
@@ -523,7 +726,7 @@ test('queries self-operated order revenue when the real Excel detail table is av
 
   assert.match(source, /async function revenueOrderRowsExist/);
   assert.match(source, /tableExists\(connection, 'fact_revenue_order'\)/);
-  assert.match(source, /const useRevenueOrders = await revenueOrderRowsExist\(connection, latestYear\);/);
+  assert.match(source, /const useRevenueOrders = await revenueOrderRowsExist\(connection, factWindow\.yearStart, factWindow\.yearEndExclusive\);/);
   assert.match(source, /FROM fact_revenue_order o[\s\S]*COALESCE\(s\.staff_name, o\.sales_name_raw/);
   assert.match(source, /revenueOrders: rows\.revenueDetailRows \?\? \[\]/);
   assert.match(source, /salesName/);

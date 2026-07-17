@@ -5,7 +5,7 @@ import test from 'node:test';
 const source = readFileSync(new URL('./EChart.jsx', import.meta.url), 'utf8');
 
 test('binds optional chart events and removes the same handlers on change or unmount', () => {
-  assert.match(source, /export default function EChart\(\{ option, style, className, onEvents = null \}\)/);
+  assert.match(source, /export default function EChart\(\{ option, style, className, onEvents = null, onBlankClick = null \}\)/);
   assert.match(source, /const chart = chartRef\.current;[\s\S]*?if \(!chart \|\| !onEvents\) return undefined;/);
   assert.match(source, /const entries = Object\.entries\(onEvents\)\.filter\(\(\[, handler\]\) => typeof handler === 'function'\);/);
   assert.match(source, /entries\.forEach\(\(\[eventName, handler\]\) => chart\.on\(eventName, handler\)\);/);

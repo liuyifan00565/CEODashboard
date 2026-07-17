@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 11:00:00 CST
+// 更新内容: 日级开户统一采用 D-1 完整日；本月开户累计也只统计到 D-1，避免混入当天未闭合数据。
 // 更新时间: 2026-07-16 20:21:37 CST
 // 更新内容: 导出 percentValue 和 buildResourceHealth，供 dashboardData.js 的本地库回退路径复用，
 //          保证 DB 路径与实时外部接口路径的回复率归一化和资源健康推导口径完全一致。
@@ -195,16 +197,18 @@ export function buildExternalComputeRequestWindow(now = new Date()) {
 }
 
 export function buildExternalComputeOpeningWindows(now = new Date()) {
-  const yesterdayEnd = dayStartUnix(now) - 1;
+  const currentDayStart = dayStartUnix(now);
+  const completedDayStart = currentDayStart - DAY_SECONDS;
+  const end_time = currentDayStart - 1;
+  const currentMonthStart = monthStartUnix(now);
   return {
-    yesterday: {
-      start_time: yesterdayEnd - DAY_SECONDS + 1,
-      end_time: yesterdayEnd,
+    completedDay: {
+      start_time: completedDayStart,
+      end_time,
     },
-    month: {
-      start_time: monthStartUnix(now),
-      end_time: yesterdayEnd,
-    },
+    month: currentMonthStart <= end_time
+      ? { start_time: currentMonthStart, end_time }
+      : null,
   };
 }
 
@@ -306,23 +310,29 @@ export async function loadExternalComputeSnapshot({
   const window = buildExternalComputeRequestWindow(now);
   const openingWindows = buildExternalComputeOpeningWindows(now);
   const customerBody = buildCustomerBoardParams(window, { page: 1, pageSize: customerPageSize });
-  const yesterdayOpeningBody = buildCustomerBoardParams(openingWindows.yesterday, { page: 1, pageSize: 1 });
-  const monthOpeningBody = buildCustomerBoardParams(openingWindows.month, { page: 1, pageSize: 1 });
+  const completedDayOpeningBody = buildCustomerBoardParams(openingWindows.completedDay, { page: 1, pageSize: 1 });
+  const monthOpeningBody = openingWindows.month
+    ? buildCustomerBoardParams(openingWindows.month, { page: 1, pageSize: 1 })
+    : null;
 
-  const [platformPayload, customerPayload, yesterdayOpeningPayload, monthOpeningPayload] = await Promise.all([
+  const [platformPayload, customerPayload, completedDayOpeningPayload, monthOpeningPayload] = await Promise.all([
     getJson({ baseUrl, token, path: platformBoardPath, params: window, fetchImpl }),
     getJson({ baseUrl, token, path: customerBoardPath, params: customerBody, fetchImpl }),
-    getJson({ baseUrl, token, path: customerBoardPath, params: yesterdayOpeningBody, fetchImpl }),
-    getJson({ baseUrl, token, path: customerBoardPath, params: monthOpeningBody, fetchImpl }),
+    getJson({ baseUrl, token, path: customerBoardPath, params: completedDayOpeningBody, fetchImpl }),
+    monthOpeningBody
+      ? getJson({ baseUrl, token, path: customerBoardPath, params: monthOpeningBody, fetchImpl })
+      : Promise.resolve({ status_code: 200, data: { new_customer_num: 0 } }),
   ]);
 
-  const yesterdayOpeningBoard = normalizeApiPayload(yesterdayOpeningPayload, '昨日开户数');
+  const completedDayOpeningBoard = normalizeApiPayload(completedDayOpeningPayload, '昨日开户数');
   const monthOpeningBoard = normalizeApiPayload(monthOpeningPayload, '本月开户数');
   const snapshot = mapExternalComputeBoards({
     platformBoard: normalizeApiPayload(platformPayload, '平台算力概览'),
     customerBoard: normalizeApiPayload(customerPayload, '客户算力列表'),
   });
-  snapshot.computeOverview.yesterdayOpeningCustomers = round0(yesterdayOpeningBoard.new_customer_num);
+  snapshot.computeOverview.yesterdayOpeningCustomers = round0(completedDayOpeningBoard.new_customer_num);
+  // 保留旧字段一个发布周期，避免旧前端在滚动升级时丢失开户数。
+  snapshot.computeOverview.todayOpeningCustomers = snapshot.computeOverview.yesterdayOpeningCustomers;
   snapshot.computeOverview.monthOpeningCustomers = round0(monthOpeningBoard.new_customer_num);
   return snapshot;
 }

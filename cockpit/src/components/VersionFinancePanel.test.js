@@ -156,10 +156,10 @@ test('opens the matching secondary modal from any point on a version table row',
   assert.match(css, /\.vf-version-table__row:hover,[\s\S]*?\.vf-version-table__row:focus-visible \{/);
 });
 
-test('keeps the version half ring calm and labels only the two largest versions', () => {
-  assert.match(source, /const isMajorLabel = index < 2;/);
-  assert.match(source, /label:\s*\{[\s\S]*?show: isMajorLabel,/);
-  assert.match(source, /labelLine:\s*\{[\s\S]*?show: isMajorLabel,/);
+test('keeps the version half ring calm and labels all four primary versions', () => {
+  assert.match(source, /label:\s*\{[\s\S]*?show: false,/);
+  assert.match(source, /labelLine:\s*\{[\s\S]*?show: false,/);
+  assert.match(source, /data: versions\.map\(\(version, index\) => \{[\s\S]*?label:\s*\{\s*show: true,\s*\},[\s\S]*?labelLine:\s*\{\s*show: true,/);
   assert.match(source, /center: \['49\.5%', '68%'\]/);
   assert.match(source, /shadowBlur: 5,/);
   assert.match(source, /shadowColor: 'rgba\(184, 156, 255, \.08\)'/);
@@ -181,9 +181,11 @@ test('uses restrained silver-rose selected state and softer table deltas', () =>
   assert.match(css, /\.vf-version-table__mom \{[\s\S]*?opacity: \.82;[\s\S]*?text-shadow: none;/);
 });
 
-test('keeps the overview version row aligned to the large recovery card height', () => {
-  assert.match(dashboardCss, /\.dash-secondary-grid\{\s*flex:1;min-height:0;display:grid;gap:16px;\s*grid-template-columns:minmax\(0,1\.6fr\) minmax\(0,1fr\);\s*grid-template-rows:minmax\(326px,1fr\) minmax\(326px,342px\);/);
-  assert.match(dashboardCss, /\.dash-secondary-cell--version\{grid-area:version\}/);
+test('keeps the overview version panel in its own compact full-width row', () => {
+  assert.match(dashboardCss, /\.dash-version-row\{\s*flex:none;\s*min-width:0;/);
+  assert.match(dashboardCss, /@media \(min-width:1181px\)\{[\s\S]*?\.dash-version-row \.vf-panel\{\s*height:262px;\s*min-height:262px;\s*overflow:hidden;/);
+  assert.match(dashboardCss, /\.dash-secondary-grid\{[\s\S]*?grid-template-areas:\s*"trend finance";/);
+  assert.doesNotMatch(dashboardCss, /\.dash-secondary-cell--version\{grid-area:version\}/);
 });
 
 test('shows four primary version table rows with original facts and count share', () => {

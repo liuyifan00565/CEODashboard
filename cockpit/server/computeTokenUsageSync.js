@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 11:30:00 CST
+// 更新内容: 外部算力 API 落库窗口固定截止到北京时间 D-1 完整日，月初自动回落到上月完整月。
 // 更新时间: 2026-07-16 20:21:37 CST
 // 更新内容: 移除日表 target_points 的写死 0 写入——该字段无外部数据源且页面不消费，交由表默认值 0 处理。
 // 更新时间: 2026-07-16 14:24:00 CST
@@ -5,7 +7,6 @@
 // 更新时间: 2026-07-16 12:06:00 CST
 // 更新内容: 外部算力 API 落库窗口统一为本月自然月至当前时间。
 import { withBusinessWriteLock } from './businessWriteLock.js';
-
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -27,6 +28,12 @@ function stringValue(value) {
 function monthStartUnix(date) {
   const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
   const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1);
+  return Math.floor((utcStart - BEIJING_OFFSET_MS) / 1000);
+}
+
+function dayStartUnix(date) {
+  const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
+  const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate());
   return Math.floor((utcStart - BEIJING_OFFSET_MS) / 1000);
 }
 
@@ -187,9 +194,10 @@ function dedupeCustomerRows(snapshotDate, rows = []) {
 }
 
 export function buildComputeSyncWindow(now = new Date()) {
-  const end_time = Math.floor(now.getTime() / 1000);
+  const end_time = dayStartUnix(now) - 1;
+  const reportingDay = new Date(end_time * 1000);
   return {
-    start_time: monthStartUnix(now),
+    start_time: monthStartUnix(reportingDay),
     end_time,
     snapshot_date: beijingDateFromUnix(end_time),
   };

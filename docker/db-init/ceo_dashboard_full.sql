@@ -56,7 +56,7 @@ CREATE TABLE `biz_channel_cost_monthly` (
   `channel_id` bigint NOT NULL COMMENT '渠道ID；成本归属',
   `operations_amount_yuan` decimal(18,2) NOT NULL DEFAULT '0.00' COMMENT '运营成本；总投入/ROI/费比',
   `labor_amount_yuan` decimal(18,2) DEFAULT NULL COMMENT '人力成本；总投入/ROI/费比，NULL 表示尚未维护',
-  `refund_amount_yuan` decimal(18,2) NOT NULL DEFAULT '0.00' COMMENT '退款金额；净回款',
+  `refund_amount_yuan` decimal(18,2) DEFAULT NULL COMMENT '人工退款覆盖；NULL 表示未维护并回退收入事实，0 表示明确覆盖为零',
   PRIMARY KEY (`cost_id`),
   UNIQUE KEY `uq_channel_cost_month` (`year_month`,`channel_id`),
   KEY `idx_year_month` (`year_month`),
@@ -1141,7 +1141,7 @@ CREATE TABLE IF NOT EXISTS `fact_revenue_order` (
   KEY `idx_revenue_order_batch` (`import_batch_id`),
   CONSTRAINT `fk_fact_revenue_order_staff_id` FOREIGN KEY (`staff_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_fact_revenue_order_channel_id` FOREIGN KEY (`channel_id`) REFERENCES `dim_channel` (`channel_id`) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT `fk_fact_revenue_order_channel_source_id` FOREIGN KEY (`channel_source_id`) REFERENCES `dim_channel_source` (`source_id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_fact_revenue_order_channel_source_id` FOREIGN KEY (`channel_source_id`) REFERENCES `dim_channel_source` (`source_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `fk_fact_revenue_order_version_id` FOREIGN KEY (`version_id`) REFERENCES `dim_product_version` (`version_id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='自营收入订单级事实表；承接真实 Excel 明细，保留销售、客户、企微群、负责人、版本、订单号、价格、退款、备注和渠道原始值';
 
@@ -1389,14 +1389,26 @@ LEFT JOIN `dim_department` `channel_department_alias`
   END;
 
 CREATE SQL SECURITY INVOKER VIEW `v_revenue_gross_canonical` AS
-WITH `monthly_source_years` AS (
-  SELECT DISTINCT CAST(LEFT(`year_month`, 4) AS UNSIGNED) AS `source_year`
-  FROM `v_revenue_company_monthly_allocated`
+WITH `reporting_clock` AS (
+  SELECT DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR)) AS `today`
+),
+`reporting_boundary` AS (
+  SELECT `today`,
+         DATE_FORMAT(DATE_SUB(`today`, INTERVAL 1 DAY), '%Y-%m') AS `report_month`
+  FROM `reporting_clock`
+),
+`monthly_source_years` AS (
+  SELECT DISTINCT CAST(LEFT(`monthly_row`.`year_month`, 4) AS UNSIGNED) AS `source_year`
+  FROM `v_revenue_company_monthly_allocated` `monthly_row`
+  CROSS JOIN `reporting_boundary` `boundary`
+  WHERE `monthly_row`.`year_month` <= `boundary`.`report_month`
 ),
 `order_source_years` AS (
-  SELECT DISTINCT YEAR(`stat_date`) AS `source_year`
-  FROM `fact_revenue_order`
-  WHERE `stat_date` IS NOT NULL
+  SELECT DISTINCT YEAR(`order_row`.`stat_date`) AS `source_year`
+  FROM `fact_revenue_order` `order_row`
+  CROSS JOIN `reporting_boundary` `boundary`
+  WHERE `order_row`.`stat_date` IS NOT NULL
+    AND `order_row`.`stat_date` < `boundary`.`today`
 )
 SELECT `monthly_row`.`source_id`,
        'company_monthly' AS `source_kind`,
@@ -1410,6 +1422,8 @@ SELECT `monthly_row`.`source_id`,
        0 AS `actual_opening_count`,
        0 AS `order_count`
 FROM `v_revenue_company_monthly_allocated` `monthly_row`
+CROSS JOIN `reporting_boundary` `boundary`
+WHERE `monthly_row`.`year_month` <= `boundary`.`report_month`
 
 UNION ALL
 
@@ -1429,6 +1443,7 @@ SELECT `order_row`.`order_id` AS `source_id`,
        0 AS `actual_opening_count`,
        1 AS `order_count`
 FROM `fact_revenue_order` `order_row`
+CROSS JOIN `reporting_boundary` `boundary`
 LEFT JOIN `dim_staff` `staff` ON `staff`.`staff_id` = `order_row`.`staff_id`
 LEFT JOIN `dim_channel` `staff_channel` ON `staff_channel`.`channel_key` = `staff`.`channel_key`
 LEFT JOIN `dim_channel` `channel_row` ON `channel_row`.`channel_id` = `order_row`.`channel_id`
@@ -1449,6 +1464,7 @@ LEFT JOIN `dim_department` `channel_department_alias`
 LEFT JOIN `monthly_source_years` `monthly_year`
   ON `monthly_year`.`source_year` = YEAR(`order_row`.`stat_date`)
 WHERE `order_row`.`stat_date` IS NOT NULL
+  AND `order_row`.`stat_date` < `boundary`.`today`
   AND `monthly_year`.`source_year` IS NULL
 
 UNION ALL
@@ -1465,12 +1481,15 @@ SELECT `daily_row`.`id` AS `source_id`,
        `daily_row`.`actual_opening_count`,
        `daily_row`.`order_count`
 FROM `fact_revenue_daily` `daily_row`
+CROSS JOIN `reporting_boundary` `boundary`
 LEFT JOIN `dim_staff` `staff` ON `staff`.`staff_id` = `daily_row`.`staff_id`
 LEFT JOIN `monthly_source_years` `monthly_year`
   ON `monthly_year`.`source_year` = YEAR(`daily_row`.`stat_date`)
 LEFT JOIN `order_source_years` `order_year`
   ON `order_year`.`source_year` = YEAR(`daily_row`.`stat_date`)
-WHERE `daily_row`.`order_type` <> 'manual_department'
+WHERE `daily_row`.`stat_date` IS NOT NULL
+  AND `daily_row`.`stat_date` < `boundary`.`today`
+  AND `daily_row`.`order_type` <> 'manual_department'
   AND `monthly_year`.`source_year` IS NULL
   AND `order_year`.`source_year` IS NULL
   AND NOT EXISTS (
@@ -1480,6 +1499,7 @@ WHERE `daily_row`.`order_type` <> 'manual_department'
       ON `closure`.`descendant_id` = COALESCE(`daily_row`.`department_id`, `staff`.`department_id`)
      AND `closure`.`ancestor_id` = `override_row`.`department_id`
     WHERE `override_row`.`year_month` = DATE_FORMAT(`daily_row`.`stat_date`, '%Y-%m')
+      AND `override_row`.`year_month` <= `boundary`.`report_month`
   )
 
 UNION ALL
@@ -1496,17 +1516,29 @@ SELECT `override_row`.`override_id` AS `source_id`,
        `override_row`.`actual_opening_count`,
        `override_row`.`order_count`
 FROM `v_revenue_monthly_effective_override` `override_row`
+CROSS JOIN `reporting_boundary` `boundary`
 LEFT JOIN `monthly_source_years` `monthly_year`
   ON `monthly_year`.`source_year` = CAST(LEFT(`override_row`.`year_month`, 4) AS UNSIGNED)
 LEFT JOIN `order_source_years` `order_year`
   ON `order_year`.`source_year` = CAST(LEFT(`override_row`.`year_month`, 4) AS UNSIGNED)
-WHERE `monthly_year`.`source_year` IS NULL
+WHERE `override_row`.`year_month` <= `boundary`.`report_month`
+  AND `monthly_year`.`source_year` IS NULL
   AND `order_year`.`source_year` IS NULL;
 
 CREATE SQL SECURITY INVOKER VIEW `v_revenue_refund_canonical` AS
-WITH `monthly_source_years` AS (
-  SELECT DISTINCT CAST(LEFT(`year_month`, 4) AS UNSIGNED) AS `source_year`
-  FROM `v_revenue_company_monthly_allocated`
+WITH `reporting_clock` AS (
+  SELECT DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR)) AS `today`
+),
+`reporting_boundary` AS (
+  SELECT `today`,
+         DATE_FORMAT(DATE_SUB(`today`, INTERVAL 1 DAY), '%Y-%m') AS `report_month`
+  FROM `reporting_clock`
+),
+`monthly_source_years` AS (
+  SELECT DISTINCT CAST(LEFT(`monthly_row`.`year_month`, 4) AS UNSIGNED) AS `source_year`
+  FROM `v_revenue_company_monthly_allocated` `monthly_row`
+  CROSS JOIN `reporting_boundary` `boundary`
+  WHERE `monthly_row`.`year_month` <= `boundary`.`report_month`
 ),
 `selected_source_refunds` AS (
   SELECT `monthly_row`.`year_month`,
@@ -1514,6 +1546,8 @@ WITH `monthly_source_years` AS (
          `monthly_row`.`refund_amount_yuan`,
          'monthly' AS `source_kind`
   FROM `v_revenue_company_monthly_allocated` `monthly_row`
+  CROSS JOIN `reporting_boundary` `boundary`
+  WHERE `monthly_row`.`year_month` <= `boundary`.`report_month`
 
   UNION ALL
 
@@ -1522,11 +1556,13 @@ WITH `monthly_source_years` AS (
          SUM(`order_row`.`refund_amount_yuan`) AS `refund_amount_yuan`,
          'order' AS `source_kind`
   FROM `fact_revenue_order` `order_row`
+  CROSS JOIN `reporting_boundary` `boundary`
   LEFT JOIN `dim_staff` `staff` ON `staff`.`staff_id` = `order_row`.`staff_id`
   LEFT JOIN `dim_channel` `staff_channel` ON `staff_channel`.`channel_key` = `staff`.`channel_key`
   LEFT JOIN `monthly_source_years` `monthly_year`
     ON `monthly_year`.`source_year` = YEAR(`order_row`.`stat_date`)
   WHERE `order_row`.`stat_date` IS NOT NULL
+    AND `order_row`.`stat_date` < `boundary`.`today`
     AND `monthly_year`.`source_year` IS NULL
   GROUP BY DATE_FORMAT(`order_row`.`stat_date`, '%Y-%m'), COALESCE(`order_row`.`channel_id`, `staff_channel`.`channel_id`)
 )
@@ -1535,6 +1571,9 @@ SELECT `cost_row`.`year_month`,
        `cost_row`.`refund_amount_yuan`,
        'cost' AS `source_kind`
 FROM `biz_channel_cost_monthly` `cost_row`
+CROSS JOIN `reporting_boundary` `boundary`
+WHERE `cost_row`.`refund_amount_yuan` IS NOT NULL
+  AND `cost_row`.`year_month` <= `boundary`.`report_month`
 
 UNION ALL
 
@@ -1548,7 +1587,14 @@ WHERE NOT EXISTS (
   FROM `biz_channel_cost_monthly` `cost_row`
   WHERE `cost_row`.`year_month` = `source_row`.`year_month`
     AND `cost_row`.`channel_id` <=> `source_row`.`channel_id`
+    AND `cost_row`.`refund_amount_yuan` IS NOT NULL
 );
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260717_operating_maintenance_health', '退款 NULL 覆盖语义、收入事实兜底及渠道来源历史归因保护');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260717_revenue_reporting_cutoff', '权威收入与退款视图统一北京时间 D-1 截止并排除超前实际');
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260714_database_integrity', '统一年度回款来源、月度事实完整性、渠道分摊、退款聚合、部门覆盖、自然唯一键及自增主键');

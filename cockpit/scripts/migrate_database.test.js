@@ -38,16 +38,28 @@ test('includes compute token usage tables and level-aware snapshot dedup migrati
   );
 });
 
-test('registers the account-system migration after the runtime authentication schema', () => {
-  const runtimeIndex = MIGRATIONS.findIndex((migration) => migration.version === '20260715_runtime_schema');
-  const presaleIndex = MIGRATIONS.findIndex((migration) => migration.version === '20260716_presale_trial_lifecycle');
-  const presaleFieldsIndex = MIGRATIONS.findIndex((migration) => migration.version === '20260717_presale_trial_customer_fields');
-  const accountIndex = MIGRATIONS.findIndex((migration) => migration.version === '20260717_account_system');
-  assert.ok(runtimeIndex >= 0);
-  assert.ok(presaleIndex > runtimeIndex);
-  assert.ok(presaleFieldsIndex > presaleIndex);
-  assert.ok(accountIndex > presaleFieldsIndex);
+test('uses the shared dependency order and includes the account-system migration', () => {
+  assert.deepEqual(
+    MIGRATIONS.map(({ version, phase }) => `${phase}:${version}`),
+    [
+      'base:20260709_compute_token_usage',
+      'base:20260713_cost_components',
+      'base:20260714_self_operated_revenue',
+      'base:20260714_revenue_monthly',
+      'integrity:20260714_database_integrity',
+      'runtime:20260715_runtime_schema',
+      'maintenance:20260717_operating_maintenance_health',
+      'maintenance:20260717_revenue_reporting_cutoff',
+      'compute:20260716_compute_usage_daily_upsert_key',
+      'compute:20260716_compute_customer_snapshot_level_key',
+      'presale:20260716_presale_trial_lifecycle',
+      'presale:20260717_presale_trial_customer_fields',
+      'account:20260717_account_system',
+    ],
+  );
+});
 
+test('account-system migration defines roles, forced password changes, foreign keys, and audit logs', () => {
   const source = readFileSync(
     new URL('../../scripts/migrations/20260717_account_system.sql', import.meta.url),
     'utf8',

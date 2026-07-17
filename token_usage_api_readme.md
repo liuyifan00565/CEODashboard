@@ -1,5 +1,8 @@
 # Token Usage API Format for SQL Schema Design
 
+更新时间: 2026-07-17 11:50:00 CST
+更新内容: 实时读取和定时落库统一截止到北京时间 D-1 完整日，月初同步上月完整月。
+
 更新时间: 2026-07-09 19:52:00 CST
 更新内容: 记录外部 token/算力接口的请求参数、返回字段和建议落库拆表方向，供 SQL 建表使用。
 
@@ -297,7 +300,7 @@ fact_compute_usage_range_period
 
 ```text
 1. platform daily/summary 每次按时间窗 upsert。
-2. customer snapshot 初期按本月自然月至当前时间窗口分页同步，之后按可用的更新时间/新增客户逻辑做增量；dedup key 使用 `(snapshot_date, phone, nick_name, level)`，接口未返回 `level` 时落 0。
+2. customer snapshot 初期按北京时间报告月首日至 D-1 23:59:59 窗口分页同步（每月 1 日回落上月完整月），之后按可用的更新时间/新增客户逻辑做增量；dedup key 使用 `(snapshot_date, phone, nick_name, level)`，接口未返回 `level` 时落 0。
 3. 看板实时接口只取少量排行；完整排行、筛选、历史趋势应优先查本地数据库。
 4. 回复率字段入库可保留原始小数，同时增加展示百分比派生字段或在查询层统一乘以 100。
 ```

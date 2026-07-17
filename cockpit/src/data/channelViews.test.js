@@ -61,18 +61,18 @@ test('defines overview, compute usage, and delivery menu entries in the sidebar'
   );
 });
 
-test('defines target, organization, cost and update monitor entries in the data maintenance sidebar', () => {
+test('defines target, organization, cost, presale import and update monitor entries in the data maintenance sidebar', () => {
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.name),
-    ['目标维护', '组织维护', '成本维护', '数据更新看板']
+    ['目标维护', '组织维护', '成本维护', '售前试用导入', '数据更新看板']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.key),
-    ['target-maintenance', 'org-maintenance', 'cost-maintenance', 'update-monitor-maintenance']
+    ['target-maintenance', 'org-maintenance', 'cost-maintenance', 'presale-trial-maintenance', 'update-monitor-maintenance']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.icon),
-    ['target', 'organization', 'cost', 'monitor']
+    ['target', 'organization', 'cost', 'delivery', 'monitor']
   );
   assert.deepEqual(
     MENU.map((item) => item.name),
@@ -91,15 +91,17 @@ test('defines maintenance period columns matching the reference yearly matrix', 
   );
 });
 
-test('keeps metadata for all four maintenance screens', () => {
+test('keeps metadata for every maintenance screen', () => {
   assert.equal(getMaintenancePageMeta('target-maintenance').title, '目标维护');
   assert.equal(getMaintenancePageMeta('cost-maintenance').title, '成本维护');
   assert.equal(getMaintenancePageMeta('org-maintenance').title, '组织维护');
   assert.equal(getMaintenancePageMeta('channel-maintenance').title, '渠道维护');
+  assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '售前试用导入');
   assert.equal(getMaintenancePageMeta('target-maintenance').scope, '所有部门');
   assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '全部渠道');
   assert.equal(getMaintenancePageMeta('org-maintenance').scope, 'BI销售 21 人 / 卫瓴人员 28 人');
   assert.equal(getMaintenancePageMeta('channel-maintenance').scope, '卫瓴线索来源字典');
+  assert.equal(getMaintenancePageMeta('presale-trial-maintenance').scope, '真实生命周期 / 行为 / 人员归属');
   assert.equal(getMaintenancePageMeta('unknown').title, '目标维护');
 });
 
@@ -240,9 +242,10 @@ test('links compute usage trend to year month day filters and selected date rang
 });
 
 test('filters KPI cards to the selected channel while overview keeps all-channel totals', () => {
-  const overviewCards = getFilteredKpiCards({ dim: 'month', channel: 'all' });
-  const onlineCards = getFilteredKpiCards({ dim: 'month', channel: 'online' });
-  const eastCards = getFilteredKpiCards({ dim: 'month', channel: 'east' });
+  const dateRange = ['2026-06-01', '2026-06-30'];
+  const overviewCards = getFilteredKpiCards({ dim: 'month', dateRange, channel: 'all' });
+  const onlineCards = getFilteredKpiCards({ dim: 'month', dateRange, channel: 'online' });
+  const eastCards = getFilteredKpiCards({ dim: 'month', dateRange, channel: 'east' });
   const online = byKey(CHANNELS, 'online');
 
   assert.equal(byKey(overviewCards, 'month').value, 486);

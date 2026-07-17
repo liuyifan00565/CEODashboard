@@ -1,17 +1,16 @@
+// 更新时间: 2026-07-17 11:48:00 CST
+// 更新内容: 默认筛选范围统一为北京时间报告月月初至 D-1，月初和年初自动回落到 D-1 所属月。
 import { CHANNEL_ROI, CHANNELS, COST_TREND, KPI, KPI_CARDS, KPI_DERIVED, getRenewalModalData } from '../data/mock.js';
+import { reportingMonthToDateRange } from './reportingDate.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DIM_KEYS = new Set(['year', 'month', 'day']);
 
-function currentMonthRange(date = new Date()) {
-  const year = date.getFullYear();
-  const monthIndex = date.getMonth();
-  const month = String(monthIndex + 1).padStart(2, '0');
-  const lastDay = String(new Date(year, monthIndex + 1, 0).getDate()).padStart(2, '0');
-  return [`${year}-${month}-01`, `${year}-${month}-${lastDay}`];
+export function resolveDefaultFilterRange(now = new Date()) {
+  return reportingMonthToDateRange(now);
 }
 
-export const DEFAULT_FILTER_RANGE = currentMonthRange();
+export const DEFAULT_FILTER_RANGE = resolveDefaultFilterRange();
 
 function getDimConfig() {
   const yearCostScale = KPI.monthRecovered ? KPI.yearRecovered / KPI.monthRecovered : 0;

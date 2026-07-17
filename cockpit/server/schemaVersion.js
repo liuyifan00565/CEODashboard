@@ -1,15 +1,9 @@
 import { createDbConnection, queryRows } from './db.js';
+import { REQUIRED_SCHEMA_VERSIONS } from './migrationManifest.js';
 
-export const REQUIRED_SCHEMA_VERSIONS = Object.freeze([
-  '20260709_compute_token_usage',
-  '20260714_database_integrity',
-  '20260715_runtime_schema',
-  '20260716_compute_usage_daily_upsert_key',
-  '20260716_compute_customer_snapshot_level_key',
-  '20260716_presale_trial_lifecycle',
-  '20260717_presale_trial_customer_fields',
-  '20260717_account_system',
-]);
+export { REQUIRED_SCHEMA_VERSIONS };
+
+const RECOVERY_GUIDANCE = '源码/开发环境执行 npm run db:migrate；阿里云生产环境在交付包目录执行 bash update.sh /opt/ceodashboard';
 
 const REQUIRED_COLUMNS = Object.freeze({
   dim_role: ['role_key', 'can_write_business_data', 'can_access_maintenance', 'can_manage_accounts', 'can_bulk_import', 'can_clear_data'],
@@ -60,13 +54,13 @@ export async function assertRequiredSchemaVersions(connection) {
       REQUIRED_SCHEMA_VERSIONS,
     );
   } catch (err) {
-    throw new Error(`数据库迁移台账不可用，请先执行 npm run db:migrate：${err.message}`);
+    throw new Error(`数据库迁移台账不可用；${RECOVERY_GUIDANCE}：${err.message}`);
   }
 
   const applied = new Set(rows.map((row) => row.version));
   const missing = REQUIRED_SCHEMA_VERSIONS.filter((version) => !applied.has(version));
   if (missing.length) {
-    throw new Error(`数据库结构版本落后，请先执行 npm run db:migrate；缺少：${missing.join(', ')}`);
+    throw new Error(`数据库结构版本落后；${RECOVERY_GUIDANCE}；缺少：${missing.join(', ')}`);
   }
 }
 

@@ -457,10 +457,10 @@ export async function handleAuthChangePasswordRequest(req, res) {
   }
 }
 
-export function requireAuth(handler) {
+export function requireAuth(handler, { createConnection = createDbConnection } = {}) {
   return async function wrapped(req, res) {
     const token = parseCookies(req).get(SESSION_COOKIE);
-    const connection = await createDbConnection();
+    const connection = await createConnection();
     let user;
     try {
       user = await getSessionUser(connection, token);
@@ -477,25 +477,25 @@ export function requireAuth(handler) {
   };
 }
 
-function requirePermission(permissionKey, message, handler) {
+function requirePermission(permissionKey, message, handler, dependencies) {
   return requireAuth((req, res) => {
     if (!hasPermission(req.user, permissionKey)) {
       sendJson(res, 403, { error: message });
       return undefined;
     }
     return handler(req, res);
-  });
+  }, dependencies);
 }
 
-export function requireWriteBusinessData(handler) {
-  return requirePermission('canWriteBusinessData', '当前账号无业务数据写入权限', handler);
+export function requireWriteBusinessData(handler, dependencies) {
+  return requirePermission('canWriteBusinessData', '当前账号无业务数据写入权限', handler, dependencies);
 }
 
-export function requireMaintenanceAccess(handler) {
-  return requirePermission('canAccessMaintenance', '当前账号无数据维护权限', handler);
+export function requireMaintenanceAccess(handler, dependencies) {
+  return requirePermission('canAccessMaintenance', '当前账号无数据维护权限', handler, dependencies);
 }
 
-export function requireMaintenanceWriteAccess(handler) {
+export function requireMaintenanceWriteAccess(handler, dependencies) {
   return requireAuth((req, res) => {
     if (!hasPermission(req.user, 'canAccessMaintenance')) {
       sendJson(res, 403, { error: '当前账号无数据维护权限' });
@@ -506,17 +506,17 @@ export function requireMaintenanceWriteAccess(handler) {
       return undefined;
     }
     return handler(req, res);
-  });
+  }, dependencies);
 }
 
-export function requireAccountManagement(handler) {
-  return requirePermission('canManageAccounts', '当前账号无账户管理权限', handler);
+export function requireAccountManagement(handler, dependencies) {
+  return requirePermission('canManageAccounts', '当前账号无账户管理权限', handler, dependencies);
 }
 
-export function requireBulkImportAccess(handler) {
-  return requirePermission('canBulkImport', '当前账号无全量导入权限', handler);
+export function requireBulkImportAccess(handler, dependencies) {
+  return requirePermission('canBulkImport', '当前账号无全量导入权限', handler, dependencies);
 }
 
-export function requireClearDataAccess(handler) {
-  return requirePermission('canClearData', '当前账号无清空数据权限', handler);
+export function requireClearDataAccess(handler, dependencies) {
+  return requirePermission('canClearData', '当前账号无清空数据权限', handler, dependencies);
 }

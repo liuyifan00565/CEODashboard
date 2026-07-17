@@ -25,7 +25,7 @@
  * @property {string} header       模板表头文案
  * @property {string[]} [aliases]  Excel 中可能出现的其它表头写法
  * @property {boolean} [required]  是否必填
- * @property {'string'|'number'|'boolean'|'month'|'date'} [type] 字段类型
+ * @property {'string'|'number'|'boolean'|'month'|'date'|'datetime'} [type] 字段类型
  * @property {number} [min]        number 类型最小值
  * @property {number} [max]        number 类型最大值
  * @property {string} [description]字段说明（写库含义）
@@ -118,6 +118,69 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     ],
     uniqueKey: ['source_code'],
     notes: '待业务确认：dim_channel_source 当前无 is_enabled 字段，是否参与统计以"是否排除"为准。',
+  },
+
+  'presale-trial-maintenance': {
+    pageKey: 'presale-trial-maintenance',
+    label: '售前试用主记录导入',
+    fileName: '售前试用-主记录模板',
+    sheetName: '试用主记录',
+    columns: [
+      { field: 'trial_code', header: '试用编码', aliases: ['试用ID', '业务试用编码'], required: true, type: 'string', description: '稳定业务编码，对应 fact_presale_trial.trial_code' },
+      { field: 'customer_code', header: '客户编码', aliases: ['客户ID'], required: true, type: 'string', description: '稳定客户编码' },
+      { field: 'customer_name', header: '客户名称', aliases: ['客户名'], required: true, type: 'string' },
+      { field: 'channel_key', header: '渠道编码', aliases: ['渠道Key'], required: true, type: 'string', description: '必须存在于 dim_channel.channel_key' },
+      { field: 'config_owner_staff_code', header: '当前配置人员编码', aliases: ['配置人员编码', '负责人编码'], required: false, type: 'string', description: '必须存在于 dim_staff.staff_code 且为交付人员' },
+      { field: 'account_opened_date', header: '开户日期', aliases: ['客户开户日期'], required: false, type: 'date' },
+      { field: 'expected_version_key', header: '意向版本编码', aliases: ['意向版本Key'], required: false, type: 'string', description: '必须存在于 dim_product_version.version_key' },
+      { field: 'purchased_version_key', header: '购买版本编码', aliases: ['实际购买版本编码'], required: false, type: 'string', description: '必须存在于 dim_product_version.version_key' },
+      { field: 'expected_price_wan', header: '预计金额(万)', aliases: ['意向金额', '预计成交金额'], required: false, type: 'number', min: 0 },
+      { field: 'trial_start_date', header: '试用开始日期', aliases: ['开始日期'], required: true, type: 'date' },
+      { field: 'base_expiry_date', header: '原始到期日期', aliases: ['到期日期'], required: true, type: 'date' },
+      { field: 'first_login_at', header: '首次登录时间', required: false, type: 'datetime' },
+      { field: 'initialization_completed_at', header: '初始化完成时间', required: false, type: 'datetime' },
+      { field: 'product_sync_completed_at', header: '商品同步完成时间', required: false, type: 'datetime' },
+      { field: 'script_supplement_completed_at', header: '话术补充完成时间', required: false, type: 'datetime' },
+      { field: 'trial_completed_at', header: '试用完成时间', required: false, type: 'datetime' },
+      { field: 'deal_at', header: '成交时间', required: false, type: 'datetime' },
+      { field: 'cancelled_at', header: '取消时间', required: false, type: 'datetime' },
+      { field: 'lost_at', header: '流失时间', required: false, type: 'datetime' },
+      { field: 'actual_deal_amount_wan', header: '实际付款金额(万)', aliases: ['付款金额', '成交金额'], required: false, type: 'number', min: 0 },
+      { field: 'status', header: '状态', aliases: ['试用状态'], required: true, type: 'string', description: 'active/completed/won/lost/cancelled' },
+    ],
+    uniqueKey: ['trial_code'],
+    notes: '按 trial_code 幂等更新；data_origin 固定写 maintenance_import，禁止覆盖 local_seed。当前到期日始终按原始到期日加既有延期流水重算。',
+  },
+
+  'presale-trial-behavior-import': {
+    pageKey: 'presale-trial-behavior-import',
+    label: '售前试用行为导入',
+    fileName: '售前试用-行为模板',
+    sheetName: '试用行为',
+    columns: [
+      { field: 'trial_code', header: '试用编码', aliases: ['试用ID'], required: true, type: 'string' },
+      { field: 'behavior_type', header: '行为类型', aliases: ['事件类型'], required: true, type: 'string', description: '转化分母使用 trial_usage' },
+      { field: 'behavior_at', header: '行为时间', aliases: ['事件时间'], required: true, type: 'datetime' },
+      { field: 'source', header: '来源系统', aliases: ['行为来源'], required: false, type: 'string' },
+    ],
+    uniqueKey: ['trial_code', 'behavior_type', 'behavior_at'],
+    notes: '按试用编码、行为类型、行为时间幂等写入；试用必须已存在且不能是 local_seed。',
+  },
+
+  'presale-trial-assignment-import': {
+    pageKey: 'presale-trial-assignment-import',
+    label: '售前人员归属导入',
+    fileName: '售前试用-人员归属模板',
+    sheetName: '人员归属',
+    columns: [
+      { field: 'trial_code', header: '试用编码', aliases: ['试用ID'], required: true, type: 'string' },
+      { field: 'channel_key', header: '渠道编码', aliases: ['渠道Key'], required: true, type: 'string' },
+      { field: 'staff_code', header: '交付人员编码', aliases: ['人员编码', '配置人员编码'], required: true, type: 'string' },
+      { field: 'assigned_at', header: '接手时间', aliases: ['开始负责时间'], required: true, type: 'datetime' },
+      { field: 'ended_at', header: '结束时间', aliases: ['结束负责时间'], required: false, type: 'datetime' },
+    ],
+    uniqueKey: ['trial_code', 'staff_code', 'assigned_at'],
+    notes: '按试用、人员、接手时间幂等写入；拒绝重叠归属，created_by 只取已登录维护账号。',
   },
 };
 

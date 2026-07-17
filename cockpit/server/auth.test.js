@@ -23,6 +23,8 @@ import {
   shouldSkipAutoLogin,
   validatePassword,
   verifyPassword,
+  requireAuth,
+  requireMaintenanceAccess,
 } from './auth.js';
 
 import { resolveSeedRole } from './seedAuthUser.js';
@@ -47,6 +49,7 @@ function permissionRow(role, enabled) {
 function makeConn({ userRow, sessionExpired = false } = {}) {
   const execs = [];
   const conn = {
+    async end() {},
     async execute(sql, params = []) {
       const normalized = String(sql).trim();
       if (/^INSERT INTO user_session/i.test(normalized)) {
@@ -65,6 +68,15 @@ function makeConn({ userRow, sessionExpired = false } = {}) {
     },
   };
   return { conn, execs };
+}
+
+function makeResponse() {
+  return {
+    statusCode: null,
+    payload: null,
+    writeHead(statusCode) { this.statusCode = statusCode; },
+    end(body) { this.payload = body ? JSON.parse(body) : null; },
+  };
 }
 
 test('hashPassword uses independent salts and verifyPassword rejects bad input', async () => {
@@ -312,4 +324,36 @@ test('deleteSession issues a token-scoped delete', async () => {
   await deleteSession(conn, 'token-to-remove');
   assert.match(execs[0].sql, /DELETE FROM user_session WHERE session_token = \?/);
   assert.deepEqual(execs[0].params, ['token-to-remove']);
+});
+
+test('requireAuth returns 401 before a protected presale reader runs', async () => {
+  const { conn } = makeConn();
+  const response = makeResponse();
+  let called = false;
+  const protectedHandler = requireAuth(() => { called = true; }, {
+    createConnection: async () => conn,
+  });
+
+  await protectedHandler({ headers: {} }, response);
+
+  assert.equal(response.statusCode, 401);
+  assert.deepEqual(response.payload, { error: '请先登录' });
+  assert.equal(called, false);
+});
+
+test('requireMaintenanceAccess returns 403 for a logged-in readonly user', async () => {
+  const { conn } = makeConn({
+    userRow: { user_id: 3, username: 'lyf', display_name: 'lyf', role: 'lyf', can_access_maintenance: 0, is_enabled: 1 },
+  });
+  const response = makeResponse();
+  let called = false;
+  const protectedHandler = requireMaintenanceAccess(() => { called = true; }, {
+    createConnection: async () => conn,
+  });
+
+  await protectedHandler({ headers: { cookie: 'ceo_session=readonly-token' } }, response);
+
+  assert.equal(response.statusCode, 403);
+  assert.deepEqual(response.payload, { error: '当前账号无数据维护权限' });
+  assert.equal(called, false);
 });

@@ -395,7 +395,7 @@ test('smooths the sidebar swap between dashboard and data maintenance modes', ()
   assert.match(sidebarCss, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
-test('renders data maintenance as four independent pages instead of the dashboard grid', () => {
+test('renders data maintenance as independent pages instead of the dashboard grid', () => {
   assert.match(appSource, /const loadMaintenancePageChunk = \(\) => import\('\.\/components\/MaintenancePage'\);/);
   assert.match(appSource, /const MaintenancePage = lazy\(loadMaintenancePageChunk\);/);
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
@@ -412,6 +412,7 @@ test('renders data maintenance as four independent pages instead of the dashboar
   assert.match(maintenancePageSource, /'cost-maintenance': CostMaintenancePage/);
   assert.match(maintenancePageSource, /'org-maintenance': OrgMaintenancePage/);
   assert.match(maintenancePageSource, /'channel-maintenance': ChannelMaintenancePage/);
+  assert.match(maintenancePageSource, /'presale-trial-maintenance': PresaleTrialMaintenancePage/);
 });
 
 test('keeps lazy page switches silent without the loading page text', () => {
@@ -481,7 +482,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
 test('builds the target and cost maintenance pages from reference matrix content', () => {
   assert.match(maintenancePageSource, /MAINTENANCE_PERIOD_COLUMNS/);
   assert.match(maintenancePageSource, /import \{ fetchMaintenanceData \} from '\.\.\/data\/maintenanceLiveData\.js';/);
-  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree \};/);
+  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy \};/);
   assert.match(maintenancePageSource, /下载模板/);
   assert.match(maintenancePageSource, /Excel导入/);
   assert.match(maintenancePageSource, /保存目标/);

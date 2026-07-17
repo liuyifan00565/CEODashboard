@@ -10,6 +10,7 @@ import { authAwareFetch } from '../lib/auth.js';
 import './MaintenancePage.css';
 import { getImportConfig } from '../lib/maintenanceImportConfig.js';
 import { downloadTemplate } from '../lib/excelImport.js';
+import { chinaReportingDateKey } from '../lib/reportingDate.js';
 import {
   buildTargetSaveRows,
   buildCostSaveRows,
@@ -21,7 +22,9 @@ import {
 import MaintenanceImportDialog from './MaintenanceImportDialog.jsx';
 import GlassSelect from './GlassSelect.jsx';
 
-const YEARS = [2024, 2025, 2026, 2027];
+const DEFAULT_MAINTENANCE_YEAR = chinaReportingDateKey().slice(0, 4);
+const REPORTING_YEAR = Number(DEFAULT_MAINTENANCE_YEAR);
+const YEARS = [REPORTING_YEAR - 2, REPORTING_YEAR - 1, REPORTING_YEAR, REPORTING_YEAR + 1];
 const YEAR_OPTIONS = YEARS.map((item) => ({ value: String(item), label: String(item) }));
 
 const EMPTY_ARRAY = [];
@@ -59,6 +62,7 @@ const MAINTENANCE_TITLE_TEXT = {
   'cost-maintenance': '成本维护',
   'org-maintenance': '组织维护',
   'channel-maintenance': '渠道维护',
+  'presale-trial-maintenance': '售前试用导入',
 };
 const READONLY_MAINTENANCE_PAGES = new Set(['update-monitor-maintenance']);
 const UPDATE_MONITOR_REFRESH_MS = 60 * 60 * 1000;
@@ -227,6 +231,7 @@ function SaveBadge({ status }) {
 function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWriteActions = true, onYearChange, onSave, onImport, onDownloadTemplate, onPageAction, onOpenTemplateDialog }) {
   const meta = getMaintenancePageMeta(activePage);
   const title = MAINTENANCE_TITLE_TEXT[activePage] ?? meta.title;
+  const importOnly = activePage === 'presale-trial-maintenance';
 
   function handleYearChange(nextYear) {
     onYearChange?.(nextYear);
@@ -267,6 +272,12 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
         <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存渠道'}</button>
       </>
     ),
+    'presale-trial-maintenance': (
+      <>
+        <button className="mnt-btn" type="button" onClick={onOpenTemplateDialog} disabled={saving}>下载模板</button>
+        <button className="mnt-btn mnt-btn--primary" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
+      </>
+    ),
   };
   const readonlyActions = (
     <>
@@ -283,11 +294,15 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
         </div>
         <div className="mnt-actions">
           {showWriteActions ? (actions[activePage] ?? actions['target-maintenance']) : readonlyActions}
-          {showWriteActions ? <SaveBadge status={status} /> : <span className="mnt-save-badge">只读</span>}
+          {showWriteActions
+            ? (importOnly ? <span className="mnt-save-badge">事务导入</span> : <SaveBadge status={status} />)
+            : <span className="mnt-save-badge">只读</span>}
           {showWriteActions
             ? (saving
                 ? <span className="mnt-saving-hint">正在写入数据库…</span>
-                : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织/大类仅本会话有效">页内可保存</span>)
+                : (importOnly
+                    ? <span className="mnt-save-hint">按试用编码幂等写入</span>
+                    : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织/大类仅本会话有效">页内可保存</span>))
             : <span className="mnt-save-hint">不写入数据库</span>}
         </div>
       </section>
@@ -311,7 +326,7 @@ function TemplateDownloadDialog({ configs, onClose, onDownloadTemplate }) {
             <section className="mnt-template-option-card" key={config.pageKey}>
               <div className="mnt-template-option-card__head">
                 <div>
-                  <strong>{config.pageKey === 'target-maintenance' ? '目标模板' : '实际完成模板'}</strong>
+                  <strong>{config.label}</strong>
                   <span>{config.label}</span>
                 </div>
                 <button className="mnt-btn mnt-btn--primary" type="button" onClick={() => onDownloadTemplate(config.pageKey)}>下载此模板</button>
@@ -383,17 +398,23 @@ const UPDATE_MONITOR_STATUS_CLASS = {
   stale: 'mnt-update-status--stale',
   empty: 'mnt-update-status--empty',
   error: 'mnt-update-status--error',
+  ahead: 'mnt-update-status--error',
+  not_due: 'mnt-update-status--empty',
 };
 
 function getUpdateMonitorSummaryValue(summary, key) {
   if (key === 'increase') {
     return Number(summary.updated || 0) + Number(summary.currentMonth || 0);
   }
+  if (key === 'error') return Number(summary.error || 0) + Number(summary.ahead || 0);
+  if (key === 'empty') return Number(summary.empty || 0) + Number(summary.notDue || 0);
   return Number(summary[key] || 0);
 }
 
 function isUpdateMonitorGroupInFilter(group, key) {
   if (key === 'increase') return group.status === 'updated' || group.status === 'current_month';
+  if (key === 'error') return group.status === 'error' || group.status === 'ahead';
+  if (key === 'empty') return group.status === 'empty' || group.status === 'not_due';
   return group.status === key;
 }
 
@@ -439,7 +460,7 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
     <section className="mnt-update-monitor">
       <Panel
         title="数据组更新状态"
-        meta={`检查时间 ${formatMonitorCheckedAt(monitor?.checkedAt)} · 当前日期 ${monitor?.today ?? '—'} · 数据拉取 ${formatUpdateMonitorAge(lastLoadedAt || monitor?.checkedAt, relativeNow)}`}
+        meta={`检查时间 ${formatMonitorCheckedAt(monitor?.checkedAt)} · 当前日期 ${monitor?.today ?? '—'} · 日级要求 ${monitor?.expectedDailyDate ?? '—'} · 数据拉取 ${formatUpdateMonitorAge(lastLoadedAt || monitor?.checkedAt, relativeNow)}`}
         className="mnt-main-panel"
       >
         <div className="mnt-update-summary" aria-label="数据更新汇总">
@@ -479,10 +500,14 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
             </thead>
             <tbody>
               {visibleGroups.map((group) => (
-                <tr key={group.key} className={group.status === 'error' ? 'mnt-row--muted' : ''}>
+                <tr key={group.key} className={group.status === 'error' || group.status === 'ahead' ? 'mnt-row--muted' : ''}>
                   <td className="mnt-name-cell mnt-update-name-cell">
                     <strong>{group.name}</strong>
-                    <span className="mnt-update-name-meta">{group.type === 'monthly' ? '月度数据' : '日级数据'}</span>
+                    <span className="mnt-update-name-meta">
+                      {group.type === 'monthly' ? '月度数据' : group.type === 'freshness' ? '同步新鲜度' : '日级数据'}
+                      {group.sourceKind ? ` · 权威来源 ${group.sourceKind}` : ''}
+                      {group.aheadCount ? ` · 超前 ${group.aheadCount} 条` : ''}
+                    </span>
                   </td>
                   <td>
                     <span className={`mnt-update-status ${UPDATE_MONITOR_STATUS_CLASS[group.status] ?? UPDATE_MONITOR_STATUS_CLASS.empty}`}>
@@ -493,6 +518,39 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                   <td>{Number(group.rowCount || 0).toLocaleString('zh-CN')}</td>
                   <td>{formatLagDays(group.lagDays)}</td>
                   <td><code>{group.table}</code></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </MatrixShell>
+      </Panel>
+    </section>
+  );
+});
+
+const PresaleTrialMaintenancePage = forwardRef(function PresaleTrialMaintenancePage({ summary }, ref) {
+  const counts = summary?.counts ?? EMPTY_ARRAY;
+  useImperativeHandle(ref, () => ({
+    collect: () => ({ rows: [], laborRows: [], departments: [], groups: [], deletions: [] }),
+  }), []);
+  return (
+    <section className="mnt-update-monitor">
+      <Panel
+        title="真实售前数据导入"
+        meta={`真实主记录 ${Number(summary?.businessTrials || 0).toLocaleString('zh-CN')} 条 · 本地种子 ${Number(summary?.seedTrials || 0).toLocaleString('zh-CN')} 条`}
+        className="mnt-main-panel"
+      >
+        <p className="mnt-readonly-note">按稳定业务编码导入主记录、试用行为和人员归属；系统校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
+        <MatrixShell className="mnt-update-table-wrap">
+          <table className="mnt-user-table mnt-update-table">
+            <thead><tr><th>数据组</th><th>真实记录数</th><th>最近写入</th><th>数据表</th></tr></thead>
+            <tbody>
+              {counts.map((row) => (
+                <tr key={row.key}>
+                  <td className="mnt-name-cell"><strong>{row.name}</strong></td>
+                  <td>{Number(row.rowCount || 0).toLocaleString('zh-CN')}</td>
+                  <td>{row.latestValue || '—'}</td>
+                  <td><code>{row.table}</code></td>
                 </tr>
               ))}
             </tbody>
@@ -632,7 +690,7 @@ function TargetPeriodHeader({ column }) {
   );
 }
 
-function TargetAmountInput({ label, value, onChange, ariaLabel }) {
+function TargetAmountInput({ label, value, onChange, ariaLabel, disabled = false, title, unit = '万' }) {
   return (
     <label className="mnt-target-edit-row">
       <span className="mnt-target-edit-label">{label}</span>
@@ -644,16 +702,39 @@ function TargetAmountInput({ label, value, onChange, ariaLabel }) {
           defaultValue={value}
           onChange={(e) => onChange?.(e.target.value)}
           aria-label={ariaLabel}
+          disabled={disabled}
+          title={title}
         />
-        <span className="mnt-target-input-unit">万</span>
+        <span className="mnt-target-input-unit">{unit}</span>
       </span>
     </label>
   );
 }
 
-function TargetPeriodCell({ row, column, onEdit }) {
+function actualFieldPolicy(policy, field) {
+  return policy?.fields?.[field] ?? policy ?? { writable: true, sourceLabel: '手工维护', message: '' };
+}
+
+function TargetCountPair({ label, targetValue, actualValue, onTargetChange, onActualChange, targetAriaLabel, actualAriaLabel, unit, actualDisabled, actualTitle }) {
+  return (
+    <label className="mnt-target-edit-row mnt-target-count-row">
+      <span className="mnt-target-edit-label">{label}</span>
+      <span className="mnt-target-count-wrap" title={`${label}：目标 / 完成`}>
+        <input type="number" min="0" defaultValue={targetValue} onChange={(e) => onTargetChange?.(e.target.value)} aria-label={targetAriaLabel} />
+        <span aria-hidden="true">/</span>
+        <input type="number" min="0" defaultValue={actualValue} onChange={(e) => onActualChange?.(e.target.value)} aria-label={actualAriaLabel} disabled={actualDisabled} title={actualTitle} />
+        <span>{unit}</span>
+      </span>
+    </label>
+  );
+}
+
+function TargetPeriodCell({ row, column, onEdit, actualWritePolicy }) {
   const period = row.periods[column.key];
   const editable = row.type === 'department' && column.month && row.id !== 'summary-all';
+  const amountPolicy = actualFieldPolicy(actualWritePolicy, 'amount');
+  const openingPolicy = actualFieldPolicy(actualWritePolicy, 'openings');
+  const orderPolicy = actualFieldPolicy(actualWritePolicy, 'orders');
 
   return (
     <td
@@ -675,12 +756,40 @@ function TargetPeriodCell({ row, column, onEdit }) {
               value={period.actual}
               onChange={(value) => onEdit?.(row.id, column.key, 'actual', value)}
               ariaLabel={`${row.name}${column.label}完成`}
+              disabled={amountPolicy.writable === false}
+              title={amountPolicy.writable === false ? amountPolicy.message : undefined}
+            />
+            <TargetCountPair
+              label="开户"
+              targetValue={period.targetOpenings}
+              actualValue={period.actualOpenings}
+              onTargetChange={(value) => onEdit?.(row.id, column.key, 'targetOpenings', value)}
+              onActualChange={(value) => onEdit?.(row.id, column.key, 'actualOpenings', value)}
+              targetAriaLabel={`${row.name}${column.label}开户目标`}
+              actualAriaLabel={`${row.name}${column.label}实际开户`}
+              unit="户"
+              actualDisabled={openingPolicy.writable === false}
+              actualTitle={openingPolicy.writable === false ? openingPolicy.message : undefined}
+            />
+            <TargetCountPair
+              label="订单"
+              targetValue={period.targetOrders}
+              actualValue={period.actualOrders}
+              onTargetChange={(value) => onEdit?.(row.id, column.key, 'targetOrders', value)}
+              onActualChange={(value) => onEdit?.(row.id, column.key, 'actualOrders', value)}
+              targetAriaLabel={`${row.name}${column.label}订单目标`}
+              actualAriaLabel={`${row.name}${column.label}实际订单`}
+              unit="单"
+              actualDisabled={orderPolicy.writable === false}
+              actualTitle={orderPolicy.writable === false ? orderPolicy.message : undefined}
             />
           </div>
         ) : (
           <div className="mnt-target-readonly-value">
             <span>目标 <strong>{formatWanCompact(period.target)}</strong></span>
             <span>完成 <strong>{formatWanCompact(period.actual)}</strong></span>
+            <span>开户 <strong>{period.actualOpenings || 0}/{period.targetOpenings || 0} 户</strong></span>
+            <span>订单 <strong>{period.actualOrders || 0}/{period.targetOrders || 0} 单</strong></span>
           </div>
         )}
       </div>
@@ -691,7 +800,7 @@ function TargetPeriodCell({ row, column, onEdit }) {
   );
 }
 
-const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year }, ref) {
+const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy }, ref) {
   const [selectedOrg, setSelectedOrg] = useState('all');
   const [selectedTargetRow, setSelectedTargetRow] = useState(null);
   const targetScrollPaneRef = useTargetCurrentMonthAlignment();
@@ -709,6 +818,11 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
   }, [orgTree, rowList, selectedOrg, selectedOrgIds]);
   const visibleDeptCount = visibleTargetRows.filter((row) => row.type === 'department' && row.id !== 'summary-all').length;
   const selectedTargetRowIndex = visibleTargetRows.findIndex((row) => `target:${row.id}` === selectedTargetRow);
+  const actualSourceSummary = actualWritePolicy?.fields
+    ? `实际来源：回款 ${actualWritePolicy.fields.amount.sourceLabel} · 开户 ${actualWritePolicy.fields.openings.sourceLabel} · 订单 ${actualWritePolicy.fields.orders.sourceLabel}`
+    : actualWritePolicy?.writable === false
+      ? `实际完成来源：${actualWritePolicy.sourceLabel}（只读）`
+      : '实际完成可手工维护';
 
   useImperativeHandle(ref, () => ({
     collect: () => ({ rows: buildTargetSaveRows(rowList, draftRef.current, year), laborRows: [], deletions: [] }),
@@ -724,7 +838,11 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
       <Panel title="组织架构" meta={`${visibleDeptCount} 个部门`} className="mnt-side-panel">
         <MaintenanceSideNav nodes={orgTree ? [orgTree] : []} activeId={selectedOrg} onSelect={setSelectedOrg} />
       </Panel>
-      <Panel title="年度目标" meta={<SaveBadge status={status} />} className="mnt-main-panel">
+      <Panel
+        title="年度目标"
+        meta={<><span>{actualSourceSummary}</span> <SaveBadge status={status} /></>}
+        className="mnt-main-panel"
+      >
         <MatrixShell className="mnt-matrix-wrap--target">
           <div className="mnt-target-matrix">
             <div className="mnt-target-name-pane">
@@ -763,7 +881,7 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
                   {visibleTargetRows.map((row) => (
                     <tr key={row.id} {...getSelectableRowProps(`target:${row.id}`, selectedTargetRow, setSelectedTargetRow, row.type === 'department' ? 'mnt-row--summary' : '')}>
                       {TARGET_PERIOD_COLUMNS.map((column) => (
-                        <TargetPeriodCell key={column.key} row={row} column={column} onEdit={handleEdit} />
+                        <TargetPeriodCell key={column.key} row={row} column={column} onEdit={handleEdit} actualWritePolicy={actualWritePolicy} />
                       ))}
                     </tr>
                   ))}
@@ -1428,13 +1546,14 @@ const PAGE_RENDERERS = {
   'cost-maintenance': CostMaintenancePage,
   'org-maintenance': OrgMaintenancePage,
   'channel-maintenance': ChannelMaintenancePage,
+  'presale-trial-maintenance': PresaleTrialMaintenancePage,
 };
 
 export default function MaintenancePage({ activePage = 'target-maintenance', onDataChanged }) {
   const [statusByPage, setStatusByPage] = useState({});
   const [importOpen, setImportOpen] = useState(false);
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
-  const [year, setYear] = useState('2026');
+  const [year, setYear] = useState(DEFAULT_MAINTENANCE_YEAR);
   const [data, setData] = useState(null);
   const [dataVersion, setDataVersion] = useState(0);
   const [lastLoadedAt, setLastLoadedAt] = useState('');
@@ -1453,6 +1572,13 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
       return [
         getImportConfig('target-maintenance'),
         getImportConfig('target-actual-import'),
+      ].filter(Boolean);
+    }
+    if (activePage === 'presale-trial-maintenance') {
+      return [
+        getImportConfig('presale-trial-maintenance'),
+        getImportConfig('presale-trial-behavior-import'),
+        getImportConfig('presale-trial-assignment-import'),
       ].filter(Boolean);
     }
     return importConfig ? [importConfig] : [];
@@ -1569,10 +1695,11 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
     const d = data || {};
     switch (activePage) {
       case 'update-monitor-maintenance': return { monitor: d, lastLoadedAt };
-      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree };
+      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };
       case 'org-maintenance': return { departments: d.departments, users: d.users };
       case 'channel-maintenance': return { groups: d.groups, sources: d.sources };
+      case 'presale-trial-maintenance': return { summary: d };
       default: return {};
     }
   })();
@@ -1596,7 +1723,7 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
         onPageAction={handlePageAction}
         onOpenTemplateDialog={() => setTemplateDialogOpen(true)}
       />
-      {templateDialogOpen && activePage === 'target-maintenance' && (
+      {templateDialogOpen && ['target-maintenance', 'presale-trial-maintenance'].includes(activePage) && (
         <TemplateDownloadDialog
           configs={importConfigs}
           onClose={() => setTemplateDialogOpen(false)}
