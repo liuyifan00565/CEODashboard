@@ -91,6 +91,7 @@
   --chart-bar-faint-current:rgba(138,99,245,.16);
   --chart-tooltip-bg:rgba(14,15,17,.94);
   --chart-tooltip-border:rgba(255,255,255,.12);
+  --overlay-bg:rgba(13,14,24,.94);
   --chart-pointer:rgba(155,123,255,.07);
   --chart-point-border:#08090A;
   --progress-mid:#9B7BFF;
@@ -198,6 +199,7 @@
   --chart-bar-faint-current:rgba(109,58,227,.14);
   --chart-tooltip-bg:rgba(255,255,255,.97);
   --chart-tooltip-border:rgba(17,24,39,.14);
+  --overlay-bg:rgba(252,252,254,.98);
   --chart-pointer:rgba(109,58,227,.07);
   --chart-point-border:#F6F7F8;
   --progress-mid:#6D3AE3;

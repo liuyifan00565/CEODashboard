@@ -488,7 +488,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: inherit;
-  opacity: .14;
+  opacity: .3;
   pointer-events: none;
 }
 
@@ -634,9 +634,7 @@
   overflow: hidden;
   border: 1px solid var(--line-2);
   border-radius: 10px;
-  background:
-    linear-gradient(180deg, rgba(28, 29, 40, .72), rgba(13, 14, 21, .64)),
-    rgba(18, 19, 28, .62);
+  background: var(--chart-tooltip-bg);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: 0 14px 42px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .14);
@@ -677,14 +675,14 @@
 }
 
 .op-channel-tooltip__name {
-  color: rgba(239,251,255,.78);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 750;
   line-height: 1.35;
 }
 
 .op-channel-tooltip__value {
-  color: rgba(239,251,255,.96);
+  color: var(--txt);
   font-size: 14px;
   font-weight: 780;
   line-height: 1.2;
@@ -692,14 +690,14 @@
 }
 
 .op-channel-tooltip__value strong {
-  color: #fff;
+  color: var(--txt);
   font-size: 20px;
   font-weight: 900;
   text-shadow: 0 0 14px rgba(255,255,255,.22);
 }
 
 .op-channel-tooltip__meta {
-  color: rgba(239,251,255,.64);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 650;
   line-height: 1.3;
@@ -707,7 +705,7 @@
 }
 
 .op-channel-tooltip__meta strong {
-  color: rgba(255,255,255,.98);
+  color: var(--txt);
   font-weight: 900;
 }
 

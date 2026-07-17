@@ -1,5 +1,5 @@
 import { getKpiSeries, OPENING_ACCOUNT_METRICS } from '../data/mock';
-import { deltaColor, fmtDelta } from '../lib/format';
+import { fmtDelta } from '../lib/format';
 import { matchesSearchTerm } from '../lib/searchMatch';
 import SearchResultBorder from './SearchResultBorder';
 import './OpeningMetricCards.css';
@@ -67,7 +67,7 @@ export default function OpeningMetricCards({ searchTerm = '', onOpenSecondary })
             </div>
             <div className="opening-metric-card__trend">
               <span className="opening-metric-card__compare">{metric.compareLabel}</span>
-              <span className="opening-metric-card__delta" style={{ color: deltaColor(metric.delta) }}>
+              <span className={`opening-metric-card__delta ${Number(metric.delta) >= 0 ? 'up' : 'down'}`}>
                 {fmtDelta(metric.delta)}
               </span>
             </div>
