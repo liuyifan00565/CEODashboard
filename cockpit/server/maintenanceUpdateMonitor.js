@@ -8,7 +8,9 @@ const DATA_GROUPS = [
   { key: 'versionSales', name: '版本销售', table: 'fact_version_sales_daily', type: 'daily', dateColumn: 'stat_date' },
   { key: 'renewal', name: '续费数据', table: 'fact_renewal_daily', type: 'daily', dateColumn: 'stat_date' },
   { key: 'computeUsage', name: '算力用量', table: 'fact_compute_usage_daily', type: 'daily', dateColumn: 'stat_date' },
-  { key: 'computeCustomer', name: '算力客户', table: 'fact_compute_customer_daily', type: 'daily', dateColumn: 'stat_date' },
+  // 同步脚本写入的是 fact_compute_customer_snapshot（按 snapshot_date 每日快照），
+  // 旧表 fact_compute_customer_daily 已无写入方，监控它会永远显示"延迟"。
+  { key: 'computeCustomer', name: '算力客户', table: 'fact_compute_customer_snapshot', type: 'daily', dateColumn: 'snapshot_date' },
   { key: 'delivery', name: '交付订单', table: 'fact_delivery_order', type: 'daily', dateColumn: 'delivery_date' },
   { key: 'deliveryTarget', name: '交付目标', table: 'biz_delivery_target_monthly', type: 'monthly', dateColumn: 'year_month' },
 ];
