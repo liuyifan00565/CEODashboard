@@ -11,14 +11,13 @@
 // 更新时间: 2026-07-16 18:55:00 CST
 // 更新内容: 覆盖算力页高低用量和低余额全版本统计，并锁定趋势滑动条15天窗口。
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import test from 'node:test';
 
 const appSource = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
 const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf8');
 const dashboardCss = readFileSync(new URL('./dashboard.css', import.meta.url), 'utf8');
 const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
-const projectAgentGuidance = readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8');
 const agentInstructionsGuidance = readFileSync(new URL('../../agent-docs/instructions.md', import.meta.url), 'utf8');
 const kpiModalSource = readFileSync(new URL('./components/KpiModal.jsx', import.meta.url), 'utf8');
 const kpiModalCss = readFileSync(new URL('./components/KpiModal.css', import.meta.url), 'utf8');
@@ -329,7 +328,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--sidebar/);
   assert.doesNotMatch(dashboardCss, /dash-maintenance-switch--active/);
-  assert.match(projectAgentGuidance, /agent-docs\/instructions\.md/);
+  assert.equal(readlinkSync(new URL('../../AGENTS.md', import.meta.url)), 'agent-docs/instructions.md');
   assert.match(agentInstructionsGuidance, /agent-docs\/ui-rules\.md/);
   assert.match(uiRulesGuidance, /Cards\/buttons reuse the existing glass system/);
 });
@@ -460,7 +459,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(updateSummaryCardBlock, /box-shadow:\s*var\(--glass-shadow\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card::before\s*\{[\s\S]*?background:\s*var\(--mnt-update-tone\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card--increase\s*\{\s*--mnt-update-tone:\s*var\(--semantic-success-muted\);/);
-  assert.match(maintenancePageCss, /\.mnt-update-summary-card--stale\s*\{\s*--mnt-update-tone:\s*var\(--accent-gold-soft\);/);
+  assert.match(maintenancePageCss, /\.mnt-update-summary-card--stale\s*\{\s*--mnt-update-tone:\s*var\(--semantic-warning\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card--empty\s*\{\s*--mnt-update-tone:\s*var\(--muted\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-card--error\s*\{\s*--mnt-update-tone:\s*var\(--semantic-risk\);/);
   assert.match(maintenancePageCss, /\.mnt-update-summary-check\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?clip:\s*rect\(0,\s*0,\s*0,\s*0\);/);
