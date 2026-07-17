@@ -178,7 +178,7 @@ test('keeps only compute usage in the compute trend chart with clear non-fluores
   assert.match(computePageSource, /label:\s*\{[\s\S]*?show:\s*true[\s\S]*?color:\s*usagePeakLabelColor,[\s\S]*?fontWeight:\s*780,[\s\S]*?formatter:\s*\(params\) => formatWan\(params\.value\)[\s\S]*?textBorderColor:\s*usePlainChartText \? 'transparent' : 'rgba\(13,0,22,\.82\)'[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.82\)'/);
   assert.doesNotMatch(computePageSource, /label:\s*value === maxUsage \?/);
   assert.doesNotMatch(computePageSource, /textShadowColor:\s*'rgba\(255,74,255,\.78\)'/);
-  assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(59,174,110,\.22\)'/);
+  assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(224,164,92,\.26\)'/);
   assert.match(computePageSource, /itemStyle:\s*\{[\s\S]*?color:\s*usagePeakLineColor,[\s\S]*?borderColor:\s*'#ffffff'/);
   assert.match(computePageSource, /barCategoryGap:\s*'42%'/);
   assert.doesNotMatch(computePageSource, /目标用量/);
@@ -651,8 +651,8 @@ test('uses fixed 15-day compute trend sliders that only pan left and right', () 
   assert.doesNotMatch(computePageSource, /zoomLock:\s*false/);
   assert.match(computePageSource, /realtime:\s*true/);
   assert.match(computePageSource, /borderColor:\s*'rgba\(155,123,255,\.30\)'/);
-  assert.match(computePageSource, /fillerColor:\s*'rgba\(155,123,255,\.16\)'/);
-  assert.match(computePageSource, /shadowColor:\s*'rgba\(155,123,255,\.28\)'/);
+  assert.match(computePageSource, /fillerColor:\s*'rgba\(224,164,92,\.16\)'/);
+  assert.match(computePageSource, /shadowColor:\s*'rgba\(224,164,92,\.28\)'/);
   assert.match(computePageSource, /shadowBlur:\s*16/);
   assert.match(computePageSource, /className="cpu-trend-echart"/);
   assert.match(computePageCss, /\.cpu-trend-chart \{[\s\S]*?position:\s*relative;/);
@@ -702,7 +702,7 @@ test('adds a linked full-width compute supply-demand card below usage trend', ()
 });
 
 test('uses the overview half-ring palette for compute donut charts', () => {
-  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#8A63F5'[\s\S]*?'#2E9BDE'[\s\S]*?'#C93FA5'[\s\S]*?'#4F5BE8'[\s\S]*?'rgba\(148, 163, 184, \.18\)'[\s\S]*?'#9B7BFF'[\s\S]*?'#3B82F6'[\s\S]*?'#8B93A7'/);
+  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#8A63F5'[\s\S]*?'#2E9BDE'[\s\S]*?'#C93FA5'[\s\S]*?'#C9822E'[\s\S]*?'rgba\(148, 163, 184, \.18\)'[\s\S]*?'#9B7BFF'[\s\S]*?'#3B82F6'[\s\S]*?'#8B93A7'/);
   assert.doesNotMatch(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#9EDCFF'[\s\S]*?\];/);
   assert.match(computePageSource, /function applyComputeRingPalette\(data\)/);
   assert.match(computePageSource, /sort\(\(a, b\) => b\.value - a\.value\)/);
@@ -1019,7 +1019,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /online: \{ color: '#8A63F5', swatch: '#8A63F5' \}/);
   assert.match(operatingOverviewSource, /south: \{ color: '#2E9BDE', swatch: '#2E9BDE' \}/);
   assert.match(operatingOverviewSource, /east: \{ color: '#C93FA5', swatch: '#C93FA5' \}/);
-  assert.match(operatingOverviewSource, /agent: \{ color: '#4F5BE8', swatch: '#4F5BE8' \}/);
+  assert.match(operatingOverviewSource, /agent: \{ color: '#C9822E', swatch: '#C9822E' \}/);
   assert.match(operatingOverviewSource, /animationDuration:\s*900/);
   assert.match(operatingOverviewSource, /radius:\s*\['45%', '76%'\]/);
   assert.match(operatingOverviewSource, /center:\s*\['49\.5%', '68%'\]/);

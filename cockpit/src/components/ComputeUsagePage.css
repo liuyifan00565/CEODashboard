@@ -188,7 +188,7 @@
 }
 
 .cpu-command--warn {
-  border-color: rgba(245,158,11,.42);
+  border-color: rgba(224,164,92,.34);
 }
 
 .cpu-command--risk {
@@ -846,7 +846,7 @@
 }
 
 .cpu-table-row--warn td {
-  background: rgba(245,158,11,.03);
+  background: rgba(224,164,92,.026);
 }
 
 .cpu-table__owner {
@@ -887,9 +887,9 @@
 }
 
 .cpu-risk-tag--warn {
-  color: #FBBF24;
-  border-color: rgba(245,158,11,.50);
-  background: rgba(245,158,11,.16);
+  color: #E0A45C;
+  border-color: rgba(224,164,92,.50);
+  background: rgba(224,164,92,.14);
 }
 
 .cpu-risk-tag--risk {
@@ -1103,7 +1103,7 @@
 }
 
 [data-theme="light"] .cpu-command--warn {
-  border-color: rgba(180,83,9,.44);
+  border-color: rgba(138,90,16,.44);
 }
 
 [data-theme="light"] .cpu-command--risk {
@@ -1117,9 +1117,9 @@
 }
 
 [data-theme="light"] .cpu-risk-tag--warn {
-  color: #92400E;
-  border-color: rgba(180,83,9,.46);
-  background: rgba(245,158,11,.20);
+  color: #8A5A10;
+  border-color: rgba(138,90,16,.44);
+  background: rgba(224,164,92,.18);
 }
 
 [data-theme="light"] .cpu-risk-tag--risk {
