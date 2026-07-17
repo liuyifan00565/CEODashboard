@@ -23,8 +23,8 @@ const VERSION_DETAIL_MODES = [
   { value: 'count', label: '套数', field: 'units', unit: '套' },
 ];
 // 平涂系列色：品牌紫/青/品红/琥珀，固定顺序（双主题各配一档，已过 CVD 校验）
-const VERSION_RING_COLORS = ['#8A63F5', '#2E9BDE', '#C93FA5', '#C9822E'];
-const VERSION_RING_COLORS_LIGHT = ['#6D3AE3', '#0C74AB', '#B72E92', '#A56A16'];
+const VERSION_RING_COLORS = ['#8A63F5', '#2E9BDE', '#C93FA5', '#2FA36B'];
+const VERSION_RING_COLORS_LIGHT = ['#6D3AE3', '#0C74AB', '#B72E92', '#1C7F4F'];
 
 function versionPalette(tokens) {
   return tokens.theme === 'light' ? VERSION_RING_COLORS_LIGHT : VERSION_RING_COLORS;
@@ -93,7 +93,7 @@ function versionDetailInsight(trendText, mom) {
 }
 
 function modalDeltaColor(value) {
-  return value >= 0 ? deltaColor(value) : '#F06A8B';
+  return value >= 0 ? deltaColor(value) : '#F43F5E';
 }
 
 function selectedPeriodLabel(label, dim) {

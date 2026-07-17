@@ -188,11 +188,11 @@
 }
 
 .cpu-command--warn {
-  border-color: rgba(224,164,92,.34);
+  border-color: rgba(245,158,11,.42);
 }
 
 .cpu-command--risk {
-  border-color: rgba(240,106,139,.36);
+  border-color: rgba(244,63,94,.36);
 }
 
 .cpu-command[data-search-current="true"] {
@@ -842,11 +842,11 @@
 }
 
 .cpu-table-row--risk td {
-  background: rgba(240,106,139,.035);
+  background: rgba(244,63,94,.035);
 }
 
 .cpu-table-row--warn td {
-  background: rgba(224,164,92,.026);
+  background: rgba(245,158,11,.03);
 }
 
 .cpu-table__owner {
@@ -887,13 +887,13 @@
 }
 
 .cpu-risk-tag--warn {
-  color: #E0A45C;
-  border-color: rgba(224,164,92,.50);
-  background: rgba(224,164,92,.14);
+  color: #FBBF24;
+  border-color: rgba(245,158,11,.50);
+  background: rgba(245,158,11,.16);
 }
 
 .cpu-risk-tag--risk {
-  color: #F06A8B;
+  color: #F43F5E;
   border-color: rgba(var(--warn-rgb),.52);
   background: rgba(var(--warn-rgb),.16);
 }
@@ -1099,32 +1099,32 @@
 }
 
 [data-theme="light"] .cpu-command--healthy {
-  border-color: rgba(22,104,67,.36);
+  border-color: rgba(21,128,61,.36);
 }
 
 [data-theme="light"] .cpu-command--warn {
-  border-color: rgba(138,90,16,.44);
+  border-color: rgba(180,83,9,.44);
 }
 
 [data-theme="light"] .cpu-command--risk {
-  border-color: rgba(201,45,85,.46);
+  border-color: rgba(190,18,60,.46);
 }
 
 [data-theme="light"] .cpu-risk-tag--stable {
-  color: #166843;
-  border-color: rgba(22,104,67,.34);
+  color: #15803D;
+  border-color: rgba(21,128,61,.34);
   background: rgba(var(--good-rgb),.12);
 }
 
 [data-theme="light"] .cpu-risk-tag--warn {
-  color: #8A5A10;
-  border-color: rgba(138,90,16,.44);
-  background: rgba(224,164,92,.18);
+  color: #92400E;
+  border-color: rgba(180,83,9,.46);
+  background: rgba(245,158,11,.20);
 }
 
 [data-theme="light"] .cpu-risk-tag--risk {
-  color: #C92D55;
-  border-color: rgba(201,45,85,.44);
+  color: #BE123C;
+  border-color: rgba(190,18,60,.44);
   background: rgba(var(--warn-rgb),.14);
 }
 

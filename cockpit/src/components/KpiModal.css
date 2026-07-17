@@ -358,12 +358,12 @@
 }
 
 .km-summary-cell--risk .km-summary-value {
-  color: #F06A8B;
+  color: #F43F5E;
 }
 
 .km-summary-cell--positive .km-summary-value {
   /* 模态是常驻深色玻璃面，浅色主题下也要用深底配色，不跟随主题变量 */
-  color: #5BC08A;
+  color: #22C55E;
 }
 
 .km-summary-cell--neutral .km-summary-value {

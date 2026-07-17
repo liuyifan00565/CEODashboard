@@ -347,9 +347,9 @@
 }
 
 .op-month-primary-facts .op-month-primary-fact--over {
-  border-color: rgba(224,164,92,.26);
-  background: rgba(224,164,92,.08);
-  color: var(--accent-gold);
+  border-color: rgba(var(--good-rgb),.24);
+  background: rgba(var(--good-rgb),.08);
+  color: var(--good);
 }
 
 .op-month-primary-facts .op-month-primary-fact--risk {
