@@ -19,7 +19,7 @@ const FALLBACK_TOKENS = {
   chartPointer: 'rgba(155,123,255,.07)',
   chartPointBorder: '#08090A',
   progressMid: '#9B7BFF',
-  progressGold: '#3BAE6E',
+  progressGold: '#E0A45C',
   accentStart: '#7C4DEF',
   accentMid: '#9B7BFF',
   accentEnd: '#C93FA5',
@@ -27,7 +27,7 @@ const FALLBACK_TOKENS = {
   accentGradientX: '#9B7BFF',
   accentGradientY: '#9B7BFF',
   semanticRisk: '#D6536E',
-  semanticGoal: '#3BAE6E',
+  semanticGoal: '#E0A45C',
   semanticCapacity: '#38BDF8',
   semanticSuccessMuted: '#52B788',
   chartCyan: '#2E9BDE',
@@ -36,7 +36,7 @@ const FALLBACK_TOKENS = {
   chartTargetBar: 'rgba(255,255,255,0.12)',
   chartRateLine: '#C9BAFF',
   chartRiskPoint: '#D6536E',
-  chartGoalLine: '#3BAE6E',
+  chartGoalLine: '#E0A45C',
 };
 
 function cssVar(styles, name, fallback) {
