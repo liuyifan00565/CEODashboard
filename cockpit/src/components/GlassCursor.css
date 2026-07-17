@@ -9,7 +9,7 @@
   pointer-events:none;
   opacity:0;
   border-radius:50%;
-  background:rgba(0,0,0,.18);
+  background:rgba(0,0,0,.09);
   filter:blur(64px);
   transition:opacity .16s ease-out;
 }
@@ -19,7 +19,7 @@
 }
 
 :root[data-theme="light"] .glass-cursor-halo{
-  background:rgba(0,0,0,.18);
+  background:rgba(0,0,0,.09);
 }
 
 .glass-cursor-halo.is-active{
