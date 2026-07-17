@@ -101,7 +101,7 @@
 .channel-cost-summary-card .channel-cost-card__title {
   align-self: start;
   justify-self: start;
-  color: rgba(239,251,255,.88);
+  color: var(--txt);
   font-size: 16px;
   font-weight: 800;
 }
@@ -118,7 +118,7 @@
 }
 
 .channel-cost-summary-card .channel-cost-card__unit {
-  color: rgba(239,251,255,.72);
+  color: var(--muted);
   font-size: 18px;
   font-weight: 760;
 }

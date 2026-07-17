@@ -162,7 +162,7 @@ test('keeps the version half ring calm and labels only the two largest versions'
   assert.match(source, /labelLine:\s*\{[\s\S]*?show: isMajorLabel,/);
   assert.match(source, /center: \['49\.5%', '68%'\]/);
   assert.match(source, /shadowBlur: 5,/);
-  assert.match(source, /shadowColor: 'rgba\(184, 156, 255, \.08\)'/);
+  assert.match(source, /shadowColor: 'rgba\(155, 123, 255, \.08\)'/);
   assert.match(css, /\.vf-ring-pane \{[\s\S]*?align-items: flex-start;/);
   assert.match(css, /\.vf-ring-pane \{[\s\S]*?padding-top: 0;/);
   assert.match(css, /\.vf-ring-pane \{[\s\S]*?padding-left: 4px;/);
@@ -173,8 +173,8 @@ test('keeps the version half ring calm and labels only the two largest versions'
 });
 
 test('uses restrained silver-rose selected state and softer table deltas', () => {
-  assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?background: linear-gradient\(135deg, rgba\(142, 134, 255, \.72\), rgba\(228, 184, 215, \.46\)\);/);
-  assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?box-shadow: 0 0 16px rgba\(184, 156, 255, \.20\), 0 1px 8px rgba\(0, 0, 0, 0\.28\);/);
+  assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?background: rgba\(124, 77, 239, \.64\);/);
+  assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?box-shadow: 0 0 16px rgba\(155, 123, 255, \.20\), 0 1px 8px rgba\(0, 0, 0, 0\.28\);/);
   assert.match(css, /\.vf-metric-switch__btn \{[\s\S]*?color: rgba\(255,255,255,\.65\);/);
   assert.match(css, /\.vf-metric-switch__btn--active,[\s\S]*?\.vf-metric-switch__btn--active:hover \{[\s\S]*?color: #fff;/);
   assert.doesNotMatch(css, /\.vf-metric-switch__thumb \{[\s\S]*?background: var\(--control-solid\);/);

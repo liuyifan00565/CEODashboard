@@ -22,13 +22,9 @@ const VERSION_DETAIL_MODES = [
   { value: 'amount', label: '金额', field: 'recovered', unit: '万' },
   { value: 'count', label: '套数', field: 'units', unit: '套' },
 ];
-const VERSION_RING_COLORS = [
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#8E86FF' }, { offset: 1, color: '#E4B8D7' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#B89CFF' }, { offset: 1, color: '#D9D1FF' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#9B6FAD' }, { offset: 1, color: '#E4B8D7' }] },
-  { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#C9A96B' }, { offset: 1, color: '#E3D2A4' }] },
-];
-const VERSION_DOT_COLORS = ['#8E86FF', '#B89CFF', '#E4B8D7', '#C9A96B'];
+// 平涂系列色：品牌紫/青/品红/琥珀，固定顺序（双主题同序，已过 CVD 校验）
+const VERSION_RING_COLORS = ['#8A63F5', '#2E9BDE', '#C93FA5', '#C9822E'];
+const VERSION_DOT_COLORS = VERSION_RING_COLORS;
 const SALES_FILTER_OPTS = [
   { value: 'online', label: '线上' },
   { value: 'south', label: '华南线下' },
@@ -93,7 +89,7 @@ function versionDetailInsight(trendText, mom) {
 }
 
 function modalDeltaColor(value) {
-  return value >= 0 ? deltaColor(value) : '#D86C87';
+  return value >= 0 ? deltaColor(value) : '#F06A8B';
 }
 
 function selectedPeriodLabel(label, dim) {
@@ -139,16 +135,8 @@ function buildVersionSummary(selected, modeMeta, versionName) {
   ];
 }
 
-function versionDetailBarColor(active) {
-  return new echarts.graphic.LinearGradient(0, 0, 0, 1, active
-    ? [
-        { offset: 0, color: '#B89CFF' },
-        { offset: 1, color: '#8E86FF' },
-      ]
-    : [
-        { offset: 0, color: 'rgba(184,156,255,0.22)' },
-        { offset: 1, color: 'rgba(142,134,255,0.12)' },
-      ]);
+function versionDetailBarColor(active, tokens) {
+  return active ? tokens.chartBarCurrent : tokens.chartBarMuted;
 }
 
 function versionShare(version, totalUnits) {
@@ -210,7 +198,7 @@ function versionHalfRingOption(versions, mode, tokens) {
           borderColor: 'rgba(255, 255, 255, .11)',
           borderWidth: 1,
           shadowBlur: 5,
-          shadowColor: 'rgba(184, 156, 255, .08)',
+          shadowColor: 'rgba(155, 123, 255, .08)',
         },
         label: {
           show: false,
@@ -333,7 +321,7 @@ function VersionDetailModal({ channelKey, versionKey, onClose }) {
         borderWidth: 0,
         padding: 0,
         textStyle: { color: tokens.chartText, fontSize: 12, lineHeight: 16 },
-        axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(184,156,255,0.05)' } },
+        axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(155,123,255,0.05)' } },
         formatter: (params) => {
           const point = params[0] ?? {};
           const value = point.data?.value ?? point.value ?? 0;
@@ -367,20 +355,20 @@ function VersionDetailModal({ channelKey, versionKey, onClose }) {
           data: series.map((item, index) => ({
             value: item.value,
             itemStyle: {
-              color: versionDetailBarColor(index === selIndex),
+              color: versionDetailBarColor(index === selIndex, tokens),
               borderRadius: [8, 8, 3, 3],
               opacity: index === selIndex ? 1 : 0.48,
               shadowBlur: index === selIndex ? 12 : 0,
-              shadowColor: index === selIndex ? 'rgba(184,156,255,0.18)' : 'transparent',
+              shadowColor: index === selIndex ? 'rgba(155,123,255,0.18)' : 'transparent',
             },
           })),
           emphasis: {
             focus: 'series',
             itemStyle: {
-              color: versionDetailBarColor(true),
+              color: versionDetailBarColor(true, tokens),
               opacity: 1,
               shadowBlur: 14,
-              shadowColor: 'rgba(184,156,255,0.22)',
+              shadowColor: 'rgba(155,123,255,0.22)',
             },
           },
           animationDuration: 520,

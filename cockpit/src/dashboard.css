@@ -75,9 +75,21 @@
   width:100%;display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:0 4px;border-radius:10px;
 }
 .search-wrap--sidebar .search-label{
-  color:rgba(255,255,255,.62);font-size:14px;font-weight:500;line-height:1;
+  color:var(--muted);font-size:14px;font-weight:500;line-height:1;
 }
 .search-wrap--sidebar .search-input{font-size:13px}
+/* 主题切换：与侧栏搜索同列的玻璃行按钮，复用现有玻璃变量 */
+.dash-theme-toggle{
+  flex:none;display:flex;align-items:center;gap:10px;width:100%;
+  padding:10px 14px;border-radius:12px;
+  border:1px solid var(--line-2);background:transparent;
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  box-shadow:var(--glass-shadow);
+  color:var(--muted);font-size:14px;font-weight:500;line-height:1;cursor:pointer;
+  transition:background .2s,color .2s,border-color .2s;
+}
+.dash-theme-toggle:hover{background:var(--control-hover);color:var(--txt)}
+.dash-theme-toggle:focus-visible{outline:2px solid var(--focus-outline);outline-offset:2px}
 .search-wrap--sidebar .search-count{min-width:40px;height:26px;padding:0 7px}
 
 .dash-main{
@@ -303,13 +315,13 @@
 .search-result-border::before{
   inset:-2px;
   z-index:2;
-  border:1px solid rgba(228,184,215,.38);
-  box-shadow:0 0 0 1px rgba(228,184,215,.08),0 0 18px rgba(184,156,255,.20),0 0 34px rgba(142,134,255,.08);
+  border:1px solid rgba(155,123,255,.38);
+  box-shadow:0 0 0 1px rgba(155,123,255,.08),0 0 18px rgba(155,123,255,.20),0 0 34px rgba(124,77,239,.08);
 }
 .search-result-border::after{
   inset:0;
   z-index:0;
-  background:rgba(228,184,215,.045);
+  background:rgba(155,123,255,.045);
   transform:none;
 }
 .search-result-border[data-search-match="true"]::before{
@@ -323,8 +335,8 @@
 }
 .search-result-border[data-search-current="true"]::before{
   opacity:1;
-  border-color:rgba(228,184,215,.62);
-  box-shadow:0 0 0 1px rgba(228,184,215,.16),0 0 20px rgba(184,156,255,.24),0 0 40px rgba(142,134,255,.12);
+  border-color:rgba(155,123,255,.62);
+  box-shadow:0 0 0 1px rgba(155,123,255,.16),0 0 20px rgba(155,123,255,.24),0 0 40px rgba(124,77,239,.12);
 }
 .search-result-border[data-search-current="true"]::after{
   opacity:.32;

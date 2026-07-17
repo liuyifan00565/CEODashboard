@@ -9,34 +9,34 @@ const FALLBACK_TOKENS = {
   chartMuted: '#B9C2D4',
   chartGrid: 'rgba(226,234,255,.070)',
   chartAxis: 'rgba(226,234,255,.28)',
-  chartBar: '#8E86FF',
-  chartBarCurrent: '#8E86FF',
-  chartBarMuted: 'rgba(184,156,255,.22)',
+  chartBar: '#8A63F5',
+  chartBarCurrent: '#8A63F5',
+  chartBarMuted: 'rgba(138,99,245,.26)',
   chartBarFaint: 'rgba(148,163,184,.18)',
-  chartBarFaintCurrent: 'rgba(184,156,255,.16)',
+  chartBarFaintCurrent: 'rgba(138,99,245,.16)',
   chartTooltipBg: 'rgba(9,14,28,.88)',
   chartTooltipBorder: 'rgba(255,255,255,.12)',
-  chartPointer: 'rgba(184,156,255,.07)',
+  chartPointer: 'rgba(155,123,255,.07)',
   chartPointBorder: '#060914',
-  progressMid: '#8E86FF',
-  progressGold: '#C9A96B',
-  accentStart: '#8E86FF',
-  accentMid: '#B89CFF',
-  accentEnd: '#E4B8D7',
-  accentLine: '#D9D1FF',
-  accentGradientX: 'linear-gradient(90deg,#8E86FF 0%,#B89CFF 46%,#E4B8D7 100%)',
-  accentGradientY: 'linear-gradient(180deg,#B89CFF 0%,#8E86FF 100%)',
+  progressMid: '#9B7BFF',
+  progressGold: '#E0A45C',
+  accentStart: '#7C4DEF',
+  accentMid: '#9B7BFF',
+  accentEnd: '#C93FA5',
+  accentLine: '#C9BAFF',
+  accentGradientX: '#9B7BFF',
+  accentGradientY: '#9B7BFF',
   semanticRisk: '#F06A8B',
-  semanticGoal: '#C9A96B',
-  semanticCapacity: '#7EA7FF',
-  semanticSuccessMuted: '#A6C878',
-  chartCyan: '#62C3CD',
-  chartActualBarTop: '#B89CFF',
-  chartActualBarBottom: '#8E86FF',
+  semanticGoal: '#E0A45C',
+  semanticCapacity: '#47BFFF',
+  semanticSuccessMuted: '#82BD9E',
+  chartCyan: '#2E9BDE',
+  chartActualBarTop: '#8A63F5',
+  chartActualBarBottom: '#8A63F5',
   chartTargetBar: 'rgba(255,255,255,0.13)',
-  chartRateLine: '#B9B6E8',
+  chartRateLine: '#C9BAFF',
   chartRiskPoint: '#F06A8B',
-  chartGoalLine: '#C9A96B',
+  chartGoalLine: '#E0A45C',
 };
 
 function cssVar(styles, name, fallback) {
@@ -107,4 +107,35 @@ export function useThemeTokens() {
   }, []);
 
   return tokens;
+}
+
+const THEME_STORAGE_KEY = 'ceo-dashboard-theme';
+
+// 主题开关：优先读本地存储，其次跟随系统偏好；切换时写回 data-theme 与本地存储。
+export function useDashboardTheme() {
+  const [theme, setTheme] = useState(() => {
+    if (typeof window === 'undefined') return 'dark';
+    try {
+      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (stored === 'light' || stored === 'dark') return stored;
+    } catch {
+      // 本地存储不可用时跟随系统
+    }
+    return window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark';
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // 存储被禁用时仅应用到当前文档
+    }
+  }, [theme]);
+
+  function toggleTheme() {
+    setTheme((current) => (current === 'light' ? 'dark' : 'light'));
+  }
+
+  return { theme, toggleTheme };
 }

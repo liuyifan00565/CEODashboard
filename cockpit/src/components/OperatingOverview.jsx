@@ -50,30 +50,16 @@ const ANNUAL_STRUCTURE_META = {
   targetLabel: '年度目标',
   centerLabel: '年目标完成率',
 };
+// 平涂系列色：品牌紫/青/品红/琥珀 + 中性灰（固定顺序，已过 CVD 校验）
 const CHANNEL_STRUCTURE_STYLES = {
-  online: {
-    color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#8E86FF' }, { offset: 1, color: '#E4B8D7' }] },
-    swatch: '#8E86FF',
-  },
-  south: {
-    color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#B89CFF' }, { offset: 1, color: '#D9D1FF' }] },
-    swatch: '#B89CFF',
-  },
-  east: {
-    color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#9B6FAD' }, { offset: 1, color: '#E4B8D7' }] },
-    swatch: '#E4B8D7',
-  },
-  agent: {
-    color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#C9A96B' }, { offset: 1, color: '#E3D2A4' }] },
-    swatch: '#C9A96B',
-  },
-  special: {
-    color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: '#8797A8' }, { offset: 1, color: '#D8DDE5' }] },
-    swatch: '#AEB8C4',
-  },
+  online: { color: '#8A63F5', swatch: '#8A63F5' },
+  south: { color: '#2E9BDE', swatch: '#2E9BDE' },
+  east: { color: '#C93FA5', swatch: '#C93FA5' },
+  agent: { color: '#C9822E', swatch: '#C9822E' },
+  special: { color: '#8B93A7', swatch: '#8B93A7' },
 };
 const INCOMPLETE_STRUCTURE_STYLE = {
-  color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: 'rgba(255,255,255,.075)' }, { offset: 1, color: 'rgba(255,255,255,.035)' }] },
+  color: 'rgba(255,255,255,.055)',
   swatch: 'rgba(255,255,255,.28)',
 };
 function formatWan(value) {
@@ -295,7 +281,7 @@ function channelStructureOption(structure, periodMeta, tokens) {
           borderColor: 'rgba(255, 255, 255, .11)',
           borderWidth: 1,
           shadowBlur: 5,
-          shadowColor: 'rgba(184, 156, 255, .08)',
+          shadowColor: 'rgba(155, 123, 255, .08)',
         },
         label: {
           show: false,

@@ -8,7 +8,7 @@
   height: calc(var(--mascot-visible-height) + var(--mascot-stage-guard) * 2);
   overflow: visible;
   pointer-events: none;
-  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .38)) drop-shadow(0 0 30px rgba(184, 156, 255, .18));
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .38)) drop-shadow(0 0 30px rgba(155, 123, 255, .18));
 }
 
 .mascot-sprite-stage__sheet {
@@ -77,7 +77,7 @@
 .mascot-sprite-stage--maintenance,
 .mascot-sprite-stage--maintenance-save,
 .mascot-sprite-stage--maintenance-review {
-  filter: drop-shadow(0 20px 32px rgba(0, 0, 0, .4)) drop-shadow(0 0 30px rgba(184, 156, 255, .2));
+  filter: drop-shadow(0 20px 32px rgba(0, 0, 0, .4)) drop-shadow(0 0 30px rgba(155, 123, 255, .2));
 }
 
 .mascot-sprite-stage--alert {

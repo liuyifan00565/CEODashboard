@@ -600,11 +600,11 @@
 }
 
 .mnt-matrix-wrap {
-  --glass-cell-hover: rgba(184, 156, 255, .12);
-  --mnt-selected-bg: rgba(184, 156, 255, .10);
-  --mnt-selected-border: rgba(228, 184, 215, .24);
+  --glass-cell-hover: rgba(155, 123, 255, .12);
+  --mnt-selected-bg: rgba(155, 123, 255, .10);
+  --mnt-selected-border: rgba(155, 123, 255, .24);
   --mnt-row-selected-overlay: var(--mnt-selected-bg);
-  --mnt-row-selected-hover-overlay: rgba(184, 156, 255, .15);
+  --mnt-row-selected-hover-overlay: rgba(155, 123, 255, .15);
   --mnt-maintenance-period-width: 172px;
   --mnt-cost-sticky-bg: #10172d;
   --mnt-cost-sticky-hover-bg: #182143;
@@ -656,7 +656,7 @@
   z-index: 2;
   width: 40px;
   pointer-events: none;
-  background: linear-gradient(90deg, rgba(142, 134, 255, .055) 0%, rgba(184, 156, 255, .034) 42%, rgba(228, 184, 215, .018) 72%, rgba(0, 0, 0, 0) 100%);
+  background: linear-gradient(90deg, rgba(124, 77, 239, .055) 0%, rgba(155, 123, 255, .034) 42%, rgba(155, 123, 255, .018) 72%, rgba(0, 0, 0, 0) 100%);
 }
 
 .mnt-side-nav-row .mnt-side-nav__button {
@@ -970,7 +970,7 @@
 
 .mnt-matrix tbody tr:focus-visible td,
 .mnt-user-table tbody tr:focus-visible td {
-  outline: 2px solid rgba(228, 184, 215, .42);
+  outline: 2px solid rgba(155, 123, 255, .42);
   outline-offset: -2px;
 }
 

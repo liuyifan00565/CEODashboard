@@ -183,7 +183,7 @@
   border: 1px solid var(--line-2);
   border-radius: 10px;
   background: transparent;
-  color: rgba(247,248,252,.68);
+  color: var(--muted);
   cursor: pointer;
   transition: color .2s ease, background .2s ease, border-color .2s ease;
 }
@@ -285,7 +285,7 @@
 }
 
 .op-primary-target-inline {
-  color: rgba(247,248,252,.52);
+  color: var(--faint);
   font-size: clamp(13px, 1.1vw, 16px);
   font-weight: 720;
   line-height: 1.1;
@@ -305,7 +305,7 @@
 
 .op-summary-sub {
   display: block;
-  color: rgba(247,248,252,.54);
+  color: var(--faint);
 }
 
 .op-month-primary-meta-row {
@@ -339,7 +339,7 @@
   border: 1px solid rgba(255,255,255,.07);
   border-radius: 999px;
   background: rgba(255,255,255,.032);
-  color: rgba(247,248,252,.66);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
@@ -347,8 +347,8 @@
 }
 
 .op-month-primary-facts .op-month-primary-fact--over {
-  border-color: rgba(201,169,107,.26);
-  background: rgba(201,169,107,.08);
+  border-color: rgba(224,164,92,.26);
+  background: rgba(224,164,92,.08);
   color: var(--accent-gold);
 }
 
@@ -361,7 +361,7 @@
 .op-annual-primary-facts span:last-child:not(.op-month-primary-fact--over):not(.op-month-primary-fact--risk) {
   border-color: rgba(255,255,255,.065);
   background: rgba(255,255,255,.026);
-  color: rgba(247,248,252,.62);
+  color: var(--muted);
 }
 
 .op-recovery-structure {
@@ -508,7 +508,7 @@
 
 .op-channel-meta {
   min-width: 0;
-  color: rgba(247,248,252,.58);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 650;
   line-height: 1.2;
@@ -527,7 +527,7 @@
 }
 
 .op-channel-result b {
-  color: rgba(247,248,252,.92);
+  color: var(--txt);
   font-size: 13px;
   font-weight: 820;
   line-height: 1;
@@ -607,12 +607,12 @@
   inset: 0 auto 0 0;
   min-width: 22px;
   border-radius: inherit;
-  background: linear-gradient(135deg, rgba(142,134,255,.78), rgba(228,184,215,.62));
-  box-shadow: 0 0 18px rgba(184,156,255,.13), inset 0 1px 0 rgba(255,255,255,.16);
+  background: rgba(124,77,239,.78);
+  box-shadow: 0 0 18px rgba(155,123,255,.13), inset 0 1px 0 rgba(255,255,255,.16);
 }
 
 .op-channel-tooltip {
-  --op-channel-tooltip-accent: rgba(184, 156, 255, .72);
+  --op-channel-tooltip-accent: rgba(155, 123, 255, .72);
   position: relative;
   display: grid;
   gap: 6px;

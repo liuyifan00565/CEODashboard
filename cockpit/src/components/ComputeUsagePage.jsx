@@ -51,14 +51,15 @@ const CUSTOMER_COLUMN_FILTERS = [
 ];
 const CUSTOMER_PAGE_SIZE_OPTIONS = [10, 20, 50, 100, 200, 500];
 const DEFAULT_CUSTOMER_PAGE_SIZE = 20;
+// 平涂系列色：品牌紫/青/品红/琥珀 + 低透明中性槽位 + 靛蓝/绿/玫红（固定顺序，已过 CVD 校验）
 const COMPUTE_RING_COLORS = [
-  '#8E86FF',
-  '#B89CFF',
-  '#E4B8D7',
-  '#C9A96B',
+  '#8A63F5',
+  '#2E9BDE',
+  '#C93FA5',
+  '#C9822E',
   'rgba(148, 163, 184, .18)',
-  '#D9D1FF',
-  '#A6C878',
+  '#5B62F0',
+  '#2FA36B',
   '#F06A8B',
 ];
 const COMPUTE_PIE_LABEL_SLOTS = {
@@ -578,22 +579,22 @@ function buildTrendOption({ trend, tokens }) {
         maxValueSpan: sliderValueSpan,
         zoomLock: true,
         realtime: true,
-        borderColor: 'rgba(184,156,255,.30)',
+        borderColor: 'rgba(155,123,255,.30)',
         backgroundColor: 'rgba(255,255,255,.045)',
-        fillerColor: 'rgba(201,169,107,.16)',
+        fillerColor: 'rgba(224,164,92,.16)',
         handleStyle: {
           color: 'rgba(227,210,164,.86)',
-          borderColor: 'rgba(201,169,107,.62)',
+          borderColor: 'rgba(224,164,92,.62)',
           shadowBlur: 16,
-          shadowColor: 'rgba(201,169,107,.28)',
+          shadowColor: 'rgba(224,164,92,.28)',
         },
         dataBackground: {
           lineStyle: { color: 'rgba(255,255,255,.16)' },
           areaStyle: { color: 'rgba(255,255,255,.04)' },
         },
         selectedDataBackground: {
-          lineStyle: { color: 'rgba(201,169,107,.30)' },
-          areaStyle: { color: 'rgba(184,156,255,.08)' },
+          lineStyle: { color: 'rgba(224,164,92,.30)' },
+          areaStyle: { color: 'rgba(155,123,255,.08)' },
         },
         showDetail: false,
         brushSelect: false,
@@ -653,13 +654,13 @@ function buildTrendOption({ trend, tokens }) {
         symbolSize: 7,
         showSymbol: true,
         z: 4,
-        lineStyle: { color: usagePeakLineColor, width: 2.4, shadowBlur: 14, shadowColor: 'rgba(201,169,107,.26)' },
+        lineStyle: { color: usagePeakLineColor, width: 2.4, shadowBlur: 14, shadowColor: 'rgba(224,164,92,.26)' },
         itemStyle: {
           color: usagePeakLineColor,
           borderColor: '#ffffff',
           borderWidth: 2,
           shadowBlur: 12,
-          shadowColor: 'rgba(201,169,107,.26)',
+          shadowColor: 'rgba(224,164,92,.26)',
         },
         emphasis: {
           scale: true,
@@ -873,7 +874,7 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
         smooth: true,
         symbol: 'circle',
         symbolSize: 7,
-        lineStyle: { color: utilizationColor, width: 2.2, shadowBlur: 12, shadowColor: 'rgba(201,169,107,.24)' },
+        lineStyle: { color: utilizationColor, width: 2.2, shadowBlur: 12, shadowColor: 'rgba(224,164,92,.24)' },
         itemStyle: { color: utilizationColor, borderColor: 'rgba(255,255,255,.92)', borderWidth: 1.5 },
         emphasis: { focus: 'series' },
         data: utilization,

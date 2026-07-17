@@ -47,21 +47,21 @@
 }
 
 .ai-orb:focus-visible .mascot-sprite-stage {
-  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .38)) drop-shadow(0 0 34px rgba(184, 156, 255, .30));
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .38)) drop-shadow(0 0 34px rgba(155, 123, 255, .30));
 }
 
 .ai-orb--wave .mascot-sprite-stage {
-  filter: drop-shadow(0 20px 32px rgba(0, 0, 0, .4)) drop-shadow(0 0 30px rgba(228, 184, 215, .24));
+  filter: drop-shadow(0 20px 32px rgba(0, 0, 0, .4)) drop-shadow(0 0 30px rgba(155, 123, 255, .24));
 }
 
 .ai-orb--guide .mascot-sprite-stage {
-  filter: drop-shadow(0 24px 36px rgba(0, 0, 0, .42)) drop-shadow(0 0 34px rgba(184, 156, 255, .26)) drop-shadow(0 0 28px rgba(111, 210, 255, .18));
+  filter: drop-shadow(0 24px 36px rgba(0, 0, 0, .42)) drop-shadow(0 0 34px rgba(155, 123, 255, .26)) drop-shadow(0 0 28px rgba(111, 210, 255, .18));
 }
 
 .ai-orb--think .mascot-sprite-stage,
 .ai-orb--talk .mascot-sprite-stage,
 .ai-orb--click .mascot-sprite-stage {
-  filter: drop-shadow(0 22px 36px rgba(0, 0, 0, .4)) drop-shadow(0 0 30px rgba(228, 184, 215, .18)) drop-shadow(0 0 36px rgba(184, 156, 255, .16));
+  filter: drop-shadow(0 22px 36px rgba(0, 0, 0, .4)) drop-shadow(0 0 30px rgba(155, 123, 255, .18)) drop-shadow(0 0 36px rgba(155, 123, 255, .16));
 }
 
 .ai-orb--alert .mascot-sprite-stage {
@@ -132,7 +132,7 @@
   }
 
   50% {
-    box-shadow: 0 20px 38px rgba(0, 0, 0, .3), 0 0 24px rgba(184, 156, 255, .16), inset 0 1px 0 rgba(255, 255, 255, .16);
+    box-shadow: 0 20px 38px rgba(0, 0, 0, .3), 0 0 24px rgba(155, 123, 255, .16), inset 0 1px 0 rgba(255, 255, 255, .16);
   }
 }
 

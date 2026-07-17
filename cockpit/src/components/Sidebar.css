@@ -57,7 +57,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: rgba(247,248,252,.92);
+  color: var(--txt);
   font-size: 14px;
   font-weight: 760;
   line-height: 1.08;
@@ -68,7 +68,7 @@
 .sb-brand-copy small {
   min-width: 0;
   display: block;
-  color: rgba(247,248,252,.54);
+  color: var(--faint);
   font-size: 12px;
   font-weight: 650;
   line-height: 1.1;
@@ -96,7 +96,7 @@
   border: 1px solid var(--line-2);
   border-radius: 50%;
   background: var(--glass-cell);
-  color: rgba(247,248,252,.82);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 720;
 }
@@ -108,7 +108,7 @@
 }
 
 .sb-account-copy small {
-  color: rgba(247,248,252,.36);
+  color: var(--faint);
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
@@ -118,7 +118,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: rgba(247,248,252,.74);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 650;
   line-height: 1.15;
@@ -135,7 +135,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: rgba(247,248,252,.42);
+  color: var(--faint);
   font-size: 11px;
   cursor: pointer;
   transition: transform .2s ease, border-color .2s ease, background .2s ease, color .2s ease;
@@ -160,7 +160,7 @@
 .sb-section-title {
   display: block;
   margin: 0 8px 8px;
-  color: rgba(255,255,255,.34);
+  color: var(--faint);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
@@ -260,7 +260,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: rgba(255,255,255,.62);
+  color: var(--muted);
   font-size: 14px;
   font-weight: 500;
   line-height: 1.2;
@@ -269,11 +269,11 @@
 }
 
 .sb-item:hover .sb-name {
-  color: rgba(255,255,255,.78);
+  color: var(--muted);
 }
 
 .sb-item--active .sb-name {
-  color: rgba(255,255,255,.92);
+  color: var(--txt);
   font-weight: 600;
 }
 

@@ -1171,7 +1171,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--semantic-capacity) 72%, #6F86C7), var(--semantic-capacity));
+  background: var(--semantic-capacity);
 }
 
 .dlv-load-note {
@@ -1327,19 +1327,19 @@
   width: 8px;
   height: 24px;
   border-radius: 999px;
-  background: linear-gradient(180deg, var(--accent-mid), color-mix(in srgb, var(--accent-mid) 36%, transparent));
+  background: var(--accent-mid);
 }
 
 .dlv-version-group:nth-child(2n) .dlv-version-group__swatch {
-  background: linear-gradient(180deg, var(--semantic-capacity), color-mix(in srgb, var(--semantic-capacity) 36%, transparent));
+  background: var(--semantic-capacity);
 }
 
 .dlv-version-group:nth-child(3n) .dlv-version-group__swatch {
-  background: linear-gradient(180deg, var(--chart-cyan), color-mix(in srgb, var(--chart-cyan) 36%, transparent));
+  background: var(--chart-cyan);
 }
 
 .dlv-version-group:nth-child(4n) .dlv-version-group__swatch {
-  background: linear-gradient(180deg, var(--semantic-goal), color-mix(in srgb, var(--semantic-goal) 36%, transparent));
+  background: var(--semantic-goal);
 }
 
 .dlv-version-group__head h4 {

@@ -129,10 +129,10 @@
 
 .km-controls .sgm-thumb {
   border-radius: 9px;
-  background: linear-gradient(135deg, rgba(142,134,255,.64), rgba(228,184,215,.44));
+  background: rgba(124,77,239,.60);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.20),
-    0 8px 22px rgba(112, 93, 255, 0.18);
+    0 8px 22px rgba(124, 77, 239, 0.18);
 }
 
 .km-controls .sgm-btn,
@@ -152,10 +152,10 @@
 .km-controls .msgm-btn--active,
 .km-controls .msgm-btn--active:hover {
   color: rgba(255,255,255,.96);
-  background: linear-gradient(135deg, rgba(142,134,255,.62), rgba(228,184,215,.42));
+  background: rgba(124,77,239,.55);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.20),
-    0 8px 22px rgba(112, 93, 255, 0.18);
+    0 8px 22px rgba(124, 77, 239, 0.18);
 }
 
 .km-metric-section {
@@ -360,11 +360,11 @@
 }
 
 .km-summary-cell--risk .km-summary-value {
-  color: #D86C87;
+  color: #F06A8B;
 }
 
 .km-summary-cell--positive .km-summary-value {
-  color: #B89CFF;
+  color: var(--up);
 }
 
 .km-summary-cell--neutral .km-summary-value {

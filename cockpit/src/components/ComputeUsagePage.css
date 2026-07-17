@@ -104,7 +104,7 @@
 }
 
 .cpu-kpi-slot--clickable:focus-visible .cpu-kpi {
-  border-color: rgba(239,251,255,.38);
+  border-color: var(--faint);
   box-shadow: 0 0 0 2px rgba(239,251,255,.10), var(--glass-shadow);
 }
 
@@ -129,8 +129,8 @@
 
 .cpu-kpi-slot[data-search-current="true"] .cpu-kpi,
 .cpu-panel[data-search-current="true"] {
-  border-color: rgba(228,184,215,.38);
-  box-shadow: inset 0 0 0 1px rgba(184,156,255,.26), var(--glass-shadow);
+  border-color: rgba(155,123,255,.38);
+  box-shadow: inset 0 0 0 1px rgba(155,123,255,.26), var(--glass-shadow);
 }
 
 .cpu-kpi__label,
@@ -188,7 +188,7 @@
 }
 
 .cpu-command--warn {
-  border-color: rgba(201,169,107,.34);
+  border-color: rgba(224,164,92,.34);
 }
 
 .cpu-command--risk {
@@ -196,8 +196,8 @@
 }
 
 .cpu-command[data-search-current="true"] {
-  border-color: rgba(228,184,215,.38);
-  box-shadow: inset 0 0 0 1px rgba(184,156,255,.26), var(--glass-shadow);
+  border-color: rgba(155,123,255,.38);
+  box-shadow: inset 0 0 0 1px rgba(155,123,255,.26), var(--glass-shadow);
 }
 
 .cpu-command__copy {
@@ -231,7 +231,7 @@
 }
 
 .cpu-command__action {
-  color: rgba(247,248,252,.86);
+  color: var(--txt);
   font-weight: 720;
 }
 
@@ -276,7 +276,7 @@
 }
 
 .cpu-command__metric--active {
-  border-color: rgba(239,251,255,.38);
+  border-color: var(--faint);
   background: rgba(239,251,255,.085);
 }
 
@@ -291,7 +291,7 @@
   height: 20px;
   border: 1px solid rgba(255,255,255,.12);
   border-radius: 999px;
-  color: rgba(239,251,255,.64);
+  color: var(--muted);
   background: rgba(255,255,255,.045);
   transition: color .18s ease, border-color .18s ease, background .18s ease;
 }
@@ -300,7 +300,7 @@
 .cpu-command__metric--button:focus-visible .cpu-command__metric-icon,
 .cpu-command__metric--active .cpu-command__metric-icon {
   color: rgba(255,255,255,.94);
-  border-color: rgba(239,251,255,.32);
+  border-color: var(--faint);
   background: rgba(239,251,255,.10);
 }
 
@@ -593,7 +593,7 @@
 
 .cpu-customer-segment:hover,
 .cpu-customer-segment:focus-visible {
-  border-color: rgba(239,251,255,.34);
+  border-color: var(--faint);
   background: rgba(239,251,255,.10);
   box-shadow: 0 0 0 2px rgba(239,251,255,.08), inset 0 1px 0 rgba(255,255,255,.14);
   outline: none;
@@ -664,7 +664,7 @@
   width: 9px;
   height: 9px;
   display: block;
-  color: rgba(239,251,255,.78);
+  color: var(--muted);
   opacity: .28;
   transition: color .18s ease, opacity .18s ease, filter .18s ease;
 }
@@ -751,7 +751,7 @@
 .cpu-column-filter__trigger:focus-visible,
 .cpu-column-filter--open .cpu-column-filter__trigger,
 .cpu-column-filter--active .cpu-column-filter__trigger {
-  border-color: rgba(239,251,255,.36);
+  border-color: var(--faint);
   background: rgba(239,251,255,.1);
   box-shadow: 0 0 0 2px rgba(239,251,255,.08);
 }
@@ -762,7 +762,7 @@
   min-width: 13px;
   height: 13px;
   min-height: 13px;
-  color: rgba(239,251,255,.72);
+  color: var(--muted);
   transition: color .18s ease, filter .18s ease;
 }
 
@@ -846,7 +846,7 @@
 }
 
 .cpu-table-row--warn td {
-  background: rgba(201,169,107,.026);
+  background: rgba(224,164,92,.026);
 }
 
 .cpu-table__owner {
@@ -888,8 +888,8 @@
 
 .cpu-risk-tag--warn {
   color: rgba(237,220,178,.96);
-  border-color: rgba(201,169,107,.28);
-  background: rgba(201,169,107,.09);
+  border-color: rgba(224,164,92,.28);
+  background: rgba(224,164,92,.09);
 }
 
 .cpu-risk-tag--risk {
@@ -977,7 +977,7 @@
   width: 112px;
   height: 32px;
   padding: 0 10px 0 13px;
-  border: 1px solid rgba(184, 156, 255, .46);
+  border: 1px solid rgba(155, 123, 255, .46);
   border-radius: 6px;
   background: rgba(255,255,255,.08);
   color: var(--txt);
@@ -994,16 +994,16 @@
 .cpu-page-size-select:hover,
 .cpu-page-size-select:focus-visible,
 .cpu-page-size-select--open {
-  border-color: rgba(228,184,215,.42);
+  border-color: rgba(155,123,255,.42);
   background: rgba(255,255,255,.11);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 0 0 2px rgba(184,156,255,.10), 0 16px 34px rgba(0,0,0,.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 0 0 2px rgba(155,123,255,.10), 0 16px 34px rgba(0,0,0,.28);
 }
 
 .cpu-page-size-select__chevron {
   width: 14px;
   height: 14px;
   margin-left: auto;
-  color: rgba(239,251,255,.72);
+  color: var(--muted);
   transition: transform .18s ease;
 }
 

@@ -17,18 +17,18 @@ test('uses rose risk below 80, silver rose from 80 to 99, and champagne at 100 p
   assert.equal(format.progressColor(79.9, format.COLOR.good, format.COLOR.gold), format.COLOR.warn);
   assert.equal(format.progressColor(60, format.COLOR.good, format.COLOR.gold), format.COLOR.warn);
   assert.equal(format.progressColor(53.8, format.COLOR.good, format.COLOR.gold), format.COLOR.warn);
-  assert.equal(format.progressGradient(79.9, '#E4B8D7'), format.COLOR.warnGradient);
-  assert.equal(format.progressGradient(70, '#E4B8D7'), format.COLOR.warnGradient);
+  assert.equal(format.progressFill(79.9, '#E4B8D7'), format.COLOR.warnFill);
+  assert.equal(format.progressFill(70, '#E4B8D7'), format.COLOR.warnFill);
   assert.equal(format.progressColor(80, format.COLOR.good, format.COLOR.gold), format.COLOR.good);
   assert.equal(format.progressColor(99.9, format.COLOR.good, format.COLOR.gold), format.COLOR.good);
-  assert.equal(format.progressGradient(80, '#E4B8D7'), format.COLOR.goodGradient);
-  assert.equal(format.progressGradient(99.9, '#E4B8D7'), format.COLOR.goodGradient);
+  assert.equal(format.progressFill(80, '#E4B8D7'), format.COLOR.goodFill);
+  assert.equal(format.progressFill(99.9, '#E4B8D7'), format.COLOR.goodFill);
   assert.equal(format.progressColor(100, format.COLOR.good, format.COLOR.gold), format.COLOR.gold);
   assert.equal(format.progressColor(106.7, format.COLOR.good, format.COLOR.gold), format.COLOR.gold);
   assert.equal(format.progressColor(118, format.COLOR.good, format.COLOR.gold), format.COLOR.gold);
-  assert.equal(format.progressGradient(100, '#E4B8D7'), format.COLOR.goldGradient);
-  assert.equal(format.progressGradient(106.7, '#E4B8D7'), format.COLOR.goldGradient);
-  assert.equal(format.progressGradient(118, '#E4B8D7'), format.COLOR.goldGradient);
+  assert.equal(format.progressFill(100, '#E4B8D7'), format.COLOR.goldFill);
+  assert.equal(format.progressFill(106.7, '#E4B8D7'), format.COLOR.goldFill);
+  assert.equal(format.progressFill(118, '#E4B8D7'), format.COLOR.goldFill);
 });
 
 test('formats falling values and under-target gaps as risk deltas', () => {
@@ -73,23 +73,23 @@ test('layers target behind recovered and avoids current-month highlight in the m
 test('keeps channel progress bars on the established completion risk rule', () => {
   assert.equal(
     channelCompletionBarBackground({ key: 'east', completion: 70 }, '#E4B8D7'),
-    format.COLOR.warnGradient
+    format.COLOR.warnFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'agent', completion: 79.9 }, '#E4B8D7'),
-    format.COLOR.warnGradient
+    format.COLOR.warnFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'online', completion: 100 }, '#E4B8D7'),
-    format.COLOR.goodGradient
+    format.COLOR.goodFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'online', completion: 112.3 }, '#E4B8D7'),
-    format.COLOR.goodGradient
+    format.COLOR.goodFill
   );
   assert.equal(
     channelCompletionBarBackground({ key: 'online', completion: 120 }, '#E4B8D7'),
-    format.COLOR.goldGradient
+    format.COLOR.goldFill
   );
   assert.equal(shouldUseChannelCompletionWarnFill({ key: 'east', completion: 70, warn: true }), true);
 });
@@ -110,7 +110,7 @@ test('uses restrained semantic colors for presale trial improvements, risk, amou
   assert.match(deliveryCss, /\.dlv-status--good\s*\{[\s\S]*?color:\s*var\(--semantic-success-muted\);[\s\S]*?9%, transparent[\s\S]*?24%, transparent/);
   assert.match(deliveryCss, /\.dlv-status--risk\s*\{[\s\S]*?color:\s*var\(--semantic-risk\);[\s\S]*?9%, transparent[\s\S]*?24%, transparent/);
   assert.match(deliveryCss, /\.dlv-load-bar\s*\{[\s\S]*?var\(--semantic-capacity\) 12%, transparent[\s\S]*?var\(--semantic-capacity\) 16%, transparent/);
-  assert.match(deliveryCss, /\.dlv-load-bar > span\s*\{[\s\S]*?linear-gradient\(90deg,[\s\S]*?var\(--semantic-capacity\)/);
+  assert.match(deliveryCss, /\.dlv-load-bar > span\s*\{[\s\S]*?background:\s*var\(--semantic-capacity\)/);
   assert.doesNotMatch(deliverySource, /dlv-compare-gauge|dlv-compare-delta/);
   assert.doesNotMatch(deliverySource, /超额交付|交付预警|客户均价|目标未配置/);
 });
