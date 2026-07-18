@@ -36,6 +36,10 @@ export function canOpenMaintenancePage(user, pageKey) {
   return hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE);
 }
 
+export function isSystemPage(pageKey) {
+  return Object.hasOwn(SYSTEM_PAGE_PERMISSIONS, pageKey);
+}
+
 export function buildDashboardMenu(menuItems, user) {
   const items = menuItems.map((item) => ({ ...item, section: '导航', icon: item.icon ?? item.key }));
   if (hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)) {
@@ -43,6 +47,17 @@ export function buildDashboardMenu(menuItems, user) {
   }
   // 全量数据管理/账户管理是超管专属系统页，之前只在进入"数据维护"之后才出现在二级侧栏里，
   // 主看板侧栏完全看不到；现在有权限就直接露出，点击直达对应页面，不必先绕进数据维护。
+  if (hasPermission(user, PERMISSIONS.BULK_IMPORT) || hasPermission(user, PERMISSIONS.CLEAR_DATA)) {
+    items.push({ key: 'admin-data', name: '全量数据管理', icon: 'database', section: '系统管理' });
+  }
+  if (hasPermission(user, PERMISSIONS.MANAGE_ACCOUNTS)) {
+    items.push({ key: 'admin-accounts', name: '账户管理', icon: 'accounts', section: '系统管理' });
+  }
+  return items;
+}
+
+export function buildSystemMenu(user) {
+  const items = [{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' }];
   if (hasPermission(user, PERMISSIONS.BULK_IMPORT) || hasPermission(user, PERMISSIONS.CLEAR_DATA)) {
     items.push({ key: 'admin-data', name: '全量数据管理', icon: 'database', section: '系统管理' });
   }

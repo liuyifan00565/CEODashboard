@@ -19,6 +19,21 @@
   border-radius: 24px;
   padding: 12px;
   transition: min-height .28s cubic-bezier(.22,1,.36,1);
+  /* .sb-glass 外层 GlassSurface 会在视口不够高时把这个盒子压扁（它的 overflow:hidden
+     让浏览器允许压缩），压扁后超出的导航项不能再靠外层露出来——这里自己滚动，避免整段
+     导航被外层无声裁掉。 */
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+.sb-root::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sb-root::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border-radius: 999px;
 }
 
 .sb-brand {

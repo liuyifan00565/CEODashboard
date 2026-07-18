@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import {
   buildDashboardMenu,
   buildMaintenanceMenu,
+  buildSystemMenu,
   canOpenMaintenancePage,
   hasPermission,
+  isSystemPage,
   PERMISSIONS,
 } from './permissions.js';
 
@@ -78,4 +80,22 @@ test('普通管理员不能打开超管页', () => {
   assert.equal(canOpenMaintenancePage(admin, 'target-maintenance'), true);
   assert.equal(canOpenMaintenancePage(admin, 'admin-data'), false);
   assert.equal(canOpenMaintenancePage(admin, 'admin-accounts'), false);
+});
+
+test('isSystemPage 只认系统管理页面', () => {
+  assert.equal(isSystemPage('admin-data'), true);
+  assert.equal(isSystemPage('admin-accounts'), true);
+  assert.equal(isSystemPage('target-maintenance'), false);
+});
+
+test('系统管理侧栏只有返回入口与超管专属页面，不含数据维护子项', () => {
+  const superAdmin = user('super_admin', {
+    canAccessMaintenance: true,
+    canManageAccounts: true,
+    canBulkImport: true,
+    canClearData: true,
+  });
+  const keys = buildSystemMenu(superAdmin).map((item) => item.key);
+
+  assert.deepEqual(keys, ['dashboard-home', 'admin-data', 'admin-accounts']);
 });
