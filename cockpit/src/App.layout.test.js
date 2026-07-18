@@ -1136,6 +1136,17 @@ test('GlassSelect dropdown option text and chevron follow theme tokens', () => {
   assert.doesNotMatch(glassSelectCss, /color:\s*#D7DBF0/);
 });
 
+test('Excel import dialog matches the other popup cards instead of staying permanently dark-glass', () => {
+  // 这个弹窗此前完全没跟进主题化，卡面/文字全部写死深色玻璃系（如 rgba(28,28,42,.78) 渐变、
+  // rgba(255,255,255,.x) 文字），导致同一主题下有的弹层是浅色卡、有的还是深色卡，两种风格并存。
+  const mntImportCss = readFileSync(new URL('./components/MaintenanceImportDialog.css', import.meta.url), 'utf8');
+  assert.match(mntImportCss, /\.mnt-import-card\s*\{[\s\S]*?background:\s*var\(--overlay-bg\);[\s\S]*?color:\s*var\(--txt\);/);
+  assert.match(mntImportCss, /\.mnt-import-badge--ok\s*\{[\s\S]*?color:\s*var\(--good\);/);
+  assert.match(mntImportCss, /\.mnt-import-badge--err\s*\{[\s\S]*?color:\s*var\(--warn\);/);
+  assert.doesNotMatch(mntImportCss, /rgba\(28, 28, 42/);
+  assert.doesNotMatch(mntImportCss, /color:\s*rgba\(255, 255, 255,/);
+});
+
 test('renders the presale trial delivery dashboard as a compact decision workspace', () => {
   assert.match(deliveryPanelSource, /const DEFAULT_DELIVERY_LOADER = loadPresaleTrialDashboard;/);
   assert.doesNotMatch(deliveryPanelSource, /VITE_ENABLE_PRESALE_TRIAL_DEMO|EMPTY_DELIVERY_LOADER|localStorage/);
