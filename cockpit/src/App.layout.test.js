@@ -511,7 +511,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.doesNotMatch(maintenancePageCss, /\.mnt-update-filterbar\s*\{/);
   assert.match(maintenancePageCss, /width: 150px/);
   assert.match(maintenancePageCss, /padding-left: 0/);
-  assert.match(maintenancePageCss, /color: rgba\(73, 232, 155, \.98\)/);
+  assert.match(maintenancePageCss, /\.mnt-update-status--updated\s*\{[\s\S]*?color: var\(--good\);/);
   assert.doesNotMatch(maintenancePageCss, /mnt-update-beacon/);
   assert.doesNotMatch(maintenancePageCss, /mnt-update-signal/);
   assert.match(maintenancePageCss, /\.mnt-update-status--stale,\s*\n\.mnt-update-status--error/);
@@ -1087,10 +1087,13 @@ test('places a collapsed annual recovery summary above monthly operating progres
   assert.doesNotMatch(operatingOverviewSource, /<EChart option=\{annualOption\}/);
 });
 
-test('uses low-saturation dashboard controls in focused secondary interfaces', () => {
-  assert.match(kpiModalCss, /\.km-controls \.sgm-thumb\s*\{[\s\S]*?background:\s*rgba\(124,77,239,\.60\);/);
-  assert.match(kpiModalCss, /\.km-controls \.msgm-btn--active,[\s\S]*?\.km-controls \.msgm-btn--active:hover\s*\{[\s\S]*?background:\s*rgba\(124,77,239,\.55\);/);
-  assert.doesNotMatch(kpiModalCss, /\.km-controls[\s\S]*?var\(--control-solid\)/);
+test('modal channel/period choice pills reuse the same solid-accent control styling as the rest of the dashboard', () => {
+  // 深灰底 + 半透明紫曾在弹层里显得突兀且浅色主题下难以辨认；改为复用全局 Segmented/MultiSegmented
+  // 的实心 var(--control-solid) 高亮，弹层里只保留尺寸细节，颜色与主页选择器保持一致。
+  assert.match(kpiModalCss, /\.km-controls \.sgm-wrap,\s*\.km-controls \.msgm-wrap\s*\{[\s\S]*?background:\s*var\(--glass-cell\);[\s\S]*?border:\s*1px solid var\(--line-2\);/);
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-thumb/);
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.msgm-btn--active/);
+  assert.doesNotMatch(kpiModalCss, /rgba\(124,77,239/);
   assert.match(indexCss, /--control-solid:#7C4DEF;/);
 });
 

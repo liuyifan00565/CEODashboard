@@ -1608,20 +1608,26 @@
 }
 
 .mnt-update-status--updated {
-  color: rgba(73, 232, 155, .98);
+  color: var(--good);
+  border-color: rgba(var(--good-rgb), .42);
+  background: rgba(var(--good-rgb), .12);
 }
 
 .mnt-update-status--current_month {
-  color: rgba(227, 210, 164, .96);
+  color: var(--semantic-warning);
+  border-color: rgba(var(--semantic-warning-rgb), .42);
+  background: rgba(var(--semantic-warning-rgb), .12);
 }
 
 .mnt-update-status--stale,
 .mnt-update-status--error {
-  color: rgba(255, 158, 184, .98);
+  color: var(--warn);
+  border-color: rgba(var(--warn-rgb), .46);
+  background: rgba(var(--warn-rgb), .14);
 }
 
 .mnt-update-status--empty {
-  color: rgba(185, 194, 212, .72);
+  color: var(--faint);
 }
 
 .mnt-update-table-wrap {
@@ -1640,9 +1646,9 @@
   min-width: 76px;
   height: 26px;
   padding: 0 10px;
-  border: 1px solid rgba(255,255,255,.10);
+  border: 1px solid var(--line-2);
   border-radius: 999px;
-  background: rgba(255,255,255,.045);
+  background: var(--glass-cell);
   font-size: 12px;
   font-weight: 700;
 }
@@ -1660,12 +1666,6 @@
 
 .mnt-update-name-cell strong {
   max-width: 112px;
-}
-
-.mnt-update-status--stale,
-.mnt-update-status--error {
-  border-color: rgba(255, 158, 184, .24);
-  background: rgba(255, 158, 184, .08);
 }
 
 @media (max-width: 720px) {
