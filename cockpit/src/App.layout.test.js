@@ -1096,16 +1096,16 @@ test('modal channel/period choice pills reuse the same solid-accent control styl
   assert.match(indexCss, /--control-solid:#7C4DEF;/);
 });
 
-test('KPI modal filter bar mirrors the same dashboard card surface as the main dashboard panels, choice-pill track stays transparent', () => {
-  // 弹层筛选条曾用 --glass-cell，跟主看板卡片（.op-panel 用 --dashboard-card-*）不是
-  // 同一种灰；深色主题下 --dashboard-card-bg（近白叠近黑）足够醒目，但浅色主题下
-  // 弹层本身已经近白，近白叠近白等于看不见灰色，所以浅色主题单独用一个可见的浅灰
-  // token。选择器轨道不再单独套背景/描边，避免同一处出现两种灰。
-  assert.match(kpiModalCss, /:root,\s*:root\[data-theme="dark"\]\s*\{[\s\S]*?--km-controls-bg:\s*var\(--dashboard-card-bg\);/);
-  assert.match(kpiModalCss, /:root\[data-theme="light"\]\s*\{[\s\S]*?--km-controls-bg:\s*rgba\(15, 23, 42, \.045\);/);
-  assert.match(kpiModalCss, /\.km-controls\s*\{[\s\S]*?background:\s*var\(--km-controls-bg\);[\s\S]*?border:\s*1px solid var\(--dashboard-card-border\);[\s\S]*?backdrop-filter:\s*var\(--dashboard-card-blur\);[\s\S]*?box-shadow:\s*var\(--dashboard-card-shadow\);/);
-  assert.match(kpiModalCss, /\.km-controls \.sgm-wrap,\s*\.km-controls \.msgm-wrap\s*\{[\s\S]*?background:\s*transparent;[\s\S]*?border:\s*none;/);
-  assert.doesNotMatch(kpiModalCss, /\.km-controls\s*\{[\s\S]*?var\(--glass-cell\)/);
+test('KPI modal choice pills reuse the unmodified Segmented/MultiSegmented GlassSurface panel used on the main dashboard', () => {
+  // 弹层筛选条之前给 .sgm-glass/.sgm-wrap 各自定制了一层底色，跟 GlassSurface 自带的
+  // 玻璃壳（真实的 SVG 折射效果 + 描边）叠在一起要么产生两种灰，要么盖掉玻璃壳只剩
+  // 平面色块。GlassSurface 本身已经跟随 data-theme 走，不需要弹层再单独定制颜色——
+  // 去掉所有背景/描边覆盖，和月度经营趋势、版本情况的选择器完全同款同色。
+  assert.doesNotMatch(kpiModalCss, /\.km-controls\s*\{[^}]*background/);
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-glass,\s*\.km-controls \.msgm-glass\s*\{[^}]*background/);
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-wrap/);
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.msgm-wrap/);
+  assert.doesNotMatch(kpiModalCss, /--km-controls-bg/);
 });
 
 test('KPI/version detail modal surfaces stay theme tokens instead of hardcoded dark boxes', () => {

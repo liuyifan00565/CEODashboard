@@ -1,15 +1,3 @@
-/* --dashboard-card-bg 在深色主题下（近白叠近黑）足够醒目，但浅色主题下是近白叠近白
-   （弹层 --overlay-bg 本身已经接近纯白），两层白叠加基本看不出灰色；筛选条改用和页面
-   同色调的浅灰，在浅色主题下也能像主看板卡片一样读出明显的灰色分区。 */
-:root,
-:root[data-theme="dark"] {
-  --km-controls-bg: var(--dashboard-card-bg);
-}
-
-:root[data-theme="light"] {
-  --km-controls-bg: rgba(15, 23, 42, .045);
-}
-
 .km-overlay {
   position: fixed;
   inset: 0;
@@ -103,12 +91,6 @@
   gap: 12px 16px;
   margin-top: 22px;
   padding: 7px 10px;
-  border-radius: 16px;
-  background: var(--km-controls-bg);
-  border: 1px solid var(--dashboard-card-border);
-  -webkit-backdrop-filter: var(--dashboard-card-blur);
-  backdrop-filter: var(--dashboard-card-blur);
-  box-shadow: var(--dashboard-card-shadow);
 }
 
 .km-filter-group {
@@ -126,25 +108,11 @@
   line-height: 1;
 }
 
-/* GlassSurface 自带一层半透明底色+描边，下面 .sgm-wrap 又是一张实色卡片——
-   两层叠在一起会露出套色的灰边框，这里把外层玻璃壳去掉，只留 .sgm-wrap 这一张卡片。 */
+/* 渠道/粒度选择器不再单独定制底色——直接用 Segmented/MultiSegmented 自带的
+   GlassSurface 玻璃壳，和月度经营趋势、版本情况等主看板选择器完全同款同色。 */
 .km-controls .sgm-glass,
 .km-controls .msgm-glass {
   flex: none;
-  background: transparent;
-  box-shadow: none;
-  border: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-/* 筛选条本身已经是一张灰卡片，选择器轨道不再单独套一层背景/描边——
-   避免同一处出现两种灰，胶囊按钮直接浮在筛选条这一张卡片上。 */
-.km-controls .sgm-wrap,
-.km-controls .msgm-wrap {
-  border-radius: 12px;
-  background: transparent;
-  border: none;
 }
 
 .km-controls .sgm-btn,
