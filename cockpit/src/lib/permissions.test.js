@@ -41,6 +41,18 @@ test('员工只显示看板菜单，管理员显示数据维护', () => {
   assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, employee).map((item) => item.key), ['dashboard-home']);
 });
 
+test('超管主看板侧栏直接露出全量数据与账户管理，无需先进入数据维护', () => {
+  const superAdmin = user('super_admin', {
+    canAccessMaintenance: true,
+    canManageAccounts: true,
+    canBulkImport: true,
+    canClearData: true,
+  });
+  const keys = buildDashboardMenu(dashboardMenu, superAdmin).map((item) => item.key);
+
+  assert.deepEqual(keys, ['overview', 'delivery', 'data-maintenance', 'admin-data', 'admin-accounts']);
+});
+
 test('超管维护侧栏包含全量数据与账户管理', () => {
   const superAdmin = user('super_admin', {
     canAccessMaintenance: true,

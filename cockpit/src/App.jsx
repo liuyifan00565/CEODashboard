@@ -95,7 +95,6 @@ export default function App() {
   const [computeCustomerSyncState, setComputeCustomerSyncState] = useState({ status: 'idle', total: 0 });
   const [authState, setAuthState] = useState({ status: 'loading', user: null });
   const [authError, setAuthError] = useState('');
-  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   const gridRef = useRef(null);
   const pendingMenuScrollRef = useRef(false);
@@ -292,6 +291,15 @@ export default function App() {
 
     if (nextMenu === 'dashboard-home') {
       handleMaintenanceBack();
+      return;
+    }
+
+    // 全量数据管理/账户管理现在也直接露在主看板侧栏，点击时直接跳进对应系统页，
+    // 不必先经过"数据维护"再切换。
+    if (!maintenanceMode && (nextMenu === 'admin-data' || nextMenu === 'admin-accounts')) {
+      if (!canOpenMaintenancePage(authState.user, nextMenu)) return;
+      setMaintenanceMode(true);
+      setActiveMaintenanceMenu(nextMenu);
       return;
     }
 
@@ -539,7 +547,6 @@ export default function App() {
             brandMeta={sidebarBrandMeta}
             accountLabel={sidebarAccountLabel}
             accountRoleLabel={sidebarAccountRole}
-            onChangePassword={() => setChangePasswordOpen(true)}
             onLogout={handleLogout}
             theme={theme}
             onThemeChange={setTheme}
@@ -647,11 +654,6 @@ export default function App() {
       </div>
 
       {openCardData && <KpiModal card={openCardData} onClose={() => setOpenCard(null)} />}
-      <ChangePasswordDialog
-        open={changePasswordOpen}
-        onClose={() => setChangePasswordOpen(false)}
-        onChanged={handlePasswordChanged}
-      />
     </div>
   );
 }

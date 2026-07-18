@@ -29,40 +29,48 @@
   z-index: 1;
 }
 
+/* 主题色随 [data-theme] 走，不跟随系统/浏览器的 prefers-color-scheme 或 light-dark()——
+   否则应用手动切换的主题和系统外观不一致时，玻璃面板会显示成"错误主题"的深浅，
+   和页面其余部分（卡片、弹层）对不上，看起来像深灰套浅灰的两层灰。 */
+:root,
+:root[data-theme="dark"] {
+  --glass-surface-svg-bg: hsl(0 0% 0% / var(--glass-frost, 0));
+  --glass-surface-svg-ring: rgba(255, 255, 255, 0.22);
+  --glass-surface-fallback-bg: rgba(255, 255, 255, 0.065);
+  --glass-surface-fallback-border: rgba(255, 255, 255, 0.14);
+  --glass-surface-fallback-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --glass-surface-fallback-brightness: 1.04;
+}
+
+:root[data-theme="light"] {
+  --glass-surface-svg-bg: hsl(0 0% 100% / var(--glass-frost, 0));
+  --glass-surface-svg-ring: rgba(17, 17, 26, 0.12);
+  --glass-surface-fallback-bg: rgba(255, 255, 255, 0.16);
+  --glass-surface-fallback-border: rgba(255, 255, 255, 0.18);
+  --glass-surface-fallback-shadow: 0 10px 28px rgba(17, 17, 26, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --glass-surface-fallback-brightness: 1.02;
+}
+
 .glass-surface--svg {
-  background: light-dark(hsl(0 0% 100% / var(--glass-frost, 0)), hsl(0 0% 0% / var(--glass-frost, 0)));
+  background: var(--glass-surface-svg-bg);
   backdrop-filter: var(--filter-id, url(#glass-filter)) saturate(var(--glass-saturation, 1));
   box-shadow:
-    inset 0 0 0 1px light-dark(color-mix(in oklch, black, transparent 88%), color-mix(in oklch, white, transparent 78%)),
+    inset 0 0 0 1px var(--glass-surface-svg-ring),
     inset 0 1px 0 rgba(255, 255, 255, 0.10),
     0px 10px 30px rgba(17, 17, 26, 0.08);
 }
 
 .glass-surface--fallback {
-  background: rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px) saturate(1.25) brightness(1.02);
-  -webkit-backdrop-filter: blur(8px) saturate(1.25) brightness(1.02);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow:
-    0 10px 28px rgba(17, 17, 26, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
-@media (prefers-color-scheme: dark) {
-  .glass-surface--fallback {
-    background: rgba(255, 255, 255, 0.065);
-    backdrop-filter: blur(8px) saturate(1.25) brightness(1.04);
-    -webkit-backdrop-filter: blur(8px) saturate(1.25) brightness(1.04);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow:
-      0 10px 28px rgba(0, 0, 0, 0.16),
-      inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  }
+  background: var(--glass-surface-fallback-bg);
+  backdrop-filter: blur(8px) saturate(1.25) brightness(var(--glass-surface-fallback-brightness));
+  -webkit-backdrop-filter: blur(8px) saturate(1.25) brightness(var(--glass-surface-fallback-brightness));
+  border: 1px solid var(--glass-surface-fallback-border);
+  box-shadow: var(--glass-surface-fallback-shadow);
 }
 
 @supports not (backdrop-filter: blur(10px)) {
   .glass-surface--fallback {
-    background: rgba(255, 255, 255, 0.4);
+    background: var(--glass-surface-fallback-bg);
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.5),
       inset 0 -1px 0 0 rgba(255, 255, 255, 0.3);
@@ -72,21 +80,9 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: rgba(255, 255, 255, 0.15);
+    background: var(--glass-surface-fallback-bg);
     border-radius: inherit;
     z-index: -1;
-  }
-}
-
-@supports not (backdrop-filter: blur(10px)) {
-  @media (prefers-color-scheme: dark) {
-    .glass-surface--fallback {
-      background: rgba(0, 0, 0, 0.4);
-    }
-
-    .glass-surface--fallback::before {
-      background: rgba(255, 255, 255, 0.05);
-    }
   }
 }
 

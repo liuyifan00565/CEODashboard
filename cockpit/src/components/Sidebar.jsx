@@ -29,7 +29,6 @@ export default function Sidebar({
   brandMeta = '',
   accountLabel = '',
   accountRoleLabel = '',
-  onChangePassword,
   onLogout,
   theme = 'dark',
   onThemeChange,
@@ -131,7 +130,7 @@ export default function Sidebar({
             {brandMeta && <small>{brandMeta}</small>}
           </span>
         </div>
-        {(accountLabel || onThemeChange || onChangePassword || onLogout) && (
+        {(accountLabel || onThemeChange || onLogout) && (
           <div className="sb-account" aria-label={accountLabel ? `账号 ${accountLabel}` : '账号操作'}>
             {onThemeChange ? (
               <button
@@ -154,11 +153,6 @@ export default function Sidebar({
                 </>
               )}
             </span>
-            {onChangePassword && (
-              <button type="button" className="sb-account-action" onClick={onChangePassword} aria-label="修改密码" title="修改密码">
-                <AppIcon name="key" size={15} />
-              </button>
-            )}
             {onLogout && (
               <button type="button" className="sb-account-logout" onClick={onLogout} aria-label="退出登录" title="退出登录">
                 <AppIcon name="logout" size={15} />
