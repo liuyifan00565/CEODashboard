@@ -6,6 +6,7 @@ import {
   buildMaintenanceMenu,
   buildSystemMenu,
   canOpenMaintenancePage,
+  canUseSystemManagement,
   hasPermission,
   isSystemPage,
   PERMISSIONS,
@@ -43,7 +44,7 @@ test('员工只显示看板菜单，管理员显示数据维护', () => {
   assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, employee).map((item) => item.key), ['dashboard-home']);
 });
 
-test('超管主看板侧栏直接露出全量数据与账户管理，无需先进入数据维护', () => {
+test('超管主看板侧栏只多一个系统管理入口，不直接展开全量数据/账户管理', () => {
   const superAdmin = user('super_admin', {
     canAccessMaintenance: true,
     canManageAccounts: true,
@@ -52,7 +53,8 @@ test('超管主看板侧栏直接露出全量数据与账户管理，无需先�
   });
   const keys = buildDashboardMenu(dashboardMenu, superAdmin).map((item) => item.key);
 
-  assert.deepEqual(keys, ['overview', 'delivery', 'data-maintenance', 'admin-data', 'admin-accounts']);
+  assert.deepEqual(keys, ['overview', 'delivery', 'data-maintenance', 'system-management']);
+  assert.equal(canUseSystemManagement(superAdmin), true);
 });
 
 test('超管维护侧栏包含全量数据与账户管理', () => {
@@ -98,4 +100,14 @@ test('系统管理侧栏只有返回入口与超管专属页面，不含数据�
   const keys = buildSystemMenu(superAdmin).map((item) => item.key);
 
   assert.deepEqual(keys, ['dashboard-home', 'admin-data', 'admin-accounts']);
+});
+
+test('canUseSystemManagement 只要具备其中一项系统权限就成立，普通管理员没有', () => {
+  const accountsOnly = user('super_admin', { canManageAccounts: true, canBulkImport: false, canClearData: false });
+  const bulkImportOnly = user('super_admin', { canManageAccounts: false, canBulkImport: true, canClearData: false });
+  const admin = user('admin', { canAccessMaintenance: true, canManageAccounts: false, canBulkImport: false, canClearData: false });
+
+  assert.equal(canUseSystemManagement(accountsOnly), true);
+  assert.equal(canUseSystemManagement(bulkImportOnly), true);
+  assert.equal(canUseSystemManagement(admin), false);
 });

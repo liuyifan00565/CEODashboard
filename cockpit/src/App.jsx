@@ -45,6 +45,7 @@ import {
   buildMaintenanceMenu,
   buildSystemMenu,
   canOpenMaintenancePage,
+  canUseSystemManagement,
   getRoleLabel,
   hasPermission,
   isSystemPage,
@@ -54,6 +55,7 @@ import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
+const DEFAULT_SYSTEM_MENU = 'admin-data';
 const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // 页面 chunk 的 import 工厂与 lazy 共用，预取后模块进入缓存，lazy 首次挂载即时完成。
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
@@ -293,17 +295,17 @@ export default function App() {
       return;
     }
 
-    if (nextMenu === 'dashboard-home') {
-      handleMaintenanceBack();
+    // 系统管理和数据维护一样，主看板侧栏只露出一个入口，点进去才展开
+    // 全量数据管理/账户管理这两个子页面，避免侧栏多出第三个分组。
+    if (nextMenu === 'system-management') {
+      if (!canUseSystemManagement(authState.user)) return;
+      setMaintenanceMode(true);
+      setActiveMaintenanceMenu(DEFAULT_SYSTEM_MENU);
       return;
     }
 
-    // 全量数据管理/账户管理现在也直接露在主看板侧栏，点击时直接跳进对应系统页，
-    // 不必先经过"数据维护"再切换。
-    if (!maintenanceMode && (nextMenu === 'admin-data' || nextMenu === 'admin-accounts')) {
-      if (!canOpenMaintenancePage(authState.user, nextMenu)) return;
-      setMaintenanceMode(true);
-      setActiveMaintenanceMenu(nextMenu);
+    if (nextMenu === 'dashboard-home') {
+      handleMaintenanceBack();
       return;
     }
 
