@@ -275,7 +275,7 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(sidebarTitleBlock, /font-weight:\s*760;/);
   assert.match(sidebarMetaBlock, /display:\s*block;/);
   assert.match(sidebarMetaBlock, /text-align:\s*left;/);
-  assert.match(sidebarAccountBlock, /grid-template-columns:\s*28px minmax\(0,1fr\) 30px 30px;/);
+  assert.match(sidebarAccountBlock, /grid-template-columns:\s*28px minmax\(0,1fr\) 30px;/);
   assert.match(sidebarAccountBlock, /border-bottom:\s*1px solid var\(--line\);/);
   assert.match(sidebarLogoutBlock, /width:\s*30px;/);
   assert.match(sidebarLogoutBlock, /background:\s*transparent;/);
@@ -1090,11 +1090,19 @@ test('places a collapsed annual recovery summary above monthly operating progres
 test('modal channel/period choice pills reuse the same solid-accent control styling as the rest of the dashboard', () => {
   // 深灰底 + 半透明紫曾在弹层里显得突兀且浅色主题下难以辨认；改为复用全局 Segmented/MultiSegmented
   // 的实心 var(--control-solid) 高亮，弹层里只保留尺寸细节，颜色与主页选择器保持一致。
-  assert.match(kpiModalCss, /\.km-controls \.sgm-wrap,\s*\.km-controls \.msgm-wrap\s*\{[\s\S]*?background:\s*var\(--glass-cell\);[\s\S]*?border:\s*1px solid var\(--line-2\);/);
   assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-thumb/);
   assert.doesNotMatch(kpiModalCss, /\.km-controls \.msgm-btn--active/);
   assert.doesNotMatch(kpiModalCss, /rgba\(124,77,239/);
   assert.match(indexCss, /--control-solid:#7C4DEF;/);
+});
+
+test('KPI modal filter bar and choice-pill track mirror the same dashboard card surface as the main dashboard panels', () => {
+  // 弹层筛选条和选择器轨道曾各用一套 token（--glass-cell/--line 等），跟主看板卡片
+  // （.op-panel 用 --dashboard-card-*）不是同一种灰，两层嵌套时显得像两种不同的灰。
+  // 统一改用 --dashboard-card-* 后，外层筛选条和内层选择器轨道与主看板卡片同款同色。
+  assert.match(kpiModalCss, /\.km-controls\s*\{[\s\S]*?background:\s*var\(--dashboard-card-bg\);[\s\S]*?border:\s*1px solid var\(--dashboard-card-border\);[\s\S]*?backdrop-filter:\s*var\(--dashboard-card-blur\);[\s\S]*?box-shadow:\s*var\(--dashboard-card-shadow\);/);
+  assert.match(kpiModalCss, /\.km-controls \.sgm-wrap,\s*\.km-controls \.msgm-wrap\s*\{[\s\S]*?background:\s*var\(--dashboard-card-bg\);[\s\S]*?border:\s*1px solid var\(--dashboard-card-border\);/);
+  assert.doesNotMatch(kpiModalCss, /\.km-controls\s*\{[\s\S]*?var\(--glass-cell\)/);
 });
 
 test('KPI/version detail modal surfaces stay theme tokens instead of hardcoded dark boxes', () => {

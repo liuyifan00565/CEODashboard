@@ -91,11 +91,12 @@
   gap: 12px 16px;
   margin-top: 22px;
   padding: 7px 10px;
-  border: 1px solid var(--line);
   border-radius: 16px;
-  background: var(--glass-cell);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  background: var(--dashboard-card-bg);
+  border: 1px solid var(--dashboard-card-border);
+  -webkit-backdrop-filter: var(--dashboard-card-blur);
+  backdrop-filter: var(--dashboard-card-blur);
+  box-shadow: var(--dashboard-card-shadow);
 }
 
 .km-filter-group {
@@ -128,8 +129,8 @@
 .km-controls .sgm-wrap,
 .km-controls .msgm-wrap {
   border-radius: 12px;
-  background: var(--glass-cell);
-  border: 1px solid var(--line-2);
+  background: var(--dashboard-card-bg);
+  border: 1px solid var(--dashboard-card-border);
 }
 
 .km-controls .sgm-btn,
