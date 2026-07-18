@@ -79,7 +79,7 @@ test('renders a scannable six-column table for the four right-side versions', ()
   assert.match(css, /\.vf-version-table-wrap\s*\{[\s\S]*?overflow-x:\s*auto;/);
   assert.match(css, /\.vf-version-table\s*\{[\s\S]*?width:\s*100%;[\s\S]*?border-collapse:\s*separate;/);
   assert.match(css, /\.vf-version-table th,[\s\S]*?\.vf-version-table td\s*\{[\s\S]*?padding: 13px 12px;[\s\S]*?border-bottom: 1px solid rgba\(218, 226, 255, \.055\);/);
-  assert.match(css, /\.vf-version-table thead th\s*\{[\s\S]*?background:\s*rgba\(0, 0, 0, \.055\);[\s\S]*?color: var\(--faint\);/);
+  assert.match(css, /\.vf-version-table thead th\s*\{[\s\S]*?background:\s*var\(--glass-cell\);[\s\S]*?color: var\(--faint\);/);
   assert.match(css, /\.vf-version-table__row:hover,[\s\S]*?\.vf-version-table__row:focus-visible\s*\{[\s\S]*?background:\s*var\(--glass-cell-hover\);/);
   assert.match(css, /\.vf-version-table__name-inner\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?gap:\s*12px;/);
   assert.match(css, /\.vf-version-table__dot\s*\{[\s\S]*?width:\s*8px;[\s\S]*?border-radius:\s*999px;/);

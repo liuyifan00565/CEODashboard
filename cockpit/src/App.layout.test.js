@@ -1115,6 +1115,27 @@ test('modal channel/period choice pills reuse the same solid-accent control styl
   assert.match(indexCss, /--control-solid:#7C4DEF;/);
 });
 
+test('KPI/version detail modal surfaces stay theme tokens instead of hardcoded dark boxes', () => {
+  // 这些区块之前写死了深色/深黑底（月度环比卡、图表悬浮提示、自营收入明细及其表头），
+  // 配合浅色主题的模态卡时会显示成突兀的深灰色方块；改为主题 token 后随主题正确变浅/变深。
+  assert.match(kpiModalCss, /\.km-hl-value\s*\{[\s\S]*?color:\s*var\(--txt\);/);
+  assert.doesNotMatch(kpiModalCss, /color:\s*#f5f4ff/);
+  assert.match(kpiModalCss, /\.km-trend-card\s*\{[\s\S]*?background:\s*var\(--glass-cell\);/);
+  assert.match(kpiModalCss, /\.km-chart-tooltip\s*\{[\s\S]*?background:\s*var\(--chart-tooltip-bg\);/);
+  assert.match(kpiModalCss, /\.km-order-detail\s*\{[\s\S]*?background:\s*var\(--glass-cell\);/);
+  assert.match(kpiModalCss, /\.km-order-detail__table th\s*\{[\s\S]*?background:\s*var\(--glass-cell-hover\);/);
+  assert.doesNotMatch(kpiModalCss, /rgba\(8, 8, 14/);
+  assert.doesNotMatch(kpiModalCss, /rgba\(22, 22, 34/);
+});
+
+test('GlassSelect dropdown option text and chevron follow theme tokens', () => {
+  const glassSelectCss = readFileSync(new URL('./components/GlassSelect.css', import.meta.url), 'utf8');
+  // 下拉选项文字之前写死成浅色文字，配合浅色主题的下拉面板底时几乎看不见。
+  assert.match(glassSelectCss, /\.glass-select__option\s*\{[\s\S]*?color:\s*var\(--txt\);/);
+  assert.match(glassSelectCss, /\.glass-select__chevron\s*\{[\s\S]*?color:\s*var\(--muted\);/);
+  assert.doesNotMatch(glassSelectCss, /color:\s*#D7DBF0/);
+});
+
 test('renders the presale trial delivery dashboard as a compact decision workspace', () => {
   assert.match(deliveryPanelSource, /const DEFAULT_DELIVERY_LOADER = loadPresaleTrialDashboard;/);
   assert.doesNotMatch(deliveryPanelSource, /VITE_ENABLE_PRESALE_TRIAL_DEMO|EMPTY_DELIVERY_LOADER|localStorage/);

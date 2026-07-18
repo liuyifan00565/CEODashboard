@@ -325,7 +325,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: rgba(0, 0, 0, .055);
+  background: var(--glass-cell);
   color: var(--faint);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
