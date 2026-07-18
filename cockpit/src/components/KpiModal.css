@@ -109,7 +109,15 @@
 }
 
 /* 渠道/粒度选择器不再单独定制底色——直接用 Segmented/MultiSegmented 自带的
-   GlassSurface 玻璃壳，和月度经营趋势、版本情况等主看板选择器完全同款同色。 */
+   GlassSurface 玻璃壳，和月度经营趋势、版本情况等主看板选择器完全同款同色。
+   浅色主题下弹层卡片本身已经接近纯白（--overlay-bg），玻璃壳默认的白色调底色在
+   这个背景上叠不出对比（月度经营趋势的图表卡片背景没这么白，所以那边没问题）；
+   这里只在弹层里把浅色主题的底色调深，让玻璃壳在近白的弹层上也读得出灰色。 */
+:root[data-theme="light"] .km-controls .sgm-glass,
+:root[data-theme="light"] .km-controls .msgm-glass {
+  --glass-surface-svg-lightness: 0%;
+}
+
 .km-controls .sgm-glass,
 .km-controls .msgm-glass {
   flex: none;
