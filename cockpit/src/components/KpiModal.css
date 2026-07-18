@@ -1,3 +1,15 @@
+/* --dashboard-card-bg 在深色主题下（近白叠近黑）足够醒目，但浅色主题下是近白叠近白
+   （弹层 --overlay-bg 本身已经接近纯白），两层白叠加基本看不出灰色；筛选条改用和页面
+   同色调的浅灰，在浅色主题下也能像主看板卡片一样读出明显的灰色分区。 */
+:root,
+:root[data-theme="dark"] {
+  --km-controls-bg: var(--dashboard-card-bg);
+}
+
+:root[data-theme="light"] {
+  --km-controls-bg: rgba(15, 23, 42, .045);
+}
+
 .km-overlay {
   position: fixed;
   inset: 0;
@@ -92,7 +104,7 @@
   margin-top: 22px;
   padding: 7px 10px;
   border-radius: 16px;
-  background: var(--dashboard-card-bg);
+  background: var(--km-controls-bg);
   border: 1px solid var(--dashboard-card-border);
   -webkit-backdrop-filter: var(--dashboard-card-blur);
   backdrop-filter: var(--dashboard-card-blur);
@@ -126,11 +138,13 @@
   backdrop-filter: none;
 }
 
+/* 筛选条本身已经是一张灰卡片，选择器轨道不再单独套一层背景/描边——
+   避免同一处出现两种灰，胶囊按钮直接浮在筛选条这一张卡片上。 */
 .km-controls .sgm-wrap,
 .km-controls .msgm-wrap {
   border-radius: 12px;
-  background: var(--dashboard-card-bg);
-  border: 1px solid var(--dashboard-card-border);
+  background: transparent;
+  border: none;
 }
 
 .km-controls .sgm-btn,
