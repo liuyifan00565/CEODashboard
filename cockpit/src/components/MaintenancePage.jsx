@@ -191,6 +191,13 @@ function findNestedNodeById(node, selectedId) {
   return null;
 }
 
+function collectDeptIdsWithChildren(node, ids) {
+  if (!node) return ids;
+  if ((node.children?.length || 0) > 0) ids.add(String(node.id));
+  node.children?.forEach((child) => collectDeptIdsWithChildren(child, ids));
+  return ids;
+}
+
 function getNestedDescendantIds(rootNode, selectedId) {
   const selectedNode = findNestedNodeById(rootNode, selectedId);
   const ids = new Set();
@@ -734,9 +741,14 @@ function TargetCountPair({ label, targetValue, actualValue, onTargetChange, onAc
   );
 }
 
-function TargetPeriodCell({ row, column, onEdit, actualWritePolicy }) {
+function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithChildren }) {
   const period = row.periods[column.key];
-  const editable = row.type === 'department' && column.month && row.id !== 'summary-all';
+  const deptId = typeof row.id === 'string' && row.id.startsWith('summary-') ? row.id.slice('summary-'.length) : null;
+  // 有下级部门/战区的部门（如"成都福客人工智能"、"线下销售部"）目标/完成改为自动汇总
+  // 子部门数据，不再是可手工填写的独立行——避免手填覆盖后按 v_target_monthly_effective
+  // 的覆盖语义把子部门的真实数据整体遮掉。
+  const editable = row.type === 'department' && column.month && row.id !== 'summary-all'
+    && !(deptId && deptIdsWithChildren?.has(deptId));
   const amountPolicy = actualFieldPolicy(actualWritePolicy, 'amount');
   const openingPolicy = actualFieldPolicy(actualWritePolicy, 'openings');
   const orderPolicy = actualFieldPolicy(actualWritePolicy, 'orders');
@@ -811,6 +823,7 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
   const targetScrollPaneRef = useTargetCurrentMonthAlignment();
   const draftRef = useRef({});
   const rowList = useMemo(() => rows ?? EMPTY_ARRAY, [rows]);
+  const deptIdsWithChildren = useMemo(() => collectDeptIdsWithChildren(orgTree, new Set()), [orgTree]);
   const selectedOrgIds = useMemo(
     () => getNestedDescendantIds(orgTree, selectedOrg),
     [orgTree, selectedOrg]
@@ -886,7 +899,7 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
                   {visibleTargetRows.map((row) => (
                     <tr key={row.id} {...getSelectableRowProps(`target:${row.id}`, selectedTargetRow, setSelectedTargetRow, row.type === 'department' ? 'mnt-row--summary' : '')}>
                       {TARGET_PERIOD_COLUMNS.map((column) => (
-                        <TargetPeriodCell key={column.key} row={row} column={column} onEdit={handleEdit} actualWritePolicy={actualWritePolicy} />
+                        <TargetPeriodCell key={column.key} row={row} column={column} onEdit={handleEdit} actualWritePolicy={actualWritePolicy} deptIdsWithChildren={deptIdsWithChildren} />
                       ))}
                     </tr>
                   ))}
