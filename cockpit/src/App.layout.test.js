@@ -300,7 +300,7 @@ test('separates the FuKe brand from a compact account action row', () => {
 test('restores login gate and hides data maintenance for roles without maintenance access', () => {
   assert.match(permissionsSource, /return user\.permissions\?\.\[permission\] === true;/);
   assert.match(appSource, /const canUseMaintenance = hasPermission\(authState\.user, PERMISSIONS\.ACCESS_MAINTENANCE\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
   assert.match(appSource, /if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?if \(!canUseMaintenance\) return;[\s\S]*?setMaintenanceMode\(true\);/);
   assert.match(appSource, /if \(authState\.status === 'unauthenticated'\) \{[\s\S]*?<LoginPage onLoggedIn=\{\(user\) => \{ setAuthError\(''\); setAuthState\(\{ status: 'authenticated', user \}\); \}\} \/>/);
   assert.match(appSource, /if \(authState\.status === 'error'\) \{[\s\S]*?role="alert"[\s\S]*?\{authError\}[\s\S]*?onClick=\{refreshIdentity\}>重新尝试<\/button>/);
@@ -315,7 +315,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.match(permissionsSource, /items\.push\(\.\.\.menuItems\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);/);
   assert.match(appSource, /const \[maintenanceMode,\s*setMaintenanceMode\] = useState\(false\);/);
   assert.match(appSource, /const \[activeMaintenanceMenu,\s*setActiveMaintenanceMenu\] = useState\(DEFAULT_MAINTENANCE_MENU\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
   assert.match(appSource, /const sidebarActive = maintenanceMode \? activeMaintenanceMenu : activeMenu;/);
   assert.match(appSource, /const sidebarTransitionKey = maintenanceMode \? 'maintenance' : 'dashboard';/);
   assert.doesNotMatch(appSource, /`数据维护 · \$\{activeMaintenanceLabel\}`/);
@@ -1031,7 +1031,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /shadowColor:\s*'rgba\(155, 123, 255, \.08\)'/);
   assert.doesNotMatch(operatingOverviewSource, /const isMajorLabel = index < 2 && !item\.isEmpty && Number\(item\.value\) > 0;/);
   assert.match(operatingOverviewCss, /\.op-channel-chart-wrap::before\s*\{[\s\S]*?content:\s*none;/);
-  assert.match(operatingOverviewCss, /\.op-channel-tooltip\s*\{[\s\S]*?background:\s*[\s\S]*?rgba\(18, 19, 28, \.62\);/);
+  assert.match(operatingOverviewCss, /\.op-channel-tooltip\s*\{[\s\S]*?background:\s*var\(--chart-tooltip-bg\);/);
   assert.match(operatingOverviewCss, /\.op-channel-tooltip::before\s*\{[\s\S]*?background:\s*var\(--op-channel-tooltip-accent\);/);
   assert.match(operatingOverviewCss, /\.op-channel-tooltip__marker\s*\{[\s\S]*?background:\s*var\(--op-channel-tooltip-accent\);/);
   assert.doesNotMatch(operatingOverviewCss, /opChannelTooltipSweep/);
@@ -1103,8 +1103,9 @@ test('KPI modal choice pills reuse the unmodified Segmented/MultiSegmented Glass
   // 去掉所有背景/描边覆盖，和月度经营趋势、版本情况的选择器完全同款同色。
   assert.doesNotMatch(kpiModalCss, /\.km-controls\s*\{[^}]*background/);
   assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-glass,\s*\.km-controls \.msgm-glass\s*\{[^}]*background/);
-  assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-wrap/);
-  assert.doesNotMatch(kpiModalCss, /\.km-controls \.msgm-wrap/);
+  // 移动端媒体查询里 .km-controls .sgm-wrap/.msgm-wrap 还留着一条纯布局规则
+  // (width: max-content，配合横向滚动)，这里只确认背景色覆盖没有再回来。
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-wrap,\s*\.km-controls \.msgm-wrap\s*\{[^}]*background/);
   assert.doesNotMatch(kpiModalCss, /--km-controls-bg/);
 });
 
@@ -1326,8 +1327,7 @@ test('keeps channel secondary detail modal on the unified focused glass backgrou
   const channelModalBlock = cssRuleBody(channelPanelCss, '.ch-modal-card');
   const channelMaskBlock = cssRuleBody(channelPanelCss, '.ch-modal-mask');
 
-  assert.match(channelModalBlock, /linear-gradient\(90deg, rgba\(9, 9, 13, 0\.96\), rgba\(5, 5, 8, 0\.96\) 52%, rgba\(3, 3, 6, 0\.98\)\)/);
-  assert.match(channelModalBlock, /rgba\(4,\s*4,\s*7,\s*0\.96\);/);
+  assert.match(channelModalBlock, /background: var\(--overlay-bg\);/);
   assert.match(channelModalBlock, /border: 1px solid var\(--line-2\);/);
   assert.match(channelModalBlock, /backdrop-filter: blur\(26px\) saturate\(145%\);/);
   assert.match(channelMaskBlock, /background: rgba\(0, 0, 0, 0\.82\);/);

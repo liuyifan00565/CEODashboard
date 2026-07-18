@@ -116,7 +116,7 @@ test('uses restrained semantic colors for presale trial improvements, risk, amou
 });
 
 test('uses shared delta formatting in opening-account cards instead of a hardcoded up arrow', () => {
-  assert.match(openingMetricSource, /import \{ deltaColor, fmtDelta \} from '\.\.\/lib\/format';/);
+  assert.match(openingMetricSource, /import \{ fmtDelta \} from '\.\.\/lib\/format';/);
   assert.match(openingMetricSource, /\{fmtDelta\(metric\.delta\)\}/);
   assert.doesNotMatch(openingMetricSource, /▲ \{formatDelta\(metric\.delta\)\}/);
 });
