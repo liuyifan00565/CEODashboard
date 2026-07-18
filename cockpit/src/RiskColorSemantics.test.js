@@ -95,11 +95,11 @@ test('keeps channel progress bars on the established completion risk rule', () =
 });
 
 test('uses restrained semantic colors for presale trial improvements, risk, amount, and capacity', () => {
-  assert.match(deliverySource, /label="风险及超期"[\s\S]*?tone="risk"/);
+  assert.match(deliverySource, /label="风险及超期用户"[\s\S]*?tone="risk"/);
   assert.match(deliverySource, /className=\{`dlv-slope dlv-slope--\$\{tone\} dlv-slope--\$\{direction\}`\}/);
   assert.match(deliverySource, /className=\{`dlv-slope__result dlv-slope__result--\$\{tone\}`\}/);
   assert.match(deliverySource, /className=\{`dlv-status dlv-status--\$\{safeTone\(row\.statusTone\)\}`\}/);
-  assert.match(deliverySource, /className=\{`dlv-status dlv-status--\$\{safeTone\(row\.loadTone\)\}`\}/);
+  assert.match(deliverySource, /function buildConversionVersionOption[\s\S]*?tokens\.semanticCapacity/);
   assert.match(deliveryCss, /\.dlv-kpi--risk \.dlv-kpi__value strong\s*\{\s*color:\s*var\(--semantic-risk\);\s*\}/);
   assert.match(deliveryCss, /\.dlv-money\s*\{\s*color:\s*var\(--accent-gold-soft\) !important;\s*\}/);
   assert.match(deliveryCss, /\.dlv-overdue\s*\{\s*color:\s*var\(--semantic-risk\) !important;\s*\}/);

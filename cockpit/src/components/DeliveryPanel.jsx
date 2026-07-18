@@ -1,15 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useState } from 'react';
 
 import {
   DEFAULT_PRESALE_TRIAL_MONTH,
-  DELIVERY_CAPACITY_LIMIT,
   PRESALE_TRIAL_MONTH_OPTIONS,
   loadPresaleTrialDashboard,
   saveTrialExtension,
 } from '../data/presaleTrialDelivery';
 import { useThemeTokens } from '../lib/theme';
-import AppIcon from './AppIcon';
 import EChart from './EChart';
 import GlassSelect from './GlassSelect.jsx';
 import Segmented from './Segmented';
@@ -44,10 +41,6 @@ function formatWan(value) {
 
 function formatOptionalWan(value) {
   return Number(value) > 0 ? formatWan(value) : '—';
-}
-
-function formatNullableWan(value) {
-  return value == null ? '—' : formatWan(value);
 }
 
 function formatPct(value) {
@@ -129,6 +122,65 @@ function buildDistributionOption({ snapshot, metric, selectedChannel, tokens }) 
           ...item,
           value: metric === 'amount' ? item.expectedAmountWan : item.count,
           selected: item.key === selectedChannel,
+          itemStyle: { color: palette[index % palette.length] },
+        })),
+      },
+    ],
+  };
+}
+
+function buildConversionVersionOption({ rows, scopeName, tokens }) {
+  const total = rows.reduce((sum, row) => sum + Number(row.count || 0), 0);
+  const palette = [tokens.accentStart, tokens.semanticCapacity, tokens.accentMid, tokens.accentLine];
+
+  return {
+    backgroundColor: 'transparent',
+    animationDuration: 0,
+    animationDurationUpdate: 280,
+    animationEasingUpdate: 'cubicOut',
+    aria: {
+      enabled: true,
+      description: `${scopeName}本月成交客户购买版本占比`,
+    },
+    tooltip: {
+      trigger: 'item',
+      appendToBody: true,
+      confine: true,
+      backgroundColor: tokens.chartTooltipBg,
+      borderColor: tokens.chartTooltipBorder,
+      borderWidth: 1,
+      padding: [11, 12],
+      extraCssText: 'border-radius:12px;backdrop-filter:blur(18px) saturate(140%);box-shadow:0 14px 34px rgba(0,0,0,.34)',
+      textStyle: { color: tokens.text, fontSize: 12, fontFamily: 'inherit' },
+      formatter: (params) => (
+        `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:7px">${params.data.name}</div>`
+        + `<div style="color:${tokens.muted}">${formatInt(params.data.count)}个 · ${formatPct(ratio(params.data.count, total))}</div>`
+      ),
+    },
+    series: [
+      {
+        name: '成交版本占比',
+        type: 'pie',
+        radius: ['58%', '82%'],
+        center: ['50%', '51%'],
+        startAngle: 90,
+        clockwise: true,
+        minAngle: 3,
+        padAngle: 2,
+        stillShowZeroSum: false,
+        label: { show: false },
+        labelLine: { show: false },
+        emphasis: { scale: true, scaleSize: 4 },
+        itemStyle: {
+          borderColor: tokens.theme === 'light' ? '#F3F6FA' : '#0B1020',
+          borderWidth: 2,
+          borderRadius: 5,
+          shadowBlur: 5,
+          shadowColor: 'rgba(0,0,0,.18)',
+        },
+        data: rows.map((row, index) => ({
+          ...row,
+          value: row.count,
           itemStyle: { color: palette[index % palette.length] },
         })),
       },
@@ -284,7 +336,10 @@ function LoadingView() {
         <span className="dlv-skeleton dlv-skeleton--panel" />
         <span className="dlv-skeleton dlv-skeleton--panel" />
       </div>
-      <span className="dlv-skeleton dlv-skeleton--operations" />
+      <div className="dlv-execution-grid">
+        <span className="dlv-skeleton dlv-skeleton--panel" />
+        <span className="dlv-skeleton dlv-skeleton--panel" />
+      </div>
     </div>
   );
 }
@@ -463,107 +518,14 @@ function ExtensionPanel({
   );
 }
 
-function StaffCustomerModal({ staff, channelName, returnFocusElement, onClose }) {
-  const closeButtonRef = useRef(null);
-  const cardRef = useRef(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    closeButtonRef.current?.focus();
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseRef.current?.();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const focusable = [...(cardRef.current?.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])') || [])];
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable.at(-1);
-      if (!cardRef.current?.contains(document.activeElement)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-      } else if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = originalOverflow;
-      document.removeEventListener('keydown', handleKeyDown);
-      returnFocusElement?.focus?.();
-    };
-  }, [returnFocusElement]);
-
-  if (typeof document === 'undefined') return null;
-  return createPortal(
-    <div className="dlv-staff-modal" id="delivery-staff-customer-dialog" role="dialog" aria-modal="true" aria-labelledby="delivery-staff-customer-title">
-      <button className="dlv-staff-modal__mask" type="button" tabIndex={-1} aria-hidden="true" onClick={onClose} />
-      <section className="dlv-staff-modal__card" ref={cardRef}>
-        <header className="dlv-staff-modal__head">
-          <div>
-            <span>{channelName} · 配置人员</span>
-            <h3 id="delivery-staff-customer-title">{staff.name}负责的客户</h3>
-            <p>当前负责及本月接手/成交归属，共 {formatInt(staff.customers.length)} 个客户</p>
-          </div>
-          <button ref={closeButtonRef} className="dlv-staff-modal__close" type="button" onClick={onClose} aria-label="关闭客户明细">
-            <AppIcon name="close" size={17} />
-          </button>
-        </header>
-
-        {staff.customers.length ? (
-          <div className="dlv-customer-table-shell">
-            <table className="dlv-customer-table">
-              <thead>
-                <tr>
-                  <th>客户名</th>
-                  <th>开户日期</th>
-                  <th>试用到期日期</th>
-                  <th>购买版本</th>
-                  <th>付款金额</th>
-                  <th>风险及超期</th>
-                </tr>
-              </thead>
-              <tbody>
-                {staff.customers.map((customer) => (
-                  <tr key={customer.id}>
-                    <td data-label="客户名"><b>{customer.customerName}</b></td>
-                    <td data-label="开户日期">{customer.accountOpenedDate || '—'}</td>
-                    <td data-label="试用到期日期">{customer.trialExpiryDate || '—'}</td>
-                    <td data-label="购买版本">{customer.purchasedVersionName || '—'}</td>
-                    <td data-label="付款金额" className="dlv-money">{formatNullableWan(customer.paidAmountWan)}</td>
-                    <td data-label="风险及超期"><span className={`dlv-status dlv-status--${safeTone(customer.riskTone)}`}>{customer.riskLabel}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <EmptyBlock text="该人员当前暂无负责客户" />}
-      </section>
-    </div>,
-    document.body,
-  );
-}
-
 export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, canWriteBusinessData = false }) {
   const tokens = useThemeTokens();
   const [monthKey, setMonthKey] = useState(DEFAULT_PRESALE_TRIAL_MONTH);
   const [distributionMetric, setDistributionMetric] = useState('count');
   const [distributionChannel, setDistributionChannel] = useState(null);
   const [versionBreakdownOpen, setVersionBreakdownOpen] = useState(false);
+  const [conversionChannel, setConversionChannel] = useState('');
   const [extensionStatusFilter, setExtensionStatusFilter] = useState('all');
-  const [staffChannel, setStaffChannel] = useState('');
-  const [staffModal, setStaffModal] = useState(null);
   const [extensionDrafts, setExtensionDrafts] = useState({});
   const [extensionNotice, setExtensionNotice] = useState('');
   const [submittingTrialId, setSubmittingTrialId] = useState('');
@@ -610,8 +572,7 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, ca
   function handleMonthChange(nextMonthKey) {
     if (nextMonthKey === monthKey) return;
     setDistributionChannel(null);
-    setStaffChannel('');
-    setStaffModal(null);
+    setConversionChannel('');
     setExtensionStatusFilter('all');
     setExtensionNotice('');
     setDataState({ status: 'loading', data: null, error: '' });
@@ -651,19 +612,24 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, ca
   }
 
   const conversionRows = snapshot?.channelConversion ?? [];
-  const selectedStaffChannelRow = snapshot?.distribution?.find((item) => item.key === staffChannel);
-  const selectedStaffChannelName = selectedStaffChannelRow?.name
-    ?? conversionRows.find((item) => item.channelKey === staffChannel)?.name
-    ?? '';
-  const selectedStaffLoads = staffChannel
-    ? snapshot?.staffLoadsByChannel?.[staffChannel] ?? []
-    : [];
-  const selectedAssignedCount = selectedStaffLoads
-    .reduce((sum, row) => sum + Number(row.currentAssigned || 0), 0);
-  const selectedUnassignedOwners = selectedStaffChannelRow?.unassignedOwners ?? 0;
   const conversionBehaviorTotal = conversionRows.reduce((sum, row) => sum + Number(row.trialBehaviorUsers || 0), 0);
   const conversionClosedTotal = conversionRows.reduce((sum, row) => sum + Number(row.closedDeals || 0), 0);
-  const capacityLimit = snapshot?.capacityLimit || DELIVERY_CAPACITY_LIMIT;
+  const conversionScopeName = conversionChannel
+    ? conversionRows.find((row) => row.channelKey === conversionChannel)?.name || '所选渠道'
+    : '全部渠道';
+  const conversionVersionRows = useMemo(
+    () => conversionChannel
+      ? snapshot?.conversionVersionBreakdownByChannel?.[conversionChannel] ?? []
+      : snapshot?.conversionVersionBreakdown ?? [],
+    [conversionChannel, snapshot],
+  );
+  const conversionVersionTotal = conversionVersionRows.reduce((sum, row) => sum + Number(row.count || 0), 0);
+  const conversionVersionOption = useMemo(
+    () => conversionVersionTotal > 0
+      ? buildConversionVersionOption({ rows: conversionVersionRows, scopeName: conversionScopeName, tokens })
+      : null,
+    [conversionScopeName, conversionVersionRows, conversionVersionTotal, tokens],
+  );
 
   return (
     <section className="dlv-panel" aria-labelledby="delivery-dashboard-title">
@@ -782,6 +748,47 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, ca
             </Panel>
 
             <Panel
+              className="dlv-card--version-share"
+              title="成交版本占比"
+              subtitle={`${conversionScopeName} · 本月成交 ${formatInt(conversionVersionTotal)}个`}
+              actions={<span className="dlv-scope-badge">{conversionScopeName}</span>}
+            >
+              <div id="delivery-conversion-version-card" aria-live="polite">
+                {conversionVersionOption ? (
+                  <div className="dlv-version-share-body">
+                    <div className="dlv-ring-wrap">
+                      <EChart option={conversionVersionOption} style={{ height: '100%' }} />
+                      <div className="dlv-ring-center" aria-label={`${conversionScopeName}本月成交${formatInt(conversionVersionTotal)}个`}>
+                        <strong>{formatInt(conversionVersionTotal)}</strong>
+                        <span>成交客户</span>
+                      </div>
+                    </div>
+                    <div className="dlv-version-share-legend" aria-label={`${conversionScopeName}成交版本图例`}>
+                      {conversionVersionRows.map((row, index) => (
+                        <div className="dlv-version-share-row" key={row.key}>
+                          <span className={`dlv-version-share-swatch dlv-version-share-swatch--${index % 4}`} aria-hidden="true" />
+                          <span>{row.name}</span>
+                          <b>{formatInt(row.count)}个</b>
+                          <em>{formatPct(ratio(row.count, conversionVersionTotal))}</em>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : <EmptyBlock text={`${conversionScopeName}暂无成交版本数据`} />}
+              </div>
+            </Panel>
+          </div>
+
+          {versionBreakdownOpen && (
+            <DistributionDetailPanel
+              snapshot={snapshot}
+              selectedChannel={distributionChannel}
+              onClearChannel={() => setDistributionChannel(null)}
+            />
+          )}
+
+          <div className="dlv-execution-grid">
+            <Panel
               className="dlv-card--stage"
               title="试用阶段与风险"
               subtitle={`在办总数 ${formatInt(snapshot.kpis.operationalTrials)}个 · 临期与超期统一覆盖阶段状态`}
@@ -822,15 +829,46 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, ca
                 ))}
               </div>
             </Panel>
-          </div>
 
-          {versionBreakdownOpen && (
-            <DistributionDetailPanel
-              snapshot={snapshot}
-              selectedChannel={distributionChannel}
-              onClearChannel={() => setDistributionChannel(null)}
-            />
-          )}
+            <Panel
+              className="dlv-card--conversion"
+              title="按渠道试用转化率"
+              subtitle={`本月有试用行为用户完成成交 ${formatInt(conversionClosedTotal)} / ${formatInt(conversionBehaviorTotal)}个 · 点击渠道查看成交版本占比`}
+            >
+              {conversionRows.length ? (
+                <div className="dlv-conversion-list" role="list" aria-label="按渠道试用行为转化明细">
+                  {conversionRows.map((row) => (
+                    <article
+                      className={`dlv-conversion-row${row.channelKey === conversionChannel ? ' is-selected' : ''}`}
+                      role="listitem"
+                      key={row.key}
+                    >
+                      <button
+                        className="dlv-row-hit"
+                        type="button"
+                        aria-pressed={row.channelKey === conversionChannel}
+                        aria-controls="delivery-conversion-version-card"
+                        aria-label={`${row.name}渠道，查看成交版本占比`}
+                        onClick={() => setConversionChannel((current) => current === row.channelKey ? '' : row.channelKey)}
+                      />
+                      <div className="dlv-detail-row__top">
+                        <div className="dlv-detail-row__identity">
+                          <b>{row.name}</b>
+                          <span className={`dlv-status dlv-status--${safeTone(row.statusTone)}`}>{row.status}</span>
+                        </div>
+                        <strong className="dlv-money">{formatWan(row.expectedAmountWan)}</strong>
+                      </div>
+                      <dl className="dlv-detail-metrics dlv-detail-metrics--conversion">
+                        <div><dt>当前试用</dt><dd>{formatInt(row.currentTrials)}个</dd></div>
+                        <div><dt>成交 / 本月试用行为</dt><dd>{formatInt(row.closedDeals)} / {formatInt(row.trialBehaviorUsers)}个</dd></div>
+                        <div><dt>转化率</dt><dd>{formatPct(row.conversionRate)}</dd></div>
+                      </dl>
+                    </article>
+                  ))}
+                </div>
+              ) : <EmptyBlock text="当前筛选下暂无转化数据" />}
+            </Panel>
+          </div>
 
           <ExtensionPanel
             snapshot={snapshot}
@@ -843,131 +881,6 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, ca
             onExtend={handleExtendTrial}
             submittingTrialId={submittingTrialId}
           />
-
-          <section className="dlv-operations" aria-labelledby="delivery-operations-title">
-            <header className="dlv-operations-head">
-              <div>
-                <h3 id="delivery-operations-title">交付执行明细</h3>
-                <p>同屏核对转化效率与配置承载，快速定位渠道和人员风险</p>
-              </div>
-            </header>
-
-            <div className="dlv-operations-grid">
-              <section className="dlv-operation-pane dlv-operation-pane--conversion" aria-labelledby="delivery-conversion-title">
-                <header className="dlv-operation-pane-head">
-                  <div>
-                    <h4 id="delivery-conversion-title">按渠道试用转化率</h4>
-                    <p>本月有试用行为用户完成成交 {formatInt(conversionClosedTotal)} / {formatInt(conversionBehaviorTotal)}个 · 点击渠道查看配置人员</p>
-                  </div>
-                </header>
-
-                {conversionRows.length ? (
-                  <div className="dlv-conversion-list" role="list" aria-label="按渠道试用行为转化明细">
-                    {conversionRows.map((row) => (
-                      <article
-                        className={`dlv-conversion-row${row.channelKey === staffChannel ? ' is-selected' : ''}`}
-                        role="listitem"
-                        key={row.key}
-                      >
-                        <button
-                          className="dlv-row-hit"
-                          type="button"
-                          aria-pressed={row.channelKey === staffChannel}
-                          aria-controls="delivery-staff-pane"
-                          aria-label={`${row.name}渠道，查看配置人员完成情况`}
-                          onClick={() => {
-                            setStaffChannel((current) => current === row.channelKey ? '' : row.channelKey);
-                            setStaffModal(null);
-                          }}
-                        />
-                        <div className="dlv-detail-row__top">
-                          <div className="dlv-detail-row__identity">
-                            <b>{row.name}</b>
-                            <span className={`dlv-status dlv-status--${safeTone(row.statusTone)}`}>{row.status}</span>
-                          </div>
-                          <strong className="dlv-money">{formatWan(row.expectedAmountWan)}</strong>
-                        </div>
-                        <dl className="dlv-detail-metrics dlv-detail-metrics--conversion">
-                          <div><dt>当前试用</dt><dd>{formatInt(row.currentTrials)}个</dd></div>
-                          <div><dt>成交 / 本月试用行为</dt><dd>{formatInt(row.closedDeals)} / {formatInt(row.trialBehaviorUsers)}个</dd></div>
-                          <div><dt>转化率</dt><dd>{formatPct(row.conversionRate)}</dd></div>
-                        </dl>
-                      </article>
-                    ))}
-                  </div>
-                ) : <EmptyBlock text="当前筛选下暂无转化数据" />}
-              </section>
-
-              <section className="dlv-operation-pane dlv-operation-pane--staff" id="delivery-staff-pane" aria-labelledby="delivery-staff-title" aria-live="polite">
-                <header className="dlv-operation-pane-head">
-                  <div>
-                    <h4 id="delivery-staff-title">配置人员完成情况</h4>
-                    <p>
-                      {selectedStaffChannelName
-                        ? `${selectedStaffChannelName} · 在办已分配 ${formatInt(selectedAssignedCount)}个 · 未分配人员 ${formatInt(selectedUnassignedOwners)}个`
-                        : '由左侧渠道联动 · 默认不选择'}
-                    </p>
-                  </div>
-                </header>
-
-                {!staffChannel ? (
-                  <EmptyBlock text="请点击左侧渠道查看对应人员完成情况" />
-                ) : selectedStaffLoads.length ? (
-                  <>
-                    <div className="dlv-staff-list" role="list" aria-label="配置人员完成情况明细">
-                      {selectedStaffLoads.map((row) => (
-                        <article className="dlv-staff-row" role="listitem" key={row.key}>
-                          <button
-                            className="dlv-row-hit"
-                            type="button"
-                            aria-haspopup="dialog"
-                            aria-label={`查看${row.name}负责的${formatInt(row.customers.length)}个客户`}
-                            onClick={(event) => setStaffModal({ staff: row, returnFocusElement: event.currentTarget })}
-                          />
-                          <div className="dlv-detail-row__top">
-                            <div className="dlv-detail-row__identity">
-                              <b>{row.name}</b>
-                              <span className={`dlv-status dlv-status--${safeTone(row.loadTone)}`}>{row.loadStatus}</span>
-                            </div>
-                            <div className="dlv-staff-row__actions">
-                              <strong>{formatInt(row.configurationCompleted)} / {formatInt(row.monthlyTotal)} 本月接手完成</strong>
-                              <span className="dlv-staff-row__customer-cue">{formatInt(row.customers.length)}个客户<AppIcon name="chevronRight" size={13} /></span>
-                            </div>
-                          </div>
-                          <div
-                            className="dlv-load-bar"
-                            role="progressbar"
-                            aria-label={`${row.name}交付配置完成率`}
-                            aria-valuemin="0"
-                            aria-valuemax="100"
-                            aria-valuenow={Math.min(100, Math.max(0, Number(row.completionRate) || 0))}
-                            aria-valuetext={`${row.configurationCompleted}个已完成，共${row.monthlyTotal}个，完成率${formatPct(row.completionRate)}`}
-                          >
-                            <span style={{ width: `${Math.min(100, Math.max(0, Number(row.completionRate) || 0))}%` }} />
-                          </div>
-                          <dl className="dlv-detail-metrics dlv-detail-metrics--staff">
-                            <div><dt>当前负责 / 容量</dt><dd>{formatInt(row.currentAssigned)} / {formatInt(capacityLimit)}个</dd></div>
-                            <div><dt>已转化</dt><dd>{formatInt(row.converted)}个</dd></div>
-                            <div><dt>风险及超期</dt><dd className={row.riskOverdue > 0 ? 'dlv-overdue' : ''}>{formatInt(row.riskOverdue)}个</dd></div>
-                            <div><dt>预计金额</dt><dd className="dlv-money">{formatWan(row.expectedAmountWan)}</dd></div>
-                          </dl>
-                        </article>
-                      ))}
-                    </div>
-                    <p className="dlv-load-note">进度条按“本月接手且三项配置均在接手后完成”计算；状态标签按当前负责数 / {formatInt(capacityLimit)}单容量判断</p>
-                  </>
-                ) : <EmptyBlock text="该渠道暂无配置人员完成情况" />}
-              </section>
-            </div>
-          </section>
-          {staffModal && (
-            <StaffCustomerModal
-              staff={staffModal.staff}
-              channelName={selectedStaffChannelName}
-              returnFocusElement={staffModal.returnFocusElement}
-              onClose={() => setStaffModal(null)}
-            />
-          )}
         </>
       )}
     </section>

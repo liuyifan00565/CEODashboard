@@ -1,5 +1,5 @@
-/* 更新时间: 2026-07-16 23:59:00 CST
-   更新内容: 交付页非点击 KPI 卡片悬浮不再上移，避免误导为可点击入口。 */
+/* 更新时间: 2026-07-17 20:30:00 CST
+   更新内容: 交付页改为上下两组双卡布局，新增成交版本占比并由渠道转化行联动。 */
 .dlv-panel {
   min-width: 0;
   display: flex;
@@ -368,10 +368,11 @@
   min-height: 92px;
 }
 
-.dlv-overview-grid {
+.dlv-overview-grid,
+.dlv-execution-grid {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: 14px;
 }
@@ -386,8 +387,13 @@
 }
 
 .dlv-card--distribution,
-.dlv-card--stage {
+.dlv-card--version-share {
   min-height: 326px;
+}
+
+.dlv-card--stage,
+.dlv-card--conversion {
+  min-height: 360px;
 }
 
 .dlv-card-head {
@@ -470,7 +476,8 @@
   padding-inline: 12px;
 }
 
-.dlv-distribution-body {
+.dlv-distribution-body,
+.dlv-version-share-body {
   flex: 1;
   min-height: 0;
   display: grid;
@@ -517,6 +524,68 @@
   flex-direction: column;
   gap: 7px;
 }
+
+.dlv-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 2px 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--glass-cell);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dlv-version-share-legend {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dlv-version-share-row {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 43px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dlv-version-share-row:last-child { border-bottom: 0; }
+
+.dlv-version-share-row > span:nth-child(2) {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlv-version-share-row b,
+.dlv-version-share-row em {
+  color: var(--txt);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dlv-version-share-row b { font-weight: 680; }
+.dlv-version-share-row em { min-width: 45px; color: var(--faint); text-align: right; }
+
+.dlv-version-share-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-start);
+}
+
+.dlv-version-share-swatch--1 { background: var(--semantic-capacity); }
+.dlv-version-share-swatch--2 { background: var(--accent-mid); }
+.dlv-version-share-swatch--3 { background: var(--accent-line); }
 
 .dlv-legend-row {
   width: 100%;
@@ -1037,6 +1106,10 @@
   min-width: 0;
   margin-top: 11px;
   border-top: 1px solid var(--line);
+}
+
+.dlv-card--conversion .dlv-conversion-list {
+  margin-top: 0;
 }
 
 .dlv-conversion-row,
@@ -1610,9 +1683,12 @@
   .dlv-comparison-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .dlv-comparison-item:nth-child(3n + 1) { border-left: 0; }
   .dlv-comparison-item:nth-child(n + 4) { border-top: 1px solid var(--line); }
-  .dlv-overview-grid { grid-template-columns: 1fr; }
+  .dlv-overview-grid,
+  .dlv-execution-grid { grid-template-columns: 1fr; }
   .dlv-card--distribution,
-  .dlv-card--stage { min-height: 320px; }
+  .dlv-card--version-share,
+  .dlv-card--stage,
+  .dlv-card--conversion { min-height: 320px; }
   .dlv-operations-grid { grid-template-columns: 1fr; }
   .dlv-operation-pane--staff {
     border-top: 1px solid var(--line);
@@ -1740,11 +1816,12 @@
   .dlv-operations { padding: 16px 16px 0; border-radius: 16px; }
   .dlv-operations-grid { margin: 13px -16px 0; }
   .dlv-operation-pane { padding: 14px 16px 16px; }
-  .dlv-distribution-body { grid-template-columns: 1fr; }
-  .dlv-distribution-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dlv-distribution-body,
+  .dlv-version-share-body { grid-template-columns: 1fr; }
+  .dlv-distribution-legend,
+  .dlv-version-share-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dlv-stage-labels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dlv-detail-metrics--conversion,
-  .dlv-detail-metrics--staff { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dlv-detail-metrics--conversion { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dlv-detail-metrics div {
     align-items: flex-start;
     flex-direction: column;
