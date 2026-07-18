@@ -5,7 +5,7 @@ import AppIcon from './AppIcon';
 import MultiSegmented from './MultiSegmented';
 import Segmented from './Segmented';
 import { KPI, META, getKpiSeries, getRenewalModalData, getRevenueOrderRows, VERSIONS } from '../data/mock';
-import { deltaColor, fmtDelta, progressFill } from '../lib/format';
+import { fmtDelta, progressFill } from '../lib/format';
 import { useThemeTokens } from '../lib/theme';
 import './KpiModal.css';
 
@@ -129,10 +129,6 @@ function trendInsight(trendText, mom, isRenewal = false) {
   const direction = mom >= 0 ? '环比上涨' : '环比下降';
   const suffix = isRenewal ? '个百分点' : '%';
   return `${trendText}，${direction} ${Math.abs(Number(mom) || 0).toFixed(1)}${suffix}`;
-}
-
-function modalDeltaColor(value) {
-  return value >= 0 ? deltaColor(value) : '#D6536E';
 }
 
 function signedMetricWithUnit(value, unit, decimals = 0) {
@@ -443,7 +439,7 @@ export default function KpiModal({ card, onClose }) {
           </div>
           <div className="km-trend-card">
             <span className="km-trend-label">{isRenewal ? '较上期' : MOM_LABEL[dimForSeries]}</span>
-            <span className="km-trend-value" style={{ color: modalDeltaColor(mom) }}>{fmtDelta(mom)}</span>
+            <span className={`km-trend-value ${mom >= 0 ? 'up' : 'down'}`}>{fmtDelta(mom)}</span>
             <span className="km-trend-desc">{trendText}</span>
           </div>
         </div>

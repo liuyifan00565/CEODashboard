@@ -8,7 +8,7 @@ import EChart from './EChart';
 import MultiSegmented from './MultiSegmented';
 import Segmented from './Segmented';
 import { getChannelRows, getVersionDetailSeries, getVersionRows, META } from '../data/mock';
-import { fmtDelta, deltaColor, fmtMoney } from '../lib/format';
+import { fmtDelta, fmtMoney } from '../lib/format';
 import { useThemeTokens } from '../lib/theme';
 import './KpiModal.css';
 import './VersionFinancePanel.css';
@@ -90,10 +90,6 @@ function versionDetailTrendDescription(series, selIndex, selected, unit) {
 function versionDetailInsight(trendText, mom) {
   const direction = mom >= 0 ? '环比上涨' : '环比下降';
   return `${trendText}，${direction} ${Math.abs(Number(mom) || 0).toFixed(1)}%`;
-}
-
-function modalDeltaColor(value) {
-  return value >= 0 ? deltaColor(value) : '#D6536E';
 }
 
 function selectedPeriodLabel(label, dim) {
@@ -443,7 +439,7 @@ function VersionDetailModal({ channelKey, versionKey, onClose }) {
           </div>
           <div className="km-trend-card">
             <span className="km-trend-label">{DIM_TITLE[dim]}环比</span>
-            <span className="km-trend-value" style={{ color: modalDeltaColor(mom) }}>{fmtDelta(mom)}</span>
+            <span className={`km-trend-value ${mom >= 0 ? 'up' : 'down'}`}>{fmtDelta(mom)}</span>
             <span className="km-trend-desc">{trendText}</span>
           </div>
         </div>
@@ -565,7 +561,7 @@ export default function VersionFinancePanel({ channelKey = 'all' }) {
                     <td className="vf-version-table__share">{row.share}%</td>
                     <td className="vf-version-table__recovered">{row.recovered}万</td>
                     <td>
-                      <span className="vf-version-table__mom" style={{ color: deltaColor(row.mom) }}>{fmtDelta(row.mom)}</span>
+                      <span className={`vf-version-table__mom ${Number(row.mom) >= 0 ? 'up' : 'down'}`}>{fmtDelta(row.mom)}</span>
                     </td>
                   </tr>
                 ))}

@@ -132,7 +132,7 @@
   padding: 12px 14px 11px;
   border: 1px solid var(--line-2);
   border-radius: 8px;
-  background: rgba(0,0,0,.68);
+  background: var(--chart-tooltip-bg);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: 0 24px 80px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.18);
@@ -140,32 +140,32 @@
 }
 
 .source-ring-tooltip__name {
-  color: rgba(239,251,255,.78);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 750;
 }
 
 .source-ring-tooltip__value {
-  color: rgba(239,251,255,.96);
+  color: var(--txt);
   font-size: 14px;
   font-weight: 780;
 }
 
 .source-ring-tooltip__value strong {
-  color: #fff;
+  color: var(--txt);
   font-size: 20px;
   font-weight: 900;
   text-shadow: 0 0 14px rgba(255,255,255,.22);
 }
 
 .source-ring-tooltip__meta {
-  color: rgba(239,251,255,.64);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 650;
 }
 
 .source-ring-tooltip__meta strong {
-  color: rgba(255,255,255,.98);
+  color: var(--txt);
   font-weight: 900;
 }
 
@@ -209,7 +209,7 @@
   overflow: hidden;
   border: 1px solid var(--line-2);
   border-radius: 16px;
-  background: rgba(10,14,26,.88);
+  background: var(--overlay-bg);
   -webkit-backdrop-filter: blur(30px) saturate(145%);
   backdrop-filter: blur(30px) saturate(145%);
   box-shadow: var(--glass-shadow);
@@ -257,7 +257,7 @@
 
 .source-detail-close:hover,
 .source-detail-close:focus-visible {
-  border-color: rgba(255,255,255,.28);
+  border-color: var(--faint);
   background: var(--glass-cell-hover);
   color: var(--txt);
   outline: none;

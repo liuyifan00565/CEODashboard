@@ -495,9 +495,9 @@
   gap: 8px 10px;
   min-width: 0;
   padding: 12px 13px;
-  border: 1px solid rgba(255,255,255,.10);
+  border: 1px solid var(--line-2);
   border-radius: 10px;
-  background: rgba(255,255,255,.04);
+  background: var(--glass-cell);
 }
 
 .cpu-health-row__name,
@@ -528,7 +528,7 @@
   height: 7px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(255,255,255,.08);
+  background: var(--bar-track);
 }
 
 .cpu-health-row__bar i {
