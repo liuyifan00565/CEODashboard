@@ -37,7 +37,7 @@
   --glass-surface-svg-bg: hsl(0 0% 0% / var(--glass-frost, 0));
   --glass-surface-svg-ring: rgba(255, 255, 255, 0.22);
   --glass-surface-fallback-bg: rgba(255, 255, 255, 0.065);
-  --glass-surface-fallback-border: rgba(255, 255, 255, 0.14);
+  --glass-surface-fallback-border: rgba(255, 255, 255, 0.22);
   --glass-surface-fallback-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --glass-surface-fallback-brightness: 1.04;
 }
@@ -45,10 +45,13 @@
 :root[data-theme="light"] {
   --glass-surface-svg-bg: hsl(0 0% 100% / var(--glass-frost, 0));
   --glass-surface-svg-ring: rgba(17, 17, 26, 0.12);
-  --glass-surface-fallback-bg: rgba(255, 255, 255, 0.16);
-  --glass-surface-fallback-border: rgba(255, 255, 255, 0.18);
+  /* 深色主题下 fallback 底色/描边用白色调在深色背景上足够醒目；浅色主题下背景本身
+     已经很亮，继续叠白色基本看不见——这里改成和 svg-ring 一致的深色调，才能在浅色
+     主题下读出可见的玻璃壳边界（Safari/Firefox 等不支持 SVG 滤镜的浏览器都走这条路）。 */
+  --glass-surface-fallback-bg: rgba(17, 24, 39, 0.045);
+  --glass-surface-fallback-border: rgba(17, 24, 39, 0.16);
   --glass-surface-fallback-shadow: 0 10px 28px rgba(17, 17, 26, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --glass-surface-fallback-brightness: 1.02;
+  --glass-surface-fallback-brightness: 1.0;
 }
 
 .glass-surface--svg {
