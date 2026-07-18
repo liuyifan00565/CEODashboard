@@ -113,9 +113,16 @@
   line-height: 1;
 }
 
+/* GlassSurface 自带一层半透明底色+描边，下面 .sgm-wrap 又是一张实色卡片——
+   两层叠在一起会露出套色的灰边框，这里把外层玻璃壳去掉，只留 .sgm-wrap 这一张卡片。 */
 .km-controls .sgm-glass,
 .km-controls .msgm-glass {
   flex: none;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .km-controls .sgm-wrap,
