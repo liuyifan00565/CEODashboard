@@ -9,7 +9,6 @@ import { fetchMaintenanceData } from '../data/maintenanceLiveData.js';
 import { authAwareFetch } from '../lib/auth.js';
 import './MaintenancePage.css';
 import { getImportConfig } from '../lib/maintenanceImportConfig.js';
-import { downloadTemplate } from '../lib/excelImport.js';
 import { chinaReportingDateKey } from '../lib/reportingDate.js';
 import {
   buildTargetSaveRows,
@@ -228,7 +227,7 @@ function SaveBadge({ status }) {
   return <span className={`mnt-save-badge${dirty ? ' mnt-save-badge--dirty' : ''}`}>{status}</span>;
 }
 
-function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWriteActions = true, onYearChange, onSave, onImport, onDownloadTemplate, onPageAction, onOpenTemplateDialog }) {
+function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWriteActions = true, onYearChange, onSave, onImport, onPageAction }) {
   const meta = getMaintenancePageMeta(activePage);
   const title = MAINTENANCE_TITLE_TEXT[activePage] ?? meta.title;
   const importOnly = activePage === 'presale-trial-maintenance';
@@ -241,7 +240,6 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
     'target-maintenance': (
       <>
         <GlassSelect className="mnt-control mnt-year-control" value={year} onChange={handleYearChange} aria-label="目标年份" disabled={saving} options={YEAR_OPTIONS} />
-        <button className="mnt-btn" type="button" onClick={onOpenTemplateDialog} disabled={saving}>下载模板</button>
         <button className="mnt-btn" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
         <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存目标'}</button>
       </>
@@ -249,7 +247,6 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
     'cost-maintenance': (
       <>
         <GlassSelect className="mnt-control mnt-year-control" value={year} onChange={handleYearChange} aria-label="成本维护年份" disabled={saving} options={YEAR_OPTIONS} />
-        <button className="mnt-btn" type="button" onClick={onDownloadTemplate} disabled={saving}>下载模板</button>
         <button className="mnt-btn" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
         <button className="mnt-btn" type="button" onClick={() => onPageAction('addCostChannel')} disabled={saving}>新增渠道</button>
         <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存成本'}</button>
@@ -257,7 +254,6 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
     ),
     'org-maintenance': (
       <>
-        <button className="mnt-btn" type="button" onClick={onDownloadTemplate} disabled={saving}>下载模板</button>
         <button className="mnt-btn" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
         <button className="mnt-btn" type="button" onClick={() => onPageAction('addDepartment')} disabled={saving}>新增组织</button>
         <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存组织'}</button>
@@ -265,7 +261,6 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
     ),
     'channel-maintenance': (
       <>
-        <button className="mnt-btn" type="button" onClick={onDownloadTemplate} disabled={saving}>下载模板</button>
         <button className="mnt-btn" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
         <button className="mnt-btn" type="button" onClick={() => onPageAction('addChannelGroup')} disabled={saving}>新增大类</button>
         <button className="mnt-btn" type="button" onClick={() => onPageAction('addSource')} disabled={saving}>新增来源</button>
@@ -274,7 +269,6 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
     ),
     'presale-trial-maintenance': (
       <>
-        <button className="mnt-btn" type="button" onClick={onOpenTemplateDialog} disabled={saving}>下载模板</button>
         <button className="mnt-btn mnt-btn--primary" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
       </>
     ),
@@ -307,43 +301,6 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
         </div>
       </section>
     </MaintenanceToolbarSurface>
-  );
-}
-
-function TemplateDownloadDialog({ configs, onClose, onDownloadTemplate }) {
-  return (
-    <div className="mnt-template-dialog" role="dialog" aria-label="选择下载模板">
-      <button className="mnt-template-dialog__mask" type="button" aria-label="关闭模板选择" onClick={onClose} />
-      <div className="mnt-template-dialog__card">
-        <header>
-          <h3>选择下载模板</h3>
-          <div className="mnt-template-dialog__head-actions">
-            <button className="mnt-btn" type="button" onClick={onClose}>关闭</button>
-          </div>
-        </header>
-        <div className="mnt-template-dialog__options">
-          {configs.map((config) => (
-            <section className="mnt-template-option-card" key={config.pageKey}>
-              <div className="mnt-template-option-card__head">
-                <div>
-                  <strong>{config.label}</strong>
-                  <span>{config.label}</span>
-                </div>
-                <button className="mnt-btn mnt-btn--primary" type="button" onClick={() => onDownloadTemplate(config.pageKey)}>下载此模板</button>
-              </div>
-              <table className="mnt-template-preview">
-                <thead>
-                  <tr>{config.columns.map((column) => <th key={column.field}>{column.header}</th>)}</tr>
-                </thead>
-                <tbody>
-                  <tr>{config.columns.map((column) => <td key={column.field}>{column.required ? '必填' : '可选'}</td>)}</tr>
-                </tbody>
-              </table>
-            </section>
-          ))}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -1557,7 +1514,6 @@ const PAGE_RENDERERS = {
 export default function MaintenancePage({ activePage = 'target-maintenance', onDataChanged }) {
   const [statusByPage, setStatusByPage] = useState({});
   const [importOpen, setImportOpen] = useState(false);
-  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [year, setYear] = useState(DEFAULT_MAINTENANCE_YEAR);
   const [data, setData] = useState(null);
   const [dataVersion, setDataVersion] = useState(0);
@@ -1625,15 +1581,6 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
 
   function markSaved() {
     setStatusByPage((current) => ({ ...current, [activePage]: `已保存 ${nowLabel()}` }));
-  }
-
-  function handleDownloadTemplate(pageKey) {
-    // 工具栏按钮把 onDownloadTemplate 直接当 onClick 用时,React 会把事件对象作为第一个参数传入,
-    // 不能再依赖默认参数回退 activePage;此处显式判断,只有字符串 pageKey 才采用,否则用当前页。
-    const key = typeof pageKey === 'string' && pageKey ? pageKey : activePage;
-    const config = getImportConfig(key);
-    if (config) downloadTemplate(config);
-    setTemplateDialogOpen(false);
   }
 
   function handleImported() {
@@ -1724,17 +1671,8 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
         onYearChange={setYear}
         onSave={handleSave}
         onImport={() => setImportOpen(true)}
-        onDownloadTemplate={handleDownloadTemplate}
         onPageAction={handlePageAction}
-        onOpenTemplateDialog={() => setTemplateDialogOpen(true)}
       />
-      {templateDialogOpen && ['target-maintenance', 'presale-trial-maintenance'].includes(activePage) && (
-        <TemplateDownloadDialog
-          configs={importConfigs}
-          onClose={() => setTemplateDialogOpen(false)}
-          onDownloadTemplate={handleDownloadTemplate}
-        />
-      )}
       {loading && <div className="mnt-state-line">正在加载真实数据库…</div>}
       {error && <div className="mnt-state-line mnt-state-line--error">加载失败：{error}</div>}
       {saveError && <div className="mnt-state-line mnt-state-line--error">{saveError}</div>}

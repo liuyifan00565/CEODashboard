@@ -522,7 +522,7 @@ test('builds the target and cost maintenance pages from reference matrix content
   assert.match(maintenancePageSource, /MAINTENANCE_PERIOD_COLUMNS/);
   assert.match(maintenancePageSource, /import \{ fetchMaintenanceData \} from '\.\.\/data\/maintenanceLiveData\.js';/);
   assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy \};/);
-  assert.match(maintenancePageSource, /下载模板/);
+  assert.doesNotMatch(maintenancePageSource, /下载模板/);
   assert.match(maintenancePageSource, /Excel导入/);
   assert.match(maintenancePageSource, /保存目标/);
   assert.match(maintenancePageSource, /年度目标/);
@@ -548,6 +548,24 @@ test('omits template download controls from the import dialog', () => {
   assert.doesNotMatch(maintenanceImportDialogSource, /handleDownloadTemplate/);
   assert.doesNotMatch(maintenanceImportDialogSource, /onClick=\{\(e\) => \{ e\.stopPropagation\(\); handleDownloadTemplate\(\); \}\}/);
   assert.doesNotMatch(maintenanceImportDialogSource, /onClick=\{handleDownloadTemplate\}/);
+});
+
+test('removes the download-template feature from every maintenance dashboard toolbar', () => {
+  // 目标/成本/组织/渠道/售前试用维护工具栏都不再提供下载模板入口，只保留 Excel 导入。
+  assert.doesNotMatch(maintenancePageSource, /下载模板/);
+  assert.doesNotMatch(maintenancePageSource, /下载此模板/);
+  assert.doesNotMatch(maintenancePageSource, /TemplateDownloadDialog/);
+  assert.doesNotMatch(maintenancePageSource, /templateDialogOpen/);
+  assert.doesNotMatch(maintenancePageSource, /onDownloadTemplate/);
+  assert.doesNotMatch(maintenancePageSource, /onOpenTemplateDialog/);
+  assert.doesNotMatch(maintenancePageSource, /handleDownloadTemplate/);
+  assert.doesNotMatch(maintenancePageSource, /import \{ downloadTemplate \}/);
+  const excelImportSource = readFileSync(new URL('./lib/excelImport.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(excelImportSource, /export function downloadTemplate\(/);
+  assert.doesNotMatch(excelImportSource, /export function downloadTemplateBundle\(/);
+  assert.doesNotMatch(maintenancePageCss, /\.mnt-template-dialog/);
+  assert.doesNotMatch(maintenancePageCss, /\.mnt-template-option-card/);
+  assert.doesNotMatch(maintenancePageCss, /\.mnt-template-preview/);
 });
 
 test('keeps target maintenance completed amount and percent on one line', () => {
