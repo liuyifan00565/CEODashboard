@@ -327,7 +327,7 @@
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: rgba(255,255,255,.07);
+  background: var(--bar-track);
 }
 
 .channel-source-row__track > span {

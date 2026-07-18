@@ -120,7 +120,7 @@
   padding: 4px;
   border: 1px solid var(--line-2);
   border-radius: 10px;
-  background: rgba(18, 17, 27, .34);
+  background: var(--glass-cell);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 12px 34px rgba(0,0,0,.22);
@@ -135,8 +135,11 @@
   width: calc((100% - 8px) / 2);
   height: calc(100% - 8px);
   border-radius: 7px;
-  background: rgba(124, 77, 239, .64);
-  box-shadow: 0 0 16px rgba(155, 123, 255, .20), 0 1px 8px rgba(0, 0, 0, 0.28);
+  /* 之前是半透明的 rgba(124,77,239,.64)，比 Segmented/MultiSegmented 的实心
+     var(--control-solid) 淡一截——这里改成同一个 token，版本相关选择器的紫色
+     和其余选择器保持一致。 */
+  background: var(--control-solid);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--control-solid), transparent 80%), 0 1px 8px rgba(0, 0, 0, 0.28);
   transition: transform .34s cubic-bezier(.34, 1.56, .64, 1);
   pointer-events: none;
 }
@@ -164,7 +167,7 @@
 
 .vf-metric-switch__btn--active,
 .vf-metric-switch__btn--active:hover {
-  color: #fff;
+  color: var(--control-solid-text);
 }
 
 .vf-metric-switch__btn:focus-visible {
@@ -325,7 +328,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: rgba(0, 0, 0, .055);
+  background: var(--glass-cell);
   color: var(--faint);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);

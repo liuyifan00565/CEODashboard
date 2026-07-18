@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test server/*.test.js scripts/*.test.js src/**/*.test.js",
+    "test": "node --test server/*.test.js scripts/*.test.js src/*.test.js src/**/*.test.js",
     "verify": "npm run lint && npm test && npm run build",
     "db:migrate": "node scripts/migrate_database.mjs",
     "db:check": "node scripts/check_database_schema.mjs",

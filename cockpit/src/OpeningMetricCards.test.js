@@ -40,7 +40,7 @@ test('implements compact horizontal opening-account cards', () => {
   const cssSource = readFileSync(cssPath, 'utf8');
 
   assert.match(componentSource, /import \{ getKpiSeries, OPENING_ACCOUNT_METRICS \} from '\.\.\/data\/mock';/);
-  assert.match(componentSource, /import \{ deltaColor, fmtDelta \} from '\.\.\/lib\/format';/);
+  assert.match(componentSource, /import \{ fmtDelta \} from '\.\.\/lib\/format';/);
   assert.match(componentSource, /import \{ matchesSearchTerm \} from '\.\.\/lib\/searchMatch';/);
   assert.match(componentSource, /import SearchResultBorder from '\.\/SearchResultBorder';/);
   assert.match(componentSource, /function getSparklinePoints\(metric\)/);
@@ -53,8 +53,7 @@ test('implements compact horizontal opening-account cards', () => {
   assert.match(componentSource, /type="button"/);
   assert.match(componentSource, /onClick=\{\(\) => onOpenSecondary\?\.\(metric\)\}/);
   assert.match(componentSource, /<\/button>\s*<\/SearchResultBorder>/);
-  assert.match(componentSource, /className="opening-metric-card__delta"/);
-  assert.match(componentSource, /style=\{\{ color: deltaColor\(metric\.delta\) \}\}/);
+  assert.match(componentSource, /className=\{`opening-metric-card__delta \$\{Number\(metric\.delta\) >= 0 \? 'up' : 'down'\}`\}/);
   assert.match(componentSource, /<Sparkline metric=\{metric\} \/>/);
   assert.match(componentSource, /className="opening-metric-card__sparkline"/);
   assert.match(componentSource, /aria-label=\{`\$\{metric\.title\}\$\{periodLabel\}开户趋势`\}/);

@@ -53,6 +53,7 @@
   --down-rgb:214,83,110;
   --good-rgb:59,174,110;
   --warn-rgb:214,83,110;
+  --semantic-warning-rgb:224,164,92;
   --bar-track:rgba(255,255,255,.10);
   --bar-track-border:rgba(255,255,255,.12);
   --bar-good:#7C4DEF;
@@ -160,6 +161,7 @@
   --down-rgb:190,18,60;
   --good-rgb:21,128,61;
   --warn-rgb:190,18,60;
+  --semantic-warning-rgb:138,90,16;
   --bar-track:rgba(17,24,39,.10);
   --bar-track-border:rgba(17,24,39,.12);
   --bar-good:#6D3AE3;

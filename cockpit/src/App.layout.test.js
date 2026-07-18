@@ -275,7 +275,7 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(sidebarTitleBlock, /font-weight:\s*760;/);
   assert.match(sidebarMetaBlock, /display:\s*block;/);
   assert.match(sidebarMetaBlock, /text-align:\s*left;/);
-  assert.match(sidebarAccountBlock, /grid-template-columns:\s*28px minmax\(0,1fr\) 30px 30px;/);
+  assert.match(sidebarAccountBlock, /grid-template-columns:\s*28px minmax\(0,1fr\) 30px;/);
   assert.match(sidebarAccountBlock, /border-bottom:\s*1px solid var\(--line\);/);
   assert.match(sidebarLogoutBlock, /width:\s*30px;/);
   assert.match(sidebarLogoutBlock, /background:\s*transparent;/);
@@ -300,7 +300,7 @@ test('separates the FuKe brand from a compact account action row', () => {
 test('restores login gate and hides data maintenance for roles without maintenance access', () => {
   assert.match(permissionsSource, /return user\.permissions\?\.\[permission\] === true;/);
   assert.match(appSource, /const canUseMaintenance = hasPermission\(authState\.user, PERMISSIONS\.ACCESS_MAINTENANCE\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
   assert.match(appSource, /if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?if \(!canUseMaintenance\) return;[\s\S]*?setMaintenanceMode\(true\);/);
   assert.match(appSource, /if \(authState\.status === 'unauthenticated'\) \{[\s\S]*?<LoginPage onLoggedIn=\{\(user\) => \{ setAuthError\(''\); setAuthState\(\{ status: 'authenticated', user \}\); \}\} \/>/);
   assert.match(appSource, /if \(authState\.status === 'error'\) \{[\s\S]*?role="alert"[\s\S]*?\{authError\}[\s\S]*?onClick=\{refreshIdentity\}>重新尝试<\/button>/);
@@ -315,7 +315,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.match(permissionsSource, /items\.push\(\.\.\.menuItems\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);/);
   assert.match(appSource, /const \[maintenanceMode,\s*setMaintenanceMode\] = useState\(false\);/);
   assert.match(appSource, /const \[activeMaintenanceMenu,\s*setActiveMaintenanceMenu\] = useState\(DEFAULT_MAINTENANCE_MENU\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
   assert.match(appSource, /const sidebarActive = maintenanceMode \? activeMaintenanceMenu : activeMenu;/);
   assert.match(appSource, /const sidebarTransitionKey = maintenanceMode \? 'maintenance' : 'dashboard';/);
   assert.doesNotMatch(appSource, /`数据维护 · \$\{activeMaintenanceLabel\}`/);
@@ -511,7 +511,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.doesNotMatch(maintenancePageCss, /\.mnt-update-filterbar\s*\{/);
   assert.match(maintenancePageCss, /width: 150px/);
   assert.match(maintenancePageCss, /padding-left: 0/);
-  assert.match(maintenancePageCss, /color: rgba\(73, 232, 155, \.98\)/);
+  assert.match(maintenancePageCss, /\.mnt-update-status--updated\s*\{[\s\S]*?color: var\(--good\);/);
   assert.doesNotMatch(maintenancePageCss, /mnt-update-beacon/);
   assert.doesNotMatch(maintenancePageCss, /mnt-update-signal/);
   assert.match(maintenancePageCss, /\.mnt-update-status--stale,\s*\n\.mnt-update-status--error/);
@@ -1031,7 +1031,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /shadowColor:\s*'rgba\(155, 123, 255, \.08\)'/);
   assert.doesNotMatch(operatingOverviewSource, /const isMajorLabel = index < 2 && !item\.isEmpty && Number\(item\.value\) > 0;/);
   assert.match(operatingOverviewCss, /\.op-channel-chart-wrap::before\s*\{[\s\S]*?content:\s*none;/);
-  assert.match(operatingOverviewCss, /\.op-channel-tooltip\s*\{[\s\S]*?background:\s*[\s\S]*?rgba\(18, 19, 28, \.62\);/);
+  assert.match(operatingOverviewCss, /\.op-channel-tooltip\s*\{[\s\S]*?background:\s*var\(--chart-tooltip-bg\);/);
   assert.match(operatingOverviewCss, /\.op-channel-tooltip::before\s*\{[\s\S]*?background:\s*var\(--op-channel-tooltip-accent\);/);
   assert.match(operatingOverviewCss, /\.op-channel-tooltip__marker\s*\{[\s\S]*?background:\s*var\(--op-channel-tooltip-accent\);/);
   assert.doesNotMatch(operatingOverviewCss, /opChannelTooltipSweep/);
@@ -1087,11 +1087,58 @@ test('places a collapsed annual recovery summary above monthly operating progres
   assert.doesNotMatch(operatingOverviewSource, /<EChart option=\{annualOption\}/);
 });
 
-test('uses low-saturation dashboard controls in focused secondary interfaces', () => {
-  assert.match(kpiModalCss, /\.km-controls \.sgm-thumb\s*\{[\s\S]*?background:\s*rgba\(124,77,239,\.60\);/);
-  assert.match(kpiModalCss, /\.km-controls \.msgm-btn--active,[\s\S]*?\.km-controls \.msgm-btn--active:hover\s*\{[\s\S]*?background:\s*rgba\(124,77,239,\.55\);/);
-  assert.doesNotMatch(kpiModalCss, /\.km-controls[\s\S]*?var\(--control-solid\)/);
+test('modal channel/period choice pills reuse the same solid-accent control styling as the rest of the dashboard', () => {
+  // 深灰底 + 半透明紫曾在弹层里显得突兀且浅色主题下难以辨认；改为复用全局 Segmented/MultiSegmented
+  // 的实心 var(--control-solid) 高亮，弹层里只保留尺寸细节，颜色与主页选择器保持一致。
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-thumb/);
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.msgm-btn--active/);
+  assert.doesNotMatch(kpiModalCss, /rgba\(124,77,239/);
   assert.match(indexCss, /--control-solid:#7C4DEF;/);
+});
+
+test('KPI modal choice pills reuse the unmodified Segmented/MultiSegmented GlassSurface panel used on the main dashboard', () => {
+  // 弹层筛选条之前给 .sgm-glass/.sgm-wrap 各自定制了一层底色，跟 GlassSurface 自带的
+  // 玻璃壳（真实的 SVG 折射效果 + 描边）叠在一起要么产生两种灰，要么盖掉玻璃壳只剩
+  // 平面色块。GlassSurface 本身已经跟随 data-theme 走，不需要弹层再单独定制颜色——
+  // 去掉所有背景/描边覆盖，和月度经营趋势、版本情况的选择器完全同款同色。
+  assert.doesNotMatch(kpiModalCss, /\.km-controls\s*\{[^}]*background/);
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-glass,\s*\.km-controls \.msgm-glass\s*\{[^}]*background/);
+  // 移动端媒体查询里 .km-controls .sgm-wrap/.msgm-wrap 还留着一条纯布局规则
+  // (width: max-content，配合横向滚动)，这里只确认背景色覆盖没有再回来。
+  assert.doesNotMatch(kpiModalCss, /\.km-controls \.sgm-wrap,\s*\.km-controls \.msgm-wrap\s*\{[^}]*background/);
+  assert.doesNotMatch(kpiModalCss, /--km-controls-bg/);
+});
+
+test('KPI/version detail modal surfaces stay theme tokens instead of hardcoded dark boxes', () => {
+  // 这些区块之前写死了深色/深黑底（月度环比卡、图表悬浮提示、自营收入明细及其表头），
+  // 配合浅色主题的模态卡时会显示成突兀的深灰色方块；改为主题 token 后随主题正确变浅/变深。
+  assert.match(kpiModalCss, /\.km-hl-value\s*\{[\s\S]*?color:\s*var\(--txt\);/);
+  assert.doesNotMatch(kpiModalCss, /color:\s*#f5f4ff/);
+  assert.match(kpiModalCss, /\.km-trend-card\s*\{[\s\S]*?background:\s*var\(--glass-cell\);/);
+  assert.match(kpiModalCss, /\.km-chart-tooltip\s*\{[\s\S]*?background:\s*var\(--chart-tooltip-bg\);/);
+  assert.match(kpiModalCss, /\.km-order-detail\s*\{[\s\S]*?background:\s*var\(--glass-cell\);/);
+  assert.match(kpiModalCss, /\.km-order-detail__table th\s*\{[\s\S]*?background:\s*var\(--glass-cell-hover\);/);
+  assert.doesNotMatch(kpiModalCss, /rgba\(8, 8, 14/);
+  assert.doesNotMatch(kpiModalCss, /rgba\(22, 22, 34/);
+});
+
+test('GlassSelect dropdown option text and chevron follow theme tokens', () => {
+  const glassSelectCss = readFileSync(new URL('./components/GlassSelect.css', import.meta.url), 'utf8');
+  // 下拉选项文字之前写死成浅色文字，配合浅色主题的下拉面板底时几乎看不见。
+  assert.match(glassSelectCss, /\.glass-select__option\s*\{[\s\S]*?color:\s*var\(--txt\);/);
+  assert.match(glassSelectCss, /\.glass-select__chevron\s*\{[\s\S]*?color:\s*var\(--muted\);/);
+  assert.doesNotMatch(glassSelectCss, /color:\s*#D7DBF0/);
+});
+
+test('Excel import dialog matches the other popup cards instead of staying permanently dark-glass', () => {
+  // 这个弹窗此前完全没跟进主题化，卡面/文字全部写死深色玻璃系（如 rgba(28,28,42,.78) 渐变、
+  // rgba(255,255,255,.x) 文字），导致同一主题下有的弹层是浅色卡、有的还是深色卡，两种风格并存。
+  const mntImportCss = readFileSync(new URL('./components/MaintenanceImportDialog.css', import.meta.url), 'utf8');
+  assert.match(mntImportCss, /\.mnt-import-card\s*\{[\s\S]*?background:\s*var\(--overlay-bg\);[\s\S]*?color:\s*var\(--txt\);/);
+  assert.match(mntImportCss, /\.mnt-import-badge--ok\s*\{[\s\S]*?color:\s*var\(--good\);/);
+  assert.match(mntImportCss, /\.mnt-import-badge--err\s*\{[\s\S]*?color:\s*var\(--warn\);/);
+  assert.doesNotMatch(mntImportCss, /rgba\(28, 28, 42/);
+  assert.doesNotMatch(mntImportCss, /color:\s*rgba\(255, 255, 255,/);
 });
 
 test('renders the presale trial delivery dashboard as a compact decision workspace', () => {
@@ -1280,8 +1327,7 @@ test('keeps channel secondary detail modal on the unified focused glass backgrou
   const channelModalBlock = cssRuleBody(channelPanelCss, '.ch-modal-card');
   const channelMaskBlock = cssRuleBody(channelPanelCss, '.ch-modal-mask');
 
-  assert.match(channelModalBlock, /linear-gradient\(90deg, rgba\(9, 9, 13, 0\.96\), rgba\(5, 5, 8, 0\.96\) 52%, rgba\(3, 3, 6, 0\.98\)\)/);
-  assert.match(channelModalBlock, /rgba\(4,\s*4,\s*7,\s*0\.96\);/);
+  assert.match(channelModalBlock, /background: var\(--overlay-bg\);/);
   assert.match(channelModalBlock, /border: 1px solid var\(--line-2\);/);
   assert.match(channelModalBlock, /backdrop-filter: blur\(26px\) saturate\(145%\);/);
   assert.match(channelMaskBlock, /background: rgba\(0, 0, 0, 0\.82\);/);
@@ -1308,4 +1354,16 @@ test('uses sales filters followed directly by year month day in the KPI modal', 
   assert.doesNotMatch(kpiModalSource, /km-type-control/);
   assert.doesNotMatch(kpiModalSource, /<span>type<\/span>/);
   assert.doesNotMatch(kpiModalSource, /value:\s*'all',\s*label:\s*'全部'/);
+});
+
+test('target maintenance rows with sub-departments (e.g. headquarters, offline sales) auto-sum children instead of taking manual input', () => {
+  // 成都福客人工智能(下辖线上/线下/代理)、线下销售部(下辖华南/华东战区)这类有子部门的行，
+  // 服务端 departmentRollup 本来就会算出子部门汇总值；之前前端仍然把这个汇总值当成可编辑
+  // input 的默认值，手填后会存成该部门自己的目标行，按 v_target_monthly_effective 的覆盖
+  // 语义整体遮住子部门的真实数据。改成识别"有子部门"的行，直接复用只读汇总的渲染分支。
+  assert.match(maintenancePageSource, /function collectDeptIdsWithChildren\(node, ids\) \{[\s\S]*?if \(\(node\.children\?\.length \|\| 0\) > 0\) ids\.add\(String\(node\.id\)\);/);
+  assert.match(maintenancePageSource, /function TargetPeriodCell\(\{ row, column, onEdit, actualWritePolicy, deptIdsWithChildren \}\)/);
+  assert.match(maintenancePageSource, /const editable = row\.type === 'department' && column\.month && row\.id !== 'summary-all'\s*&& !\(deptId && deptIdsWithChildren\?\.has\(deptId\)\);/);
+  assert.match(maintenancePageSource, /const deptIdsWithChildren = useMemo\(\(\) => collectDeptIdsWithChildren\(orgTree, new Set\(\)\), \[orgTree\]\);/);
+  assert.match(maintenancePageSource, /<TargetPeriodCell key=\{column\.key\} row=\{row\} column=\{column\} onEdit=\{handleEdit\} actualWritePolicy=\{actualWritePolicy\} deptIdsWithChildren=\{deptIdsWithChildren\} \/>/);
 });

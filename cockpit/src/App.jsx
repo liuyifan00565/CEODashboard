@@ -43,15 +43,19 @@ import { AUTH_REFRESH_EVENT, fetchCurrentUser, logout } from './lib/auth';
 import {
   buildDashboardMenu,
   buildMaintenanceMenu,
+  buildSystemMenu,
   canOpenMaintenancePage,
+  canUseSystemManagement,
   getRoleLabel,
   hasPermission,
+  isSystemPage,
   PERMISSIONS,
 } from './lib/permissions';
 import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
+const DEFAULT_SYSTEM_MENU = 'admin-data';
 const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // 页面 chunk 的 import 工厂与 lazy 共用，预取后模块进入缓存，lazy 首次挂载即时完成。
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
@@ -95,7 +99,6 @@ export default function App() {
   const [computeCustomerSyncState, setComputeCustomerSyncState] = useState({ status: 'idle', total: 0 });
   const [authState, setAuthState] = useState({ status: 'loading', user: null });
   const [authError, setAuthError] = useState('');
-  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   const gridRef = useRef(null);
   const pendingMenuScrollRef = useRef(false);
@@ -112,7 +115,9 @@ export default function App() {
   const canUseMaintenance = hasPermission(authState.user, PERMISSIONS.ACCESS_MAINTENANCE);
   const canWriteBusinessData = hasPermission(authState.user, PERMISSIONS.WRITE_BUSINESS_DATA);
   const sidebarItems = maintenanceMode
-    ? buildMaintenanceMenu(MAINTENANCE_MENU, authState.user)
+    ? (isSystemPage(activeMaintenanceMenu)
+        ? buildSystemMenu(authState.user)
+        : buildMaintenanceMenu(MAINTENANCE_MENU, authState.user))
     : buildDashboardMenu(MENU, authState.user);
   const sidebarActive = maintenanceMode ? activeMaintenanceMenu : activeMenu;
   const sidebarTransitionKey = maintenanceMode ? 'maintenance' : 'dashboard';
@@ -290,6 +295,15 @@ export default function App() {
       return;
     }
 
+    // 系统管理和数据维护一样，主看板侧栏只露出一个入口，点进去才展开
+    // 全量数据管理/账户管理这两个子页面，避免侧栏多出第三个分组。
+    if (nextMenu === 'system-management') {
+      if (!canUseSystemManagement(authState.user)) return;
+      setMaintenanceMode(true);
+      setActiveMaintenanceMenu(DEFAULT_SYSTEM_MENU);
+      return;
+    }
+
     if (nextMenu === 'dashboard-home') {
       handleMaintenanceBack();
       return;
@@ -447,7 +461,6 @@ export default function App() {
       setMaintenanceMode(false);
       setActiveMenu('overview');
       setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
-      setChangePasswordOpen(false);
       setDashboardDataState({ status: 'loading', error: '' });
     }
   }
@@ -458,7 +471,6 @@ export default function App() {
     } else {
       await refreshIdentity();
     }
-    setChangePasswordOpen(false);
   }
 
   if (authState.status === 'loading') {
@@ -539,7 +551,6 @@ export default function App() {
             brandMeta={sidebarBrandMeta}
             accountLabel={sidebarAccountLabel}
             accountRoleLabel={sidebarAccountRole}
-            onChangePassword={() => setChangePasswordOpen(true)}
             onLogout={handleLogout}
             theme={theme}
             onThemeChange={setTheme}
@@ -647,11 +658,6 @@ export default function App() {
       </div>
 
       {openCardData && <KpiModal card={openCardData} onClose={() => setOpenCard(null)} />}
-      <ChangePasswordDialog
-        open={changePasswordOpen}
-        onClose={() => setChangePasswordOpen(false)}
-        onChanged={handlePasswordChanged}
-      />
     </div>
   );
 }

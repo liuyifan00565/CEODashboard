@@ -79,7 +79,7 @@ test('renders a scannable six-column table for the four right-side versions', ()
   assert.match(css, /\.vf-version-table-wrap\s*\{[\s\S]*?overflow-x:\s*auto;/);
   assert.match(css, /\.vf-version-table\s*\{[\s\S]*?width:\s*100%;[\s\S]*?border-collapse:\s*separate;/);
   assert.match(css, /\.vf-version-table th,[\s\S]*?\.vf-version-table td\s*\{[\s\S]*?padding: 13px 12px;[\s\S]*?border-bottom: 1px solid rgba\(218, 226, 255, \.055\);/);
-  assert.match(css, /\.vf-version-table thead th\s*\{[\s\S]*?background:\s*rgba\(0, 0, 0, \.055\);[\s\S]*?color: var\(--faint\);/);
+  assert.match(css, /\.vf-version-table thead th\s*\{[\s\S]*?background:\s*var\(--glass-cell\);[\s\S]*?color: var\(--faint\);/);
   assert.match(css, /\.vf-version-table__row:hover,[\s\S]*?\.vf-version-table__row:focus-visible\s*\{[\s\S]*?background:\s*var\(--glass-cell-hover\);/);
   assert.match(css, /\.vf-version-table__name-inner\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?gap:\s*12px;/);
   assert.match(css, /\.vf-version-table__dot\s*\{[\s\S]*?width:\s*8px;[\s\S]*?border-radius:\s*999px;/);
@@ -172,12 +172,16 @@ test('keeps the version half ring calm and labels all four primary versions', ()
   assert.match(css, /\.vf-ring \{[\s\S]*?margin-left: -16px;/);
 });
 
-test('uses restrained silver-rose selected state and softer table deltas', () => {
-  assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?background: rgba\(124, 77, 239, \.64\);/);
-  assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?box-shadow: 0 0 16px rgba\(155, 123, 255, \.20\), 0 1px 8px rgba\(0, 0, 0, 0\.28\);/);
+test('uses the same solid control-accent purple as the rest of the choice pills, and softer table deltas', () => {
+  // 数量/金额切换器之前用半透明的 rgba(124,77,239,.64)，比 Segmented/MultiSegmented
+  // 的实心 var(--control-solid) 淡一截，看起来像另一种紫；现在统一用同一个 token，
+  // 版本情况卡片里的选择器和弹层、主看板其它选择器的紫色保持一致。
+  assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?background: var\(--control-solid\);/);
+  assert.match(css, /\.vf-metric-switch__thumb \{[\s\S]*?box-shadow: 0 0 16px color-mix\(in srgb, var\(--control-solid\), transparent 80%\), 0 1px 8px rgba\(0, 0, 0, 0\.28\);/);
+  assert.match(css, /\.vf-metric-switch \{[\s\S]*?background: var\(--glass-cell\);/);
   assert.match(css, /\.vf-metric-switch__btn \{[\s\S]*?color: var\(--muted\);/);
-  assert.match(css, /\.vf-metric-switch__btn--active,[\s\S]*?\.vf-metric-switch__btn--active:hover \{[\s\S]*?color: #fff;/);
-  assert.doesNotMatch(css, /\.vf-metric-switch__thumb \{[\s\S]*?background: var\(--control-solid\);/);
+  assert.match(css, /\.vf-metric-switch__btn--active,[\s\S]*?\.vf-metric-switch__btn--active:hover \{[\s\S]*?color: var\(--control-solid-text\);/);
+  assert.doesNotMatch(css, /\.vf-metric-switch \{[\s\S]*?background: rgba\(18, 17, 27, \.34\);/);
   assert.match(css, /\.vf-version-table__mom \{[\s\S]*?opacity: \.82;[\s\S]*?text-shadow: none;/);
 });
 

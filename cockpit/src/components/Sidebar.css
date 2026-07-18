@@ -19,6 +19,21 @@
   border-radius: 24px;
   padding: 12px;
   transition: min-height .28s cubic-bezier(.22,1,.36,1);
+  /* .sb-glass 外层 GlassSurface 会在视口不够高时把这个盒子压扁（它的 overflow:hidden
+     让浏览器允许压缩），压扁后超出的导航项不能再靠外层露出来——这里自己滚动，避免整段
+     导航被外层无声裁掉。 */
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+.sb-root::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sb-root::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border-radius: 999px;
 }
 
 .sb-brand {
@@ -83,7 +98,7 @@
 .sb-account {
   min-width: 0;
   display: grid;
-  grid-template-columns: 28px minmax(0,1fr) 30px 30px;
+  grid-template-columns: 28px minmax(0,1fr) 30px;
   align-items: center;
   gap: 8px;
   margin: 0 2px 14px;
@@ -194,7 +209,6 @@
   white-space: nowrap;
 }
 
-.sb-account-action,
 .sb-account-logout {
   width: 30px;
   height: 30px;
@@ -211,7 +225,6 @@
   transition: transform .2s ease, border-color .2s ease, background .2s ease, color .2s ease;
 }
 
-.sb-account-action:hover,
 .sb-account-logout:hover {
   transform: translateY(-1px);
   border-color: var(--line);
@@ -219,7 +232,6 @@
   color: var(--txt);
 }
 
-.sb-account-action:focus-visible,
 .sb-account-logout:focus-visible {
   outline: 2px solid var(--focus-outline);
   outline-offset: 2px;
