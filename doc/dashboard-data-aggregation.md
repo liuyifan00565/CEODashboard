@@ -5,6 +5,7 @@
 <!-- Update time: 2026-07-20 16:35 CST | Update content: 新增 6 月订单级导入边界：Book3 作为代理订单源，6 月提成工作簿只导入线上/华南/华东订单，试用版行单独进试用链路。 -->
 <!-- Update time: 2026-07-20 15:24 CST | Update content: 部门月度实际覆盖首次部分写入时，从事务内权威日报聚合补齐未提交指标；无可靠基线则拒绝，禁止默认 0 清空同月口径。 -->
 <!-- Update time: 2026-07-20 13:50 CST | Update content: 5-6 月费用工作簿的“费用”按渠道作为 all-inclusive 费比分母导入，前端费比展示合并为单一费用口径。 -->
+<!-- Update time: 2026-07-20 10:45 CST | Update content: 算力独立快照增加完整性、窗口一致性和 D-2 新鲜度底线；异常返回 503，算力页停止渲染示例指标。 -->
 <!-- Update time: 2026-07-20 09:55 CST | Update content: 新增经营月份历史回看接口与侧边栏最新月/上月切换；业务事实严格截止所选月，迟到的算力响应也不得覆盖历史月开户数。 -->
 <!-- Update time: 2026-07-17 18:30 CST | Update content: 数据库快照的回款、版本、续费、交付、开户详情和算力事实统一截到北京时间 D-1，业务月与覆盖参数不得越过报告月。 -->
 <!-- Update time: 2026-07-17 16:40 CST | Update content: 人力成本仅在当月全部启用渠道配置完成后切换，退款 NULL/0 明确区分，ROI 统一为净回款/总成本。 -->
@@ -41,7 +42,7 @@
 
 `/api/dashboard-data.deliveryRows` 继续返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的旧交付订单 / 交付目标聚合，以保持接口兼容。新的售前试用交付看板当前通过 `src/data/presaleTrialDelivery.js` 的异步加载器读取集中演示月快照，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户。
 
-`/api/dashboard-data` 不实时调用外部算力接口，避免首页等待 token 服务。dashboard 经营快照就绪后，`App` 会在后台调用 `/api/compute-data`，并通过独立的 `applyComputeDashboardSnapshot` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。切换经营月份只重新请求 dashboard 经营快照，不重置算力同步状态、不重拉算力接口，也不会用 dashboard 中的兼容算力字段覆盖已经同步的外部算力数据。算力响应中的开户数只允许覆盖最新经营月；即使响应晚于历史月切换完成，也必须保留历史月开户事实，切回最新月时再恢复已同步的最新开户数。
+`/api/dashboard-data` 不实时调用外部算力接口，避免首页等待 token 服务。dashboard 经营快照就绪后，`App` 会在后台调用 `/api/compute-data`，并通过独立的 `applyComputeDashboardSnapshot` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。`/api/compute-data` 只接受平台汇总、客户汇总、日趋势（有客户时还包括客户快照）齐全、最新窗口一致且不早于北京时间 D-2 的终态快照；否则返回 503，算力页显示同步错误并停止渲染内置示例指标。切换经营月份只重新请求 dashboard 经营快照，不重置算力同步状态、不重拉算力接口，也不会用 dashboard 中的兼容算力字段覆盖已经同步的外部算力数据。算力响应中的开户数只允许覆盖最新经营月；即使响应晚于历史月切换完成，也必须保留历史月开户事实，切回最新月时再恢复已同步的最新开户数。
 
 业务月份 `latestMonth` 默认取 `v_revenue_gross_canonical` 中 `stat_date < 北京今日` 的最新事实月份，并只接受不晚于 D-1 所在报告月的月度退款事实；无有效事实时回退到 D-1 所在月，因此每月 1 日自然回退到上月。`fact_sales_member_monthly` 不再参与实际回款来源选择。显式历史回看只接受 HTTP `month` 参数，不再依赖运行时月份覆盖变量，也不会把非法未来月份静默钳制成当前月。
 

@@ -1,3 +1,5 @@
+/* 更新时间: 2026-07-20 10:40:00 CST
+   更新内容: 算力同步异常使用共享玻璃面板呈现，避免继续展示示例指标。 */
 /* 更新时间: 2026-07-16 23:59:00 CST
    更新内容: 算力页只让可点击 KPI 上移，普通面板和经营判断悬浮仅保留描边和阴影反馈。 */
 /* 更新时间: 2026-07-16 23:48:00 CST
@@ -45,6 +47,27 @@
   font-weight: 500;
   text-align: right;
   color: rgba(255,255,255,.62);
+}
+
+.cpu-sync--error {
+  min-height: 96px;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: center;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+
+.cpu-sync--error span {
+  color: var(--warn);
+}
+
+.cpu-sync--error b {
+  text-align: left;
+  color: var(--muted);
 }
 
 .cpu-kpi-slot {
