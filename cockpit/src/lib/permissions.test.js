@@ -44,7 +44,7 @@ test('员工只显示看板菜单，管理员显示数据维护', () => {
   assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, employee).map((item) => item.key), ['dashboard-home']);
 });
 
-test('超管主看板侧栏只多一个系统管理入口，不直接展开全量数据/账户管理', () => {
+test('超管主看板侧栏不显示属于数据维护界面的系统管理入口', () => {
   const superAdmin = user('super_admin', {
     canAccessMaintenance: true,
     canManageAccounts: true,
@@ -53,7 +53,7 @@ test('超管主看板侧栏只多一个系统管理入口，不直接展开全�
   });
   const keys = buildDashboardMenu(dashboardMenu, superAdmin).map((item) => item.key);
 
-  assert.deepEqual(keys, ['overview', 'delivery', 'data-maintenance', 'system-management']);
+  assert.deepEqual(keys, ['overview', 'delivery', 'data-maintenance']);
   assert.equal(canUseSystemManagement(superAdmin), true);
 });
 

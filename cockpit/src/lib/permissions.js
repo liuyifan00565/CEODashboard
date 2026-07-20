@@ -49,11 +49,6 @@ export function buildDashboardMenu(menuItems, user) {
   if (hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)) {
     items.push({ key: 'data-maintenance', name: '数据维护', icon: 'target', section: '系统' });
   }
-  // 全量数据管理/账户管理是超管专属系统页，收进"系统管理"这一个入口里，
-  // 和"数据维护"一样只在主看板侧栏露出一个二级页面的入口，不单独占一个分组。
-  if (canUseSystemManagement(user)) {
-    items.push({ key: 'system-management', name: '系统管理', icon: 'database', section: '系统' });
-  }
   return items;
 }
 
