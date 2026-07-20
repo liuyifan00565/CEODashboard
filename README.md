@@ -1,5 +1,11 @@
 # CEO Dashboard
 
+更新时间: 2026-07-20 15:50:00 CST
+更新内容: 全量数据管理新增基于既有备份的本月业务差异回退；恢复源使用独立只读 MySQL，算力、基础资料、账号和审计不参与回退，也不新增月度快照。
+
+更新时间: 2026-07-20 11:04:00 CST
+更新内容: 阿里云交付脚本的迁移阶段与共享 manifest 保持一致，升级会在账号结构之后继续执行客户名称匹配迁移，避免真实客户工作簿功能因 `customer` 阶段未识别而中断。
+
 更新时间: 2026-07-17 11:45:00 CST
 更新内容: 首页日级指标、经营时间进度、外部算力查询与定时落库统一采用北京时间 D-1 完整日；月累计截止 D-1，月初自动回落到上月完整月。
 
@@ -102,7 +108,7 @@ npm run sync:compute -- --page-size=500
 bash scripts/package_aliyun_amd64.sh
 ```
 
-脚本默认读取并校验 `cockpit/.env.local`，生成包含生产 `.env`、应用镜像、`mysql:8.4` 离线镜像、`install.sh`、`update.sh`、`ENV_KEY_STATUS.txt`、`VERSION.txt`、迁移 manifest 和数据库迁移脚本的完整交付包。共享 manifest 同时驱动 `npm run db:migrate`、schema 启动门禁和交付包文件清单，固定顺序为基础表 → 数据库完整性 → 登录/订单运行时结构 → 经营维护结构健康修复 → 算力唯一键 → 售前生命周期与客户字段 → 三级账号体系。安装/升级会先启动并等待 MySQL、停止旧 `cockpit`、建立 `schema_migrations`、逐版本迁移并记录成功版本，最后启动新版应用；旧卷不再依赖文件名碰巧排序，也不会在迁移台账建立前写入版本。
+脚本默认读取并校验 `cockpit/.env.local`，生成包含生产 `.env`、应用镜像、`mysql:8.4` 离线镜像、`install.sh`、`update.sh`、`ENV_KEY_STATUS.txt`、`VERSION.txt`、迁移 manifest、数据库迁移脚本，以及可选的隔离备份恢复源编排和准备脚本的完整交付包。共享 manifest 同时驱动 `npm run db:migrate`、schema 启动门禁和交付包文件清单，固定顺序为基础表 → 数据库完整性 → 登录/订单运行时结构 → 经营维护结构健康修复 → 算力唯一键 → 售前生命周期与客户字段 → 三级账号体系 → 客户名称匹配。安装/升级不会自动启动恢复源；月度回退需按 [`doc/business-data-rollback.md`](doc/business-data-rollback.md) 校验既有备份并显式准备独立只读实例。
 
 如需复用已有交付包里的运行时配置：
 

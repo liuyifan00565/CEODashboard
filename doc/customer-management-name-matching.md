@@ -1,4 +1,4 @@
-<!-- Update time: 2026-07-20 09:59 CST | Update content: Finalize safe replacement boundaries, preserve customer-workbook facts during full imports, reject non-positive refunds, and expose exact trial lifecycle dates. -->
+<!-- Update time: 2026-07-20 15:50 CST | Update content: Keep customer facts in full import boundaries and clarify that only the separate permanent business clear removes them. -->
 
 # 全量用户管理与客户名匹配口径
 
@@ -67,7 +67,7 @@
 
 导入在统一业务写锁和单个数据库事务中执行。相同文件名再次导入时，会先替换该文件写入的回款与退款流水；当 `试用转正式表` 至少有一行有效数据时，它被视为当前完整快照，会替换此前所有 `customer_workbook` 来源的试用档案。如果该表没有有效行，本次导入保留已有试用快照，确认框会明确提示。不同文件名可用于保留不同月份的回款和退款流水，因此重复文件不要随意改名后再次上传。
 
-完整业务工作簿导入只替换自身管理的数据，保留客户工作簿来源的回款、试用主档及其行为/归属/延期、独立退款，避免只剩退款而回款或试用被清除。只有明确执行“一键清空全部业务数据”才会清除这些客户工作簿业务事实。
+完整业务工作簿导入只替换自身管理的数据，保留客户工作簿来源的回款、试用主档及其行为/归属/延期、独立退款，避免只剩退款而回款或试用被清除。只有明确执行独立的“永久清空全部业务数据”才会清除这些客户工作簿业务事实。
 
 ## 页面反馈范围
 

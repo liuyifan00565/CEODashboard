@@ -1,0 +1,61 @@
+# 上月月末备份恢复源。必须与 docker-compose.yml 或 docker-compose.aliyun.yml 叠加使用。
+# 该服务不发布宿主端口，不复用生产库卷；应用只能通过只读账号访问独立内网。
+services:
+  rollback-db:
+    image: mysql:8.4
+    container_name: ceodashboard-rollback-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/rollback_db_root_password
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_DATABASE: ceo_dashboard_rollback
+      TZ: Asia/Shanghai
+    command:
+      - --skip-log-bin
+      - --local-infile=OFF
+      - --secure-file-priv=NULL
+      - --skip-name-resolve
+      - --default-time-zone=+08:00
+      - --event-scheduler=OFF
+    secrets:
+      - rollback_db_root_password
+      - rollback_db_reader_password
+    volumes:
+      - rollback_db_data:/var/lib/mysql
+    networks:
+      - rollback_source
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - MYSQL_PWD="$$(cat /run/secrets/rollback_db_root_password)" mysql --protocol=socket -uroot --execute='SELECT 1' >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    stop_grace_period: 1m
+
+  cockpit:
+    environment:
+      ROLLBACK_DB_HOST: rollback-db
+      ROLLBACK_DB_PORT: 3306
+      ROLLBACK_DB_NAME: ceo_dashboard_rollback
+      ROLLBACK_DB_USERNAME: ceodashboard_rollback_reader
+      ROLLBACK_DB_PASSWORD: ${ROLLBACK_DB_PASSWORD:?ROLLBACK_DB_PASSWORD is required}
+    networks:
+      - default
+      - rollback_source
+
+networks:
+  rollback_source:
+    name: ceodashboard_rollback_network
+    internal: true
+
+volumes:
+  rollback_db_data:
+    name: ceodashboard_rollback_db_data
+
+secrets:
+  rollback_db_root_password:
+    file: ${ROLLBACK_DB_ROOT_PASSWORD_FILE:?ROLLBACK_DB_ROOT_PASSWORD_FILE is required}
+  rollback_db_reader_password:
+    file: ${ROLLBACK_DB_READER_PASSWORD_FILE:?ROLLBACK_DB_READER_PASSWORD_FILE is required}

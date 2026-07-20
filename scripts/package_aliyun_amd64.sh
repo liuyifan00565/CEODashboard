@@ -127,8 +127,8 @@ set_env_value() {
 write_env_example() {
   local file="$1"
   cat > "$file" <<'ENV'
-# 更新时间: 2026-07-10 17:20:59 CST
-# 更新内容: 阿里云 AMD64 运行时环境变量示例，增加 APP_IMAGE_TAG 占位；真实密钥只写服务器 .env，不写源码。
+# 更新时间: 2026-07-20 15:50:00 CST
+# 更新内容: 增加可选的独立只读备份恢复源连接；真实密钥只写服务器 .env，不写源码。
 
 DB_HOST=db
 DB_PORT=3306
@@ -139,6 +139,13 @@ PORT=5174
 COCKPIT_PORT=5174
 APP_IMAGE_REPO=ceodashboard-cockpit
 APP_IMAGE_TAG=replace-with-package-image-tag
+
+# 可选：只在准备好 docker-compose.rollback.yml 的独立只读恢复源后填写。
+ROLLBACK_DB_HOST=
+ROLLBACK_DB_PORT=
+ROLLBACK_DB_NAME=
+ROLLBACK_DB_USERNAME=
+ROLLBACK_DB_PASSWORD=
 
 DASHSCOPE_API_KEY=
 DASHSCOPE_MODEL=qwen3.7-max-2026-05-20
@@ -231,7 +238,7 @@ write_env_key_status() {
       echo "ENV_FILE=MISSING"
       return
     fi
-    for key in APP_IMAGE_REPO APP_IMAGE_TAG DB_HOST DB_PORT DB_USERNAME DB_PASSWORD DB_NAME DASHSCOPE_API_KEY COMPUTE_API_BASE_URL COMPUTE_API_TOKEN; do
+    for key in APP_IMAGE_REPO APP_IMAGE_TAG DB_HOST DB_PORT DB_USERNAME DB_PASSWORD DB_NAME DASHSCOPE_API_KEY COMPUTE_API_BASE_URL COMPUTE_API_TOKEN ROLLBACK_DB_HOST ROLLBACK_DB_PORT ROLLBACK_DB_NAME ROLLBACK_DB_USERNAME ROLLBACK_DB_PASSWORD; do
       if env_has_value "$file" "$key"; then
         echo "$key=SET"
       else
@@ -366,9 +373,16 @@ load_images() {
 }
 
 copy_runtime_files() {
-  mkdir -p "$DEPLOY_DIR/docker/db-init" "$DEPLOY_DIR/docker/migrations"
+  mkdir -p "$DEPLOY_DIR/docker/db-init" "$DEPLOY_DIR/docker/migrations" "$DEPLOY_DIR/scripts" "$DEPLOY_DIR/doc"
   cp "$PACKAGE_DIR/docker-compose.yml" "$DEPLOY_DIR/docker-compose.yml"
+  cp "$PACKAGE_DIR/docker-compose.aliyun.yml" "$DEPLOY_DIR/docker-compose.aliyun.yml"
+  cp "$PACKAGE_DIR/docker-compose.rollback.yml" "$DEPLOY_DIR/docker-compose.rollback.yml"
   cp "$PACKAGE_DIR/.env.example" "$DEPLOY_DIR/.env.example"
+  cp "$PACKAGE_DIR/docker/rollback-source.env.example" "$DEPLOY_DIR/docker/rollback-source.env.example"
+  cp "$PACKAGE_DIR/scripts/prepare_business_rollback_source.sh" "$DEPLOY_DIR/scripts/prepare_business_rollback_source.sh"
+  chmod +x "$DEPLOY_DIR/scripts/prepare_business_rollback_source.sh"
+  cp "$PACKAGE_DIR/scripts/rollback-migration-manifest.tsv" "$DEPLOY_DIR/scripts/rollback-migration-manifest.tsv"
+  cp "$PACKAGE_DIR/doc/business-data-rollback.md" "$DEPLOY_DIR/doc/business-data-rollback.md"
   cp "$PACKAGE_DIR/docker/db-init/ceo_dashboard_full.sql" "$DEPLOY_DIR/docker/db-init/ceo_dashboard_full.sql"
   if [[ ! -f "$PACKAGE_DIR/docker/migrations/manifest.tsv" ]]; then
     echo "Missing migration manifest: $PACKAGE_DIR/docker/migrations/manifest.tsv" >&2
@@ -452,6 +466,7 @@ phase_rank() {
     compute) echo 4 ;;
     presale) echo 5 ;;
     account) echo 6 ;;
+    customer) echo 7 ;;
     *) return 1 ;;
   esac
 }
@@ -561,7 +576,11 @@ SCRIPT
 
 require_file "$ROOT_DIR/cockpit/Dockerfile.prod"
 require_file "$ROOT_DIR/docker-compose.aliyun.yml"
+require_file "$ROOT_DIR/docker-compose.rollback.yml"
 require_file "$ROOT_DIR/docker/db-init/ceo_dashboard_full.sql"
+require_file "$ROOT_DIR/docker/rollback-source.env.example"
+require_file "$ROOT_DIR/scripts/prepare_business_rollback_source.sh"
+require_file "$ROOT_DIR/doc/business-data-rollback.md"
 require_file "$ROOT_DIR/cockpit/server/migration-manifest.tsv"
 require_file "$ROOT_DIR/cockpit/scripts/prepare_migration_bundle.mjs"
 if ! command -v node >/dev/null 2>&1; then
@@ -570,7 +589,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 rm -rf "$WORK_DIR"
-mkdir -p "$WORK_DIR/images" "$WORK_DIR/docker/db-init" "$WORK_DIR/docker/migrations"
+mkdir -p "$WORK_DIR/images" "$WORK_DIR/docker/db-init" "$WORK_DIR/docker/migrations" "$WORK_DIR/scripts" "$WORK_DIR/doc"
 node "$ROOT_DIR/cockpit/scripts/prepare_migration_bundle.mjs" "$WORK_DIR/docker/migrations"
 
 if [[ "$INCLUDE_ENV" -eq 1 ]]; then
@@ -604,7 +623,13 @@ save_image_gzip "$MYSQL_IMAGE" "$WORK_DIR/images/$MYSQL_IMAGE_TAR_NAME"
 
 cp "$ROOT_DIR/docker-compose.aliyun.yml" "$WORK_DIR/docker-compose.yml"
 cp "$ROOT_DIR/docker-compose.aliyun.yml" "$WORK_DIR/docker-compose.aliyun.yml"
+cp "$ROOT_DIR/docker-compose.rollback.yml" "$WORK_DIR/docker-compose.rollback.yml"
 cp "$ROOT_DIR/docker/db-init/ceo_dashboard_full.sql" "$WORK_DIR/docker/db-init/ceo_dashboard_full.sql"
+cp "$ROOT_DIR/docker/rollback-source.env.example" "$WORK_DIR/docker/rollback-source.env.example"
+cp "$ROOT_DIR/scripts/prepare_business_rollback_source.sh" "$WORK_DIR/scripts/prepare_business_rollback_source.sh"
+chmod +x "$WORK_DIR/scripts/prepare_business_rollback_source.sh"
+cp "$ROOT_DIR/cockpit/server/migration-manifest.tsv" "$WORK_DIR/scripts/rollback-migration-manifest.tsv"
+cp "$ROOT_DIR/doc/business-data-rollback.md" "$WORK_DIR/doc/business-data-rollback.md"
 write_env_example "$WORK_DIR/.env.example"
 write_env_key_status "$WORK_DIR/ENV_KEY_STATUS.txt" "$WORK_DIR/.env"
 write_version_file "$WORK_DIR/VERSION.txt"

@@ -49,7 +49,7 @@ const PRESALE_CHILD_TABLES = new Set([
   'fact_presale_trial_behavior',
 ]);
 
-const CLEAR_BEFORE_COMPUTE = Object.freeze([
+const CLEAR_FACT_TABLES = Object.freeze([
   'fact_customer_refund',
   'fact_presale_trial_extension',
   'fact_presale_trial_assignment',
@@ -66,21 +66,14 @@ const CLEAR_BEFORE_COMPUTE = Object.freeze([
   'fact_delivery_order',
 ]);
 
-const CLEAR_AFTER_COMPUTE = Object.freeze([
+const CLEAR_BUSINESS_TABLES = Object.freeze([
   'biz_delivery_target_monthly',
   'biz_target_monthly',
   'biz_channel_cost_monthly',
   'biz_labor_cost_monthly',
-  'biz_compute_target_monthly',
-  'fact_ai_interaction',
-  'dim_channel_source',
-  'dim_staff',
-  'dim_product_version',
-  'dim_channel',
-  'dim_department',
 ]);
 
-const CLEAR_COMPUTE_TABLES = Object.freeze([
+const EXTERNAL_COMPUTE_TABLES = Object.freeze([
   'fact_compute_customer_snapshot',
   'fact_compute_customer_summary_period',
   'fact_compute_level_deduct_period',
@@ -91,6 +84,7 @@ const CLEAR_COMPUTE_TABLES = Object.freeze([
   'fact_compute_usage_daily',
   'fact_compute_usage_distribution_daily',
   'fact_compute_version_consumption_daily',
+  'biz_compute_target_monthly',
 ]);
 
 export const PRESERVED_DATA_TABLES = Object.freeze([
@@ -107,6 +101,13 @@ export const PRESERVED_DATA_TABLES = Object.freeze([
   'import_batch',
   'import_error',
   'admin_audit_log',
+  'fact_ai_interaction',
+  'dim_channel_source',
+  'dim_staff',
+  'dim_product_version',
+  'dim_channel',
+  'dim_department',
+  ...EXTERNAL_COMPUTE_TABLES,
 ]);
 
 class AdminDataOperationError extends Error {
@@ -742,7 +743,7 @@ export async function importAdminDataWorkbook(buffer, {
 
 export function buildClearTableOrder(existingTableNames) {
   const existing = new Set(existingTableNames || []);
-  const ordered = [...CLEAR_BEFORE_COMPUTE, ...CLEAR_COMPUTE_TABLES, ...CLEAR_AFTER_COMPUTE];
+  const ordered = [...CLEAR_FACT_TABLES, ...CLEAR_BUSINESS_TABLES];
   return ordered.filter((name, index) => existing.has(name) && ordered.indexOf(name) === index);
 }
 
@@ -781,7 +782,11 @@ export async function clearAdminData({
     const tableOrder = buildClearTableOrder(await listDatabaseTables(connection));
     const cleared = [];
     for (const table of tableOrder) {
-      const [result] = await connection.execute(`DELETE FROM \`${table}\``);
+      const sql = table === 'fact_opening_account_daily'
+        ? `DELETE FROM \`${table}\` WHERE opening_metric_type IS NULL OR opening_metric_type <> ?`
+        : `DELETE FROM \`${table}\``;
+      const params = table === 'fact_opening_account_daily' ? ['external_compute_new_customer'] : [];
+      const [result] = await connection.execute(sql, params);
       cleared.push({ table, rows: Number(result?.affectedRows || 0) });
     }
     const totalRows = cleared.reduce((sum, item) => sum + item.rows, 0);
