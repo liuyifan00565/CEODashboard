@@ -751,16 +751,18 @@ CREATE TABLE IF NOT EXISTS `fact_revenue_channel_monthly` (
   CONSTRAINT `chk_revenue_monthly_level_channel` CHECK (((`record_level` = _utf8mb4'total') AND (`channel_id` IS NULL)) OR ((`record_level` = _utf8mb4'channel') AND (`channel_id` IS NOT NULL)) OR ((`record_level` = _utf8mb4'structure') AND (`channel_id` IS NULL)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='公司级月度回款事实；total 为 KPI 权威值，channel 为分摊权重，structure 仅用于特殊渠道结构展示';
 
-CREATE SQL SECURITY INVOKER VIEW `v_department_closure` AS
-WITH RECURSIVE `department_tree` (`descendant_id`, `ancestor_id`, `depth`) AS (
-  SELECT `department_id`, `department_id`, 0 FROM `dim_department`
+CREATE SQL SECURITY INVOKER VIEW v_department_closure AS
+WITH RECURSIVE department_tree (descendant_id, ancestor_id, depth) AS (
+  SELECT department_id, department_id, 0
+  FROM dim_department
   UNION ALL
-  SELECT `tree`.`descendant_id`, `parent`.`parent_id`, `tree`.`depth` + 1
-  FROM `department_tree` `tree`
-  JOIN `dim_department` `parent` ON `parent`.`department_id` = `tree`.`ancestor_id`
-  WHERE `parent`.`parent_id` IS NOT NULL AND `tree`.`depth` < 100
+  SELECT tree.descendant_id, parent.parent_id, tree.depth + 1
+  FROM department_tree tree
+  JOIN dim_department parent ON parent.department_id = tree.ancestor_id
+  WHERE parent.parent_id IS NOT NULL AND tree.depth < 100
 )
-SELECT `descendant_id`, `ancestor_id`, `depth` FROM `department_tree`;
+SELECT descendant_id, ancestor_id, depth
+FROM department_tree;
 
 CREATE SQL SECURITY INVOKER VIEW `v_target_monthly_effective` AS
 SELECT `target_row`.`target_id`,

@@ -1,3 +1,6 @@
+更新时间: 2026-07-21
+更新内容: 迁移 `20260721_drop_dead_tables` 与 `20260721_drop_legacy_compute_tables` 删除 16 张无引用死表/旧算力表；新增 `scripts/check_init_drift.sh` 漂移检查——初始化 dump 装载后重放全部 manifest 迁移必须零结构变化，改动任一侧后本地执行 `bash scripts/check_init_drift.sh` 验证两者同步。
+
 更新时间: 2026-07-17 23:40 CST
 更新内容: 人员级目标口径移除，渠道人员下钻只展示人员回款。
 
