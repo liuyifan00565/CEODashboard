@@ -43,6 +43,8 @@ The same incidents above (interleaved `dashboard.css` edits, the `account-visual
 
 *Prompt:* "what's a good practice for running concurrent agents so that they don't interfere with each other?" → recommended worktrees as the top practice → "I want you to add the worktrees recommendation as a rule."
 
+Later revision: require a new worktree only when a file-changing task starts from the shared checkout. Codex can already start a task in a managed worktree, and creating another worktree inside it adds complexity without more isolation. Read-only tasks also do not need a separate checkout.
+
 ## Push and PR per feature branch
 
 The original rule mandated pushing to two remotes after every commit; that was dropped, leaving the docs silent on pushing at all (risk: defaulting back to pushing automatically). The first replacement was "don't push unless explicitly asked" — safe, but doesn't scale: never pushing means concurrent sessions can't see each other's work at all, which is exactly what let the `a1d55a6` duplicate-effort collision happen unnoticed.
@@ -99,11 +101,11 @@ The real file was originally also named `agent-docs/AGENTS.md` — same basename
 
 *Prompt:* "add the combined version to gitignore and delete the original version. Delete the combined version from previous commits as well."
 
-## Development Specifications — trimmed, demoted from stray heading
+## Development Specifications — removed, replaced with verifiable project guidance
 
-This section was a downloaded generic template (not project-specific), originally its own file with its own `# CLAUDE.md` title; once merged into one file, that read as a stray second top-level heading mid-document. Trimmed the restated sub-headers, rhetorical framing ("Ask yourself: would a senior engineer..."), and retrospective meta-commentary ("These guidelines are working if...") — none of that changes what to actually do; it's context useful to a human reader, not an agent.
+This section came from a downloaded generic prompt template rather than this repository. Current coding agents already receive general instructions covering scope control, simplicity, careful edits, planning, and verification, so loading another version on every task adds context without teaching the agent anything project-specific.
 
-*Origin:* part of the "anything else to add or optimize" recommendation, approved with "do all 3."
+The durable part — what counts as complete in this repository — is now a short `Definition of Done`. Concrete project layout and the real `cockpit/package.json` verification command are documented near the top. If multiple agents later repeat a specific mistake, add a narrow evidence-based rule for that failure instead of restoring a broad behavioral template.
 
 ## "Push back if you know a better method" — broadened, not new
 
