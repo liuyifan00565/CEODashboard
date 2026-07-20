@@ -1,4 +1,8 @@
 /*
+ * 更新时间: 2026-07-20 17:03:00 CST
+ * 更新内容: 移除已停用的品牌区月份控件插槽，侧边栏回归紧凑导航结构。
+ */
+/*
  * 更新时间: 2026-07-17 19:20:00 CST
  * 更新内容: 品牌区支持注入经营月份控件，保持导航与账号区结构不变。
  */
@@ -31,7 +35,6 @@ export default function Sidebar({
   transitionKey = 'default',
   brandTitle = '福客经营驾驶舱',
   brandMeta = '',
-  brandControl = null,
   accountLabel = '',
   accountRoleLabel = '',
   onLogout,
@@ -135,7 +138,6 @@ export default function Sidebar({
             {brandMeta && <small>{brandMeta}</small>}
           </span>
         </div>
-        {brandControl}
         {(accountLabel || onThemeChange || onLogout) && (
           <div className="sb-account" aria-label={accountLabel ? `账号 ${accountLabel}` : '账号操作'}>
             {onThemeChange ? (

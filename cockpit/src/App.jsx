@@ -1,4 +1,8 @@
 /*
+ * 更新时间: 2026-07-20 17:03:00 CST
+ * 更新内容: 移除侧边栏经营月份切换，驾驶舱固定加载最新业务月并展示数据截止日期。
+ */
+/*
  * 更新时间: 2026-07-17 19:20:00 CST
  * 更新内容: 新增最新月/上月经营回看，统一总览、交付与 AI 月份，同时保持算力外部接口独立刷新。
  */
@@ -30,7 +34,6 @@ import ChannelExpenseRatioCards, { ChannelCostSummaryCard } from './components/C
 import './components/ChannelSourcePanel.css';
 import OperatingOverview from './components/OperatingOverview';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
-import AnalysisMonthSwitch from './components/AnalysisMonthSwitch';
 
 import {
   appendComputeCustomerRows,
@@ -92,6 +95,12 @@ function makeCompanionCueId(card) {
   return `${card?.key ?? 'card'}-${Date.now()}`;
 }
 
+function formatBusinessAsOfDate(value = '') {
+  const match = String(value).match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  return `数据截至 ${Number(match[1])}月${Number(match[2])}日`;
+}
+
 export default function App() {
   const { theme, setTheme } = useDashboardTheme();
   const [activeMenu, setActiveMenu] = useState('overview');
@@ -106,15 +115,10 @@ export default function App() {
   const [companionCue, setCompanionCue] = useState(null);
   const [dashboardDataState, setDashboardDataState] = useState({ status: 'loading', error: '' });
   const [dashboardDataVersion, setDashboardDataVersion] = useState(0);
-  const [analysisMonthRequest, setAnalysisMonthRequest] = useState('');
-  const [analysisRequestVersion, setAnalysisRequestVersion] = useState(0);
   const [analysisMeta, setAnalysisMeta] = useState({
     businessMonth: '',
-    latestAvailableMonth: '',
-    previousAvailableMonth: '',
-    isHistorical: false,
+    businessAsOfDate: '',
   });
-  const [analysisSwitchState, setAnalysisSwitchState] = useState({ status: 'idle', error: '' });
   const [computeDataState, setComputeDataState] = useState({ status: 'idle', error: '' });
   const [computeCustomerSyncState, setComputeCustomerSyncState] = useState({ status: 'idle', total: 0 });
   const [authState, setAuthState] = useState({ status: 'loading', user: null });
@@ -131,7 +135,8 @@ export default function App() {
   const isCustomerPage = activeMenu === 'customers';
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
-  const sidebarBrandMeta = analysisMeta.businessMonth ? META.monthLabel : '经营数据';
+  const sidebarBrandMeta = formatBusinessAsOfDate(analysisMeta.businessAsOfDate)
+    || (analysisMeta.businessMonth ? META.monthLabel : '经营数据');
   const sidebarAccountLabel = authState.user?.displayName || authState.user?.username || '';
   const sidebarAccountRole = getRoleLabel(authState.user?.role);
   const canUseMaintenance = hasPermission(authState.user, PERMISSIONS.ACCESS_MAINTENANCE);
@@ -201,14 +206,11 @@ export default function App() {
     const controller = new AbortController();
     const hasReadySnapshot = dashboardReadyRef.current;
 
-    if (hasReadySnapshot) {
-      setAnalysisSwitchState({ status: 'loading', error: '' });
-    } else {
+    if (!hasReadySnapshot) {
       setDashboardDataState({ status: 'loading', error: '' });
     }
 
     loadDashboardData({
-      month: analysisMonthRequest,
       signal: controller.signal,
       applySnapshot: false,
     })
@@ -218,13 +220,12 @@ export default function App() {
         dashboardReadyRef.current = true;
         setAnalysisMeta((current) => ({ ...current, ...(payload.meta ?? {}) }));
         setDashboardDataState({ status: 'ready', error: '' });
-        setAnalysisSwitchState({ status: 'idle', error: '' });
       })
       .catch((err) => {
         if (cancelled) return;
         const error = err.message || '经营数据加载失败';
         if (hasReadySnapshot) {
-          setAnalysisSwitchState({ status: 'error', error: `月份切换失败，仍显示 ${META.monthLabel}：${error}` });
+          setDashboardDataState({ status: 'ready', error });
         } else {
           setDashboardDataState({ status: 'error', error });
         }
@@ -235,8 +236,6 @@ export default function App() {
       controller.abort();
     };
   }, [
-    analysisMonthRequest,
-    analysisRequestVersion,
     authState.status,
     authState.user?.id,
     authState.user?.mustChangePassword,
@@ -349,20 +348,6 @@ export default function App() {
     if (nextMenu === activeMenu) {
       requestAnimationFrame(scrollDashboardIntoView);
     }
-  }
-
-  function handleAnalysisPeriodChange(period) {
-    const nextMonth = period === 'previous' ? analysisMeta.previousAvailableMonth : '';
-    const isAlreadySelected = period === 'previous'
-      ? analysisMeta.businessMonth === analysisMeta.previousAvailableMonth
-      : analysisMeta.businessMonth === analysisMeta.latestAvailableMonth;
-    if (!nextMonth && period === 'previous') return;
-    if (isAlreadySelected && analysisSwitchState.status !== 'error') return;
-
-    setOpenCard(null);
-    setAnalysisSwitchState({ status: 'loading', error: '' });
-    setAnalysisMonthRequest(nextMonth);
-    setAnalysisRequestVersion((version) => version + 1);
   }
 
   function handleSidebarChange(nextMenu) {
@@ -544,14 +529,10 @@ export default function App() {
       setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
       setDashboardDataState({ status: 'loading', error: '' });
       dashboardReadyRef.current = false;
-      setAnalysisMonthRequest('');
       setAnalysisMeta({
         businessMonth: '',
-        latestAvailableMonth: '',
-        previousAvailableMonth: '',
-        isHistorical: false,
+        businessAsOfDate: '',
       });
-      setAnalysisSwitchState({ status: 'idle', error: '' });
       setComputeDataState({ status: 'idle', error: '' });
       setComputeCustomerSyncState({ status: 'idle', total: 0 });
     }
@@ -641,17 +622,6 @@ export default function App() {
             transitionKey={sidebarTransitionKey}
             brandTitle="福客经营驾驶舱"
             brandMeta={sidebarBrandMeta}
-            brandControl={!maintenanceMode ? (
-              <AnalysisMonthSwitch
-                mode={isComputePage ? 'compute' : 'business'}
-                selectedMonth={analysisMeta.businessMonth}
-                latestMonth={analysisMeta.latestAvailableMonth}
-                previousMonth={analysisMeta.previousAvailableMonth}
-                loading={analysisSwitchState.status === 'loading'}
-                error={analysisSwitchState.status === 'error' ? analysisSwitchState.error : ''}
-                onSelectPeriod={handleAnalysisPeriodChange}
-              />
-            ) : null}
             accountLabel={sidebarAccountLabel}
             accountRoleLabel={sidebarAccountRole}
             onLogout={handleLogout}

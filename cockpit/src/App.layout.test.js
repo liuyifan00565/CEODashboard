@@ -253,7 +253,8 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(appSource, /import \{ AUTH_REFRESH_EVENT, fetchCurrentUser, logout \} from '\.\/lib\/auth';/);
   assert.doesNotMatch(appSource, /const LOGIN_DISABLED_USER/);
   assert.match(appSource, /const \[authState, setAuthState\] = useState\(\{ status: 'loading', user: null \}\);/);
-  assert.match(appSource, /const sidebarBrandMeta = analysisMeta\.businessMonth \? META\.monthLabel : '经营数据';/);
+  assert.match(appSource, /function formatBusinessAsOfDate\(value = ''\)[\s\S]*?return `数据截至 \$\{Number\(match\[1\]\)\}月\$\{Number\(match\[2\]\)\}日`;/);
+  assert.match(appSource, /const sidebarBrandMeta = formatBusinessAsOfDate\(analysisMeta\.businessAsOfDate\)[\s\S]*?META\.monthLabel : '经营数据'/);
   assert.match(appSource, /const sidebarAccountLabel = authState\.user\?\.displayName \|\| authState\.user\?\.username \|\| '';/);
   assert.match(appSource, /fetchCurrentUser\(\)/);
   assert.match(appSource, /await logout\(\)/);
@@ -424,7 +425,8 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
   assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\('overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
   assert.match(appSource, /const \[dashboardDataVersion, setDashboardDataVersion\] = useState\(0\);/);
-  assert.match(appSource, /analysisMonthRequest,[\s\S]*?analysisRequestVersion,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
+  assert.match(appSource, /authState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
+  assert.doesNotMatch(appSource, /analysisMonthRequest|analysisRequestVersion|analysisSwitchState/);
   assert.doesNotMatch(appSource, /loadComputeData\(\)[\s\S]*?dashboardDataState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
   assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'daily-data-correction'[\s\S]*?<DailyDataCorrectionPage[\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCustomerPage \? \([\s\S]*?<CustomerManagementPage \/>[\s\S]*?\) : isComputePage \? \(/);
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{ activePage = 'target-maintenance', onDataChanged \}\)/);
