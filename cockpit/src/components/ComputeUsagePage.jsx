@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-20 10:40:00 CST
+// 更新内容: 算力同步失败时显示真实接口错误并停止渲染示例指标。
 // 更新时间: 2026-07-16 23:48:00 CST
 // 更新内容: 经营判断小卡使用图标和选中态表达可筛选，不再显示点击提示文案。
 // 更新时间: 2026-07-16 20:58:00 CST
@@ -1361,6 +1363,17 @@ export default function ComputeUsagePage({
         </div>
         <div className="cpu-skeleton-panel cpu-skeleton-panel--tall" />
         <div className="cpu-skeleton-panel" />
+      </div>
+    );
+  }
+
+  if (computeDataState.status === 'error') {
+    return (
+      <div className="cpu-page" data-ai-insight-target="compute">
+        <div className="cpu-sync cpu-sync--error" role="alert">
+          <span>算力数据暂不可用</span>
+          <b>{computeDataState.error || '请稍后重试，或联系管理员检查算力同步任务。'}</b>
+        </div>
       </div>
     );
   }
