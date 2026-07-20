@@ -10,6 +10,14 @@ import {
 
 const workbookPath = process.env.COMPANY_REVENUE_TEST_XLSX;
 
+test('optional order cleanup preserves customer-workbook rows and supersedes every editable order correction', () => {
+  const source = fs.readFileSync(new URL('./companyRevenueImport.js', import.meta.url), 'utf8');
+  assert.match(source, /DELETE FROM fact_revenue_order[\s\S]*source_sheet IS NULL OR source_sheet <> \?[\s\S]*import_batch_id IS NOT NULL/);
+  assert.doesNotMatch(source, /execute\('DELETE FROM fact_revenue_order'\)/);
+  assert.match(source, /YEAR\(stat_date\) AS revenue_year/);
+  assert.match(source, /revenue_order: clearOrderDetails[\s\S]*\? \{ all: true \}/);
+});
+
 test('company monthly cutoff follows Beijing D-1 month on ordinary, month-start, and year-start days', () => {
   assert.deepEqual(companyRevenueImportCutoff(Date.parse('2026-07-17T09:00:00+08:00')), {
     today: '2026-07-17',
@@ -81,19 +89,25 @@ test('parses only the April-June detail sheet and its primary channel columns', 
 
 test('uses database auto-increment IDs for company revenue channels and import batches', async () => {
   const statements = [];
+  const events = [];
   let nextChannelId = 3101;
   const connection = {
-    beginTransaction: async () => {},
-    commit: async () => {},
-    rollback: async () => {},
+    beginTransaction: async () => events.push('begin'),
+    commit: async () => events.push('commit'),
+    rollback: async () => events.push('rollback'),
     execute: async (sql, params = []) => {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push({ sql: normalized, params });
       if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
       if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[]];
+      if (normalized.startsWith('SELECT DISTINCT LEFT(`year_month`')) return [[]];
       if (normalized.startsWith('INSERT INTO dim_channel')) return [{ insertId: nextChannelId++ }];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9201 }];
+      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) {
+        return [[{ item_id: 7001, change_set_id: 701 }]];
+      }
+      if (normalized.startsWith('INSERT INTO business_daily_dataset_state')) events.push('supersede');
       return [{ affectedRows: 1 }];
     },
   };
@@ -117,6 +131,14 @@ test('uses database auto-increment IDs for company revenue channels and import b
 
   assert.equal(result.batchId, '9201');
   assert.equal(result.importedRows, 2);
+  assert.deepEqual(events, ['begin', 'supersede', 'supersede', 'commit']);
+  const supersede = statements.find((entry) => entry.sql.startsWith('UPDATE business_daily_change_set'));
+  assert.deepEqual(supersede.params, ['company-revenue-monthly:9201', null, null, '701']);
+  const datasetStates = statements.filter((entry) => entry.sql.startsWith('INSERT INTO business_daily_dataset_state'));
+  assert.deepEqual(datasetStates.map((entry) => entry.params), [
+    ['revenue_daily', 'business'],
+    ['revenue_order', 'business'],
+  ]);
   assert.equal(statements.some((entry) => entry.sql === 'DELETE FROM fact_revenue_order'), false);
   assert.equal(statements.some((entry) => entry.sql === "DELETE FROM import_batch WHERE module = 'self-operated-revenue'"), false);
   assert.equal(statements.some((entry) => /nextId|COALESCE\(MAX/i.test(entry.sql)), false);
@@ -148,7 +170,9 @@ test('keeps imported refunds in monthly revenue facts without overwriting manual
       if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
       if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: channelIds.shift() }]];
+      if (normalized.startsWith('SELECT DISTINCT LEFT(`year_month`')) return [[]];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9301 }];
+      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) return [[]];
       return [{ affectedRows: 1 }];
     },
   };
@@ -178,4 +202,61 @@ test('keeps imported refunds in monthly revenue facts without overwriting manual
   assert.deepEqual(factRefunds, facts.map((row) => row.refund_amount_yuan));
   assert.equal(statements.some((entry) => entry.sql.startsWith('INSERT INTO biz_channel_cost_monthly')), false);
   assert.equal(statements.some((entry) => /UPDATE biz_channel_cost_monthly/.test(entry.sql)), false);
+});
+
+test('empty company revenue import is rejected before lock, transaction, or deletes', async () => {
+  let touched = false;
+  const connection = {
+    async execute() { touched = true; throw new Error('database must not be touched'); },
+    async beginTransaction() { touched = true; },
+  };
+  await assert.rejects(
+    persistCompanyRevenue(connection, { facts: [], summary: {} }),
+    (error) => error.code === 'EMPTY_COMPANY_REVENUE_IMPORT' && error.statusCode === 400,
+  );
+  assert.equal(touched, false);
+});
+
+test('rolls back company revenue import when daily correction invalidation fails', async () => {
+  const events = [];
+  const connection = {
+    beginTransaction: async () => events.push('begin'),
+    commit: async () => events.push('commit'),
+    rollback: async () => events.push('rollback'),
+    execute: async (sql) => {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+      if (normalized.includes('RELEASE_LOCK')) {
+        events.push('release-lock');
+        return [[{ released: 1 }]];
+      }
+      if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: 1 }]];
+      if (normalized.startsWith('SELECT DISTINCT LEFT(`year_month`')) return [[]];
+      if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9501 }];
+      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) return [[]];
+      if (normalized.startsWith('INSERT INTO business_daily_dataset_state')) throw new Error('dataset state unavailable');
+      return [{ affectedRows: 1 }];
+    },
+  };
+
+  await assert.rejects(
+    persistCompanyRevenue(connection, {
+      facts: [{
+        year_month: '2026-06',
+        record_level: 'total',
+        channel_key: null,
+        source_name_raw: null,
+        gross_amount_yuan: 100,
+        refund_amount_yuan: 0,
+        source_workbook: 'company.xlsx',
+        source_sheet: '福客2026年4-6月业绩',
+        source_row_no: 3,
+        source_row_hash: 'a'.repeat(64),
+      }],
+      summary: {},
+    }, { now: Date.parse('2026-07-17T09:00:00+08:00') }),
+    /dataset state unavailable/,
+  );
+
+  assert.deepEqual(events, ['begin', 'rollback', 'release-lock']);
 });

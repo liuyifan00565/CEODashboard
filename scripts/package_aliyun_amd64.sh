@@ -467,6 +467,7 @@ phase_rank() {
     presale) echo 5 ;;
     account) echo 6 ;;
     customer) echo 7 ;;
+    daily) echo 8 ;;
     *) return 1 ;;
   esac
 }

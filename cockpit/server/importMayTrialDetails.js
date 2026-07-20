@@ -213,6 +213,12 @@ export function parseMayTrialWorkbooks(book1Buffer, book2Buffer) {
 }
 
 export async function persistMayTrialDetails(connection, trials) {
+  if (!Array.isArray(trials) || !trials.length) {
+    const error = new Error('5 月试用明细没有可导入记录，数据库未发生变化');
+    error.code = 'EMPTY_MAY_TRIAL_IMPORT';
+    error.statusCode = 400;
+    throw error;
+  }
   return withBusinessWriteLock(connection, async () => {
     await connection.beginTransaction();
     try {

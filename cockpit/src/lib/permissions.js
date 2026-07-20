@@ -14,6 +14,7 @@ export const PERMISSIONS = Object.freeze({
 
 const SYSTEM_PAGE_PERMISSIONS = Object.freeze({
   'admin-data': [PERMISSIONS.BULK_IMPORT, PERMISSIONS.CLEAR_DATA],
+  'daily-data-correction': [PERMISSIONS.ACCESS_MAINTENANCE, PERMISSIONS.WRITE_BUSINESS_DATA],
   'admin-accounts': [PERMISSIONS.MANAGE_ACCOUNTS],
 });
 
@@ -28,7 +29,11 @@ export function getRoleLabel(role) {
 
 export function canOpenSystemPage(user, pageKey) {
   const required = SYSTEM_PAGE_PERMISSIONS[pageKey];
-  return Array.isArray(required) && required.some((permission) => hasPermission(user, permission));
+  if (!Array.isArray(required)) return false;
+  if (pageKey === 'daily-data-correction') {
+    return required.every((permission) => hasPermission(user, permission));
+  }
+  return required.some((permission) => hasPermission(user, permission));
 }
 
 export function canOpenMaintenancePage(user, pageKey) {
@@ -49,8 +54,8 @@ export function buildDashboardMenu(menuItems, user) {
   if (hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)) {
     items.push({ key: 'data-maintenance', name: '数据维护', icon: 'target', section: '系统' });
   }
-  // 全量数据管理/账户管理是超管专属系统页，收进"系统管理"这一个入口里，
-  // 和"数据维护"一样只在主看板侧栏露出一个二级页面的入口，不单独占一个分组。
+  // 系统页收进"系统管理"这一个入口里，和"数据维护"一样只在主看板侧栏
+  // 露出一个二级页面的入口，不单独占一个分组。
   if (canUseSystemManagement(user)) {
     items.push({ key: 'system-management', name: '系统管理', icon: 'database', section: '系统' });
   }
@@ -59,10 +64,13 @@ export function buildDashboardMenu(menuItems, user) {
 
 export function buildSystemMenu(user) {
   const items = [{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' }];
-  if (hasPermission(user, PERMISSIONS.BULK_IMPORT) || hasPermission(user, PERMISSIONS.CLEAR_DATA)) {
+  if (canOpenSystemPage(user, 'admin-data')) {
     items.push({ key: 'admin-data', name: '全量数据管理', icon: 'database', section: '系统管理' });
   }
-  if (hasPermission(user, PERMISSIONS.MANAGE_ACCOUNTS)) {
+  if (canOpenSystemPage(user, 'daily-data-correction')) {
+    items.push({ key: 'daily-data-correction', name: '日数据修正', icon: 'calendar', section: '系统管理' });
+  }
+  if (canOpenSystemPage(user, 'admin-accounts')) {
     items.push({ key: 'admin-accounts', name: '账户管理', icon: 'accounts', section: '系统管理' });
   }
   return items;
@@ -71,10 +79,12 @@ export function buildSystemMenu(user) {
 export function buildMaintenanceMenu(menuItems, user) {
   const items = [{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' }];
 
-  // 全量数据管理/账户管理已经在主看板侧栏的"系统管理"入口里单独露出（见 buildSystemMenu），
+  // 系统页已经在主看板侧栏的"系统管理"入口里单独露出（见 buildSystemMenu），
   // 数据维护侧栏不再重复展示，避免同一个页面在两个地方都能进。
   if (hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)) {
-    items.push(...menuItems.map((item) => ({ ...item, section: '数据维护' })));
+    items.push(...menuItems
+      .filter((item) => !item.requiredPermission || hasPermission(user, item.requiredPermission))
+      .map((item) => ({ ...item, section: '数据维护' })));
   }
   return items;
 }

@@ -61,13 +61,13 @@ import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
-const DEFAULT_SYSTEM_MENU = 'admin-data';
 const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // 页面 chunk 的 import 工厂与 lazy 共用，预取后模块进入缓存，lazy 首次挂载即时完成。
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
 const loadCustomerManagementPageChunk = () => import('./components/CustomerManagementPage');
 const loadCustomerWorkbookMaintenancePageChunk = () => import('./components/CustomerWorkbookMaintenancePage');
+const loadDailyDataCorrectionPageChunk = () => import('./components/DailyDataCorrectionPage');
 const loadDeliveryPanelChunk = () => import('./components/DeliveryPanel');
 const loadMaintenancePageChunk = () => import('./components/MaintenancePage');
 const loadAdminDataPageChunk = () => import('./components/AdminDataPage');
@@ -76,6 +76,7 @@ const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
 const CustomerManagementPage = lazy(loadCustomerManagementPageChunk);
 const CustomerWorkbookMaintenancePage = lazy(loadCustomerWorkbookMaintenancePageChunk);
+const DailyDataCorrectionPage = lazy(loadDailyDataCorrectionPageChunk);
 const DeliveryPanel = lazy(loadDeliveryPanelChunk);
 const MaintenancePage = lazy(loadMaintenancePageChunk);
 const AdminDataPage = lazy(loadAdminDataPageChunk);
@@ -254,6 +255,7 @@ export default function App() {
     loadComputeUsagePageChunk();
     loadCustomerManagementPageChunk();
     loadCustomerWorkbookMaintenancePageChunk();
+    loadDailyDataCorrectionPageChunk();
     loadDeliveryPanelChunk();
     loadMaintenancePageChunk();
   }, [dashboardDataState.status]);
@@ -372,11 +374,14 @@ export default function App() {
     }
 
     // 系统管理和数据维护一样，主看板侧栏只露出一个入口，点进去才展开
-    // 全量数据管理/账户管理这两个子页面，避免侧栏多出第三个分组。
+    // 当前账号有权使用的全量数据、日数据修正和账户管理页面。
     if (nextMenu === 'system-management') {
       if (!canUseSystemManagement(authState.user)) return;
+      const nextSystemPage = buildSystemMenu(authState.user)
+        .find((item) => item.key !== 'dashboard-home')?.key;
+      if (!nextSystemPage) return;
       setMaintenanceMode(true);
-      setActiveMaintenanceMenu(DEFAULT_SYSTEM_MENU);
+      setActiveMaintenanceMenu(nextSystemPage);
       return;
     }
 
@@ -680,7 +685,11 @@ export default function App() {
           <div className="dash-content" ref={gridRef} key={contentKey}>
             <Suspense fallback={null}>
               {isMaintenancePage ? (
-                activeMaintenanceMenu === 'customer-workbook-maintenance' ? (
+                activeMaintenanceMenu === 'daily-data-correction' ? (
+                  <DailyDataCorrectionPage
+                    onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                  />
+                ) : activeMaintenanceMenu === 'customer-workbook-maintenance' ? (
                   <CustomerWorkbookMaintenancePage
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
                   />

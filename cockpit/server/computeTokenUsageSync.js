@@ -481,13 +481,11 @@ async function upsertOpeningDailyRows(connection, rows = []) {
       "DELETE FROM fact_opening_account_daily WHERE stat_date = ? AND channel_id IS NULL AND staff_id IS NULL AND opening_metric_type = 'external_compute_new_customer'",
       [row.date],
     );
-    const [idRows] = await connection.execute('SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM fact_opening_account_daily');
-    const nextId = idRows?.[0]?.next_id ?? 1;
     await connection.execute(`
       INSERT INTO fact_opening_account_daily
-        (id, stat_date, channel_id, staff_id, opening_count, opening_metric_type)
-      VALUES (?, ?, NULL, NULL, ?, 'external_compute_new_customer')
-    `, [nextId, row.date, intValue(row.openingCount)]);
+        (stat_date, channel_id, staff_id, opening_count, opening_metric_type)
+      VALUES (?, NULL, NULL, ?, 'external_compute_new_customer')
+    `, [row.date, intValue(row.openingCount)]);
     written += 1;
   }
   return written;

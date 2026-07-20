@@ -1023,7 +1023,7 @@ export function mapDashboardRowsToSnapshot(rows) {
   };
 }
 
-function dbConfigFromEnv() {
+export function dbConfigFromEnv() {
   return {
     host: process.env.DB_HOST || process.env.MYSQL_HOST || DB_DEFAULTS.host,
     port: Number(process.env.DB_PORT || process.env.MYSQL_PORT || DB_DEFAULTS.port),
@@ -1032,6 +1032,8 @@ function dbConfigFromEnv() {
     database: process.env.DB_NAME || process.env.DATABASE_NAME || DB_DEFAULTS.database,
     charset: 'utf8mb4',
     dateStrings: true,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
   };
 }
 

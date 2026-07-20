@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-17 11:48:00 CST
-// 更新内容: 售前交付默认月份改为北京时间 D-1 所属月，避免月初和年初请求尚未完成的 D0 月份。
+// 更新时间: 2026-07-20 22:00:00 CST
+// 更新内容: 风险及超期统计只纳入有效到期日在所选月的试用，历史超期仍保留在到期明细中。
 import { chinaReportingDateKey } from '../lib/reportingDate.js';
 
 /** @typedef {'good' | 'risk' | 'neutral'} ComparisonTone */
@@ -173,8 +173,8 @@ function getRiskState(trial, asOfDate) {
   return '';
 }
 
-function getStageKey(trial, asOfDate) {
-  if (trial.riskState) return 'risk-overdue';
+function getStageKey(trial, asOfDate, monthKey) {
+  if (trial.riskState && monthKeyOf(trial.effectiveExpiryDate) === monthKey) return 'risk-overdue';
   if (!eventOccurredBy(trial.firstLoginAt, asOfDate)) return 'pending';
   if (!isConfigurationComplete(trial, asOfDate)) return 'configuring';
   return 'trial';
@@ -186,7 +186,7 @@ function isForecastEligible(trial, monthKey, asOfDate) {
     && differenceInDays(asOfDate, trial.effectiveExpiryDate) >= NEAR_DEADLINE_DAYS;
 }
 
-function enrichTrial(trial, asOfDate) {
+function enrichTrial(trial, asOfDate, monthKey) {
   const enriched = {
     ...trial,
     effectiveExpiryDate: getEffectiveExpiryDate(trial, asOfDate),
@@ -196,7 +196,7 @@ function enrichTrial(trial, asOfDate) {
     isWon: isWonAsOf(trial, asOfDate),
   };
   enriched.riskState = getRiskState(enriched, asOfDate);
-  enriched.stageKey = getStageKey(enriched, asOfDate);
+  enriched.stageKey = getStageKey(enriched, asOfDate, monthKey);
   return enriched;
 }
 
@@ -367,7 +367,7 @@ export function buildPresaleTrialSnapshot({
   const monthStart = `${monthKey}-01`;
   const preparedTrials = trials
     .filter((trial) => trial.trialStartDate && trial.trialStartDate <= asOfDate)
-    .map((trial) => enrichTrial(trial, asOfDate));
+    .map((trial) => enrichTrial(trial, asOfDate, monthKey));
   const allTrialsByCustomer = new Map();
   preparedTrials.forEach((trial) => {
     const key = customerKey(trial);
@@ -396,8 +396,9 @@ export function buildPresaleTrialSnapshot({
   const versionByKey = new Map(versionCatalog.map((version) => [version.key, version]));
   const purchasedVersionCatalog = buildDynamicCatalog(versions, preparedTrials, 'purchasedVersionKey', 'purchasedVersionName');
   const pricedForecastTrials = forecastTrials.filter((trial) => trial.expectedVersionKey && versionPrice(trial, versionByKey) > 0);
-  const nearDeadlineTrials = operationalTrials.filter((trial) => trial.riskState === 'near');
-  const overdueTrials = operationalTrials.filter((trial) => trial.riskState === 'overdue');
+  const monthlyExpiryTrials = operationalTrials.filter((trial) => monthKeyOf(trial.effectiveExpiryDate) === monthKey);
+  const nearDeadlineTrials = monthlyExpiryTrials.filter((trial) => trial.riskState === 'near');
+  const overdueTrials = monthlyExpiryTrials.filter((trial) => trial.riskState === 'overdue');
   const wonThisMonth = uniqueByCustomer(preparedTrials.filter((trial) => (
     isConvertedAsOf(trial, asOfDate) && monthKeyOf(trial.dealAt) === monthKey && dateOnly(trial.dealAt) <= asOfDate
   )));
@@ -548,7 +549,9 @@ export function buildPresaleTrialSnapshot({
         return dealOwner?.channelKey === channel.key && String(dealOwner.staffId || '') === staffId;
       });
       const converted = convertedTrials.length;
-      const riskOverdue = activeAssigned.filter((trial) => Boolean(trial.riskState)).length;
+      const riskOverdue = activeAssigned.filter((trial) => (
+        Boolean(trial.riskState) && monthKeyOf(trial.effectiveExpiryDate) === monthKey
+      )).length;
       const staffForecastTrials = pricedForecastTrials.filter((trial) => (
         String(trial.owner?.staffId || '') === staffId && trial.owner?.channelKey === channel.key
       ));

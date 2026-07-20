@@ -11,6 +11,7 @@ import {
 } from './businessWriteLock.js';
 import { dbConfigFromEnv, queryRows } from './db.js';
 import { recordAdminAudit } from './adminData.js';
+import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 import { REQUIRED_SCHEMA_VERSIONS } from './migrationManifest.js';
 
@@ -19,6 +20,35 @@ const EXTERNAL_OPENING_METRIC_TYPE = 'external_compute_new_customer';
 const PREVIEW_TTL_MS = 30 * 60 * 1000;
 const SOURCE_BATCH_SIZE = 250;
 const SOURCE_INSERT_MAX_BYTES = 2 * 1024 * 1024;
+const ROLLBACK_DAILY_DATASETS = Object.freeze([
+  'revenue_daily',
+  'revenue_order',
+  'opening_daily',
+  'version_sales_daily',
+  'renewal_daily',
+  'delivery_order',
+]);
+const ROLLBACK_DATASETS_BY_TABLE = Object.freeze({
+  // Adding or removing the first/last order of a year can switch the canonical
+  // revenue authority between order facts and the daily aggregate.
+  fact_revenue_order: ['revenue_daily', 'revenue_order'],
+  fact_revenue_channel_monthly: ['revenue_daily', 'revenue_order'],
+  fact_revenue_monthly_override: ['revenue_daily', 'revenue_order'],
+  fact_revenue_daily: ['revenue_daily'],
+  fact_opening_account_daily: ['opening_daily'],
+  fact_version_sales_daily: ['version_sales_daily'],
+  fact_renewal_daily: ['renewal_daily'],
+  fact_delivery_order: ['delivery_order'],
+});
+
+export function rollbackAffectedDailyDatasets(tables = []) {
+  const affected = new Set();
+  for (const table of tables) {
+    if (Number(table?.total || 0) <= 0) continue;
+    for (const dataset of ROLLBACK_DATASETS_BY_TABLE[String(table.table)] || []) affected.add(dataset);
+  }
+  return ROLLBACK_DAILY_DATASETS.filter((dataset) => affected.has(dataset));
+}
 const SOURCE_ENV_KEYS = Object.freeze([
   'ROLLBACK_DB_HOST',
   'ROLLBACK_DB_PORT',
@@ -249,7 +279,7 @@ export function adminDataRollbackWindow(now = Date.now()) {
     rollbackMonthLabel: monthLabel(rollbackMonth),
     cutoffExclusive,
     cutoffLabel: `${rollbackMonth}-${String(monthLastDay(rollbackMonth)).padStart(2, '0')} 23:59（北京时间）`,
-    confirmation: `回退${monthLabel(currentMonth)}业务改动`,
+    confirmation: `恢复到${monthLabel(rollbackMonth)}末`,
   };
 }
 
@@ -1235,6 +1265,7 @@ export async function executeAdminDataRollback({
   connectionFactory = createRollbackTargetConnection,
   sourceConnectionFactory = createRollbackSourceConnection,
   passwordVerifier = verifyPassword,
+  correctionSuperseder = supersedeCorrectionsForDatasets,
 } = {}) {
   if (!/^[0-9a-f-]{36}$/i.test(String(previewId || ''))) {
     throw new BusinessRollbackError('回退预览标识无效', 'ROLLBACK_PREVIEW_INVALID', 400);
@@ -1312,6 +1343,12 @@ export async function executeAdminDataRollback({
       metadata: { ...failureMetadata, result },
     });
     result.auditId = auditId;
+    result.dailyCorrectionSupersession = await correctionSuperseder(connection, {
+      datasets: rollbackAffectedDailyDatasets(currentPreview.tables),
+      source: 'disaster_recovery',
+      actorUserId,
+      auditId,
+    });
     await connection.commit();
     transactionStarted = false;
     return result;

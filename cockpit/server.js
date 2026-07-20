@@ -42,6 +42,10 @@ import {
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
 import { handleCustomerManagementRequest } from './server/customerManagement.js';
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js';
+import {
+  handleDailyDataCorrectionRequest,
+  startDailyDataCorrectionCleanupScheduler,
+} from './server/dailyDataCorrection.js';
 import { loadLocalEnv } from './server/env.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
 import { handleComputeSyncRequest, startComputeSyncScheduler } from './server/computeSyncScheduler.js';
@@ -398,6 +402,17 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/maintenance/daily-data'
+    || url.pathname.startsWith('/api/maintenance/daily-data/')) {
+    requireMaintenanceWriteAccess(handleDailyDataCorrectionRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `日数据修正接口异常：${err.message}` }));
+    });
+    return;
+  }
+
   serveStatic(req, res);
 });
 
@@ -407,6 +422,8 @@ export async function startServer() {
     console.log(`CEO cockpit server listening on http://127.0.0.1:${port}`);
     // 生产容器内置算力同步定时器：每天北京时间 00:10 自动落库，部署后无需宿主机 crontab。
     startComputeSyncScheduler();
+    // 日数据行级前后值每日清理；定时器不阻止进程退出，也不会创建业务快照。
+    startDailyDataCorrectionCleanupScheduler();
   });
 }
 

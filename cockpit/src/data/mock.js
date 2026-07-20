@@ -1151,7 +1151,6 @@ export const MENU = [
 
 export const MAINTENANCE_MENU = [
   { key: 'target-maintenance', name: '目标维护', icon: 'target' },
-  { key: 'org-maintenance', name: '组织维护', icon: 'organization' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
   { key: 'customer-workbook-maintenance', name: '客户数据导入', icon: 'accounts' },
   { key: 'presale-trial-maintenance', name: '售前试用导入', icon: 'delivery' },
@@ -1362,6 +1361,7 @@ export const CHANNEL_MAINTENANCE_SOURCES = [
 
 export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
   const meta = {
+    'daily-data-correction': { title: '日数据修正', scope: '六类日级经营数据', saveText: '预览并保存' },
     'update-monitor-maintenance': { title: '数据更新看板', scope: '每日到数状态', saveText: '只读' },
     'target-maintenance': { title: '目标维护', scope: '所有部门', saveText: '保存目标' },
     'cost-maintenance': { title: '成本维护', scope: '全部渠道', saveText: '保存成本' },

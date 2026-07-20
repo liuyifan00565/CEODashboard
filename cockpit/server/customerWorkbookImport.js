@@ -5,6 +5,7 @@ import { normalizeCustomerName, parseCustomerWorkbook } from '../src/lib/custome
 import { acquireBusinessWriteLock, releaseBusinessWriteLock } from './businessWriteLock.js';
 import { createDbConnection, queryRows } from './db.js';
 import { readBinaryRequest, requestWorkbookFileName } from './adminDataWorkbook.js';
+import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 import { sendJson } from './maintenanceImport.js';
 
 const CUSTOMER_WORKBOOK_MAX_BYTES = 25 * 1024 * 1024;
@@ -228,7 +229,7 @@ async function replaceWorkbookRows(connection, fileName, { replaceTrials }) {
     [DATA_ORIGIN, fileName],
   );
   await connection.execute(
-    "DELETE FROM fact_revenue_order WHERE source_workbook = ? AND source_sheet = '销售回款表明细'",
+    "DELETE FROM fact_revenue_order WHERE source_workbook = ? AND source_sheet = '销售回款表明细' AND import_batch_id IS NULL",
     [fileName],
   );
   if (replaceTrials) {
@@ -236,47 +237,94 @@ async function replaceWorkbookRows(connection, fileName, { replaceTrials }) {
   }
 }
 
-async function insertPayments(connection, rows, refs, fileName) {
-  for (const row of rows) {
-    const generatedOrderNo = row.orderNo || stableCode('cw-order', `${fileName}|${row.rowNumber}|${row.customerNameKey}`, 28);
-    await connection.execute(`
-      INSERT INTO fact_revenue_order (
-        stat_date, staff_id, sales_name_raw, channel_id, channel_source_id, channel_name_raw,
-        version_id, version_name_raw, order_no, customer_name, wechat_group_name, system_owner_name,
-        sales_amount_yuan, price_amount_yuan, refund_amount_yuan, order_type, remark, other_note,
-        source_workbook, source_sheet, source_row_no, source_row_hash
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, '销售回款表明细', ?, ?)
-      ON DUPLICATE KEY UPDATE
-        stat_date = VALUES(stat_date), staff_id = VALUES(staff_id), sales_name_raw = VALUES(sales_name_raw),
-        channel_id = VALUES(channel_id), channel_source_id = VALUES(channel_source_id),
-        channel_name_raw = VALUES(channel_name_raw), version_id = VALUES(version_id),
-        version_name_raw = VALUES(version_name_raw), order_no = VALUES(order_no),
-        customer_name = VALUES(customer_name), wechat_group_name = VALUES(wechat_group_name),
-        system_owner_name = VALUES(system_owner_name), sales_amount_yuan = VALUES(sales_amount_yuan),
-        price_amount_yuan = VALUES(price_amount_yuan), order_type = VALUES(order_type),
-        remark = VALUES(remark), other_note = VALUES(other_note), source_row_no = VALUES(source_row_no)
-    `, [
-      row.statDate,
-      refs.staff.get(exactNameKey(row.salesName)) ?? null,
-      row.salesName,
-      refs.channelId,
-      refs.sources.get(exactNameKey(row.leadSource)) ?? null,
-      row.leadSource,
-      refs.versions.get(exactNameKey(row.versionName)) ?? null,
-      row.versionName,
-      generatedOrderNo,
-      row.customerName,
-      row.wechatGroupName,
-      row.systemOwnerName || row.customerName,
-      Number(row.amountYuan || 0),
-      Math.max(0, Number(row.amountYuan || 0)),
-      orderType(row.purchaseType, row.trialConversion),
-      row.remark,
-      [row.trialConversion, row.managerName].filter(Boolean).join(' · ') || null,
-      fileName,
-      row.rowNumber,
-      rowHash('销售回款表明细', row, fileName),
-    ]);
+function paymentOrderNo(row, fileName) {
+  const value = row.orderNo || stableCode('cw-order', `${fileName}|${row.rowNumber}|${row.customerNameKey}`, 28);
+  return String(value).normalize('NFKC').trim();
+}
+
+function customerOrderConflict(message, rows) {
+  return new CustomerWorkbookImportError(message, {
+    code: 'CUSTOMER_ORDER_NO_CONFLICT',
+    statusCode: 409,
+    errors: rows.map((row) => ({
+      code: 'CUSTOMER_ORDER_NO_CONFLICT',
+      sheetName: '销售回款表明细',
+      rowNumber: row.rowNumber ?? null,
+      field: '订单号',
+      message: row.message,
+    })),
+  });
+}
+
+async function assertPaymentOrderNosAvailable(connection, rows, fileName) {
+  const orderNos = rows.map((row) => paymentOrderNo(row, fileName));
+  if (!orderNos.length) return orderNos;
+  const orderNosJson = JSON.stringify(orderNos);
+  const duplicates = await queryRows(connection, `
+    SELECT candidate.order_no COLLATE utf8mb4_0900_ai_ci AS order_no
+    FROM JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
+    GROUP BY candidate.order_no COLLATE utf8mb4_0900_ai_ci
+    HAVING COUNT(*) > 1
+  `, [orderNosJson]);
+  if (duplicates.length) {
+    throw customerOrderConflict('客户工作簿内存在重复订单号，未写入任何数据', duplicates.map((row) => ({
+      message: `订单号 ${row.order_no} 在本次工作簿中重复`,
+    })));
+  }
+
+  const conflicts = await queryRows(connection, `
+    SELECT existing.order_no, existing.source_workbook, existing.source_sheet
+    FROM fact_revenue_order existing
+    JOIN JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
+      ON candidate.order_no COLLATE utf8mb4_0900_ai_ci = existing.order_no
+  `, [orderNosJson]);
+  if (conflicts.length) {
+    throw customerOrderConflict('订单号已被其他数据来源占用，未写入任何数据', conflicts.map((row) => ({
+      message: `订单号 ${row.order_no} 已存在于 ${row.source_workbook || '其他来源'} / ${row.source_sheet || '未知工作表'}`,
+    })));
+  }
+  return orderNos;
+}
+
+async function insertPayments(connection, rows, refs, fileName, orderNos) {
+  for (const [index, row] of rows.entries()) {
+    try {
+      await connection.execute(`
+        INSERT INTO fact_revenue_order (
+          stat_date, staff_id, sales_name_raw, channel_id, channel_source_id, channel_name_raw,
+          version_id, version_name_raw, order_no, customer_name, wechat_group_name, system_owner_name,
+          sales_amount_yuan, price_amount_yuan, refund_amount_yuan, order_type, remark, other_note,
+          source_workbook, source_sheet, source_row_no, source_row_hash
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, '销售回款表明细', ?, ?)
+      `, [
+        row.statDate,
+        refs.staff.get(exactNameKey(row.salesName)) ?? null,
+        row.salesName,
+        refs.channelId,
+        refs.sources.get(exactNameKey(row.leadSource)) ?? null,
+        row.leadSource,
+        refs.versions.get(exactNameKey(row.versionName)) ?? null,
+        row.versionName,
+        orderNos[index],
+        row.customerName,
+        row.wechatGroupName,
+        row.systemOwnerName || row.customerName,
+        Number(row.amountYuan || 0),
+        Math.max(0, Number(row.amountYuan || 0)),
+        orderType(row.purchaseType, row.trialConversion),
+        row.remark,
+        [row.trialConversion, row.managerName].filter(Boolean).join(' · ') || null,
+        fileName,
+        row.rowNumber,
+        rowHash('销售回款表明细', row, fileName),
+      ]);
+    } catch (error) {
+      if (error?.code !== 'ER_DUP_ENTRY') throw error;
+      throw customerOrderConflict('订单号在预检后发生并发冲突，未写入任何数据', [{
+        rowNumber: row.rowNumber,
+        message: `订单号 ${orderNos[index]} 已被占用，请重新加载后再导入`,
+      }]);
+    }
   }
 }
 
@@ -409,7 +457,8 @@ export async function persistCustomerWorkbook(connection, parsed, { fileName }) 
   const sources = await ensureSources(connection, new Set(parsed.payments.map((row) => row.leadSource).filter(Boolean)), channelId);
   const refs = { channelId, staff, versions, sources };
   await replaceWorkbookRows(connection, fileName, { replaceTrials: parsed.trials.length > 0 });
-  await insertPayments(connection, parsed.payments, refs, fileName);
+  const orderNos = await assertPaymentOrderNosAvailable(connection, parsed.payments, fileName);
+  await insertPayments(connection, parsed.payments, refs, fileName, orderNos);
   await insertTrials(connection, parsed.trials, refs);
   await insertRefunds(connection, parsed.refunds, refs, fileName);
 }
@@ -430,8 +479,16 @@ export async function importCustomerWorkbook(buffer, {
     await connection.beginTransaction();
     began = true;
     await requireWritePermission(connection, actorUserId);
+    const existingPaymentRows = await queryRows(connection,
+      `SELECT COUNT(*) AS row_count
+         FROM fact_revenue_order
+        WHERE source_workbook = ? AND source_sheet = '销售回款表明细'
+          AND import_batch_id IS NULL`,
+      [fileName]);
+    const changesProtectedRevenueOrders = parsed.payments.length > 0
+      || Number(existingPaymentRows[0]?.row_count || 0) > 0;
     await persistCustomerWorkbook(connection, parsed, { fileName });
-    await connection.execute(`
+    const [auditResult] = await connection.execute(`
       INSERT INTO admin_audit_log
         (actor_user_id, action_type, status, target_type, target_id, metadata_json)
       VALUES (?, 'customer_workbook_import', 'success', 'customer_workbook', ?, ?)
@@ -440,6 +497,21 @@ export async function importCustomerWorkbook(buffer, {
       hashText(binary),
       JSON.stringify({ fileName, rowCounts: parsed.rowCounts, warningCount: parsed.warnings.length }),
     ]);
+    const auditId = String(auditResult?.insertId ?? '');
+    if (!/^[1-9]\d*$/.test(auditId)) {
+      throw new CustomerWorkbookImportError('客户工作簿导入审计未返回有效主键', {
+        code: 'CUSTOMER_IMPORT_AUDIT_FAILED',
+        statusCode: 500,
+      });
+    }
+    if (changesProtectedRevenueOrders) {
+      // Customer workbook rows are permanently excluded from the editable daily-order slice.
+      // They may still change annual revenue authority, so active previews must go stale,
+      // while unrelated webpage corrections remain pending and retain their undo history.
+      await invalidateDailyDatasetPreviews(connection, {
+        datasets: ['revenue_daily', 'revenue_order'],
+      });
+    }
     await connection.commit();
     began = false;
     return {

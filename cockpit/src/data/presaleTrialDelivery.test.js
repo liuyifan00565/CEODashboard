@@ -439,6 +439,37 @@ test('forecast excludes near and overdue users, uses approved extension cutoff a
   );
 });
 
+test('risk and overdue statistics only include trials whose effective expiry is in the selected month', () => {
+  const result = snapshot({
+    trials: [
+      trial({
+        id: 'prior-month-overdue',
+        trialStartDate: '2026-05-01',
+        baseExpiryDate: '2026-06-30',
+        assignments: [assignment('1', '陈晨', 'east', '2026-05-01 09:00:00')],
+      }),
+      trial({
+        id: 'current-month-overdue',
+        trialStartDate: '2026-06-01',
+        baseExpiryDate: '2026-07-10',
+        assignments: [assignment('1', '陈晨', 'east', '2026-06-01 09:00:00')],
+      }),
+      trial({
+        id: 'next-month-active',
+        trialStartDate: '2026-07-01',
+        baseExpiryDate: '2026-08-01',
+        assignments: [assignment('1', '陈晨', 'east', '2026-07-01 09:00:00')],
+      }),
+    ],
+  });
+
+  assert.equal(result.kpis.overdue, 1);
+  assert.equal(result.kpis.urgentRisk, 1);
+  assert.equal(result.stages.find((row) => row.key === 'risk-overdue').count, 1);
+  assert.equal(result.staffLoadsByChannel.east[0].riskOverdue, 1);
+  assert.equal(result.extensionCandidates.find((row) => row.id === 'prior-month-overdue').riskState, 'overdue');
+});
+
 test('unselected versions never contribute a locked price to forecast amount', () => {
   const result = snapshot({
     trials: [trial({

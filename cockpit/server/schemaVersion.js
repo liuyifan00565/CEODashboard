@@ -5,7 +5,7 @@ export { REQUIRED_SCHEMA_VERSIONS };
 
 const RECOVERY_GUIDANCE = '源码/开发环境执行 npm run db:migrate；阿里云生产环境在交付包目录执行 bash update.sh /opt/ceodashboard';
 
-const REQUIRED_COLUMNS = Object.freeze({
+export const REQUIRED_COLUMNS = Object.freeze({
   dim_role: ['role_key', 'can_write_business_data', 'can_access_maintenance', 'can_manage_accounts', 'can_bulk_import', 'can_clear_data'],
   dim_user: ['user_id', 'username', 'password_hash', 'display_name', 'role', 'is_enabled', 'must_change_password', 'password_changed_at', 'created_at', 'updated_at'],
   admin_audit_log: ['audit_id', 'actor_user_id', 'target_user_id', 'action_type', 'status', 'target_type', 'target_id', 'metadata_json', 'error_summary', 'created_at'],
@@ -37,9 +37,94 @@ const REQUIRED_COLUMNS = Object.freeze({
   ],
   fact_compute_level_deduct_period: ['start_time', 'end_time', 'level', 'deduct_points', 'synced_at'],
   fact_compute_usage_range_period: ['start_time', 'end_time', 'usage_range', 'customer_count', 'synced_at'],
+  fact_revenue_daily: ['record_uid'],
+  fact_revenue_order: ['record_uid', 'order_no'],
+  fact_opening_account_daily: ['record_uid'],
+  fact_version_sales_daily: ['record_uid'],
+  fact_renewal_daily: ['record_uid'],
+  fact_delivery_order: ['record_uid', 'delivery_order_code'],
+  business_daily_dataset_state: ['dataset_key', 'authority_scope', 'generation', 'last_change_set_id', 'updated_at'],
+  business_daily_change_request: [
+    'request_id', 'request_key', 'actor_user_id', 'dataset_key', 'operation', 'record_uid',
+    'expected_version', 'payload_json', 'state_hash', 'status', 'result_json', 'expires_at',
+    'change_set_id', 'created_at', 'updated_at',
+  ],
+  business_daily_change_set: [
+    'change_set_id', 'request_id', 'request_key', 'actor_user_id', 'kind', 'reason',
+    'origin_change_set_id', 'row_count', 'created_at', 'undo_expires_at',
+    'reverted_by_change_set_id', 'reverted_at', 'superseded_at', 'superseded_source',
+    'superseded_by_actor_user_id', 'superseded_by_audit_id', 'payload_purged_at', 'metadata_json',
+  ],
+  business_daily_change_item: [
+    'item_id', 'change_set_id', 'dataset_key', 'record_uid', 'action', 'record_date',
+    'before_version', 'after_version', 'before_hash', 'after_hash', 'before_json', 'after_json',
+    'superseded_at', 'superseded_source', 'superseded_by_actor_user_id', 'superseded_by_audit_id',
+  ],
+  business_daily_record_head: [
+    'dataset_key', 'record_uid', 'authority_scope', 'version', 'is_deleted', 'current_hash',
+    'last_change_set_id', 'last_source', 'updated_at',
+  ],
 });
 
-const REQUIRED_FOREIGN_KEYS = Object.freeze([
+export const REQUIRED_INDEXES = Object.freeze({
+  fact_revenue_order: Object.freeze({
+    uq_fact_revenue_order_order_no: Object.freeze({
+      unique: true,
+      parts: Object.freeze(['column:order_no']),
+    }),
+  }),
+  fact_revenue_daily: Object.freeze({
+    uq_fact_revenue_daily_business_key: Object.freeze({
+      unique: true,
+      parts: Object.freeze([
+        'column:stat_date',
+        'expression:(channel_idisnull)', 'expression:coalesce(channel_id,0)',
+        'expression:(staff_idisnull)', 'expression:coalesce(staff_id,0)',
+        'expression:(department_idisnull)', 'expression:coalesce(department_id,0)',
+        'expression:(version_idisnull)', 'expression:coalesce(version_id,0)',
+        'column:order_type',
+      ]),
+    }),
+  }),
+  fact_opening_account_daily: Object.freeze({
+    uq_fact_opening_daily_business_key: Object.freeze({
+      unique: true,
+      parts: Object.freeze([
+        'column:stat_date',
+        'expression:(channel_idisnull)', 'expression:coalesce(channel_id,0)',
+        'expression:(staff_idisnull)', 'expression:coalesce(staff_id,0)',
+        'expression:(opening_metric_typeisnull)', "expression:coalesce(opening_metric_type,'')",
+      ]),
+    }),
+  }),
+  fact_version_sales_daily: Object.freeze({
+    uq_fact_version_sales_daily_business_key: Object.freeze({
+      unique: true,
+      parts: Object.freeze([
+        'column:stat_date', 'column:version_id',
+        'expression:(channel_idisnull)', 'expression:coalesce(channel_id,0)',
+      ]),
+    }),
+  }),
+  fact_renewal_daily: Object.freeze({
+    uq_fact_renewal_daily_business_key: Object.freeze({
+      unique: true,
+      parts: Object.freeze([
+        'column:stat_date',
+        'expression:(channel_idisnull)', 'expression:coalesce(channel_id,0)',
+        'expression:(version_idisnull)', 'expression:coalesce(version_id,0)',
+      ]),
+    }),
+  }),
+  business_daily_change_item: Object.freeze({
+    idx_daily_change_item_pending: Object.freeze({
+      unique: false,
+      parts: Object.freeze(['column:dataset_key', 'column:superseded_at', 'column:change_set_id']),
+    }),
+  }),
+});
+
+export const REQUIRED_FOREIGN_KEYS = Object.freeze([
   ['dim_user', 'role', 'dim_role', 'role_key'],
   ['admin_audit_log', 'actor_user_id', 'dim_user', 'user_id'],
   ['admin_audit_log', 'target_user_id', 'dim_user', 'user_id'],
@@ -47,6 +132,10 @@ const REQUIRED_FOREIGN_KEYS = Object.freeze([
   ['fact_presale_trial_assignment', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_presale_trial_extension', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_customer_refund', 'sales_staff_id', 'dim_staff', 'staff_id'],
+  ['business_daily_change_request', 'actor_user_id', 'dim_user', 'user_id'],
+  ['business_daily_change_set', 'actor_user_id', 'dim_user', 'user_id'],
+  ['business_daily_change_item', 'change_set_id', 'business_daily_change_set', 'change_set_id'],
+  ['business_daily_change_item', 'superseded_by_actor_user_id', 'dim_user', 'user_id'],
 ]);
 
 export async function assertRequiredSchemaVersions(connection) {
@@ -80,9 +169,50 @@ export async function assertRequiredSchemaStructure(connection) {
        AND TABLE_NAME IN (${tableNames.map(() => '?').join(', ')})`,
     tableNames,
   );
-  const actualColumns = new Set(columnRows.map((row) => `${row.TABLE_NAME || row.table_name}.${row.COLUMN_NAME || row.column_name}`));
+  const actualColumns = new Set(columnRows.map((row) => (
+    `${row.TABLE_NAME || row.table_name}.${row.COLUMN_NAME || row.column_name}`
+  )));
   const missingColumns = Object.entries(REQUIRED_COLUMNS).flatMap(([table, columns]) => (
     columns.filter((column) => !actualColumns.has(`${table}.${column}`)).map((column) => `${table}.${column}`)
+  ));
+
+  const indexRows = await queryRows(
+    connection,
+    `SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME, EXPRESSION, SEQ_IN_INDEX, NON_UNIQUE
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME IN (${Object.keys(REQUIRED_INDEXES).map(() => '?').join(', ')})`,
+    Object.keys(REQUIRED_INDEXES),
+  );
+  const indexesByName = new Map();
+  for (const row of indexRows) {
+    const table = row.TABLE_NAME || row.table_name;
+    const index = row.INDEX_NAME || row.index_name;
+    const key = `${table}.${index}`;
+    if (!indexesByName.has(key)) indexesByName.set(key, []);
+    indexesByName.get(key).push(row);
+  }
+  const invalidIndexes = Object.entries(REQUIRED_INDEXES).flatMap(([table, indexes]) => (
+    Object.entries(indexes).flatMap(([indexName, expected]) => {
+      const rows = indexesByName.get(`${table}.${indexName}`);
+      if (!rows) return [`${table}.${indexName}`];
+      rows.sort((left, right) => Number(left.SEQ_IN_INDEX || left.seq_in_index) - Number(right.SEQ_IN_INDEX || right.seq_in_index));
+      const parts = rows.map((row) => {
+        const column = row.COLUMN_NAME || row.column_name;
+        if (column) return `column:${String(column).toLowerCase()}`;
+        const expression = String(row.EXPRESSION || row.expression || '')
+          .toLowerCase()
+          .replaceAll('`', '')
+          .replaceAll('_utf8mb4', '')
+          .replaceAll('\\', '')
+          .replace(/\s+/g, '');
+        return `expression:${expression}`;
+      });
+      const isUnique = Number(rows[0].NON_UNIQUE ?? rows[0].non_unique) === 0;
+      return isUnique === expected.unique && parts.join('\0') === expected.parts.join('\0')
+        ? []
+        : [`${table}.${indexName}`];
+    })
   ));
 
   const foreignKeyRows = await queryRows(
@@ -131,6 +261,7 @@ export async function assertRequiredSchemaStructure(connection) {
 
   const problems = [
     ...missingColumns.map((item) => `缺少列 ${item}`),
+    ...invalidIndexes.map((item) => `索引定义缺失或错误 ${item}`),
     ...missingForeignKeys.map((item) => `缺少外键 ${item}`),
     ...invalidRoles.map((item) => `角色配置错误 ${item}`),
   ];
