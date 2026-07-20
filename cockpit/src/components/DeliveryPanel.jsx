@@ -628,6 +628,7 @@ export default function DeliveryPanel({
   }
 
   const conversionRows = snapshot?.channelConversion ?? [];
+  const conversionPoolTotal = conversionRows.reduce((sum, row) => sum + Number(row.trialPoolUsers || 0), 0);
   const conversionBehaviorTotal = conversionRows.reduce((sum, row) => sum + Number(row.trialBehaviorUsers || 0), 0);
   const conversionClosedTotal = conversionRows.reduce((sum, row) => sum + Number(row.closedDeals || 0), 0);
   const conversionScopeName = conversionChannel
@@ -680,7 +681,7 @@ export default function DeliveryPanel({
             <KpiCard
               label="试用转化率"
               value={formatPct(snapshot.kpis.conversionRate)}
-              helper={`成交 ${formatInt(snapshot.kpis.convertedCustomers)} / 有试用行为 ${formatInt(snapshot.kpis.conversionCohort)}个`}
+              helper={`本月成交 ${formatInt(snapshot.kpis.convertedCustomers)} / 试用池 ${formatInt(snapshot.kpis.conversionBase)}个 · 队列转化 ${formatInt(snapshot.kpis.cohortConvertedCustomers)} / ${formatInt(snapshot.kpis.conversionCohort)}个`}
               tone="good"
             />
             <KpiCard
@@ -850,7 +851,7 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--conversion"
               title="按渠道试用转化率"
-              subtitle={`本月有试用行为用户完成成交 ${formatInt(conversionClosedTotal)} / ${formatInt(conversionBehaviorTotal)}个 · 点击渠道查看成交版本占比`}
+              subtitle={`本月成交 ${formatInt(conversionClosedTotal)} / 试用池 ${formatInt(conversionPoolTotal)}个 · 队列转化 ${formatInt(snapshot.kpis.cohortConvertedCustomers)} / ${formatInt(conversionBehaviorTotal)}个 · 点击渠道查看成交版本占比`}
             >
               {conversionRows.length ? (
                 <div className="dlv-conversion-list" role="list" aria-label="按渠道试用行为转化明细">
@@ -877,7 +878,8 @@ export default function DeliveryPanel({
                       </div>
                       <dl className="dlv-detail-metrics dlv-detail-metrics--conversion">
                         <div><dt>当前试用</dt><dd>{formatInt(row.currentTrials)}个</dd></div>
-                        <div><dt>成交 / 本月试用行为</dt><dd>{formatInt(row.closedDeals)} / {formatInt(row.trialBehaviorUsers)}个</dd></div>
+                        <div><dt>本月成交 / 试用池</dt><dd>{formatInt(row.closedDeals)} / {formatInt(row.trialPoolUsers)}个</dd></div>
+                        <div><dt>队列转化</dt><dd>{formatInt(row.cohortClosedDeals)} / {formatInt(row.trialBehaviorUsers)}个</dd></div>
                         <div><dt>转化率</dt><dd>{formatPct(row.conversionRate)}</dd></div>
                       </dl>
                     </article>

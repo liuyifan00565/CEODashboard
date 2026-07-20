@@ -1,6 +1,6 @@
 /*
- 更新时间: 2026-07-17 11:48:00 CST
- 更新内容: 售前试用默认报告日统一为北京时间 D-1，并让默认月、当前月截止日及上月可比截止日随报告日跨月跨年回落。
+ 更新时间: 2026-07-20 14:20 CST
+ 更新内容: 售前试用显式查询已完成月份时使用完整自然月；默认当前月仍按北京时间 D-1 与上月同日比较。
 */
 /*
  更新时间: 2026-07-16 23:30:00 CST
@@ -86,16 +86,18 @@ export function resolvePresaleCutoffs(monthKey, reportingDate = chinaReportingDa
     throw error;
   }
   const comparableDay = Number(normalizedReportingDate.slice(8, 10));
-  const cutoffFor = (key) => `${key}-${String(Math.min(comparableDay, daysInMonth(key))).padStart(2, '0')}`;
+  const comparableCutoffFor = (key) => `${key}-${String(Math.min(comparableDay, daysInMonth(key))).padStart(2, '0')}`;
+  const monthEndFor = (key) => `${key}-${String(daysInMonth(key)).padStart(2, '0')}`;
+  const usesComparableCutoff = resolvedMonthKey === reportingMonthKey;
   const previousKey = previousMonthKey(resolvedMonthKey);
   return {
     reportingDate: normalizedReportingDate,
     comparableDay,
     currentMonthKey: reportingMonthKey,
     monthKey: resolvedMonthKey,
-    asOfDate: cutoffFor(resolvedMonthKey),
+    asOfDate: usesComparableCutoff ? comparableCutoffFor(resolvedMonthKey) : monthEndFor(resolvedMonthKey),
     previousMonthKey: previousKey,
-    previousAsOfDate: cutoffFor(previousKey),
+    previousAsOfDate: usesComparableCutoff ? comparableCutoffFor(previousKey) : monthEndFor(previousKey),
   };
 }
 
