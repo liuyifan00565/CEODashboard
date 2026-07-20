@@ -367,7 +367,7 @@ test('uses a 220px icon and text management sidebar with restrained hierarchy', 
   assert.doesNotMatch(appSource, /customer-conversion/);
   assert.doesNotMatch(appSource, /name: '渠道分析'/);
   assert.doesNotMatch(appSource, /name: '客户转化'/);
-  assert.match(permissionsSource, /buildMaintenanceMenu[\s\S]*?section: '数据维护'[\s\S]*?section: '系统管理'/);
+  assert.match(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?section: '数据维护'/);
   assert.match(dashboardCss, /\.dash-aside\{[\s\S]*?width:220px;[\s\S]*?padding:18px 12px;/);
   assert.match(sidebarSource, /<nav className=\{`sb-root sb-root--\$\{visiblePhase\}`\} aria-label="主导航" data-transition-key=\{transitionKey\}>/);
   assert.match(sidebarSource, /<button[\s\S]*?type="button"[\s\S]*?className=\{`sb-item\$\{item\.key === visibleActive \? ' sb-item--active' : ''\}`\}[\s\S]*?aria-label=\{item\.name\}[\s\S]*?title=\{item\.name\}/);
@@ -1369,4 +1369,13 @@ test('target maintenance rows with sub-departments (e.g. headquarters, offline s
   assert.match(maintenancePageSource, /const editable = row\.type === 'department' && column\.month && row\.id !== 'summary-all'\s*&& !\(deptId && deptIdsWithChildren\?\.has\(deptId\)\);/);
   assert.match(maintenancePageSource, /const deptIdsWithChildren = useMemo\(\(\) => collectDeptIdsWithChildren\(orgTree, new Set\(\)\), \[orgTree\]\);/);
   assert.match(maintenancePageSource, /<TargetPeriodCell key=\{column\.key\} row=\{row\} column=\{column\} onEdit=\{handleEdit\} actualWritePolicy=\{actualWritePolicy\} deptIdsWithChildren=\{deptIdsWithChildren\} \/>/);
+});
+
+test('data-maintenance sidebar no longer repeats admin-data/admin-accounts already exposed via the system-management entry', () => {
+  assert.doesNotMatch(permissionsSource, /function buildMaintenanceMenu[\s\S]*?admin-data[\s\S]*?export function/);
+  assert.match(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?items\.push\(\.\.\.menuItems\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);[\s\S]*?return items;\n\}/);
+});
+
+test('swaps the total-investment and ad ROI cards so ROI renders first', () => {
+  assert.match(appSource, /<AdRoiCard searchTerm=\{searchTerm\} onOpen=\{handleOpenCard\} costCard=\{card\} key=\{`\$\{card\.key\}-roi`\}\s*\/>\s*\)\)\}\s*\{financeKpiCards\.map\(\(card\) => \(\s*<ChannelCostSummaryCard/);
 });

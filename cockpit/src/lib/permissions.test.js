@@ -57,7 +57,7 @@ test('超管主看板侧栏只多一个系统管理入口，不直接展开全�
   assert.equal(canUseSystemManagement(superAdmin), true);
 });
 
-test('超管维护侧栏包含全量数据与账户管理', () => {
+test('超管维护侧栏不再重复展示全量数据与账户管理（已收进系统管理入口）', () => {
   const superAdmin = user('super_admin', {
     canAccessMaintenance: true,
     canManageAccounts: true,
@@ -66,7 +66,7 @@ test('超管维护侧栏包含全量数据与账户管理', () => {
   });
   const keys = buildMaintenanceMenu(maintenanceMenu, superAdmin).map((item) => item.key);
 
-  assert.deepEqual(keys, ['dashboard-home', 'target-maintenance', 'admin-data', 'admin-accounts']);
+  assert.deepEqual(keys, ['dashboard-home', 'target-maintenance']);
   assert.equal(canOpenMaintenancePage(superAdmin, 'admin-data'), true);
   assert.equal(canOpenMaintenancePage(superAdmin, 'admin-accounts'), true);
 });

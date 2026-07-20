@@ -730,15 +730,15 @@ export default function App() {
                 <div className="dash-overview-kpis" data-anim>
                   <OpeningMetricCards searchTerm={searchTerm} onOpenSecondary={handleOpenCard} />
                   {financeKpiCards.map((card) => (
+                    <AdRoiCard searchTerm={searchTerm} onOpen={handleOpenCard} costCard={card} key={`${card.key}-roi`} />
+                  ))}
+                  {financeKpiCards.map((card) => (
                     <ChannelCostSummaryCard
                       searchTerm={searchTerm}
                       costCard={card}
                       onOpen={handleOpenCard}
                       key={card.key}
                     />
-                  ))}
-                  {financeKpiCards.map((card) => (
-                    <AdRoiCard searchTerm={searchTerm} onOpen={handleOpenCard} costCard={card} key={`${card.key}-roi`} />
                   ))}
                 </div>
 
