@@ -66,6 +66,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260717_presale_trial_customer_fields',
     '20260717_account_system',
     '20260717_customer_name_matching',
+    '20260720_daily_data_correction',
   ]);
 });
 
@@ -89,4 +90,12 @@ test('local empty-volume initialization records every required schema phase', ()
   assert.match(localComposeSource, /migrate_presale_trial_customer_fields\.sql:\/docker-entrypoint-initdb\.d\/91_/);
   assert.match(fullInitSource, /20260717_account_system/);
   assert.match(fullInitSource, /20260717_customer_name_matching/);
+  assert.match(fullInitSource, /20260720_daily_data_correction/);
+  assert.match(fullInitSource, /uq_fact_revenue_daily_business_key/);
+  assert.match(fullInitSource, /uq_fact_revenue_order_order_no/);
+  assert.match(fullInitSource, /uq_fact_opening_daily_business_key/);
+  assert.match(fullInitSource, /uq_fact_version_sales_daily_business_key/);
+  assert.match(fullInitSource, /uq_fact_renewal_daily_business_key/);
+  assert.match(fullInitSource, /idx_daily_change_item_pending/);
+  assert.match(fullInitSource, /FROM `fact_revenue_order`[\s\S]*`import_batch_id` IS NOT NULL/);
 });

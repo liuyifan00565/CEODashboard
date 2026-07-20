@@ -325,8 +325,76 @@
   border-color: color-mix(in srgb, var(--warn) 26%, var(--line-2));
 }
 
+.adm-danger-operations {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--warn) 22%, var(--line-2));
+  border-radius: var(--radius-lg);
+  background: var(--glass);
+  box-shadow: var(--shadow-card);
+}
+
+.adm-danger-operations > summary {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  color: var(--txt);
+  cursor: pointer;
+  list-style: none;
+}
+
+.adm-danger-operations > summary::-webkit-details-marker {
+  display: none;
+}
+
+.adm-danger-operations > summary span:first-child {
+  display: grid;
+  gap: 2px;
+}
+
+.adm-danger-operations > summary strong {
+  font-size: 14px;
+}
+
+.adm-danger-operations > summary small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.adm-danger-operations__toggle {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.adm-danger-operations[open] .adm-danger-operations__toggle {
+  font-size: 0;
+}
+
+.adm-danger-operations[open] .adm-danger-operations__toggle::after {
+  content: '收起';
+  font-size: 11px;
+}
+
+.adm-danger-operations__body {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding: 10px;
+}
+
+.adm-danger-operations__warning {
+  margin: 0;
+  padding: 2px 6px 6px;
+  color: color-mix(in srgb, var(--warn) 78%, var(--txt));
+  font-size: 11px;
+  line-height: 1.55;
+}
+
 .adm-rollback-zone {
-  border-color: color-mix(in srgb, var(--good) 24%, var(--line-2));
+  border-color: color-mix(in srgb, var(--warn) 22%, var(--line-2));
 }
 
 .adm-rollback-meta {
@@ -385,6 +453,40 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+.adm-import-impact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.adm-import-impact > div {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--glass-cell);
+  padding: 9px 10px;
+}
+
+.adm-import-impact dt,
+.adm-import-impact dd {
+  margin: 0;
+}
+
+.adm-import-impact dt {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.adm-import-impact dd {
+  margin-top: 3px;
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 720;
+  overflow-wrap: anywhere;
 }
 
 .adm-rollback-summary > div {
@@ -609,7 +711,8 @@
   }
 
   .adm-rollback-meta,
-  .adm-rollback-summary {
+  .adm-rollback-summary,
+  .adm-import-impact {
     grid-template-columns: 1fr;
   }
 

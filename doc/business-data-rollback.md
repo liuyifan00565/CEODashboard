@@ -1,10 +1,12 @@
-<!-- Update time: 2026-07-20 14:30 CST | Update content: Define backup-based selective business rollback with an isolated read-only MySQL restore source; no monthly snapshots and no compute rollback. -->
+<!-- Update time: 2026-07-20 CST | Update content: Demote the backup-based rollback to super-admin disaster recovery at prior month-end; daily errors use row-level daily correction. -->
 
-# 业务数据月度回退与备份恢复源
+# 恢复到上月月末的灾备能力
 
 ## 结论
 
-“回退本月改动”采用**既有备份恢复源 + 逐表差异预览 + 选择性事务回退**，不采用按日期删除，也不建立新的业务月快照。
+该能力是**超级管理员灾难恢复工具**，采用既有备份恢复源、逐表差异预览和选择性事务恢复，不是日常纠错入口，不采用按日期删除，也不建立新的业务月快照。
+
+数据库按天持续写入且看板从原始事实数据计算时，整月回退会连同正确数据一起丢失。单日或少量录入错误应使用[日数据精确修正](./daily-data-correction.md)；只有整批经营数据严重损坏时，才允许恢复到上月月末。
 
 恢复点固定为上一个北京时间自然月结束后的独占边界。例如回退 2026 年 7 月发生的业务改动时，恢复点是：
 

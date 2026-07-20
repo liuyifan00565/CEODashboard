@@ -16,7 +16,10 @@ const dashboardMenu = [
   { key: 'overview', name: '经营总览' },
   { key: 'delivery', name: '交付' },
 ];
-const maintenanceMenu = [{ key: 'target-maintenance', name: '目标维护' }];
+const maintenanceMenu = [
+  { key: 'target-maintenance', name: '目标维护' },
+  { key: 'daily-data-correction', name: '日数据修正', requiredPermission: 'canWriteBusinessData' },
+];
 
 function user(role, permissions) {
   return { role, permissions };
@@ -37,7 +40,7 @@ test('员工只显示看板菜单，管理员显示数据维护', () => {
     canBulkImport: false,
     canClearData: false,
   });
-  const admin = user('admin', { canAccessMaintenance: true });
+  const admin = user('admin', { canAccessMaintenance: true, canWriteBusinessData: true });
 
   assert.deepEqual(buildDashboardMenu(dashboardMenu, employee).map((item) => item.key), ['overview', 'delivery']);
   assert.deepEqual(buildDashboardMenu(dashboardMenu, admin).map((item) => item.key), ['overview', 'delivery', 'data-maintenance']);
@@ -74,14 +77,26 @@ test('超管维护侧栏不再重复展示全量数据与账户管理（已收�
 test('普通管理员不能打开超管页', () => {
   const admin = user('admin', {
     canAccessMaintenance: true,
+    canWriteBusinessData: true,
     canManageAccounts: false,
     canBulkImport: false,
     canClearData: false,
   });
 
   assert.equal(canOpenMaintenancePage(admin, 'target-maintenance'), true);
+  assert.equal(canOpenMaintenancePage(admin, 'daily-data-correction'), true);
   assert.equal(canOpenMaintenancePage(admin, 'admin-data'), false);
   assert.equal(canOpenMaintenancePage(admin, 'admin-accounts'), false);
+});
+
+test('日数据修正同时要求维护访问和业务写入权限', () => {
+  const readonlyAdmin = user('admin', { canAccessMaintenance: true, canWriteBusinessData: false });
+  const writer = user('admin', { canAccessMaintenance: true, canWriteBusinessData: true });
+
+  assert.equal(canOpenMaintenancePage(readonlyAdmin, 'daily-data-correction'), false);
+  assert.equal(canOpenMaintenancePage(writer, 'daily-data-correction'), true);
+  assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, readonlyAdmin).map((item) => item.key), ['dashboard-home', 'target-maintenance']);
+  assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, writer).map((item) => item.key), ['dashboard-home', 'target-maintenance', 'daily-data-correction']);
 });
 
 test('isSystemPage 只认系统管理页面', () => {

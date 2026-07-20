@@ -102,6 +102,9 @@ test('saveTarget: 停用组织被跳过', async () => {
 test('saveTarget: actual amount atomically upserts monthly override without touching target table', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
+    if (sql.includes('COUNT(*) AS source_row_count')) {
+      return [{ source_row_count: 2, recovered_amount_yuan: '777000.00', actual_opening_count: 6, order_count: 9 }];
+    }
     if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
       return [
         { department_id: 1001, department_code: 'headquarters', parent_id: null },
@@ -118,12 +121,63 @@ test('saveTarget: actual amount atomically upserts monthly override without touc
   const insert = execs.find((e) => e.sql.startsWith('INSERT INTO fact_revenue_monthly_override'));
   assert.ok(insert);
   assert.match(insert.sql, /ON DUPLICATE KEY UPDATE[\s\S]*recovered_amount_yuan = VALUES\(recovered_amount_yuan\)/);
-  assert.deepEqual(insert.params, ['2026-03', 1002, 3001, 885000]);
+  assert.doesNotMatch(insert.sql.split('ON DUPLICATE KEY UPDATE')[1], /actual_opening_count|order_count/);
+  assert.deepEqual(insert.params, ['2026-03', 1002, 3001, 885000, 6, 9]);
+  const invalidation = execs.find((entry) => entry.sql.startsWith('INSERT INTO business_daily_dataset_state'));
+  assert.deepEqual(invalidation.params, ['revenue_daily', 'business']);
+});
+
+test('saveTarget: first single-field actual edit is rejected when no authoritative daily baseline exists', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [
+        { department_id: 1001, department_code: 'headquarters', parent_id: null },
+        { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
+      ];
+    }
+    if (sql.includes('FROM dim_channel')) return [{ id: 3001 }];
+    return [];
+  });
+
+  const result = await saveTarget(conn, [{ department_id: 1002, year_month: '2026-03', actual_amount_wan: 88.5 }]);
+
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /无法从当前权威日报取得/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override')), false);
+});
+
+test('saveTarget: existing monthly override keeps sibling values on a single-field edit', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
+    if (sql.includes('FROM fact_revenue_monthly_override')) {
+      return [{ override_id: '41', recovered_amount_yuan: '500000.00', actual_opening_count: 7, order_count: 11 }];
+    }
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [
+        { department_id: 1001, department_code: 'headquarters', parent_id: null },
+        { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
+      ];
+    }
+    if (sql.includes('FROM dim_channel')) return [{ id: 3001 }];
+    return [];
+  });
+
+  const result = await saveTarget(conn, [{ department_id: 1002, year_month: '2026-03', actual_amount_wan: 88.5 }]);
+
+  assert.equal(result.written, 1);
+  const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override'));
+  assert.deepEqual(insert.params, ['2026-03', 1002, 3001, 885000, 7, 11]);
+  assert.doesNotMatch(insert.sql.split('ON DUPLICATE KEY UPDATE')[1], /actual_opening_count|order_count/);
 });
 
 test('saveTarget: opening and order targets/actuals update their own columns without resetting siblings', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
+    if (sql.includes('COUNT(*) AS source_row_count')) {
+      return [{ source_row_count: 3, recovered_amount_yuan: '500000.00', actual_opening_count: 8, order_count: 15 }];
+    }
     if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
       return [
         { department_id: 1001, department_code: 'headquarters', parent_id: null },
@@ -144,12 +198,13 @@ test('saveTarget: opening and order targets/actuals update their own columns wit
   assert.equal(result.written, 1);
   const targetOpening = execs.find((entry) => /target_opening_count = VALUES\(target_opening_count\)/.test(entry.sql));
   const targetOrder = execs.find((entry) => /target_order_count = VALUES\(target_order_count\)/.test(entry.sql));
-  const actualOpening = execs.find((entry) => /actual_opening_count = VALUES\(actual_opening_count\)/.test(entry.sql));
-  const actualOrder = execs.find((entry) => /order_count = VALUES\(order_count\)/.test(entry.sql) && /fact_revenue_monthly_override/.test(entry.sql));
+  const actualWrite = execs.find((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override'));
   assert.deepEqual(targetOpening.params, ['2026-03', 1002, 3001, 12, 0]);
   assert.deepEqual(targetOrder.params, ['2026-03', 1002, 3001, 0, 20]);
-  assert.deepEqual(actualOpening.params, ['2026-03', 1002, 3001, 9, 0]);
-  assert.deepEqual(actualOrder.params, ['2026-03', 1002, 3001, 0, 16]);
+  assert.deepEqual(actualWrite.params, ['2026-03', 1002, 3001, '500000.00', 9, 16]);
+  assert.match(actualWrite.sql, /actual_opening_count = VALUES\(actual_opening_count\)/);
+  assert.match(actualWrite.sql, /order_count = VALUES\(order_count\)/);
+  assert.doesNotMatch(actualWrite.sql.split('ON DUPLICATE KEY UPDATE')[1], /recovered_amount_yuan/);
 });
 
 test('saveTarget: authoritative company source rejects actual override but still saves targets', async () => {

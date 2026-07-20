@@ -3,6 +3,8 @@ import * as XLSX from 'xlsx';
 
 import { queryRows } from './db.js';
 import { withBusinessWriteLock } from './businessWriteLock.js';
+import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
+import { CUSTOMER_WORKBOOK_PAYMENT_SHEET } from '../src/lib/businessDataProtection.js';
 
 const DETAIL_SHEET = '福客2026年4-6月业绩';
 const CHANNELS = {
@@ -196,19 +198,52 @@ export async function persistCompanyRevenue(connection, parsed, {
   now = Date.now(),
 } = {}) {
   assertCompanyRevenueCutoff(parsed, now);
+  if (!Array.isArray(parsed?.facts) || parsed.facts.length === 0) {
+    const error = new Error('公司月回款工作簿没有可导入的业务行；为防止误清空，已在任何写入前终止');
+    error.code = 'EMPTY_COMPANY_REVENUE_IMPORT';
+    error.statusCode = 400;
+    throw error;
+  }
   return withBusinessWriteLock(connection, async () => {
     const channelMap = new Map();
     await connection.beginTransaction();
     try {
+    const affectedRevenueYears = new Set(parsed.facts
+      .map((row) => String(row.year_month || '').slice(0, 4))
+      .filter((year) => /^\d{4}$/.test(year)));
+    const clearedOrderRecordUids = [];
     for (const [key, name] of Object.entries(CHANNELS)) {
       channelMap.set(key, await ensureChannel(connection, key, name));
     }
     const workbookName = parsed.facts[0]?.source_workbook ?? 'unknown.xlsx';
     if (replaceWorkbook) {
+      const previousYears = await queryRows(connection,
+        `SELECT DISTINCT LEFT(\`year_month\`, 4) AS revenue_year
+           FROM fact_revenue_channel_monthly
+          WHERE source_sheet = ?`,
+        [DETAIL_SHEET]);
+      previousYears.forEach((row) => {
+        const year = String(row.revenue_year || '');
+        if (/^\d{4}$/.test(year)) affectedRevenueYears.add(year);
+      });
       await connection.execute('DELETE FROM fact_revenue_channel_monthly WHERE source_sheet = ?', [DETAIL_SHEET]);
     }
     if (clearOrderDetails && await tableExists(connection, 'fact_revenue_order')) {
-      await connection.execute('DELETE FROM fact_revenue_order');
+      const clearedOrders = await queryRows(connection,
+        `SELECT record_uid, YEAR(stat_date) AS revenue_year
+           FROM fact_revenue_order
+          WHERE source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL`,
+        [CUSTOMER_WORKBOOK_PAYMENT_SHEET]);
+      clearedOrders.forEach((row) => {
+        if (row.record_uid) clearedOrderRecordUids.push(String(row.record_uid));
+        const year = String(row.revenue_year || '');
+        if (/^\d{4}$/.test(year)) affectedRevenueYears.add(year);
+      });
+      await connection.execute(
+        `DELETE FROM fact_revenue_order
+          WHERE source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL`,
+        [CUSTOMER_WORKBOOK_PAYMENT_SHEET],
+      );
       await connection.execute("DELETE FROM import_batch WHERE module = 'self-operated-revenue'");
     }
     await connection.execute("DELETE FROM biz_target_monthly WHERE target_amount_yuan = 0 AND target_opening_count = 0 AND target_order_count = 0");
@@ -235,6 +270,24 @@ export async function persistCompanyRevenue(connection, parsed, {
         row.source_workbook, row.source_sheet, row.source_row_no, String(batchId), row.source_row_hash,
       ]);
     }
+    await supersedeCorrectionsForDatasets(connection, {
+      datasets: ['revenue_daily', 'revenue_order'],
+      source: `company-revenue-monthly:${batchId}`,
+      actorUserId: null,
+      auditId: null,
+      coverageByDataset: {
+        revenue_daily: { years: [...affectedRevenueYears].sort() },
+        // Clearing order detail is authoritative for every editable order.
+        // Include already-deleted correction heads that are absent from the
+        // fact table and cannot be recovered through the pre-delete UID scan.
+        revenue_order: clearOrderDetails
+          ? { all: true }
+          : {
+            years: [...affectedRevenueYears].sort(),
+            recordUids: [...new Set(clearedOrderRecordUids)].sort(),
+          },
+      },
+    });
     await connection.commit();
     return { batchId, importedRows: parsed.facts.length, ...parsed.summary };
     } catch (error) {

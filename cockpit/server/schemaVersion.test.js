@@ -4,6 +4,9 @@ import test from 'node:test';
 import {
   assertRequiredSchemaStructure,
   assertRequiredSchemaVersions,
+  REQUIRED_COLUMNS,
+  REQUIRED_FOREIGN_KEYS,
+  REQUIRED_INDEXES,
   REQUIRED_SCHEMA_VERSIONS,
 } from './schemaVersion.js';
 
@@ -15,6 +18,7 @@ test('requires compute sync, presale lifecycle, customer fields, and account sys
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_presale_trial_customer_fields'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_account_system'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_customer_name_matching'));
+  assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260720_daily_data_correction'));
 });
 
 function connectionReturning(rows) {
@@ -96,4 +100,87 @@ test('structure check rejects a complete migration ledger with a missing runtime
     },
   };
   await assert.rejects(assertRequiredSchemaStructure(connection), /dim_user\.must_change_password/);
+});
+
+function completeStructureConnection({ alterColumns, alterIndexes } = {}) {
+  let columns = Object.entries(REQUIRED_COLUMNS).flatMap(([table, names]) => names.map((name) => ({
+    TABLE_NAME: table,
+    COLUMN_NAME: name,
+  })));
+  let indexes = Object.entries(REQUIRED_INDEXES).flatMap(([table, definitions]) => (
+    Object.entries(definitions).flatMap(([indexName, definition]) => definition.parts.map((part, index) => {
+      const separator = part.indexOf(':');
+      const type = part.slice(0, separator);
+      const value = part.slice(separator + 1);
+      return {
+        TABLE_NAME: table,
+        INDEX_NAME: indexName,
+        COLUMN_NAME: type === 'column' ? value : null,
+        EXPRESSION: type === 'expression'
+          ? value.replace("''", "_utf8mb4\\'\\'")
+          : null,
+        SEQ_IN_INDEX: index + 1,
+        NON_UNIQUE: definition.unique ? 0 : 1,
+      };
+    }))
+  ));
+  columns = alterColumns ? alterColumns(columns) : columns;
+  indexes = alterIndexes ? alterIndexes(indexes) : indexes;
+  const foreignKeys = REQUIRED_FOREIGN_KEYS.map(([
+    TABLE_NAME,
+    COLUMN_NAME,
+    REFERENCED_TABLE_NAME,
+    REFERENCED_COLUMN_NAME,
+  ]) => ({ TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME }));
+  const roles = [
+    { role_key: 'admin', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 0, can_bulk_import: 0, can_clear_data: 0 },
+    { role_key: 'employee', can_write_business_data: 0, can_access_maintenance: 0, can_manage_accounts: 0, can_bulk_import: 0, can_clear_data: 0 },
+    { role_key: 'super_admin', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 1, can_bulk_import: 1, can_clear_data: 1 },
+  ];
+  return {
+    async execute(sql) {
+      if (sql.includes('INFORMATION_SCHEMA.COLUMNS')) return [columns];
+      if (sql.includes('INFORMATION_SCHEMA.STATISTICS')) return [indexes];
+      if (sql.includes('INFORMATION_SCHEMA.KEY_COLUMN_USAGE')) return [foreignKeys];
+      if (sql.includes('FROM dim_role')) return [roles];
+      return [[]];
+    },
+  };
+}
+
+test('structure check accepts functional NULL-safe business keys and item-level supersede coverage', async () => {
+  assert.ok(REQUIRED_COLUMNS.business_daily_change_item.includes('superseded_at'));
+  assert.ok(REQUIRED_COLUMNS.business_daily_change_item.includes('superseded_by_actor_user_id'));
+  assert.deepEqual(REQUIRED_INDEXES.fact_revenue_order.uq_fact_revenue_order_order_no.parts, ['column:order_no']);
+  await assert.doesNotReject(assertRequiredSchemaStructure(completeStructureConnection()));
+});
+
+test('structure check rejects a natural-key index with the wrong functional expression', async () => {
+  const connection = completeStructureConnection({
+    alterIndexes: (indexes) => indexes.map((row) => (
+      row.INDEX_NAME === 'uq_fact_revenue_daily_business_key' && row.SEQ_IN_INDEX === 2
+        ? { ...row, EXPRESSION: 'coalesce(channel_id,0)' }
+        : row
+    )),
+  });
+
+  await assert.rejects(
+    assertRequiredSchemaStructure(connection),
+    /索引定义缺失或错误 fact_revenue_daily\.uq_fact_revenue_daily_business_key/,
+  );
+});
+
+test('structure check rejects a non-unique or reordered natural-key index', async () => {
+  const connection = completeStructureConnection({
+    alterIndexes: (indexes) => indexes.map((row) => (
+      row.INDEX_NAME === 'uq_fact_renewal_daily_business_key'
+        ? { ...row, NON_UNIQUE: 1 }
+        : row
+    )),
+  });
+
+  await assert.rejects(
+    assertRequiredSchemaStructure(connection),
+    /索引定义缺失或错误 fact_renewal_daily\.uq_fact_renewal_daily_business_key/,
+  );
 });

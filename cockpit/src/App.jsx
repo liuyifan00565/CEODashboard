@@ -68,6 +68,7 @@ const CUSTOMER_SYNC_PAGE_SIZE = 200;
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
 const loadCustomerManagementPageChunk = () => import('./components/CustomerManagementPage');
 const loadCustomerWorkbookMaintenancePageChunk = () => import('./components/CustomerWorkbookMaintenancePage');
+const loadDailyDataCorrectionPageChunk = () => import('./components/DailyDataCorrectionPage');
 const loadDeliveryPanelChunk = () => import('./components/DeliveryPanel');
 const loadMaintenancePageChunk = () => import('./components/MaintenancePage');
 const loadAdminDataPageChunk = () => import('./components/AdminDataPage');
@@ -76,6 +77,7 @@ const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
 const CustomerManagementPage = lazy(loadCustomerManagementPageChunk);
 const CustomerWorkbookMaintenancePage = lazy(loadCustomerWorkbookMaintenancePageChunk);
+const DailyDataCorrectionPage = lazy(loadDailyDataCorrectionPageChunk);
 const DeliveryPanel = lazy(loadDeliveryPanelChunk);
 const MaintenancePage = lazy(loadMaintenancePageChunk);
 const AdminDataPage = lazy(loadAdminDataPageChunk);
@@ -254,6 +256,7 @@ export default function App() {
     loadComputeUsagePageChunk();
     loadCustomerManagementPageChunk();
     loadCustomerWorkbookMaintenancePageChunk();
+    loadDailyDataCorrectionPageChunk();
     loadDeliveryPanelChunk();
     loadMaintenancePageChunk();
   }, [dashboardDataState.status]);
@@ -669,7 +672,11 @@ export default function App() {
           <div className="dash-content" ref={gridRef} key={contentKey}>
             <Suspense fallback={null}>
               {isMaintenancePage ? (
-                activeMaintenanceMenu === 'customer-workbook-maintenance' ? (
+                activeMaintenanceMenu === 'daily-data-correction' ? (
+                  <DailyDataCorrectionPage
+                    onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                  />
+                ) : activeMaintenanceMenu === 'customer-workbook-maintenance' ? (
                   <CustomerWorkbookMaintenancePage
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
                   />
