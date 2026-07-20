@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 19:20:00 CST
+// 更新内容: 覆盖 AI 经营月份上下文、月份级缓存，以及算力最新外部同步口径。
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -83,11 +85,11 @@ test('shows one factual business brief per browser session and business month', 
 });
 
 test('includes CEO quick analysis prompts and deterministic dashboard data in the AI snapshot', () => {
-  assert.match(componentSource, /label: '今日简报'/);
-  assert.match(componentSource, /label: '本月报告'/);
+  assert.match(componentSource, /label: '经营简报'/);
+  assert.match(componentSource, /label: '经营报告'/);
   assert.match(componentSource, /label: '渠道与版本'/);
   assert.match(componentSource, /label: '业绩与算力'/);
-  assert.match(componentSource, /没有单独的今日销售额/);
+  assert.match(componentSource, /当前所选经营月份/);
   assert.match(componentSource, /事实、可能原因、数据缺口和下一步动作/);
   assert.match(componentSource, /续费观察/);
   assert.doesNotMatch(componentSource, /续费风险/);
@@ -102,12 +104,16 @@ test('includes CEO quick analysis prompts and deterministic dashboard data in th
 });
 
 test('only exposes compute values to Qwen after external compute data is ready', () => {
-  assert.match(componentSource, /function buildDashboardSnapshot\(activeMenu, dim, channelKey, computeDataState\)/);
+  assert.match(componentSource, /function buildDashboardSnapshot\(activeMenu, dim, channelKey, computeDataState, businessMonth\)/);
   assert.match(componentSource, /const computeReady = computeDataState\?\.status === 'ready';/);
-  assert.match(componentSource, /compute: computeReady\s*\?\s*\{\s*status: 'ready',\s*overview: COMPUTE_OVERVIEW,\s*usageTrend: COMPUTE_USAGE_TREND,\s*\}\s*:\s*\{/s);
+  assert.match(componentSource, /compute: computeReady\s*\?\s*\{\s*status: 'ready',\s*scope: 'latest-external-sync',\s*overview: COMPUTE_OVERVIEW,\s*usageTrend: COMPUTE_USAGE_TREND,\s*\}\s*:\s*\{/s);
   assert.match(componentSource, /status: computeDataState\?\.status \|\| 'idle'/);
   assert.match(componentSource, /dataGap: computeDataState\?\.error \|\| '外部算力数据尚未就绪'/);
-  assert.match(componentSource, /buildDashboardSnapshot\(activeMenu, dim, channelKey, computeDataState\)/);
+  assert.match(componentSource, /buildDashboardSnapshot\(activeMenu, dim, channelKey, computeDataState, businessMonth\)/);
+  assert.match(componentSource, /meta: \{ \.\.\.META, businessMonth: resolvedBusinessMonth \}/);
+  assert.match(componentSource, /businessScope: META\.isHistorical \? 'historical' : 'latest'/);
+  assert.match(componentSource, /\[activeMenu, dim, channelKey, computeDataState, businessMonth\]/);
+  assert.match(componentSource, /useEffect\(\(\) => \{\s*abortRef\.current\?\.abort\(\);[\s\S]*?hoverCueCacheRef\.current\.clear\(\);[\s\S]*?\}, \[businessMonth\]\);/);
 });
 
 test('falls back to local business brief instead of showing raw DashScope error JSON', () => {
@@ -230,8 +236,8 @@ test('keeps the AI dialog content and behavior intact', () => {
   assert.match(componentSource, /<section className="ai-card-inner" aria-label="AI 分析对话框">/);
   assert.match(componentSource, /<h2>AI 经营分析<\/h2>/);
   assert.match(componentSource, /<p>通义 Qwen3\.7 Max · 当前页面数据<\/p>/);
-  assert.match(componentSource, /今日简报/);
-  assert.match(componentSource, /本月报告/);
+  assert.match(componentSource, /经营简报/);
+  assert.match(componentSource, /经营报告/);
   assert.match(componentSource, /渠道与版本/);
   assert.match(componentSource, /业绩与算力/);
   assert.match(componentSource, /placeholder="问一下当前经营数据\.\.\."/);

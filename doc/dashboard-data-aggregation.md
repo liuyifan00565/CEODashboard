@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-20 09:55 CST | Update content: 新增经营月份历史回看接口与侧边栏最新月/上月切换；业务事实严格截止所选月，迟到的算力响应也不得覆盖历史月开户数。 -->
 <!-- Update time: 2026-07-17 18:30 CST | Update content: 数据库快照的回款、版本、续费、交付、开户详情和算力事实统一截到北京时间 D-1，业务月与覆盖参数不得越过报告月。 -->
 <!-- Update time: 2026-07-17 16:40 CST | Update content: 人力成本仅在当月全部启用渠道配置完成后切换，退款 NULL/0 明确区分，ROI 统一为净回款/总成本。 -->
 <!-- Update time: 2026-07-17 11:48 CST | Update content: 日级看板、前端默认日期范围与 mock 统一采用北京时间 D-1，月初和年初回落到 D-1 所属月。 -->
@@ -24,15 +25,20 @@
 
 <!-- Update time: 2026-07-17 23:40 CST | Update content: 渠道人员下钻改为只展示人员回款；人员级目标导入和人员目标 SQL 口径移除，目标继续只维护组织/渠道口径。 -->
 
-`/api/dashboard-data` 读取本地 MySQL 兼容库 `ceo_dashboard`，返回前端运行时快照。前端通过 `src/data/liveData.js` 拉取接口，再由 `src/data/mock.js` 的 `applyDashboardDataSnapshot` 覆盖页面数据。
+`/api/dashboard-data` 读取本地 MySQL 兼容库 `ceo_dashboard`，返回前端运行时快照。前端通过 `src/data/liveData.js` 拉取接口，再由 `src/data/mock.js` 的 `applyBusinessDashboardSnapshot` 只覆盖经营数据。接口支持两种调用：
+
+- `GET /api/dashboard-data`：自动选择 D-1 之前数据库中最新的真实业务月。
+- `GET /api/dashboard-data?month=YYYY-MM`：严格查看指定经营月份；参数必须唯一且符合 `YYYY-MM`，空值、重复值、非法月份或晚于北京时间 D-1 所在月均返回 `400`。合法但没有业务事实的月份返回该月零值快照，不静默跳回其他月份。
+
+响应 `meta` 除 `monthLabel`、`annualTarget` 外，还返回 `businessMonth`、`businessAsOfDate`、`latestAvailableMonth`、`previousAvailableMonth` 和 `isHistorical`。`previousAvailableMonth` 始终相对最新可用业务月计算，因此用户切到上月后，侧边栏的“最新月 / 上月”两个选项不会继续向前漂移。
 
 `/api/dashboard-data.deliveryRows` 继续返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的旧交付订单 / 交付目标聚合，以保持接口兼容。新的售前试用交付看板当前通过 `src/data/presaleTrialDelivery.js` 的异步加载器读取集中演示月快照，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户。
 
-`/api/dashboard-data` 不实时调用外部算力接口，避免首页等待 token 服务。dashboard 快照就绪后，`App` 会在后台调用 `/api/compute-data` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。算力页只接收 token 同步状态和客户同步状态，用骨架屏/进度文案展示后台加载进度。
+`/api/dashboard-data` 不实时调用外部算力接口，避免首页等待 token 服务。dashboard 经营快照就绪后，`App` 会在后台调用 `/api/compute-data`，并通过独立的 `applyComputeDashboardSnapshot` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。切换经营月份只重新请求 dashboard 经营快照，不重置算力同步状态、不重拉算力接口，也不会用 dashboard 中的兼容算力字段覆盖已经同步的外部算力数据。算力响应中的开户数只允许覆盖最新经营月；即使响应晚于历史月切换完成，也必须保留历史月开户事实，切回最新月时再恢复已同步的最新开户数。
 
-业务月份 `latestMonth` 默认取 `v_revenue_gross_canonical` 中 `stat_date < 北京今日` 的最新事实月份，并只接受不晚于 D-1 所在报告月的月度退款事实；无有效事实时回退到 D-1 所在月，因此每月 1 日自然回退到上月。`fact_sales_member_monthly` 不再参与实际回款来源选择。可通过 `DASHBOARD_MONTH_OVERRIDE=YYYY-MM` 显式覆盖，但覆盖值同样会钳制到报告月，不能把看板推到 D0/未来月份。
+业务月份 `latestMonth` 默认取 `v_revenue_gross_canonical` 中 `stat_date < 北京今日` 的最新事实月份，并只接受不晚于 D-1 所在报告月的月度退款事实；无有效事实时回退到 D-1 所在月，因此每月 1 日自然回退到上月。`fact_sales_member_monthly` 不再参与实际回款来源选择。显式历史回看只接受 HTTP `month` 参数，不再依赖运行时月份覆盖变量，也不会把非法未来月份静默钳制成当前月。
 
-数据库快照中的日级实际事实统一采用半开区间：当前自然月/年上界为 `min(自然期末, 北京今日)`，所以只包含到 D-1；历史月和历史年仍读取完整自然期间。该边界覆盖回款及订单人员、版本销售、续费、开户与详情、兼容交付、算力趋势/客户/分布/资源健康；目标、计划和成本等月度配置不按日截断。只有 `year_month`、没有业务日字段的公司月度事实和退款事实只能限制到报告月，无法在库内进一步识别同月 D0 行，导入侧必须保证月度汇总只含已闭合数据。
+数据库快照中的业务实际事实统一采用半开区间：所选月上界为 `min(所选月自然期末, 北京今日)`，年度累计上界与所选月上界一致。选择历史月份时，回款及订单人员、版本销售、续费、开户、详情和兼容交付全部收口到该月月末；历史月“昨日”类指标表示该月截止日，前日比较表示截止日前一日。目标和计划仍保留所选自然年的全年值，年度实际只累计到所选月。只有 `year_month`、没有业务日字段的公司月度事实和退款事实只能限制到所选月，导入侧必须保证月度汇总只含已闭合数据。算力不属于经营回退范围，始终保留外部接口最新同步 / 真实 D-1 窗口。
 
 前端 KPI 默认日期范围为北京时间 D-1 所属月的第一天至 D-1；每月 1 日回落到上月完整月，每年 1 月 1 日回落到上一年 12 月完整月。mock 的报告月份和算力默认范围使用同一函数，避免空窗或提前包含 D0。手动查看历史完整月份时仍按 100% 口径计算，不会因月份天数差异缩放 KPI。
 
@@ -87,6 +93,7 @@
 
 ## 售前试用交付看板
 
+- 同一经营月份由 `App` 统一驱动经营总览、AI 和售前试用交付看板；侧边栏是唯一月份入口，交付页受控模式不再显示第二个月份下拉。月份变化会重置交付页渠道、人员弹窗和延期筛选等局部状态，但不影响算力页。
 - 同一月份快照同时驱动核心指标、渠道环图、阶段风险、月度比较、渠道 / 团队转化与人员负载；月切换不得出现不同模块使用不同时间范围。
 - 核心试用转化率使用同一批进入试用并到达观察点的客户，2026-07 为 `12 / 26 = 46.2%`。渠道 / 团队表使用上期启动且已完成观察窗的成熟队列，2026-07 合计为 `15 / 36 = 41.7%`；表内当前试用数和环图总数不是该转化率分母。
 - 风险分层展示：阶段“已超期”记录全部超期客户；核心卡记录临近到期加重点超期；未配置负责人、预计金额未填写属于可能重叠的数据治理提醒，不与核心卡简单相加。

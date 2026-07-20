@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 19:20:00 CST
+// 更新内容: 本地经营简报使用所选经营月份标签，历史回看不再误写为“本月”。
 const CORE_VERSION_KEYS = new Set(['qihang', 'zhuoyue', 'zhizun', 'custom']);
 
 function isFiniteNumber(value) {
@@ -8,7 +10,7 @@ function formatNumber(value) {
   return String(Math.round(value * 10) / 10);
 }
 
-function buildPerformanceFact(snapshot) {
+function buildPerformanceFact(snapshot, periodLabel) {
   const recovered = snapshot?.kpi?.monthRecovered;
   const target = snapshot?.kpi?.monthTarget;
   const suppliedCompletion = snapshot?.derived?.monthCompletion;
@@ -23,7 +25,7 @@ function buildPerformanceFact(snapshot) {
     recovered,
     target,
     completion,
-    text: `本月回款 ${formatNumber(recovered)} 万，目标 ${formatNumber(target)} 万，完成率 ${formatNumber(completion)}%。`,
+    text: `${periodLabel}回款 ${formatNumber(recovered)} 万，目标 ${formatNumber(target)} 万，完成率 ${formatNumber(completion)}%。`,
   };
 }
 
@@ -88,7 +90,8 @@ function buildVersionFact(versions) {
 }
 
 export function buildBusinessBrief(snapshot = {}) {
-  const performance = buildPerformanceFact(snapshot);
+  const periodLabel = snapshot?.meta?.monthLabel || '本月';
+  const performance = buildPerformanceFact(snapshot, periodLabel);
   const channel = buildChannelFact(snapshot.channels);
   const version = buildVersionFact(snapshot.versions);
   const facts = [];
@@ -117,7 +120,7 @@ export function buildBusinessBrief(snapshot = {}) {
   }
 
   const performanceSummary = performance
-    ? `本月回款 ${formatNumber(performance.recovered)} 万，目标完成率 ${formatNumber(performance.completion)}%`
+    ? `${periodLabel}回款 ${formatNumber(performance.recovered)} 万，目标完成率 ${formatNumber(performance.completion)}%`
     : '';
   const text = performanceSummary
     ? `${performanceSummary}${highlights.length ? `；${highlights.join('，')}` : ''}。`

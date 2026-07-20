@@ -13,6 +13,11 @@ const REQUIRED_COLUMNS = Object.freeze({
   fact_presale_trial_behavior: ['behavior_id', 'trial_id', 'behavior_type', 'behavior_at'],
   fact_presale_trial_assignment: ['assignment_id', 'trial_id', 'channel_id', 'staff_id', 'assigned_at'],
   fact_presale_trial_extension: ['extension_id', 'trial_id', 'additional_days', 'request_key', 'approved_at'],
+  fact_customer_refund: [
+    'refund_id', 'customer_name', 'customer_name_normalized', 'refund_at', 'payment_at',
+    'refund_amount_yuan', 'sales_staff_id', 'source_workbook', 'source_sheet',
+    'source_row_no', 'source_row_hash',
+  ],
   dim_compute_level: ['level', 'level_name'],
   fact_compute_platform_period: ['start_time', 'end_time', 'total_points', 'incr_points', 'deduct_points'],
   fact_compute_usage_daily: [
@@ -41,6 +46,7 @@ const REQUIRED_FOREIGN_KEYS = Object.freeze([
   ['fact_presale_trial_behavior', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_presale_trial_assignment', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_presale_trial_extension', 'trial_id', 'fact_presale_trial', 'trial_id'],
+  ['fact_customer_refund', 'sales_staff_id', 'dim_staff', 'staff_id'],
 ]);
 
 export async function assertRequiredSchemaVersions(connection) {

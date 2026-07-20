@@ -14,6 +14,7 @@ test('requires compute sync, presale lifecycle, customer fields, and account sys
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260716_presale_trial_lifecycle'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_presale_trial_customer_fields'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_account_system'));
+  assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_customer_name_matching'));
 });
 
 function connectionReturning(rows) {

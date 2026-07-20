@@ -34,6 +34,8 @@ import {
   handleAdminDataTemplateRequest,
 } from './server/adminData.js'
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
+import { handleCustomerManagementRequest } from './server/customerManagement.js'
+import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js'
 import { loadLocalEnv } from './server/env.js'
 import { verifyDatabaseSchema } from './server/schemaVersion.js'
 
@@ -125,6 +127,19 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }))
+          })
+        })
+        server.middlewares.use('/api/customer-management', (req, res) => {
+          if (req.method !== 'GET') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requireAuth(handleCustomerManagementRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `全量用户数据接口异常：${err.message}` }))
           })
         })
         server.middlewares.use('/api/compute-data', (req, res) => {
@@ -264,6 +279,10 @@ export default defineConfig({
             handler = handleAdminDataImportRequest
             guard = requireBulkImportAccess
             label = '完整导入接口异常'
+          } else if (pathname === '/api/admin/customer-workbook/import' && req.method === 'POST') {
+            handler = handleCustomerWorkbookImportRequest
+            guard = requireMaintenanceWriteAccess
+            label = '客户工作簿导入接口异常'
           } else if (pathname === '/api/admin/data/clear' && req.method === 'POST') {
             handler = handleAdminDataClearRequest
             guard = requireClearDataAccess

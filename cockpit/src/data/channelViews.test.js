@@ -50,33 +50,33 @@ function byKey(rows, key) {
   return rows.find((row) => row.key === key);
 }
 
-test('defines overview, compute usage, and delivery menu entries in the sidebar', () => {
+test('defines overview, compute usage, customer management, and delivery entries in the sidebar', () => {
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '交付']
+    ['经营总览', '全量用户管理', '算力用量分析', '交付']
   );
   assert.deepEqual(
     MENU.map((item) => getDashboardChannelKey(item.key)),
-    ['all', 'all', 'all']
+    ['all', 'all', 'all', 'all']
   );
 });
 
-test('defines target, organization, cost, presale import and update monitor entries in the data maintenance sidebar', () => {
+test('defines target, organization, cost, customer, presale and monitor entries in the data maintenance sidebar', () => {
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.name),
-    ['目标维护', '组织维护', '成本维护', '售前试用导入', '数据更新看板']
+    ['目标维护', '组织维护', '成本维护', '客户数据导入', '售前试用导入', '数据更新看板']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.key),
-    ['target-maintenance', 'org-maintenance', 'cost-maintenance', 'presale-trial-maintenance', 'update-monitor-maintenance']
+    ['target-maintenance', 'org-maintenance', 'cost-maintenance', 'customer-workbook-maintenance', 'presale-trial-maintenance', 'update-monitor-maintenance']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.icon),
-    ['target', 'organization', 'cost', 'delivery', 'monitor']
+    ['target', 'organization', 'cost', 'accounts', 'delivery', 'monitor']
   );
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '交付']
+    ['经营总览', '全量用户管理', '算力用量分析', '交付']
   );
 });
 
@@ -96,6 +96,7 @@ test('keeps metadata for every maintenance screen', () => {
   assert.equal(getMaintenancePageMeta('cost-maintenance').title, '成本维护');
   assert.equal(getMaintenancePageMeta('org-maintenance').title, '组织维护');
   assert.equal(getMaintenancePageMeta('channel-maintenance').title, '渠道维护');
+  assert.equal(getMaintenancePageMeta('customer-workbook-maintenance').title, '客户数据导入');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '售前试用导入');
   assert.equal(getMaintenancePageMeta('target-maintenance').scope, '所有部门');
   assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '全部渠道');
