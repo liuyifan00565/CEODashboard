@@ -21,9 +21,12 @@ test('tracks the native pointer with a passive non-interactive halo', () => {
   assert.match(cursorSource, /window\.cancelAnimationFrame\(animationFrameId\)/);
   assert.match(cursorSource, /window\.addEventListener\('pointermove', handlePointerMove, \{ passive: true \}\);/);
   assert.match(cursorSource, /const EDGE_FADE_DISTANCE = 144;/);
-  assert.match(cursorSource, /const HALO_RADIUS = 88;/);
-  assert.match(cursorSource, /style\.left = `\$\{x - HALO_RADIUS\}px`;/);
-  assert.match(cursorSource, /style\.top = `\$\{y - HALO_RADIUS\}px`;/);
+  assert.match(cursorSource, /const FOLLOW_EASE = 0\.12;/);
+  assert.match(cursorSource, /const POSITION_EPSILON = 0\.1;/);
+  assert.match(cursorSource, /renderedPointer\.x \+= \(targetPointer\.x - renderedPointer\.x\) \* FOLLOW_EASE;/);
+  assert.match(cursorSource, /renderedPointer\.y \+= \(targetPointer\.y - renderedPointer\.y\) \* FOLLOW_EASE;/);
+  assert.match(cursorSource, /style\.setProperty\('--mouse-x', `\$\{x\.toFixed\(2\)\}px`\);/);
+  assert.match(cursorSource, /style\.setProperty\('--mouse-y', `\$\{y\.toFixed\(2\)\}px`\);/);
   assert.match(cursorSource, /Math\.min\(x, y, window\.innerWidth - x, window\.innerHeight - y\)/);
   assert.match(cursorSource, /const EDGE_HIDE_DISTANCE = 16;/);
   assert.match(cursorSource, /\(edgeDistance - EDGE_HIDE_DISTANCE\) \/ EDGE_FADE_DISTANCE/);
@@ -35,26 +38,22 @@ test('tracks the native pointer with a passive non-interactive halo', () => {
   assert.doesNotMatch(cursorSource, /cursor:\s*'none'|cursor\s*=\s*['"]none/);
 });
 
-test('uses one blurred theme-aware light plane without concentric gradient layers', () => {
+test('uses one soft silver-violet light plane without dark theme shadows', () => {
   assert.match(cursorCss, /\.glass-cursor-halo\s*\{/);
   assert.match(cursorCss, /position:\s*fixed;/);
-  assert.match(cursorCss, /top:\s*-320px;/);
-  assert.match(cursorCss, /left:\s*-320px;/);
-  assert.match(cursorCss, /width:\s*176px;/);
-  assert.match(cursorCss, /height:\s*176px;/);
+  assert.match(cursorCss, /inset:\s*0;/);
   assert.match(cursorCss, /pointer-events:\s*none;/);
   assert.match(cursorCss, /z-index:\s*30;/);
-  assert.match(cursorCss, /background:\s*rgba\(0,0,0,\.09\);/);
-  assert.match(cursorCss, /:root\[data-theme="dark"\]\s+\.glass-cursor-halo\s*\{[\s\S]*?background:\s*rgba\(255,255,255,\.16\);/);
-  assert.match(cursorCss, /:root\[data-theme="light"\]\s+\.glass-cursor-halo\s*\{[\s\S]*?background:\s*rgba\(0,0,0,\.09\);/);
-  assert.match(cursorCss, /filter:\s*blur\(64px\);/);
+  assert.match(cursorCss, /circle 180px at var\(--mouse-x\) var\(--mouse-y\)/);
+  assert.match(cursorCss, /rgba\(255,255,255,\.75\) 0%/);
+  assert.match(cursorCss, /rgba\(142,134,255,\.07\) 38%/);
+  assert.match(cursorCss, /transparent 72%/);
   assert.match(cursorCss, /\.glass-cursor-halo\.is-active\s*\{[\s\S]*?opacity:\s*var\(--glass-cursor-edge-opacity\);/);
   assert.match(cursorCss, /@media \(pointer:\s*coarse\), \(prefers-reduced-motion:\s*reduce\)/);
   assert.match(cursorCss, /display:\s*none;/);
 
-  assert.doesNotMatch(cursorCss, /inset:\s*0/);
-  assert.doesNotMatch(cursorCss, /--glass-cursor-[xy]/);
-  assert.doesNotMatch(cursorCss, /radial-gradient/);
+  assert.doesNotMatch(cursorCss, /rgba\(0,0,0/);
+  assert.doesNotMatch(cursorCss, /filter:\s*blur/);
   assert.doesNotMatch(cursorCss, /will-change|translate3d|backface-visibility|contain:/);
   assert.doesNotMatch(cursorCss, /glass-cursor-fixed/);
   assert.doesNotMatch(cursorCss, /box-shadow|saturate\(/);

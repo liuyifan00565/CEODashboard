@@ -3,7 +3,8 @@ import './GlassCursor.css';
 
 const EDGE_FADE_DISTANCE = 144;
 const EDGE_HIDE_DISTANCE = 16;
-const HALO_RADIUS = 88;
+const FOLLOW_EASE = 0.12;
+const POSITION_EPSILON = 0.1;
 
 export default function GlassCursor() {
   const haloRef = useRef(null);
@@ -21,22 +22,31 @@ export default function GlassCursor() {
       finePointerQuery?.matches !== false && reducedMotionQuery?.matches !== true;
 
     let animationFrameId = 0;
-    let nextPointer = null;
+    let targetPointer = null;
+    let renderedPointer = null;
 
     const hideHalo = () => {
       if (animationFrameId) {
         window.cancelAnimationFrame(animationFrameId);
         animationFrameId = 0;
       }
-      nextPointer = null;
+      targetPointer = null;
+      renderedPointer = null;
       halo.classList.remove('is-active');
     };
 
     const renderHalo = () => {
       animationFrameId = 0;
-      if (!nextPointer) return;
+      if (!targetPointer) return;
 
-      const { x, y } = nextPointer;
+      if (!renderedPointer) {
+        renderedPointer = { ...targetPointer };
+      } else {
+        renderedPointer.x += (targetPointer.x - renderedPointer.x) * FOLLOW_EASE;
+        renderedPointer.y += (targetPointer.y - renderedPointer.y) * FOLLOW_EASE;
+      }
+
+      const { x, y } = renderedPointer;
       const edgeDistance = Math.max(
         0,
         Math.min(x, y, window.innerWidth - x, window.innerHeight - y),
@@ -46,10 +56,17 @@ export default function GlassCursor() {
         Math.min(1, (edgeDistance - EDGE_HIDE_DISTANCE) / EDGE_FADE_DISTANCE),
       );
       const { classList, style } = halo;
-      style.left = `${x - HALO_RADIUS}px`;
-      style.top = `${y - HALO_RADIUS}px`;
+      style.setProperty('--mouse-x', `${x.toFixed(2)}px`);
+      style.setProperty('--mouse-y', `${y.toFixed(2)}px`);
       style.setProperty('--glass-cursor-edge-opacity', edgeOpacity.toFixed(3));
       classList.add('is-active');
+
+      if (
+        Math.abs(targetPointer.x - x) > POSITION_EPSILON ||
+        Math.abs(targetPointer.y - y) > POSITION_EPSILON
+      ) {
+        animationFrameId = window.requestAnimationFrame(renderHalo);
+      }
     };
 
     const handlePointerMove = (event) => {
@@ -58,7 +75,7 @@ export default function GlassCursor() {
         return;
       }
 
-      nextPointer = { x: event.clientX, y: event.clientY };
+      targetPointer = { x: event.clientX, y: event.clientY };
       if (!animationFrameId) {
         animationFrameId = window.requestAnimationFrame(renderHalo);
       }
