@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 19:20:00 CST
+// 更新内容: 锁定经营月份单一状态源，以及切月不触发算力重新同步的副作用边界。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,7 +11,7 @@ const computePageSource = readFileSync(new URL('./components/ComputeUsagePage.js
 
 test('loads mysql dashboard data before rendering dashboard content', () => {
   assert.match(appSource, /import \{ loadComputeCustomerPage, loadComputeData, loadDashboardData \} from '\.\/data\/liveData';/);
-  assert.match(appSource, /useEffect\(\(\) => \{[\s\S]*?loadDashboardData\(\)[\s\S]*?setDashboardDataState\(\{ status: 'ready', error: '' \}\)/);
+  assert.match(appSource, /useEffect\(\(\) => \{[\s\S]*?loadDashboardData\(\{[\s\S]*?month: analysisMonthRequest,[\s\S]*?applySnapshot: false,[\s\S]*?\}\)[\s\S]*?applyBusinessDashboardSnapshot\(payload\)[\s\S]*?setDashboardDataState\(\{ status: 'ready', error: '' \}\)/);
   assert.match(appSource, /dashboardDataState\.status === 'loading'/);
   assert.match(appSource, /dashboardDataState\.status === 'error'/);
   assert.match(appSource, /isDashboardDataReady/);
@@ -27,8 +29,23 @@ test('loads external compute data in the background after dashboard data is read
   assert.match(appSource, /const \[computeDataState, setComputeDataState\] = useState\(\{ status: 'idle', error: '' \}\);/);
   assert.match(appSource, /if \(dashboardDataState\.status !== 'ready'[\s\S]*authState\.status !== 'authenticated'[\s\S]*authState\.user\?\.mustChangePassword === true\) return undefined;/);
   assert.match(appSource, /loadComputeData\(\)[\s\S]*?setComputeDataState\(\{ status: 'ready', error: '' \}\)/);
-  assert.match(appSource, /dashboardDataState\.status,[\s\S]*dashboardDataVersion,[\s\S]*\]\);/);
+  const computeEffect = appSource.match(/useEffect\(\(\) => \{\s*if \(dashboardDataState\.status !== 'ready'[\s\S]*?loadComputeData\(\)[\s\S]*?\n  \}, \[[\s\S]*?\n  \]\);/)?.[0] ?? '';
+  assert.ok(computeEffect);
+  assert.doesNotMatch(computeEffect, /analysisMonthRequest|dashboardDataVersion/);
   assert.match(appSource, /<ComputeUsagePage[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
+});
+
+test('keeps one business month across dashboard, delivery and AI while compute stays independent', () => {
+  assert.match(appSource, /const \[analysisMonthRequest, setAnalysisMonthRequest\] = useState\(''\);/);
+  assert.match(appSource, /const \[analysisMeta, setAnalysisMeta\] = useState\(\{/);
+  assert.match(appSource, /loadDashboardData\(\{[\s\S]*?month: analysisMonthRequest,[\s\S]*?applySnapshot: false/);
+  assert.match(appSource, /const controller = new AbortController\(\);[\s\S]*?signal: controller\.signal[\s\S]*?controller\.abort\(\);/);
+  assert.match(appSource, /<DeliveryPanel[\s\S]*?analysisMonthKey=\{analysisMeta\.businessMonth\}/);
+  assert.match(appSource, /<AIAnalysisWidget[\s\S]*?businessMonth=\{analysisMeta\.businessMonth\}/);
+  assert.match(appSource, /mode=\{isComputePage \? 'compute' : 'business'\}/);
+  assert.match(appSource, /setAnalysisMonthRequest\(nextMonth\);/);
+  assert.doesNotMatch(appSource, /loadComputeData\(\{[^}]*month/);
+  assert.doesNotMatch(appSource, /loadComputeCustomerPage\(\{[^}]*month/);
 });
 
 test('registers compute-only data api in production and vite dev servers', () => {

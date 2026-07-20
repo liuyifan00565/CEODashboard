@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-20 09:55:00 CST
+// 更新内容: 覆盖指定经营月份请求，并锁定历史月份与迟到算力响应的双向隔离。
 // 更新时间: 2026-07-16 17:15:00 CST
 // 更新内容: 首页开户数统一使用算力接口本月自然月至昨日和昨日完整日的明确开户字段。
 // 更新时间: 2026-07-16 12:06:00 CST
@@ -248,17 +250,30 @@ test('requests a specific customer page for background pagination', async () => 
   assert.deepEqual(payload.rows, [{ phone: '9' }]);
 });
 
-test('does not request compute-only api when full dashboard data loads', async () => {
+test('requests a selected business month without overwriting external compute data', async () => {
   const calls = [];
-  const payload = await loadDashboardData({
+  await loadComputeData({
     fetchImpl: async (url) => {
       calls.push(url);
-      if (url === '/api/dashboard-data') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ source: 'mysql', computeOverview: { totalCapacity: 999 } }),
+      };
+    },
+  });
+
+  const payload = await loadDashboardData({
+    month: '2025-12',
+    fetchImpl: async (url) => {
+      calls.push(url);
+      if (url === '/api/dashboard-data?month=2025-12') {
         return {
           ok: true,
           status: 200,
           json: async () => ({
             source: 'mysql',
+            meta: { businessMonth: '2025-12', monthLabel: '2025年12月' },
             computeOverview: {
               totalCapacity: 111,
             },
@@ -270,9 +285,93 @@ test('does not request compute-only api when full dashboard data loads', async (
     },
   });
 
-  assert.deepEqual(calls, ['/api/dashboard-data']);
+  assert.deepEqual(calls, ['/api/compute-data', '/api/dashboard-data?month=2025-12']);
   assert.equal(payload.computeOverview.totalCapacity, 111);
-  assert.equal(COMPUTE_OVERVIEW.totalCapacity, 111);
+  assert.equal(COMPUTE_OVERVIEW.totalCapacity, 999);
+});
+
+test('keeps the default dashboard request free of a month query', async () => {
+  const calls = [];
+  await loadDashboardData({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return { ok: true, status: 200, json: async () => ({ source: 'mysql' }) };
+    },
+  });
+
+  assert.deepEqual(calls, ['/api/dashboard-data']);
+});
+
+test('compute sync leaves the selected business drilldown rows intact', async () => {
+  await loadDashboardData({
+    month: '2026-06',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        source: 'mysql',
+        meta: { businessMonth: '2026-06', monthLabel: '2026年6月' },
+        detailRows: {
+          revenueOrders: [{
+            date: '2026-06-10',
+            yearMonth: '2026-06',
+            channelKey: 'online',
+            orderNo: 'HISTORY-ORDER-1',
+          }],
+        },
+      }),
+    }),
+  });
+
+  await loadComputeData({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ source: 'mysql', computeOverview: { totalCapacity: 1001 } }),
+    }),
+  });
+
+  assert.equal(getRevenueOrderRows({ salesKeys: ['online'], dim: 'month', selectedLabel: '6月' })[0]?.orderNo, 'HISTORY-ORDER-1');
+});
+
+test('historical business openings win over a late compute response and latest month restores compute openings', async () => {
+  await loadComputeData({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        source: 'mysql',
+        computeOverview: {
+          monthOpeningCustomers: 93,
+          yesterdayOpeningCustomers: 1,
+        },
+      }),
+    }),
+  });
+
+  const loadBusinessOpenings = (meta, monthValue, dayValue) => loadDashboardData({
+    month: meta.businessMonth,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        source: 'mysql',
+        meta,
+        openingAccountMetrics: [
+          { key: 'month-openings', value: monthValue },
+          { key: 'yesterday-openings', value: dayValue },
+        ],
+      }),
+    }),
+  });
+
+  await loadBusinessOpenings({ businessMonth: '2026-06', monthLabel: '2026年6月', isHistorical: true }, 44, 5);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 44);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings')?.value, 5);
+
+  await loadBusinessOpenings({ businessMonth: '2026-07', monthLabel: '2026年7月', isHistorical: false }, 55, 6);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 93);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings')?.value, 1);
 });
 
 test('uses only real external compute rows for customers and trend ranges', () => {

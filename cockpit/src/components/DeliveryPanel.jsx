@@ -1,3 +1,7 @@
+/*
+ * 更新时间: 2026-07-17 19:20:00 CST
+ * 更新内容: 交付看板支持由全局经营月份受控，避免总览与交付显示不同月份。
+ */
 import { useEffect, useMemo, useState } from 'react';
 
 import {
@@ -188,7 +192,7 @@ function buildConversionVersionOption({ rows, scopeName, tokens }) {
   };
 }
 
-function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt, asOfDate, containsSeedData }) {
+function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt, asOfDate, containsSeedData, showMonthControl = true }) {
   return (
     <header className="dlv-page-head">
       <div>
@@ -199,18 +203,20 @@ function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt,
         </p>
       </div>
       <div className="dlv-page-head__actions">
-        <label className="dlv-month-control">
-          <span>月份</span>
-          <GlassSelect
-            value={monthKey}
-            onChange={onMonthChange}
-            options={monthOptions}
-            aria-label="选择交付看板月份"
-            disabled={loading}
-            align="end"
-            className="dlv-month-select"
-          />
-        </label>
+        {showMonthControl && (
+          <label className="dlv-month-control">
+            <span>月份</span>
+            <GlassSelect
+              value={monthKey}
+              onChange={onMonthChange}
+              options={monthOptions}
+              aria-label="选择交付看板月份"
+              disabled={loading}
+              align="end"
+              className="dlv-month-select"
+            />
+          </label>
+        )}
         <span className="dlv-updated-at">统计日 {asOfDate || '—'} · 更新 {updatedAt || '—'}</span>
       </div>
     </header>
@@ -518,9 +524,15 @@ function ExtensionPanel({
   );
 }
 
-export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, canWriteBusinessData = false }) {
+export default function DeliveryPanel({
+  analysisMonthKey = '',
+  dataLoader = DEFAULT_DELIVERY_LOADER,
+  canWriteBusinessData = false,
+}) {
   const tokens = useThemeTokens();
-  const [monthKey, setMonthKey] = useState(DEFAULT_PRESALE_TRIAL_MONTH);
+  const [localMonthKey, setLocalMonthKey] = useState(DEFAULT_PRESALE_TRIAL_MONTH);
+  const monthKey = analysisMonthKey || localMonthKey;
+  const usesControlledMonth = Boolean(analysisMonthKey);
   const [distributionMetric, setDistributionMetric] = useState('count');
   const [distributionChannel, setDistributionChannel] = useState(null);
   const [versionBreakdownOpen, setVersionBreakdownOpen] = useState(false);
@@ -552,6 +564,14 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, ca
     };
   }, [dataLoader, monthKey, reloadKey]);
 
+  useEffect(() => {
+    setDistributionChannel(null);
+    setVersionBreakdownOpen(false);
+    setConversionChannel('');
+    setExtensionStatusFilter('all');
+    setExtensionNotice('');
+  }, [monthKey]);
+
   const snapshot = dataState.data;
   const distributionTotal = snapshot?.distribution?.reduce((sum, item) => sum + Number(item.count || 0), 0) ?? 0;
   const distributionAmountTotal = snapshot?.distribution?.reduce((sum, item) => sum + Number(item.expectedAmountWan || 0), 0) ?? 0;
@@ -571,12 +591,8 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, ca
 
   function handleMonthChange(nextMonthKey) {
     if (nextMonthKey === monthKey) return;
-    setDistributionChannel(null);
-    setConversionChannel('');
-    setExtensionStatusFilter('all');
-    setExtensionNotice('');
     setDataState({ status: 'loading', data: null, error: '' });
-    setMonthKey(nextMonthKey);
+    setLocalMonthKey(nextMonthKey);
   }
 
   function handleExtensionDraftChange(trialId, value) {
@@ -641,6 +657,7 @@ export default function DeliveryPanel({ dataLoader = DEFAULT_DELIVERY_LOADER, ca
         updatedAt={snapshot?.updatedAt}
         asOfDate={snapshot?.asOfDate}
         containsSeedData={snapshot?.containsSeedData}
+        showMonthControl={!usesControlledMonth}
       />
 
       {dataState.status === 'loading' && <LoadingView />}

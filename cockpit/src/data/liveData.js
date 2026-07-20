@@ -1,10 +1,15 @@
-import { applyDashboardDataSnapshot } from './mock.js';
+/*
+ * 更新时间: 2026-07-17 19:20:00 CST
+ * 更新内容: 经营数据支持指定分析月份，并与外部算力快照分开应用。
+ */
+import { applyBusinessDashboardSnapshot, applyComputeDashboardSnapshot } from './mock.js';
 import { notifyAuthResponse } from '../lib/auth.js';
 
-async function fetchJson(fetchImpl, path) {
+async function fetchJson(fetchImpl, path, { signal } = {}) {
   const response = await fetchImpl(path, {
     headers: { Accept: 'application/json' },
     cache: 'no-store',
+    signal,
   });
   notifyAuthResponse(response);
 
@@ -22,12 +27,18 @@ async function fetchJson(fetchImpl, path) {
   return payload;
 }
 
-export async function loadDashboardData({ fetchImpl = globalThis.fetch } = {}) {
+export async function loadDashboardData({
+  month = '',
+  signal,
+  applySnapshot = true,
+  fetchImpl = globalThis.fetch,
+} = {}) {
   if (typeof fetchImpl !== 'function') {
     throw new Error('当前环境不支持 fetch，无法加载真实数据库数据。');
   }
-  const dashboardPayload = await fetchJson(fetchImpl, '/api/dashboard-data');
-  applyDashboardDataSnapshot(dashboardPayload);
+  const query = month ? `?month=${encodeURIComponent(month)}` : '';
+  const dashboardPayload = await fetchJson(fetchImpl, `/api/dashboard-data${query}`, { signal });
+  if (applySnapshot) applyBusinessDashboardSnapshot(dashboardPayload);
   return dashboardPayload;
 }
 
@@ -36,7 +47,7 @@ export async function loadComputeData({ fetchImpl = globalThis.fetch } = {}) {
     throw new Error('当前环境不支持 fetch，无法加载算力数据。');
   }
   const computePayload = await fetchJson(fetchImpl, '/api/compute-data');
-  applyDashboardDataSnapshot(computePayload);
+  applyComputeDashboardSnapshot(computePayload);
   return computePayload;
 }
 

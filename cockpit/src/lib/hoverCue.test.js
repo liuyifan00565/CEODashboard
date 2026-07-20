@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 19:20:00 CST
+// 更新内容: 悬浮分析缓存键按经营月份隔离，避免历史月复用最新月结论。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,10 +34,11 @@ test('builds a stable cache key per page context and hovered text', () => {
     activeMenu: 'overview',
     dim: 'month',
     channelKey: 'all',
+    businessMonth: '2026-06',
     text: '目标完成率 83.8%',
   });
 
-  assert.equal(key, 'overview|month|all|目标完成率 83.8%');
+  assert.equal(key, 'overview|month|all|2026-06|目标完成率 83.8%');
 });
 
 test('does not ship local instant hover bubble copy', () => {

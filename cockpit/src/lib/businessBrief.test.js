@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 19:20:00 CST
+// 更新内容: 覆盖经营简报使用所选年月，而不是固定“本月”文案。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -33,7 +35,7 @@ test('builds a factual CEO brief from monthly performance, channels, and core ve
 
   assert.equal(
     brief.text,
-    '本月回款 441 万，目标完成率 76%；线上回款最高，启航版客户数量最多。',
+    '2026年6月回款 441 万，目标完成率 76%；线上回款最高，启航版客户数量最多。',
   );
   assert.equal(brief.primaryAction, 'performance');
   assert.deepEqual(
@@ -44,7 +46,7 @@ test('builds a factual CEO brief from monthly performance, channels, and core ve
       { id: 'versions', target: 'versions' },
     ],
   );
-  assert.equal(brief.facts[0].text, '本月回款 441 万，目标 580 万，完成率 76%。');
+  assert.equal(brief.facts[0].text, '2026年6月回款 441 万，目标 580 万，完成率 76%。');
   assert.equal(brief.facts[1].text, '线上回款最高 171 万；代理完成率最低 49.1%。');
   assert.equal(brief.facts[2].text, '启航版客户数量最多，共 36 套，占核心版本 42.4%。');
 });
