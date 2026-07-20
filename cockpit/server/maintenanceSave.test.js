@@ -127,6 +127,36 @@ test('saveTarget: actual amount atomically upserts monthly override without touc
   assert.deepEqual(invalidation.params, ['revenue_daily', 'business']);
 });
 
+test('saveTarget: completed amount cannot be below all sales recovery in the channel', async () => {
+  const { conn, execs } = makeConn((sql, params) => {
+    if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [
+        { department_id: 1001, department_code: 'headquarters', parent_id: null },
+        { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
+      ];
+    }
+    if (sql.includes('FROM dim_channel')) return [{ id: 3001 }];
+    if (sql.includes('AS sales_recovery_floor_yuan')) {
+      assert.deepEqual(params, ['2026-03', '2026-03', 3001]);
+      return [{ sales_recovery_floor_yuan: '900000.50' }];
+    }
+    return [];
+  });
+
+  const result = await saveTarget(conn, [{
+    department_id: 1002,
+    year_month: '2026-03',
+    actual_amount_wan: 90,
+  }]);
+
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /销售人员回款合计为 90\.0001 万/);
+  assert.match(result.errors[0].message, /完成金额不能低于/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override')), false);
+});
+
 test('saveTarget: first single-field actual edit is rejected when no authoritative daily baseline exists', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
