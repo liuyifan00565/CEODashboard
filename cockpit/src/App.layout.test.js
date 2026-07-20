@@ -1251,7 +1251,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /历史延续\$\{formatInt\(snapshot\.kpis\.historicalCarryover\)\}/);
   assert.match(deliveryPanelSource, /结束点为成交日/);
 
-  assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<ComparisonBand[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?成交版本占比[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?试用阶段与风险[\s\S]*?按渠道试用转化率[\s\S]*?<ExtensionPanel/);
+  assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<ComparisonBand[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?成交版本占比[\s\S]*?按渠道试用转化率[\s\S]*?<ExtensionPanel/);
   assert.match(deliveryPanelSource, /function ComparisonSlope[\s\S]*?row\.label[\s\S]*?row\.status[\s\S]*?row\.changeLabel[\s\S]*?row\.previousLabel[\s\S]*?row\.currentLabel/);
   assert.match(deliveryPanelSource, /function getComparisonDirection[\s\S]*?return 'up'[\s\S]*?return 'down'[\s\S]*?return 'flat'/);
   assert.match(deliveryPanelSource, /function ComparisonSlope[\s\S]*?row\.currentRaw[\s\S]*?row\.previousRaw[\s\S]*?currentPointY[\s\S]*?ariaLabel/);

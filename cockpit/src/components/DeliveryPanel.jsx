@@ -766,47 +766,6 @@ export default function DeliveryPanel({
             </Panel>
 
             <Panel
-              className="dlv-card--version-share"
-              title="成交版本占比"
-              subtitle={`${conversionScopeName} · 本月成交 ${formatInt(conversionVersionTotal)}个`}
-              actions={<span className="dlv-scope-badge">{conversionScopeName}</span>}
-            >
-              <div id="delivery-conversion-version-card" aria-live="polite">
-                {conversionVersionOption ? (
-                  <div className="dlv-version-share-body">
-                    <div className="dlv-ring-wrap">
-                      <EChart option={conversionVersionOption} style={{ height: '100%' }} />
-                      <div className="dlv-ring-center" aria-label={`${conversionScopeName}本月成交${formatInt(conversionVersionTotal)}个`}>
-                        <strong>{formatInt(conversionVersionTotal)}</strong>
-                        <span>成交客户</span>
-                      </div>
-                    </div>
-                    <div className="dlv-version-share-legend" aria-label={`${conversionScopeName}成交版本图例`}>
-                      {conversionVersionRows.map((row, index) => (
-                        <div className="dlv-version-share-row" key={row.key}>
-                          <span className={`dlv-version-share-swatch dlv-version-share-swatch--${index % 4}`} aria-hidden="true" />
-                          <span>{row.name}</span>
-                          <b>{formatInt(row.count)}个</b>
-                          <em>{formatPct(ratio(row.count, conversionVersionTotal))}</em>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : <EmptyBlock text={`${conversionScopeName}暂无成交版本数据`} />}
-              </div>
-            </Panel>
-          </div>
-
-          {versionBreakdownOpen && (
-            <DistributionDetailPanel
-              snapshot={snapshot}
-              selectedChannel={distributionChannel}
-              onClearChannel={() => setDistributionChannel(null)}
-            />
-          )}
-
-          <div className="dlv-execution-grid">
-            <Panel
               className="dlv-card--stage"
               title="试用阶段与风险"
               subtitle={`在办总数 ${formatInt(snapshot.kpis.operationalTrials)}个 · 临期与超期统一覆盖阶段状态`}
@@ -845,6 +804,47 @@ export default function DeliveryPanel({
                     <span className="dlv-risk-arrow" aria-hidden="true">›</span>
                   </div>
                 ))}
+              </div>
+            </Panel>
+          </div>
+
+          {versionBreakdownOpen && (
+            <DistributionDetailPanel
+              snapshot={snapshot}
+              selectedChannel={distributionChannel}
+              onClearChannel={() => setDistributionChannel(null)}
+            />
+          )}
+
+          <div className="dlv-execution-grid">
+            <Panel
+              className="dlv-card--version-share"
+              title="成交版本占比"
+              subtitle={`${conversionScopeName} · 本月成交 ${formatInt(conversionVersionTotal)}个`}
+              actions={<span className="dlv-scope-badge">{conversionScopeName}</span>}
+            >
+              <div id="delivery-conversion-version-card" aria-live="polite">
+                {conversionVersionOption ? (
+                  <div className="dlv-version-share-body">
+                    <div className="dlv-ring-wrap">
+                      <EChart option={conversionVersionOption} style={{ height: '100%' }} />
+                      <div className="dlv-ring-center" aria-label={`${conversionScopeName}本月成交${formatInt(conversionVersionTotal)}个`}>
+                        <strong>{formatInt(conversionVersionTotal)}</strong>
+                        <span>成交客户</span>
+                      </div>
+                    </div>
+                    <div className="dlv-version-share-legend" aria-label={`${conversionScopeName}成交版本图例`}>
+                      {conversionVersionRows.map((row, index) => (
+                        <div className="dlv-version-share-row" key={row.key}>
+                          <span className={`dlv-version-share-swatch dlv-version-share-swatch--${index % 4}`} aria-hidden="true" />
+                          <span>{row.name}</span>
+                          <b>{formatInt(row.count)}个</b>
+                          <em>{formatPct(ratio(row.count, conversionVersionTotal))}</em>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : <EmptyBlock text={`${conversionScopeName}暂无成交版本数据`} />}
               </div>
             </Panel>
 
