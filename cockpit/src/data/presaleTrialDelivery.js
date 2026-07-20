@@ -290,6 +290,15 @@ function buildBehaviorCohort(trials, monthKey, asOfDate) {
   });
 }
 
+function isTrialPoolMember(trial, monthStart, asOfDate) {
+  if (!trial.trialStartDate || trial.trialStartDate > asOfDate) return false;
+  return ![
+    trial.dealAt,
+    trial.cancelledAt,
+    trial.lostAt,
+  ].some((value) => value && dateOnly(value) < monthStart);
+}
+
 function buildDynamicCatalog(sourceRows, trials, keyField, nameField) {
   const byKey = new Map(sourceRows.map((row) => [row.key, { ...row }]));
   trials.forEach((trial) => {
@@ -351,6 +360,7 @@ export function buildPresaleTrialSnapshot({
   canExtend = false,
   monthOptions = PRESALE_TRIAL_MONTH_OPTIONS,
 }) {
+  const monthStart = `${monthKey}-01`;
   const preparedTrials = trials
     .filter((trial) => trial.trialStartDate && trial.trialStartDate <= asOfDate)
     .map((trial) => enrichTrial(trial, asOfDate));
@@ -365,6 +375,10 @@ export function buildPresaleTrialSnapshot({
     (left, right) => right.trialStartDate.localeCompare(left.trialStartDate) || String(right.id).localeCompare(String(left.id)),
   );
   const currentTrials = operationalTrials.filter((trial) => differenceInDays(asOfDate, trial.effectiveExpiryDate) >= 0);
+  const trialPoolCustomers = uniqueByCustomer(
+    preparedTrials.filter((trial) => isTrialPoolMember(trial, monthStart, asOfDate)),
+    (left, right) => right.trialStartDate.localeCompare(left.trialStartDate) || String(right.id).localeCompare(String(left.id)),
+  );
   const behaviorCohort = buildBehaviorCohort(preparedTrials, monthKey, asOfDate);
   const convertedCohort = behaviorCohort.filter((entry) => (
     allTrialsByCustomer.get(customerKey(entry.trial))?.some((trial) => (
@@ -396,6 +410,10 @@ export function buildPresaleTrialSnapshot({
   const wonThisMonth = uniqueByCustomer(preparedTrials.filter((trial) => (
     trial.isWon && monthKeyOf(trial.dealAt) === monthKey && dateOnly(trial.dealAt) <= asOfDate
   )));
+  const monthlyConvertedDeals = wonThisMonth.map((trial) => ({
+    channelKey: trial.channelKey,
+    versionKey: trial.purchasedVersionKey || 'unselected',
+  }));
   const validCycleTrials = wonThisMonth.filter((trial) => differenceInDays(trial.trialStartDate, trial.dealAt) >= 0);
   const averageTrialDays = validCycleTrials.length
     ? roundToOne(validCycleTrials.reduce((sum, trial) => sum + differenceInDays(trial.trialStartDate, trial.dealAt), 0) / validCycleTrials.length)
@@ -409,9 +427,11 @@ export function buildPresaleTrialSnapshot({
     currentMonthActiveTrials: currentMonthActiveTrials.length,
     historicalCarryover,
     newTrials,
-    convertedCustomers: convertedCohort.length,
+    convertedCustomers: wonThisMonth.length,
+    conversionBase: trialPoolCustomers.length,
+    cohortConvertedCustomers: convertedCohort.length,
     conversionCohort: behaviorCohort.length,
-    conversionRate: calculateConversionRate(convertedCohort.length, behaviorCohort.length),
+    conversionRate: calculateConversionRate(wonThisMonth.length, trialPoolCustomers.length),
     forecastUserCount: forecastTrials.length,
     pricedForecastUserCount: pricedForecastTrials.length,
     expectedAmountWan,
@@ -471,27 +491,31 @@ export function buildPresaleTrialSnapshot({
   ];
 
   const channelConversion = distribution.map((channel) => {
+    const channelTrialPool = trialPoolCustomers.filter((trial) => trial.channelKey === channel.key);
     const channelBehavior = behaviorCohort.filter((entry) => entry.trial.channelKey === channel.key);
-    const closedDeals = convertedCohort.filter((entry) => entry.trial.channelKey === channel.key).length;
-    const conversionRate = calculateConversionRate(closedDeals, channelBehavior.length);
+    const closedDeals = wonThisMonth.filter((trial) => trial.channelKey === channel.key).length;
+    const cohortClosedDeals = convertedCohort.filter((entry) => entry.trial.channelKey === channel.key).length;
+    const conversionRate = calculateConversionRate(closedDeals, channelTrialPool.length);
     return {
       key: channel.key,
       channelKey: channel.key,
       name: channel.name,
       currentTrials: channel.currentTrials,
+      trialPoolUsers: channelTrialPool.length,
       trialBehaviorUsers: channelBehavior.length,
       closedDeals,
+      cohortClosedDeals,
       conversionRate,
       expectedAmountWan: channel.expectedAmountWan,
-      ...buildChannelStatus(conversionRate, channelBehavior.length),
+      ...buildChannelStatus(conversionRate, channelTrialPool.length),
     };
   });
-  const conversionVersionBreakdown = buildConversionVersionBreakdown(purchasedVersionCatalog, convertedDeals);
+  const conversionVersionBreakdown = buildConversionVersionBreakdown(purchasedVersionCatalog, monthlyConvertedDeals);
   const conversionVersionBreakdownByChannel = Object.fromEntries(distribution.map((channel) => [
     channel.key,
     buildConversionVersionBreakdown(
       purchasedVersionCatalog,
-      convertedDeals.filter((deal) => deal.channelKey === channel.key),
+      monthlyConvertedDeals.filter((deal) => deal.channelKey === channel.key),
     ),
   ]));
 
