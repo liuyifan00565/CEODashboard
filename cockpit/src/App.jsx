@@ -324,6 +324,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [computeDataState.status]);
 
+  async function handleComputeSyncComplete() {
+    setComputeDataState({ status: 'loading', error: '' });
+    setComputeCustomerSyncState({ status: 'idle', total: 0 });
+    try {
+      await loadComputeData();
+      setComputeDataState({ status: 'ready', error: '' });
+    } catch (err) {
+      setComputeDataState({ status: 'error', error: err.message || '算力数据加载失败' });
+    }
+  }
+
   function scrollDashboardIntoView() {
     pendingMenuScrollRef.current = false;
     gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -677,6 +688,7 @@ export default function App() {
                   <AdminDataPage
                     user={authState.user}
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                    onComputeSyncComplete={handleComputeSyncComplete}
                   />
                 ) : activeMaintenanceMenu === 'admin-accounts' ? (
                   <AdminAccountsPage currentUser={authState.user} onCurrentUserChanged={refreshIdentity} />

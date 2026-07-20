@@ -8,6 +8,7 @@
 */
 import { createDbConnection } from './db.js';
 import { computeApiConfigFromEnv, hasExternalComputeConfig } from './computeApi.js';
+import { sendJson } from './auth.js';
 import {
   buildOpeningBackfillRange,
   loadExternalComputeTokenUsageSnapshot,
@@ -43,6 +44,28 @@ export async function runScheduledComputeSync({ now = new Date() } = {}) {
     return await persistComputeSync(connection, snapshot, openingRows);
   } finally {
     await connection.end();
+  }
+}
+
+let manualSyncInFlight = null;
+
+export async function handleComputeSyncRequest(_req, res) {
+  if (!hasExternalComputeConfig()) {
+    sendJson(res, 503, { error: '未配置外部算力接口（COMPUTE_API_BASE_URL/TOKEN），无法手动同步。' });
+    return;
+  }
+  if (manualSyncInFlight) {
+    sendJson(res, 409, { error: '算力同步正在进行中，请稍后重试。' });
+    return;
+  }
+  manualSyncInFlight = runScheduledComputeSync();
+  try {
+    const result = await manualSyncInFlight;
+    sendJson(res, 200, { ok: true, ...result });
+  } catch (err) {
+    sendJson(res, 500, { error: `算力手动同步失败：${err.message}` });
+  } finally {
+    manualSyncInFlight = null;
   }
 }
 
