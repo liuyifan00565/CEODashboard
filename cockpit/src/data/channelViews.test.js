@@ -50,15 +50,16 @@ function byKey(rows, key) {
   return rows.find((row) => row.key === key);
 }
 
-test('defines overview, compute usage, customer management, and delivery entries in the sidebar', () => {
+test('defines overview, compute usage, and delivery entries while hiding customer management', () => {
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '全量用户管理', '算力用量分析', '交付']
+    ['经营总览', '算力用量分析', '交付']
   );
   assert.deepEqual(
     MENU.map((item) => getDashboardChannelKey(item.key)),
-    ['all', 'all', 'all', 'all']
+    ['all', 'all', 'all']
   );
+  assert.equal(MENU.some((item) => item.key === 'customers'), false);
 });
 
 test('defines the existing entries in the data maintenance sidebar', () => {
@@ -76,7 +77,7 @@ test('defines the existing entries in the data maintenance sidebar', () => {
   );
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '全量用户管理', '算力用量分析', '交付']
+    ['经营总览', '算力用量分析', '交付']
   );
 });
 
