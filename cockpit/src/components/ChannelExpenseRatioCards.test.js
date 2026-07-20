@@ -28,8 +28,8 @@ test('renders four independent expense ratio cards beside the trend without a vi
 
   assert.match(componentSource, /CHANNEL_EXPENSE_RATIO\.map/);
   assert.match(componentSource, /channel-cost-card__body/);
-  assert.match(componentSource, /row\.basis === 'adLabor'/);
-  assert.match(componentSource, /row\.laborCost/);
+  assert.match(componentSource, />费用<\/span>/);
+  assert.match(componentSource, /row\.cost/);
   assert.match(componentSource, /row\.recovered/);
   assert.match(componentSource, /row\.roi/);
   assert.doesNotMatch(componentSource, /channel-cost-card--combined/);

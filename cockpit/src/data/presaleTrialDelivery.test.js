@@ -311,6 +311,35 @@ test('conversion versions close by purchased version overall and by source chann
   );
 });
 
+test('conversion versions include June deals even when trial completion is not separately marked', () => {
+  const result = snapshot({
+    trials: [
+      trial({
+        id: 'june-profile-deal',
+        channelKey: 'online',
+        channelName: '线上',
+        trialStartDate: '2026-05-20',
+        status: 'won',
+        trialCompletedAt: null,
+        dealAt: '2026-07-12 15:00:00',
+        purchasedVersionKey: 'zhuoyue',
+        purchasedVersionName: '卓越版',
+      }),
+    ],
+  });
+
+  assert.equal(result.kpis.convertedCustomers, 1);
+  assert.equal(sum(result.channelConversion, 'closedDeals'), 1);
+  assert.deepEqual(
+    result.conversionVersionBreakdown.map(({ key, count }) => [key, count]),
+    [['zhuoyue', 1]],
+  );
+  assert.deepEqual(
+    result.conversionVersionBreakdownByChannel.online.map(({ key, count }) => [key, count]),
+    [['zhuoyue', 1]],
+  );
+});
+
 test('conversion does not reuse a customer deal that happened before the monthly trial behavior', () => {
   const customerId = 'repeat-customer';
   const result = snapshot({

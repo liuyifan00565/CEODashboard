@@ -194,7 +194,7 @@ function buildCostSummary(sel, cardUnit) {
     },
     {
       label: '全渠道构成',
-      value: `全渠道总投入 ${KPI.totalCost} 万 · 运营 ${KPI.operationsCost ?? KPI.adCost} 万 / 人力 ${KPI.laborCost} 万`,
+      value: `全渠道费用 ${KPI.totalCost} 万`,
       tone: 'neutral',
     },
   ];

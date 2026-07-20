@@ -161,6 +161,10 @@ function isWonAsOf(trial, asOfDate) {
   return eventOccurredBy(trial.trialCompletedAt, asOfDate) && eventOccurredBy(trial.dealAt, asOfDate);
 }
 
+function isConvertedAsOf(trial, asOfDate) {
+  return eventOccurredBy(trial.dealAt, asOfDate);
+}
+
 function getRiskState(trial, asOfDate) {
   if (!trial.isOpen) return '';
   const daysRemaining = differenceInDays(asOfDate, trial.effectiveExpiryDate);
@@ -387,19 +391,6 @@ export function buildPresaleTrialSnapshot({
       && dateOnly(trial.dealAt) >= entry.behaviorAt
     ))
   ));
-  const convertedDeals = convertedCohort.map((entry) => {
-    const purchaseTrial = allTrialsByCustomer.get(customerKey(entry.trial))
-      ?.filter((trial) => (
-        trial.isWon
-        && dateOnly(trial.trialCompletedAt) >= entry.behaviorAt
-        && dateOnly(trial.dealAt) >= entry.behaviorAt
-      ))
-      .sort((left, right) => left.dealAt.localeCompare(right.dealAt))[0];
-    return {
-      channelKey: entry.trial.channelKey,
-      versionKey: purchaseTrial?.purchasedVersionKey || 'unselected',
-    };
-  });
   const forecastTrials = currentTrials.filter((trial) => isForecastEligible(trial, monthKey, asOfDate));
   const versionCatalog = buildDynamicCatalog(versions, preparedTrials, 'expectedVersionKey', 'expectedVersionName');
   const versionByKey = new Map(versionCatalog.map((version) => [version.key, version]));
@@ -408,7 +399,7 @@ export function buildPresaleTrialSnapshot({
   const nearDeadlineTrials = operationalTrials.filter((trial) => trial.riskState === 'near');
   const overdueTrials = operationalTrials.filter((trial) => trial.riskState === 'overdue');
   const wonThisMonth = uniqueByCustomer(preparedTrials.filter((trial) => (
-    trial.isWon && monthKeyOf(trial.dealAt) === monthKey && dateOnly(trial.dealAt) <= asOfDate
+    isConvertedAsOf(trial, asOfDate) && monthKeyOf(trial.dealAt) === monthKey && dateOnly(trial.dealAt) <= asOfDate
   )));
   const monthlyConvertedDeals = wonThisMonth.map((trial) => ({
     channelKey: trial.channelKey,

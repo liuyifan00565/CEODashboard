@@ -1,3 +1,6 @@
+<!-- Update time: 2026-07-20 17:20 CST | Update content: 订单级回款启用时，首页版本情况和版本二级趋势改由 fact_revenue_order 聚合，并把导入产生的原始版本 key 归一到启航/卓越/至尊/定制四个主版本。 -->
+<!-- Update time: 2026-07-20 16:35 CST | Update content: 新增 6 月订单级导入边界：Book3 作为代理订单源，6 月提成工作簿只导入线上/华南/华东订单，试用版行单独进试用链路。 -->
+<!-- Update time: 2026-07-20 13:50 CST | Update content: 5-6 月费用工作簿的“费用”按渠道作为 all-inclusive 费比分母导入，前端费比展示合并为单一费用口径。 -->
 <!-- Update time: 2026-07-20 09:55 CST | Update content: 新增经营月份历史回看接口与侧边栏最新月/上月切换；业务事实严格截止所选月，迟到的算力响应也不得覆盖历史月开户数。 -->
 <!-- Update time: 2026-07-17 18:30 CST | Update content: 数据库快照的回款、版本、续费、交付、开户详情和算力事实统一截到北京时间 D-1，业务月与覆盖参数不得越过报告月。 -->
 <!-- Update time: 2026-07-17 16:40 CST | Update content: 人力成本仅在当月全部启用渠道配置完成后切换，退款 NULL/0 明确区分，ROI 统一为净回款/总成本。 -->
@@ -45,6 +48,8 @@
 ## 经营目标与回款
 
 - 自营收入真实明细：`scripts/create_self_operated_revenue_tables.sql` 创建 `fact_revenue_order`。`server/importSelfOperatedRevenue.js` 读取月表中的日期、销售、客户、企微群、福客系统负责人、版本、订单号、销售实际业绩、价格、退款、备注和其他说明，并以 `1-4月` 汇总表的同序行补齐线索来源。图片备注公式无法转成可搜索文本，保留来源工作表和行号供回查。
+- 5 月 Book1/Book2 订单明细：`server/importMayOrderDetails.js` 只导入 `2026-05` 非 `试用/试用版` 行，保留来源工作簿、工作表和行号；Book1 归入 `代理`，Book2 默认归入 `线上`/`华南线下`，但行内明确标记 `代理` 的记录归入 `代理`。该明细用于人员下钻和人员排行，不填补公司月度权威总额与明细之间的缺口。
+- 6 月订单明细：`server/importJuneBusinessDetails.js` 导入 `Book3.xlsx` 中去重后的代理订单，并用 `6月提成核算-回款明细（最终定版）.xlsx` 的 `销售回款表明细` 导入线上、华南线下和华东线下订单；其中 `渠道/南棠` 行已在 Book3 中覆盖，不重复导入。`购买类型=试用` 或零金额 `试用版` 行不写入收入；`试用转正式` 且有 `需计算回款` 的行属于正式回款，继续写入订单。该明细仍只服务人员/订单下钻，不补齐公司月度权威总额与明细之间的缺口。
 - 公司级月度业绩：`scripts/create_revenue_monthly_tables.sql` 创建 `fact_revenue_channel_monthly`。同一业务年份存在可分配的公司月度记录时，`total` 是公司毛回款权威值，`channel` 是结构权重；`v_revenue_company_monthly_allocated` 按渠道占比校准到 total，并补齐分级尾差，不与订单或日报再次相加。
 - 本月回款、年度累计回款、月趋势实际值：统一先读取 `v_revenue_gross_canonical` 的毛回款，再减 `v_revenue_refund_canonical`。来源按自然年依次选择公司月度、真实订单、日报/维护覆盖；公司月度启用时只统计具备完整渠道拆分的月份，不用只有线上范围的订单补齐公司总额。
 - `/api/dashboard-data` 同时返回 `kpi.monthRefund` 和 `kpi.yearRefund`，月度和年度主卡在回款大数字右侧分别显示本月退款金额、年度累计退款金额。
@@ -62,18 +67,18 @@
 
 ## 版本与续费
 
-- 版本套数、版本回款、环比：使用 `fact_version_sales_daily` 按 `version_id` 和 `channel_id` 先聚合。
+- 版本套数、版本回款、环比：默认使用 `fact_version_sales_daily` 按 `version_id` 和 `channel_id` 先聚合；当订单级回款明细作为当前月份真实订单源启用时，首页版本情况改从 `fact_revenue_order` 聚合，和人员/订单下钻保持同一个订单事实来源。
+- 订单导入产生的 `dim_product_version.version_key` 可能带有工作簿批次前缀，后端返回首页版本情况前统一按版本名归一到 `启航版(qihang)`、`卓越版(zhuoyue)`、`至尊版(zhizun)`、`定制版(custom)` 四个主版本；`创世/尊享/定制` 归入定制版，试用版不进入收入事实。
 - 当前续费到期数、已续数：使用 `fact_renewal_daily` 按 `version_id` + `channel_id` 先聚合，再关联同粒度版本销售结果，避免跨渠道重复。
 - 不允许直接把 `fact_version_sales_daily` 与 `fact_renewal_daily` 明细表一对多 JOIN 后再汇总，否则版本套数和回款会被续费行数放大。
-- 版本二级趋势：`/api/dashboard-data.detailRows.versions` 来自 `fact_version_sales_daily` 日级明细聚合，前端只按年/月/日、渠道和版本重新分组，不再按月趋势比例或固定日权重拆分。
+- 版本二级趋势：`/api/dashboard-data.detailRows.versions` 默认来自 `fact_version_sales_daily` 日级明细聚合；订单级回款启用时改按 `fact_revenue_order.stat_date` 日级聚合，并使用与首页版本情况相同的主版本归一规则。前端只按年/月/日、渠道和版本重新分组，不再按月趋势比例或固定日权重拆分。
 - 续费二级粒度：`fact_renewal_daily` 分别按截至 D-1 的当月、当年聚合；日卡严格取 D-1，前日对比严格取 D-2，不再让 D0/未来的 `MAX(stat_date)` 抢占日卡。后端为每个渠道/版本固定补齐 `day/month/year` 三个对象，某粒度没有真实事实时该对象为 0 值；前端不再在缺失年/日粒度时回退复用月度数据。
 
 ## 其他模块
 
-- 渠道运营投入：`biz_channel_cost_monthly.operations_amount_yuan`；渠道人力：`biz_channel_cost_monthly.labor_amount_yuan`；市场部人力：`biz_labor_cost_monthly.marketing`。
-- 当月销售人力只有在全部启用渠道的 `labor_amount_yuan` 都非 `NULL` 时才使用渠道合计；迁移未完成时整月回退历史 `biz_labor_cost_monthly.sales`，再加市场部人力。`0` 是已配置，缺行或 `NULL` 是未配置。当前 KPI 与 `costTrend` 使用同一判断，不会因只编辑一个渠道而骤降。
-- 成本趋势返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`，`totalCost = operationsCost + laborCost`。所有标为 ROI 的指标统一使用“净回款 / 总成本”，总成本为 0 时记为 0。
-- 总投入费比二级下钻：全渠道视角展示 `totalCost`；选择单个或多个渠道时，主指标只展示所选渠道投放成本合计，底部同时标明全渠道总投入和运营/人力构成。人力成本不强行分摊到单渠道。首页 ROI 卡统一展示“总成本 ROI” = 净回款 / 总成本。
+- 渠道费用：`biz_channel_cost_monthly.operations_amount_yuan` 兼容存储 all-inclusive `费用`；`server/importAllInclusiveFees.js` 读取 `福客2026费用（5-6月）.xlsx` 中每月 `费用` 行，`线上自营` 映射线上，`南棠 + 云栖代理 + 犀牛代理 + 其他代理` 合并代理，`线下-华南` 映射华南线下，`线下-杭州` 映射华东线下。该工作簿的 `费用` 已包含运营和人工，因此导入时把同月同渠道 `labor_amount_yuan` 写为 `0`，避免费比分母重复叠加。
+- 旧人力字段仍保留兼容：`biz_channel_cost_monthly.labor_amount_yuan` 非 `NULL` 时继续进入 `totalCost = operationsCost + laborCost`；未使用 all-inclusive 工作簿的月份仍可按旧维护逻辑由渠道人力或 `biz_labor_cost_monthly` 兜底。5-6 月费用导入后，前端费比展示统一显示“费用”，不再拆成“运营 + 人力”。
+- 成本趋势返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }` 以兼容旧前端字段；费比和 ROI 统一使用 `totalCost`，即 all-inclusive 费用或旧结构的运营+人力总和。所有标为 ROI 的指标统一使用“净回款 / 总成本”，总成本为 0 时记为 0。
 - 开户数：首页“本月开户数”和“昨日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
   的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部算力数据后，
   服务端读取 `getCustomerBoardList.new_customer_num`：北京时间 D-1 所在月首日至 D-1 23:59:59 窗口作为
