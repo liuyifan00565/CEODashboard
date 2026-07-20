@@ -1,0 +1,134 @@
+/*
+ * 更新时间: 2026-07-17 19:20:00 CST
+ * 更新内容: 为侧边栏经营月份控件增加紧凑玻璃态、加载态及移动端适配。
+ */
+.analysis-period {
+  min-width: 0;
+  margin: 0 2px 12px;
+  padding: 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--glass-cell);
+}
+
+.analysis-period__heading {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.analysis-period__heading span,
+.analysis-period__heading b {
+  min-width: 0;
+  line-height: 1.1;
+}
+
+.analysis-period__heading span {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .04em;
+}
+
+.analysis-period__heading b {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 720;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.analysis-period__options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.analysis-period__options button {
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--faint);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 680;
+  cursor: pointer;
+  transition: transform .18s ease, border-color .18s ease, background .18s ease, color .18s ease;
+}
+
+.analysis-period__options button:hover:not(:disabled) {
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+  color: var(--txt);
+  transform: translateY(-1px);
+}
+
+.analysis-period__options button.is-active {
+  border-color: var(--accent-mid);
+  background: var(--glass-cell-hover);
+  color: var(--txt);
+}
+
+.analysis-period__options button:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: 2px;
+}
+
+.analysis-period__options button:disabled {
+  cursor: wait;
+  opacity: .58;
+}
+
+.analysis-period__note,
+.analysis-period--compute p {
+  min-height: 12px;
+  margin: 6px 0 0;
+  color: var(--faint);
+  font-size: 9px;
+  font-weight: 580;
+  line-height: 1.35;
+}
+
+.analysis-period__note--error {
+  color: var(--semantic-risk);
+}
+
+.analysis-period--compute .analysis-period__heading {
+  margin-bottom: 0;
+}
+
+.analysis-period--compute .analysis-period__heading b {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.analysis-period--compute .analysis-period__heading i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--semantic-goal);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-period__options button {
+    transition: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .analysis-period {
+    margin: 0 0 10px;
+  }
+
+  .analysis-period__options button {
+    height: 32px;
+  }
+}

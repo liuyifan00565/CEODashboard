@@ -1,3 +1,7 @@
+/*
+ * 更新时间: 2026-07-17 19:20:00 CST
+ * 更新内容: AI 快照显式携带经营月份，并标注算力为外部接口最新同步口径。
+ */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 
@@ -38,19 +42,19 @@ const INITIAL_MESSAGE = {
   content: '我会基于当前页面的经营数据做分析。你可以直接问目标差距、销售维度问题、ROI、续费或下一步动作。',
 };
 
-const DAILY_BRIEF_PROMPT = '请生成今日经营简报。若当前快照没有单独的今日销售额，请明确说明没有单独的今日销售额，以下结论基于截至当前页面的本月累计数据，不要把累计值写成当日值。';
+const DAILY_BRIEF_PROMPT = '请生成当前经营月份简报。结论必须基于所选经营月份累计数据；若同时引用算力，请注明算力来自外部接口最新同步口径，不做同期判断。';
 const AI_KEY_MISSING_MESSAGE = 'AI 深度分析未启用，请在服务端配置 DASHSCOPE_API_KEY。基础经营简报可先使用当前页面数据生成。';
 
 const QUICK_PROMPTS = [
   {
     id: 'daily-brief',
-    label: '今日简报',
+    label: '经营简报',
     prompt: DAILY_BRIEF_PROMPT,
   },
   {
     id: 'monthly-report',
-    label: '本月报告',
-    prompt: '请生成本月经营报告，按业绩、渠道、版本、算力、续费观察和下一步动作分段，并严格区分事实、可能原因、数据缺口和下一步动作。',
+    label: '经营报告',
+    prompt: '请生成当前所选经营月份报告，按业绩、渠道、版本、算力、续费观察和下一步动作分段，并严格区分事实、可能原因、数据缺口和下一步动作。',
   },
   {
     id: 'channel-version',
@@ -60,7 +64,7 @@ const QUICK_PROMPTS = [
   {
     id: 'revenue-compute',
     label: '业绩与算力',
-    prompt: '请对照业绩回款与算力新增、消耗、余额和使用趋势，判断两者是否同步；只描述数据支持的事实，原因必须标注为可能原因。',
+    prompt: '经营数据以所选分析月为准，算力为外部接口最新同步口径；请分别描述两边事实，不做同期性判断，原因必须标注为可能原因。',
   },
 ];
 const INSIGHT_ACTIONS = [
@@ -90,12 +94,19 @@ function makeId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function buildDashboardSnapshot(activeMenu, dim, channelKey, computeDataState) {
+function buildDashboardSnapshot(activeMenu, dim, channelKey, computeDataState, businessMonth) {
   const computeReady = computeDataState?.status === 'ready';
+  const resolvedBusinessMonth = businessMonth || META.businessMonth || '';
 
   return {
-    meta: META,
-    currentView: { activeMenu, dim, channelKey },
+    meta: { ...META, businessMonth: resolvedBusinessMonth },
+    currentView: {
+      activeMenu,
+      dim,
+      channelKey,
+      businessMonth: resolvedBusinessMonth,
+      businessScope: META.isHistorical ? 'historical' : 'latest',
+    },
     kpi: KPI,
     derived: KPI_DERIVED,
     channels: CHANNELS,
@@ -107,11 +118,13 @@ function buildDashboardSnapshot(activeMenu, dim, channelKey, computeDataState) {
     compute: computeReady
       ? {
         status: 'ready',
+        scope: 'latest-external-sync',
         overview: COMPUTE_OVERVIEW,
         usageTrend: COMPUTE_USAGE_TREND,
       }
       : {
         status: computeDataState?.status || 'idle',
+        scope: 'latest-external-sync',
         dataGap: computeDataState?.error || '外部算力数据尚未就绪',
       },
   };
@@ -122,7 +135,7 @@ function isDailyBriefPrompt(question) {
 }
 
 function buildLocalDailyBriefReply(businessBrief) {
-  return `当前快照没有单独今日销售额，以下基于截至当前页面的本月累计数据：${businessBrief.text}`;
+  return `以下基于当前所选经营月份累计数据；算力如有引用，为外部接口最新同步口径：${businessBrief.text}`;
 }
 
 function readAiErrorMessage(text, status) {
@@ -171,6 +184,7 @@ export default function AIAnalysisWidget({
   companionCue,
   context = 'dashboard',
   computeDataState = { status: 'idle', error: '' },
+  businessMonth = '',
   onNavigateInsight,
 }) {
   const [open, setOpen] = useState(false);
@@ -204,8 +218,8 @@ export default function AIAnalysisWidget({
   const openStateRef = useRef(false);
 
   const snapshot = useMemo(
-    () => buildDashboardSnapshot(activeMenu, dim, channelKey, computeDataState),
-    [activeMenu, dim, channelKey, computeDataState],
+    () => buildDashboardSnapshot(activeMenu, dim, channelKey, computeDataState, businessMonth),
+    [activeMenu, dim, channelKey, computeDataState, businessMonth],
   );
   const businessBrief = useMemo(() => buildBusinessBrief(snapshot), [snapshot]);
   showCompanionCueRef.current = showCompanionCue;
@@ -213,6 +227,15 @@ export default function AIAnalysisWidget({
   useEffect(() => {
     openStateRef.current = open;
   }, [open]);
+
+  useEffect(() => {
+    abortRef.current?.abort();
+    hoverCueAbortRef.current?.abort();
+    hoverCueCacheRef.current.clear();
+    hoverCueActiveKeyRef.current = '';
+    setLoading(false);
+    setError('');
+  }, [businessMonth]);
 
   useEffect(() => {
     if (!open || !listRef.current) return;
@@ -340,8 +363,8 @@ export default function AIAnalysisWidget({
   useEffect(() => {
     if (context !== 'dashboard') return undefined;
 
-    const businessMonth = snapshot.meta?.monthLabel || 'current';
-    const storageKey = `${BUSINESS_BRIEF_STORAGE_PREFIX}:${businessMonth}`;
+    const storageMonth = snapshot.meta?.businessMonth || snapshot.meta?.monthLabel || 'current';
+    const storageKey = `${BUSINESS_BRIEF_STORAGE_PREFIX}:${storageMonth}`;
     if (businessBriefShownRef.current.has(storageKey)) return undefined;
     try {
       if (window.sessionStorage.getItem(storageKey) === 'shown') {
@@ -371,7 +394,7 @@ export default function AIAnalysisWidget({
     }, BUSINESS_BRIEF_DELAY);
 
     return () => clearTimeout(businessBriefTimerRef.current);
-  }, [businessBrief, context, snapshot.meta?.monthLabel]);
+  }, [businessBrief, context, snapshot.meta?.businessMonth, snapshot.meta?.monthLabel]);
 
   useEffect(() => {
     greetingWaveTimerRef.current = window.setTimeout(() => {
@@ -446,6 +469,7 @@ export default function AIAnalysisWidget({
         activeMenu,
         dim,
         channelKey,
+        businessMonth,
         text: normalizedText,
       });
       if (hoverCueActiveKeyRef.current === cacheKey) return;
@@ -464,7 +488,7 @@ export default function AIAnalysisWidget({
       document.removeEventListener('pointerover', handleTextPointerOver);
       clearTimeout(hoverCueTimerRef.current);
     };
-  }, [activeMenu, dim, channelKey, snapshot]);
+  }, [activeMenu, dim, channelKey, businessMonth, snapshot]);
 
   useEffect(() => {
     if (!companionCue) return;

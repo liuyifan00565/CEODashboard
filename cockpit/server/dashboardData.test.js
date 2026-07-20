@@ -1,3 +1,7 @@
+/*
+ * 更新时间: 2026-07-17 CST
+ * 更新内容: 覆盖后端业务月份切换、历史月边界、参数校验与算力真实 D-1 边界。
+ */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,7 +13,9 @@ import {
   chinaReportingDates,
   chinaTodayYMD,
   dashboardFactWindow,
+  handleDashboardDataRequest,
   mapDashboardRowsToSnapshot,
+  parseDashboardMonthRequest,
 } from './dashboardData.js';
 
 test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
@@ -94,6 +100,11 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
 
   assert.equal(snapshot.source, 'mysql');
   assert.deepEqual(snapshot.meta, {
+    businessMonth: '2026-06',
+    businessAsOfDate: '2026-06-30',
+    latestAvailableMonth: '2026-06',
+    previousAvailableMonth: '2026-05',
+    isHistorical: false,
     monthLabel: '2026年6月',
     annualTarget: 4874,
   });
@@ -196,6 +207,47 @@ test('chinaReportingDates 固定返回北京时间 D-1 与 D-2', () => {
   });
 });
 
+test('parseDashboardMonthRequest accepts one strict completed reporting month only', () => {
+  const beijingAugustFirst = Date.UTC(2026, 7, 1, 0, 30) - 8 * 3600 * 1000;
+
+  assert.equal(parseDashboardMonthRequest('/api/dashboard-data', beijingAugustFirst), null);
+  assert.equal(parseDashboardMonthRequest('/api/dashboard-data?month=2026-07', beijingAugustFirst), '2026-07');
+
+  for (const requestUrl of [
+    '/api/dashboard-data?month=',
+    '/api/dashboard-data?month=2026-7',
+    '/api/dashboard-data?month=2026-13',
+    '/api/dashboard-data?month=2026-08',
+    '/api/dashboard-data?month=2026-06&month=2026-07',
+  ]) {
+    assert.throws(
+      () => parseDashboardMonthRequest(requestUrl, beijingAugustFirst),
+      (error) => error.statusCode === 400,
+      requestUrl,
+    );
+  }
+});
+
+test('dashboard handler returns HTTP 400 for an invalid month before opening the database', async () => {
+  let statusCode;
+  let body;
+  const res = {
+    headersSent: false,
+    writeHead(code) {
+      statusCode = code;
+      this.headersSent = true;
+    },
+    end(value) {
+      body = value;
+    },
+  };
+
+  await handleDashboardDataRequest({ url: '/api/dashboard-data?month=' }, res);
+
+  assert.equal(statusCode, 400);
+  assert.match(JSON.parse(body).error, /YYYY-MM/);
+});
+
 test('dashboard fact windows exclude Beijing D0 while keeping historical periods complete', () => {
   const beijingJuly17Morning = Date.UTC(2026, 6, 17, 9, 0) - 8 * 3600 * 1000;
 
@@ -209,11 +261,19 @@ test('dashboard fact windows exclude Beijing D0 while keeping historical periods
     monthEndExclusive: '2026-07-17',
     yearStart: '2026-01-01',
     yearEndExclusive: '2026-07-17',
+    previousMonthStart: '2026-06-01',
+    previousMonthEndExclusive: '2026-07-01',
+    previousYearStart: '2025-01-01',
+    previousYearEndExclusive: '2025-07-17',
   });
 
   const historicalMonthInCurrentYear = dashboardFactWindow('2026-06', beijingJuly17Morning);
   assert.equal(historicalMonthInCurrentYear.monthEndExclusive, '2026-07-01');
-  assert.equal(historicalMonthInCurrentYear.yearEndExclusive, '2026-07-17');
+  assert.equal(historicalMonthInCurrentYear.yearEndExclusive, '2026-07-01');
+  assert.equal(historicalMonthInCurrentYear.reportingDate, '2026-06-30');
+  assert.equal(historicalMonthInCurrentYear.previousDate, '2026-06-29');
+  assert.equal(historicalMonthInCurrentYear.reportingMonth, '2026-06');
+  assert.equal(historicalMonthInCurrentYear.previousYearEndExclusive, '2025-07-01');
 
   const historicalYear = dashboardFactWindow('2025-12', beijingJuly17Morning);
   assert.equal(historicalYear.monthEndExclusive, '2026-01-01');
@@ -230,6 +290,14 @@ test('local opening fallback uses the D-1 reporting month and has no month-start
     reportingDate: '2026-07-31',
     previousDate: '2026-07-30',
   });
+  assert.deepEqual(chinaOpeningReportingWindow(beijingAugustFirst, '2026-06'), {
+    currentMonthStart: '2026-06-01',
+    currentMonthEndExclusive: '2026-07-01',
+    previousMonthStart: '2026-05-01',
+    previousMonthEndExclusive: '2026-06-01',
+    reportingDate: '2026-06-30',
+    previousDate: '2026-06-29',
+  });
 });
 
 test('current-month operating pace counts only completed D-1 days', () => {
@@ -244,10 +312,8 @@ test('current-month operating pace counts only completed D-1 days', () => {
   }
 });
 
-test('database snapshot caps D0/future facts and future month overrides at the Beijing reporting month', async () => {
+test('historical June snapshot caps every business window at June month-end while compute stays on true D-1', async () => {
   const beijingAugustFirst = Date.UTC(2026, 7, 1, 0, 30) - 8 * 3600 * 1000;
-  const realNow = Date.now;
-  const previousOverride = process.env.DASHBOARD_MONTH_OVERRIDE;
   const calls = [];
   const computeCandidates = [
     { stat_date: '2026-07-31', usage_points: 10000, added_points: 0, capacity_points: 20000, target_points: 25000 },
@@ -257,7 +323,7 @@ test('database snapshot caps D0/future facts and future month overrides at the B
   const connection = {
     async execute(sql, params = []) {
       calls.push({ sql, params });
-      if (sql.includes('AS previousMonth')) return [[{ previousMonth: '2026-06' }]];
+      if (sql.includes('SELECT MAX(actual_month) AS latestMonth')) return [[{ latestMonth: '2026-07' }]];
       if (sql.includes('INFORMATION_SCHEMA.TABLES')) return [[]];
       if (sql.includes('SELECT stat_date, usage_points, added_points, capacity_points, target_points')) {
         return [computeCandidates.filter((row) => row.stat_date < params[0])];
@@ -266,50 +332,90 @@ test('database snapshot caps D0/future facts and future month overrides at the B
     },
   };
 
-  globalThis.Date.now = () => beijingAugustFirst;
-  process.env.DASHBOARD_MONTH_OVERRIDE = '2026-09';
-  try {
-    const snapshot = await buildDashboardSnapshot(connection);
+  const snapshot = await buildDashboardSnapshot(connection, {
+    requestedMonth: '2026-06',
+    now: beijingAugustFirst,
+  });
 
-    assert.deepEqual(
-      calls.filter(({ sql, params }) => (sql.match(/\?/g) ?? []).length !== params.length),
-      [],
-      'every generated SQL statement must bind all D-1 boundary placeholders',
-    );
-    assert.equal(snapshot.meta.monthLabel, '2026年7月');
-    assert.deepEqual(snapshot.computeUsageTrend.map((row) => row.range), ['2026-07-31']);
+  assert.deepEqual(
+    calls.filter(({ sql, params }) => (sql.match(/\?/g) ?? []).length !== params.length),
+    [],
+    'every generated SQL statement must bind every selected-month boundary placeholder',
+  );
+  assert.deepEqual(snapshot.meta, {
+    businessMonth: '2026-06',
+    businessAsOfDate: '2026-06-30',
+    latestAvailableMonth: '2026-07',
+    previousAvailableMonth: '2026-06',
+    isHistorical: true,
+    monthLabel: '2026年6月',
+    annualTarget: 0,
+  });
+  assert.deepEqual(snapshot.computeUsageTrend.map((row) => row.range), ['2026-07-31']);
 
-    const yearlyRevenue = calls.find(({ sql }) => sql.includes('SELECT YEAR(r.stat_date)'));
-    assert.deepEqual(yearlyRevenue?.params, ['2026-08-01']);
+  const yearlyRevenue = calls.find(({ sql }) => sql.includes('SELECT YEAR(r.stat_date)'));
+  assert.deepEqual(yearlyRevenue?.params, ['2026-07-01']);
 
-    const delivery = calls.find(({ sql }) => sql.includes('FROM fact_delivery_order d'));
-    assert.deepEqual(delivery?.params, ['2026-07-01', '2026-08-01']);
+  const delivery = calls.find(({ sql }) => sql.includes('FROM fact_delivery_order d'));
+  assert.deepEqual(delivery?.params, ['2026-06-01', '2026-07-01']);
 
-    const renewal = calls.find(({ sql }) => sql.includes("SELECT 'month' AS period_kind"));
-    assert.deepEqual(renewal?.params.slice(-2), ['2026-07-31', '2026-07-30']);
+  const renewal = calls.find(({ sql }) => sql.includes("SELECT 'month' AS period_kind"));
+  assert.deepEqual(renewal?.params, [
+    '2026-06-01', '2026-07-01',
+    '2026-05-01', '2026-06-01',
+    '2026-01-01', '2026-07-01',
+    '2025-01-01', '2025-07-01',
+    '2026-06-30', '2026-06-29',
+  ]);
 
-    const computeLatestQueries = calls.filter(({ sql }) => sql.includes('fact_compute') && sql.includes('MAX(stat_date)'));
-    assert.ok(computeLatestQueries.length >= 5);
-    assert.ok(computeLatestQueries.every(({ sql, params }) => (
-      (sql.includes('stat_date < ?') || sql.includes('stat_date < (SELECT today FROM reporting_boundary)'))
-      && params.includes('2026-08-01')
-    )));
-  } finally {
-    globalThis.Date.now = realNow;
-    if (previousOverride === undefined) delete process.env.DASHBOARD_MONTH_OVERRIDE;
-    else process.env.DASHBOARD_MONTH_OVERRIDE = previousOverride;
-  }
+  const opening = calls.find(({ sql }) => sql.includes("SELECT 'monthOpenings' AS metric"));
+  assert.deepEqual(opening?.params, [
+    '2026-05-01', '2026-06-01',
+    '2026-06-01', '2026-07-01',
+    '2026-06-29', '2026-06-30',
+  ]);
+
+  const computeLatestQueries = calls.filter(({ sql }) => sql.includes('fact_compute') && sql.includes('MAX(stat_date)'));
+  assert.ok(computeLatestQueries.length >= 5);
+  assert.ok(computeLatestQueries.every(({ sql, params }) => (
+    (sql.includes('stat_date < ?') || sql.includes('stat_date < (SELECT today FROM reporting_boundary)'))
+    && params.includes('2026-08-01')
+  )));
 });
 
-test('order and authoritative monthly branches bind the same completed-day/report-month caps', async () => {
+test('an explicit empty business month never falls back, while an omitted month uses the DB latest month', async () => {
   const beijingAugustFirst = Date.UTC(2026, 7, 1, 0, 30) - 8 * 3600 * 1000;
-  const realNow = Date.now;
-  const previousOverride = process.env.DASHBOARD_MONTH_OVERRIDE;
+  const connection = {
+    async execute(sql) {
+      if (sql.includes('SELECT MAX(actual_month) AS latestMonth')) return [[{ latestMonth: '2026-07' }]];
+      if (sql.includes('INFORMATION_SCHEMA.TABLES')) return [[]];
+      return [[]];
+    },
+  };
+
+  const emptyMay = await buildDashboardSnapshot(connection, {
+    requestedMonth: '2026-05',
+    now: beijingAugustFirst,
+  });
+  assert.equal(emptyMay.meta.businessMonth, '2026-05');
+  assert.equal(emptyMay.meta.latestAvailableMonth, '2026-07');
+  assert.equal(emptyMay.meta.previousAvailableMonth, '2026-06');
+  assert.equal(emptyMay.meta.isHistorical, true);
+  assert.equal(emptyMay.kpi.monthRecovered, 0);
+
+  const latest = await buildDashboardSnapshot(connection, { now: beijingAugustFirst });
+  assert.equal(latest.meta.businessMonth, '2026-07');
+  assert.equal(latest.meta.businessAsOfDate, '2026-07-31');
+  assert.equal(latest.meta.isHistorical, false);
+});
+
+test('order and authoritative monthly branches bind the same selected-month caps', async () => {
+  const beijingAugustFirst = Date.UTC(2026, 7, 1, 0, 30) - 8 * 3600 * 1000;
   const calls = [];
   const connection = {
     async execute(sql, params = []) {
       calls.push({ sql, params });
-      if (sql.includes('AS previousMonth')) return [[{ previousMonth: '2026-06' }]];
+      if (sql.includes('SELECT MAX(actual_month) AS latestMonth')) return [[{ latestMonth: '2026-07' }]];
       if (sql.includes('INFORMATION_SCHEMA.TABLES')) return [[{ exists: 1 }]];
       if (sql.startsWith('SELECT 1 FROM fact_revenue_order')) return [[{ exists: 1 }]];
       if (sql.startsWith('SELECT 1 FROM v_revenue_company_monthly_allocated')) return [[{ exists: 1 }]];
@@ -317,40 +423,32 @@ test('order and authoritative monthly branches bind the same completed-day/repor
     },
   };
 
-  globalThis.Date.now = () => beijingAugustFirst;
-  process.env.DASHBOARD_MONTH_OVERRIDE = '2026-07';
-  try {
-    await buildDashboardSnapshot(connection);
+  await buildDashboardSnapshot(connection, { requestedMonth: '2026-07', now: beijingAugustFirst });
 
-    assert.deepEqual(
-      calls.filter(({ sql, params }) => (sql.match(/\?/g) ?? []).length !== params.length),
-      [],
-    );
-    assert.deepEqual(
-      calls.find(({ sql }) => sql.startsWith('SELECT 1 FROM fact_revenue_order'))?.params,
-      ['2026-01-01', '2026-08-01'],
-    );
-    assert.deepEqual(
-      calls.find(({ sql }) => sql.startsWith('SELECT 1 FROM v_revenue_company_monthly_allocated'))?.params,
-      ['2026', '2026-07'],
-    );
-    assert.deepEqual(
-      calls.find(({ sql }) => sql.includes('FROM fact_revenue_order o') && sql.includes('COALESCE(v.version_name'))?.params,
-      ['2026-07-01', '2026-08-01'],
-    );
-    assert.deepEqual(
-      calls.find(({ sql }) => sql.includes('source_orders'))?.params,
-      ['2026-07-01', '2026-08-01'],
-    );
-    assert.deepEqual(
-      calls.find(({ sql }) => sql.includes('FROM v_revenue_company_monthly_allocated m'))?.params,
-      ['2026', '2026-07'],
-    );
-  } finally {
-    globalThis.Date.now = realNow;
-    if (previousOverride === undefined) delete process.env.DASHBOARD_MONTH_OVERRIDE;
-    else process.env.DASHBOARD_MONTH_OVERRIDE = previousOverride;
-  }
+  assert.deepEqual(
+    calls.filter(({ sql, params }) => (sql.match(/\?/g) ?? []).length !== params.length),
+    [],
+  );
+  assert.deepEqual(
+    calls.find(({ sql }) => sql.startsWith('SELECT 1 FROM fact_revenue_order'))?.params,
+    ['2026-01-01', '2026-08-01'],
+  );
+  assert.deepEqual(
+    calls.find(({ sql }) => sql.startsWith('SELECT 1 FROM v_revenue_company_monthly_allocated'))?.params,
+    ['2026', '2026-07'],
+  );
+  assert.deepEqual(
+    calls.find(({ sql }) => sql.includes('FROM fact_revenue_order o') && sql.includes('COALESCE(v.version_name'))?.params,
+    ['2026-07-01', '2026-08-01'],
+  );
+  assert.deepEqual(
+    calls.find(({ sql }) => sql.includes('source_orders'))?.params,
+    ['2026-07-01', '2026-08-01'],
+  );
+  assert.deepEqual(
+    calls.find(({ sql }) => sql.includes('FROM v_revenue_company_monthly_allocated m'))?.params,
+    ['2026', '2026-07'],
+  );
 });
 
 test('prefers daily revenue facts over sales member monthly rows for recovered metrics', () => {
@@ -704,10 +802,12 @@ test('keeps current-year monthly trend isolated while retaining refund-only curr
 test('selects dashboard business month only from completed facts through the Beijing reporting month', () => {
   const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
 
-  assert.match(source, /const TEMP_DASHBOARD_MONTH_OVERRIDE = '';/);
+  assert.match(source, /const DASHBOARD_MONTH_PATTERN =/);
+  assert.match(source, /export function parseDashboardMonthRequest/);
   assert.match(source, /async function selectDashboardBusinessMonth/);
-  assert.match(source, /const requestedMonth = process\.env\.DASHBOARD_MONTH_OVERRIDE[\s\S]*await loadLatestActualMonth\(connection\)/);
-  assert.match(source, /return requestedMonth > reportingMonth \? reportingMonth : requestedMonth/);
+  assert.match(source, /const latestAvailableMonth = await loadLatestActualMonth\(connection, now\)/);
+  assert.match(source, /const businessMonth = requestedMonth == null[\s\S]*latestAvailableMonth[\s\S]*validateDashboardMonth\(requestedMonth, now\)/);
+  assert.doesNotMatch(source, /DASHBOARD_MONTH_OVERRIDE|TEMP_DASHBOARD_MONTH_OVERRIDE/);
   assert.match(source, /async function loadLatestActualMonth/);
   assert.match(source, /DATE_FORMAT\(MAX\(stat_date\), '%Y-%m'\) AS actual_month[\s\S]*FROM v_revenue_gross_canonical[\s\S]*WHERE stat_date < \?/);
   assert.ok(source.includes('MAX(\\`year_month\\`) AS actual_month'));
@@ -717,7 +817,7 @@ test('selects dashboard business month only from completed facts through the Bei
   assert.match(source, /FROM fact_revenue_order/);
   assert.match(source, /LEFT JOIN dim_channel_source cs ON cs\.source_id = o\.channel_source_id/);
   assert.match(source, /GROUP BY sourceKey, sourceName, channelKey[\s\S]*?\[factWindow\.monthStart, factWindow\.monthEndExclusive\]\) : Promise\.resolve\(\[\]\)/);
-  assert.match(source, /const latestMonth = await selectDashboardBusinessMonth\(connection\);/);
+  assert.match(source, /businessMonth: latestMonth, latestAvailableMonth[\s\S]*selectDashboardBusinessMonth\(connection, \{ requestedMonth, now \}\)/);
   assert.doesNotMatch(source, /SELECT MAX\(`year_month`\) AS latestMonth FROM fact_sales_member_monthly/);
 });
 

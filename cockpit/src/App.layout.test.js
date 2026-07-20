@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-17 19:20:00 CST
+// 更新内容: 侧边栏新增经营月份控件，交付看板改为受控月份，并保持无全局顶部栏布局。
 // 更新时间: 2026-07-17 CST
 // 更新内容: 覆盖数据更新看板语义状态卡片、筛选胶囊和响应式布局。
 // 更新时间: 2026-07-16 23:48:00 CST
@@ -246,7 +248,7 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(appSource, /import \{ AUTH_REFRESH_EVENT, fetchCurrentUser, logout \} from '\.\/lib\/auth';/);
   assert.doesNotMatch(appSource, /const LOGIN_DISABLED_USER/);
   assert.match(appSource, /const \[authState, setAuthState\] = useState\(\{ status: 'loading', user: null \}\);/);
-  assert.match(appSource, /const sidebarBrandMeta = META\.monthLabel;/);
+  assert.match(appSource, /const sidebarBrandMeta = analysisMeta\.businessMonth \? META\.monthLabel : '经营数据';/);
   assert.match(appSource, /const sidebarAccountLabel = authState\.user\?\.displayName \|\| authState\.user\?\.username \|\| '';/);
   assert.match(appSource, /fetchCurrentUser\(\)/);
   assert.match(appSource, /await logout\(\)/);
@@ -414,8 +416,8 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
   assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\('overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
   assert.match(appSource, /const \[dashboardDataVersion, setDashboardDataVersion\] = useState\(0\);/);
-  assert.match(appSource, /\}, \[authState\.status, authState\.user\?\.id, authState\.user\?\.mustChangePassword, dashboardDataVersion\]\);/);
-  assert.match(appSource, /loadComputeData\(\)[\s\S]*dashboardDataState\.status,[\s\S]*dashboardDataVersion,[\s\S]*\]\);/);
+  assert.match(appSource, /analysisMonthRequest,[\s\S]*?analysisRequestVersion,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
+  assert.doesNotMatch(appSource, /loadComputeData\(\)[\s\S]*?dashboardDataState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
   assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isComputePage \? \(/);
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{ activePage = 'target-maintenance', onDataChanged \}\)/);
   assert.match(maintenancePageSource, /function handleImported\(\) \{[\s\S]*?onDataChanged\?\.\(\);/);
@@ -1144,7 +1146,7 @@ test('Excel import dialog matches the other popup cards instead of staying perma
 test('renders the presale trial delivery dashboard as a compact decision workspace', () => {
   assert.match(deliveryPanelSource, /const DEFAULT_DELIVERY_LOADER = loadPresaleTrialDashboard;/);
   assert.doesNotMatch(deliveryPanelSource, /VITE_ENABLE_PRESALE_TRIAL_DEMO|EMPTY_DELIVERY_LOADER|localStorage/);
-  assert.match(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = DEFAULT_DELIVERY_LOADER, canWriteBusinessData = false \}\)/);
+  assert.match(deliveryPanelSource, /function DeliveryPanel\(\{[\s\S]*?analysisMonthKey = '',[\s\S]*?dataLoader = DEFAULT_DELIVERY_LOADER,[\s\S]*?canWriteBusinessData = false,[\s\S]*?\}\)/);
   assert.doesNotMatch(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = (?:async )?\(\) =>/);
   assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">交付看板<\/h2>/);
   assert.match(deliveryPanelSource, /售前试用转化与配置负载/);
@@ -1182,7 +1184,8 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /setConversionChannel\(\(current\) => current === row\.channelKey \? '' : row\.channelKey\)/);
   assert.doesNotMatch(deliveryPanelSource, /handleConversionRowKeyDown|toggleSelectedChannel/);
   assert.doesNotMatch(deliveryPanelSource, /staffChannel|staffModal|StaffCustomerModal|delivery-staff-pane|delivery-staff-customer-dialog/);
-  assert.match(deliveryPanelSource, /function handleMonthChange\(nextMonthKey\) \{[\s\S]{0,220}?setDistributionChannel\(null\)[\s\S]{0,80}?setConversionChannel\(''\)[\s\S]{0,80}?setExtensionStatusFilter\('all'\)/);
+  assert.match(deliveryPanelSource, /useEffect\(\(\) => \{[\s\S]{0,120}?setDistributionChannel\(null\)[\s\S]{0,80}?setVersionBreakdownOpen\(false\)[\s\S]{0,80}?setConversionChannel\(''\)[\s\S]{0,80}?setExtensionStatusFilter\('all'\)[\s\S]{0,120}?\}, \[monthKey\]\);/);
+  assert.match(deliveryPanelSource, /function handleMonthChange\(nextMonthKey\) \{[\s\S]{0,180}?setLocalMonthKey\(nextMonthKey\);/);
   assert.doesNotMatch(deliveryPanelSource, /CONVERSION_DIMENSION_OPTIONS|conversionDimension|按团队/);
   assert.match(deliveryPanelSource, /当前试用用户分布[\s\S]*?当前试用用户渠道构成[\s\S]*?DistributionDetailPanel/);
   assert.match(deliveryPanelSource, /意向版本与预计金额[\s\S]*?row\.currentTrials[\s\S]*?row\.forecastUsers[\s\S]*?row\.standardPriceWan[\s\S]*?row\.expectedAmountWan/);

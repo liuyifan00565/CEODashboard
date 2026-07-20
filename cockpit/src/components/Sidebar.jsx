@@ -1,3 +1,7 @@
+/*
+ * 更新时间: 2026-07-17 19:20:00 CST
+ * 更新内容: 品牌区支持注入经营月份控件，保持导航与账号区结构不变。
+ */
 import { useEffect, useRef, useState } from 'react';
 import GlassSurface from './GlassSurface/GlassSurface'
 import AppIcon from './AppIcon';
@@ -27,6 +31,7 @@ export default function Sidebar({
   transitionKey = 'default',
   brandTitle = '福客经营驾驶舱',
   brandMeta = '',
+  brandControl = null,
   accountLabel = '',
   accountRoleLabel = '',
   onLogout,
@@ -130,6 +135,7 @@ export default function Sidebar({
             {brandMeta && <small>{brandMeta}</small>}
           </span>
         </div>
+        {brandControl}
         {(accountLabel || onThemeChange || onLogout) && (
           <div className="sb-account" aria-label={accountLabel ? `账号 ${accountLabel}` : '账号操作'}>
             {onThemeChange ? (

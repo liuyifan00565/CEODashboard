@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-20 09:55:00 CST
+// 更新内容: 解耦经营与算力快照，并保护历史月开户数不被迟到的最新算力响应覆盖。
 // 更新时间: 2026-07-17 11:48:00 CST
 // 更新内容: 首页与算力 mock 的报告月、默认累计范围统一截止北京时间 D-1，并兼容旧 todayOpeningCustomers 字段。
 // 更新时间: 2026-07-16 17:15:00 CST
@@ -30,6 +32,11 @@ export const META = {
   company: '成都福客人工智能',
   monthLabel: currentMonthLabel(),
   annualTarget: 5800, // 万元
+  businessMonth: '',
+  businessAsOfDate: '',
+  latestAvailableMonth: '',
+  previousAvailableMonth: '',
+  isHistorical: false,
 };
 
 // ===== 核心 KPI（经营总览，单位：万元）=====
@@ -491,6 +498,7 @@ const COMPUTE_CAPACITY = [2360, 2380, 2376, 2382, 2392, 2388, 2394, 2401, 2410, 
 const COMPUTE_DEFAULT_RANGE = currentMonthDateRange();
 const COMPUTE_YEAR = String(currentMonthParts().year);
 let COMPUTE_USAGE_TREND_IS_EXTERNAL = false;
+let COMPUTE_SNAPSHOT_IS_EXTERNAL = false;
 let COMPUTE_ACTIVE_DEFAULT_RANGE = [...COMPUTE_DEFAULT_RANGE];
 
 export const COMPUTE_USAGE_TREND = COMPUTE_DAYS.map((day, index) => ({
@@ -1513,20 +1521,22 @@ export function applyDashboardDataSnapshot(snapshot) {
     replaceArray(OPENING_ACCOUNT_METRICS, snapshot.openingAccountMetrics);
   }
 
-  const detailRows = snapshot.detailRows ?? {};
-  if (Array.isArray(detailRows.revenue)) {
-    LIVE_REVENUE_DETAIL_ROWS = detailRows.revenue;
-  }
-  if (Array.isArray(detailRows.revenueOrders)) {
-    LIVE_REVENUE_ORDER_ROWS = detailRows.revenueOrders;
-  } else {
-    LIVE_REVENUE_ORDER_ROWS = [];
-  }
-  if (Array.isArray(detailRows.openings)) {
-    LIVE_OPENING_DETAIL_ROWS = detailRows.openings;
-  }
-  if (Array.isArray(detailRows.versions)) {
-    LIVE_VERSION_DETAIL_ROWS = detailRows.versions;
+  if (snapshot.detailRows) {
+    const detailRows = snapshot.detailRows;
+    if (Array.isArray(detailRows.revenue)) {
+      LIVE_REVENUE_DETAIL_ROWS = detailRows.revenue;
+    }
+    if (Array.isArray(detailRows.revenueOrders)) {
+      LIVE_REVENUE_ORDER_ROWS = detailRows.revenueOrders;
+    } else {
+      LIVE_REVENUE_ORDER_ROWS = [];
+    }
+    if (Array.isArray(detailRows.openings)) {
+      LIVE_OPENING_DETAIL_ROWS = detailRows.openings;
+    }
+    if (Array.isArray(detailRows.versions)) {
+      LIVE_VERSION_DETAIL_ROWS = detailRows.versions;
+    }
   }
 
   if (snapshot.computeOverview) {
@@ -1566,7 +1576,7 @@ export function applyDashboardDataSnapshot(snapshot) {
     replaceArray(COMPUTE_USAGE_DISTRIBUTION, mergeColors(snapshot.computeUsageDistribution, COMPUTE_USAGE_DISTRIBUTION));
   }
 
-  if (snapshot.computeOverview) {
+  if (snapshot.computeOverview && META.isHistorical !== true) {
     syncOpeningMetricsFromComputeSnapshot(COMPUTE_OVERVIEW);
   }
 
@@ -1584,6 +1594,40 @@ export function applyDashboardDataSnapshot(snapshot) {
   }
 
   updateKpiCardsFromRuntimeData();
+}
+
+export function applyBusinessDashboardSnapshot(snapshot) {
+  const businessSnapshot = { ...(snapshot ?? {}) };
+  [
+    'computeOverview',
+    'computeUsageTrend',
+    'computeVersionConsumption',
+    'computeUsageDistribution',
+    'computeCustomerRows',
+    'computeResourceHealth',
+  ].forEach((key) => delete businessSnapshot[key]);
+
+  const result = applyDashboardDataSnapshot(businessSnapshot);
+  if (COMPUTE_SNAPSHOT_IS_EXTERNAL && META.isHistorical !== true) {
+    syncOpeningMetricsFromComputeSnapshot(COMPUTE_OVERVIEW);
+  }
+  return result;
+}
+
+export function applyComputeDashboardSnapshot(snapshot) {
+  const computeSnapshot = {
+    source: snapshot?.source,
+    computeOverview: snapshot?.computeOverview,
+    computeUsageTrend: snapshot?.computeUsageTrend,
+    computeVersionConsumption: snapshot?.computeVersionConsumption,
+    computeUsageDistribution: snapshot?.computeUsageDistribution,
+    computeCustomerRows: snapshot?.computeCustomerRows,
+    computeResourceHealth: snapshot?.computeResourceHealth,
+  };
+
+  const result = applyDashboardDataSnapshot(computeSnapshot);
+  COMPUTE_SNAPSHOT_IS_EXTERNAL = true;
+  return result;
 }
 
 export function appendComputeCustomerRows(rows = []) {

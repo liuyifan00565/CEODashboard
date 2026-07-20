@@ -1,3 +1,7 @@
+/*
+ * 更新时间: 2026-07-17 CST
+ * 更新内容: 增加后端业务月份切换、严格 month 参数校验与选月截止边界，算力继续使用真实 D-1。
+ */
 import mysql from 'mysql2/promise';
 import { buildResourceHealth, percentValue } from './computeApi.js';
 
@@ -7,8 +11,7 @@ const DB_DEFAULTS = {
   database: 'ceo_dashboard',
 };
 
-// 本地排查时可临时填入 YYYY-MM；运行时仍会钳制到北京时间 D-1 所在报告月。
-const TEMP_DASHBOARD_MONTH_OVERRIDE = '';
+const DASHBOARD_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const STAFF_OR_FACT_CHANNEL_KEY_SQL = `COALESCE(NULLIF(s.channel_key, ''), CASE
   WHEN d.department_code = 'online-sales' THEN 'online'
@@ -82,6 +85,43 @@ function ymdString({ year, month, day }) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+function shiftDateString(dateString, days) {
+  const [year, month, day] = String(dateString).split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + Number(days)));
+  return date.toISOString().slice(0, 10);
+}
+
+function sameDayPreviousYear(dateString) {
+  const [year, month, day] = String(dateString).split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year - 1, month, 0)).getUTCDate();
+  return `${year - 1}-${String(month).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
+}
+
+function invalidDashboardMonth(message) {
+  const error = new Error(message);
+  error.statusCode = 400;
+  return error;
+}
+
+function validateDashboardMonth(month, now = Date.now()) {
+  if (!DASHBOARD_MONTH_PATTERN.test(String(month || ''))) {
+    throw invalidDashboardMonth('month 必须是严格的 YYYY-MM 格式。');
+  }
+  const latestAllowedMonth = chinaReportingDates(now).reportingDate.slice(0, 7);
+  if (month > latestAllowedMonth) {
+    throw invalidDashboardMonth(`month 不能晚于北京时间 D-1 所在月份 ${latestAllowedMonth}。`);
+  }
+  return month;
+}
+
+export function parseDashboardMonthRequest(requestUrl, now = Date.now()) {
+  const url = requestUrl instanceof URL ? requestUrl : new URL(String(requestUrl || '/'), 'http://localhost');
+  const values = url.searchParams.getAll('month');
+  if (!values.length) return null;
+  if (values.length !== 1) throw invalidDashboardMonth('month 只能传一次。');
+  return validateDashboardMonth(values[0], now);
+}
+
 /**
  * 看板日口径固定为北京时间 D-1；previousDate 用于“较前日”的 D-2 对比。
  * 中国不实行夏令时，因此直接按 24 小时回退可稳定得到前一自然日。
@@ -99,19 +139,17 @@ export function chinaReportingDates(now = Date.now()) {
   };
 }
 
-export function chinaOpeningReportingWindow(now = Date.now()) {
-  const dates = chinaReportingDates(now);
-  const reportingMonth = dates.reportingDate.slice(0, 7);
-  const currentMonthStart = `${reportingMonth}-01`;
-  const naturalMonthEndExclusive = nextYearMonthStart(reportingMonth);
-  const previousMonthStart = `${previousYearMonthValue(reportingMonth)}-01`;
+export function chinaOpeningReportingWindow(now = Date.now(), selectedMonth = chinaReportingDates(now).reportingDate.slice(0, 7)) {
+  const factWindow = dashboardFactWindow(selectedMonth, now);
+  const currentMonthStart = factWindow.monthStart;
+  const previousMonthStart = `${previousYearMonthValue(selectedMonth)}-01`;
   return {
     currentMonthStart,
-    currentMonthEndExclusive: naturalMonthEndExclusive < dates.today ? naturalMonthEndExclusive : dates.today,
+    currentMonthEndExclusive: factWindow.monthEndExclusive,
     previousMonthStart,
     previousMonthEndExclusive: currentMonthStart,
-    reportingDate: dates.reportingDate,
-    previousDate: dates.previousDate,
+    reportingDate: factWindow.reportingDate,
+    previousDate: factWindow.previousDate,
   };
 }
 
@@ -130,17 +168,24 @@ export function dashboardFactWindow(latestMonth, now = Date.now()) {
   const dates = chinaReportingDates(now);
   const latestYear = String(latestMonth).slice(0, 4);
   const monthNaturalEndExclusive = nextYearMonthStart(latestMonth);
-  const yearNaturalEndExclusive = `${Number(latestYear) + 1}-01-01`;
+  const monthEndExclusive = monthNaturalEndExclusive < dates.today ? monthNaturalEndExclusive : dates.today;
+  const reportingDate = shiftDateString(monthEndExclusive, -1);
+  const previousMonth = previousYearMonthValue(latestMonth);
+  const previousYearAsOfDate = sameDayPreviousYear(reportingDate);
   return {
     today: dates.today,
     todayYearMonth: dates.todayYearMonth,
-    reportingDate: dates.reportingDate,
-    previousDate: dates.previousDate,
-    reportingMonth: dates.reportingDate.slice(0, 7),
+    reportingDate,
+    previousDate: shiftDateString(reportingDate, -1),
+    reportingMonth: latestMonth,
     monthStart: `${latestMonth}-01`,
-    monthEndExclusive: monthNaturalEndExclusive < dates.today ? monthNaturalEndExclusive : dates.today,
+    monthEndExclusive,
     yearStart: `${latestYear}-01-01`,
-    yearEndExclusive: yearNaturalEndExclusive < dates.today ? yearNaturalEndExclusive : dates.today,
+    yearEndExclusive: monthEndExclusive,
+    previousMonthStart: `${previousMonth}-01`,
+    previousMonthEndExclusive: `${latestMonth}-01`,
+    previousYearStart: `${Number(latestYear) - 1}-01-01`,
+    previousYearEndExclusive: shiftDateString(previousYearAsOfDate, 1),
   };
 }
 
@@ -416,7 +461,7 @@ function makeRevenueStructureRows(rows = [], latestMonth, latestYear) {
   }));
   const yearly = new Map();
   normalized
-    .filter((row) => String(row.yearMonth).startsWith(latestYear))
+    .filter((row) => String(row.yearMonth).startsWith(latestYear) && row.yearMonth <= latestMonth)
     .forEach((row) => {
       const current = yearly.get(row.key) ?? { key: row.key, name: row.name, recovered: 0 };
       current.recovered += row.recovered;
@@ -439,11 +484,11 @@ function makeDailyRevenueTrend(rows = []) {
 }
 
 // 按自然年聚合的回款/目标，供经营总览趋势图的年视图使用；只返回数据库里实际存在的年份。
-function makeYearlyTrend({ yearlyRecovered = [], yearlyTargets = [] }) {
+function makeYearlyTrend({ yearlyRecovered = [], yearlyTargets = [], latestYear }) {
   const normalizeYear = (rows) => rows.map((row) => ({
     ...row,
     year: String(row.year ?? row.year_month ?? '').slice(0, 4),
-  }));
+  })).filter((row) => !latestYear || row.year <= latestYear);
   const recoveredByYear = groupSum(normalizeYear(yearlyRecovered), 'year', 'recovered_wan');
   const targetByYear = groupSum(normalizeYear(yearlyTargets), 'year', 'target_wan');
   const years = new Set([...recoveredByYear.keys(), ...targetByYear.keys()]);
@@ -740,6 +785,8 @@ export function mapDashboardRowsToSnapshot(rows) {
   const latestMonth = rows.latestMonth || rows.salesMemberMonthly?.[0]?.year_month || chinaTodayYMD().yearMonth;
   const latestYear = String(latestMonth).slice(0, 4);
   const previousMonth = rows.previousMonth || previousYearMonthValue(latestMonth);
+  const latestAvailableMonth = rows.latestAvailableMonth || latestMonth;
+  const previousAvailableMonth = rows.previousAvailableMonth || previousYearMonthValue(latestAvailableMonth);
   const refundRows = rows.refundRows ?? [];
   const revenueRefundRows = refundRows.filter((row) => String(row.year_month).startsWith(latestYear));
   const latestMonthRefundRows = refundRows.filter((row) => row.year_month === latestMonth);
@@ -754,7 +801,7 @@ export function mapDashboardRowsToSnapshot(rows) {
       && String(row.year_month).startsWith(String(Number(latestYear) - 1))),
   );
   const currentSalesRows = salesRows.filter((row) => row.year_month === latestMonth);
-  const yearSalesRows = salesRows.filter((row) => String(row.year_month).startsWith(latestYear));
+  const yearSalesRows = salesRows.filter((row) => String(row.year_month).startsWith(latestYear) && row.year_month <= latestMonth);
   const rawRevenueRows = rows.revenueDaily ?? [];
   const monthlyTotalRows = rows.useRevenueMonthly
     ? applyRefundsToRecoveredRows(rows.monthlyRevenueTotals ?? [], revenueRefundRows)
@@ -841,6 +888,11 @@ export function mapDashboardRowsToSnapshot(rows) {
     source: 'mysql',
     generatedAt: new Date().toISOString(),
     meta: {
+      businessMonth: latestMonth,
+      businessAsOfDate: rows.businessAsOfDate || dashboardFactWindow(latestMonth).reportingDate,
+      latestAvailableMonth,
+      previousAvailableMonth,
+      isHistorical: rows.isHistorical ?? latestMonth !== latestAvailableMonth,
       monthLabel: monthLabel(latestMonth),
       annualTarget,
     },
@@ -857,6 +909,7 @@ export function mapDashboardRowsToSnapshot(rows) {
     yearlyTrend: makeYearlyTrend({
       yearlyRecovered: applyRefundsToRecoveredRows(rows.yearlyRevenue ?? [], refundRows),
       yearlyTargets: rows.yearlyTargets ?? [],
+      latestYear,
     }),
     costTrend,
     salesMemberRows: makeSalesMemberRows({
@@ -950,25 +1003,25 @@ async function loadLatestActualMonth(connection, now = Date.now()) {
   return latestRows[0]?.latestMonth || dates.reportingDate.slice(0, 7);
 }
 
-async function selectDashboardBusinessMonth(connection) {
-  const reportingMonth = chinaReportingDates().reportingDate.slice(0, 7);
-  const requestedMonth = process.env.DASHBOARD_MONTH_OVERRIDE
-    || TEMP_DASHBOARD_MONTH_OVERRIDE
-    || await loadLatestActualMonth(connection);
-  return requestedMonth > reportingMonth ? reportingMonth : requestedMonth;
+async function selectDashboardBusinessMonth(connection, { requestedMonth, now = Date.now() } = {}) {
+  const latestAvailableMonth = await loadLatestActualMonth(connection, now);
+  const businessMonth = requestedMonth == null
+    ? latestAvailableMonth
+    : validateDashboardMonth(requestedMonth, now);
+  return { businessMonth, latestAvailableMonth };
 }
 
-export async function buildDashboardSnapshot(connection) {
-  const latestMonth = await selectDashboardBusinessMonth(connection);
-  const factWindow = dashboardFactWindow(latestMonth);
-  const openingWindow = chinaOpeningReportingWindow();
-  const prevMonthRows = await queryRows(connection, "SELECT DATE_FORMAT(DATE_SUB(STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH), '%Y-%m') AS previousMonth", [latestMonth]);
-  const previousMonth = prevMonthRows[0]?.previousMonth;
+export async function buildDashboardSnapshot(connection, { requestedMonth, now = Date.now() } = {}) {
+  const { businessMonth: latestMonth, latestAvailableMonth } = await selectDashboardBusinessMonth(connection, { requestedMonth, now });
+  const factWindow = dashboardFactWindow(latestMonth, now);
+  const computeDates = chinaReportingDates(now);
+  const openingWindow = chinaOpeningReportingWindow(now, latestMonth);
+  const previousMonth = previousYearMonthValue(latestMonth);
+  const previousAvailableMonth = previousYearMonthValue(latestAvailableMonth);
   const latestYear = String(latestMonth).slice(0, 4);
-  const lastYearMonth = `${Number(latestYear) - 1}-${String(latestMonth).slice(5, 7)}`;
   const useRevenueOrders = await revenueOrderRowsExist(connection, factWindow.yearStart, factWindow.yearEndExclusive);
-  const useRevenueMonthly = await revenueMonthlyRowsExist(connection, latestYear, factWindow.reportingMonth);
-  const computeEndTimeExclusive = Math.floor(Date.parse(`${factWindow.today}T00:00:00+08:00`) / 1000);
+  const useRevenueMonthly = await revenueMonthlyRowsExist(connection, latestYear, latestMonth);
+  const computeEndTimeExclusive = Math.floor(Date.parse(`${computeDates.today}T00:00:00+08:00`) / 1000);
 
   const [
     channels,
@@ -1073,7 +1126,7 @@ export async function buildDashboardSnapshot(connection) {
         AND record_level = 'structure'
       GROUP BY \`year_month\`, COALESCE(source_name_raw, '特殊渠道')
       ORDER BY \`year_month\`, structure_name
-    `, [latestYear, factWindow.reportingMonth]) : Promise.resolve([]),
+    `, [latestYear, latestMonth]) : Promise.resolve([]),
     useRevenueOrders ? queryRows(connection, `
       SELECT DATE_FORMAT(o.stat_date, '%Y-%m-%d') AS day_key,
              DATE_FORMAT(o.stat_date, '%Y-%m') AS \`year_month\`,
@@ -1106,32 +1159,32 @@ export async function buildDashboardSnapshot(connection) {
       WHERE r.stat_date < ?
       GROUP BY YEAR(r.stat_date), DATE_FORMAT(r.stat_date, '%Y-%m'), c.channel_key
       ORDER BY \`year\`, \`year_month\`, c.channel_key
-    `, [factWindow.today]),
+    `, [factWindow.yearEndExclusive]),
     queryRows(connection, `
       SELECT LEFT(t.\`year_month\`, 4) AS \`year\`,
              ROUND(SUM(t.target_amount_yuan) / 10000, 2) AS target_wan
       FROM v_target_monthly_effective t
       WHERE t.staff_id IS NULL
+        AND LEFT(t.\`year_month\`, 4) <= ?
       GROUP BY LEFT(t.\`year_month\`, 4)
       ORDER BY \`year\`
-    `),
+    `, [latestYear]),
     queryRows(connection, `
       SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, c.channel_key,
              ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
       FROM v_revenue_gross_canonical r
       LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
-      WHERE DATE_FORMAT(r.stat_date, '%Y-%m') = ?
-        AND r.stat_date < ?
+      WHERE r.stat_date >= ? AND r.stat_date < ?
       GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m'), c.channel_key
-    `, [previousMonth, factWindow.today]),
+    `, [factWindow.previousMonthStart, factWindow.previousMonthEndExclusive]),
     queryRows(connection, `
       SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS \`year_month\`, c.channel_key,
              ROUND(SUM(r.recovered_amount_yuan) / 10000, 2) AS recovered_wan
       FROM v_revenue_gross_canonical r
       LEFT JOIN dim_channel c ON c.channel_id = r.channel_id
-      WHERE DATE_FORMAT(r.stat_date, '%Y-%m') <= ? AND YEAR(r.stat_date) = ?
+      WHERE r.stat_date >= ? AND r.stat_date < ?
       GROUP BY DATE_FORMAT(r.stat_date, '%Y-%m'), c.channel_key
-    `, [lastYearMonth, Number(latestYear) - 1]),
+    `, [factWindow.previousYearStart, factWindow.previousYearEndExclusive]),
     queryRows(connection, `
       SELECT t.\`year_month\`,
              ROUND(SUM(t.target_amount_yuan) / 10000, 2) AS target_wan,
@@ -1226,7 +1279,7 @@ export async function buildDashboardSnapshot(connection) {
       WHERE refund.\`year_month\` <= ?
       GROUP BY refund.\`year_month\`, c.channel_key
       ORDER BY refund.\`year_month\`, c.channel_key
-    `, [factWindow.reportingMonth]),
+    `, [latestMonth]),
     useRevenueOrders ? queryRows(connection, `
       SELECT v.version_key,
              COALESCE(v.version_name, o.version_name_raw, '未标记版本') AS version_name,
@@ -1302,7 +1355,7 @@ export async function buildDashboardSnapshot(connection) {
                  SUM(due_count) AS prev_due_count,
                  SUM(renewed_count) AS prev_renewed_count
           FROM fact_renewal_daily
-          WHERE DATE_FORMAT(stat_date, '%Y-%m') = ?
+          WHERE stat_date >= ? AND stat_date < ?
           GROUP BY channel_id, version_id
         ) p ON p.channel_id = cur.channel_id AND p.version_id = cur.version_id
 
@@ -1362,11 +1415,12 @@ export async function buildDashboardSnapshot(connection) {
     `, [
       factWindow.monthStart,
       factWindow.monthEndExclusive,
-      previousMonth,
+      factWindow.previousMonthStart,
+      factWindow.previousMonthEndExclusive,
       factWindow.yearStart,
       factWindow.yearEndExclusive,
-      `${Number(latestYear) - 1}-01-01`,
-      `${latestYear}-01-01`,
+      factWindow.previousYearStart,
+      factWindow.previousYearEndExclusive,
       factWindow.reportingDate,
       factWindow.previousDate,
     ]),
@@ -1486,13 +1540,13 @@ export async function buildDashboardSnapshot(connection) {
           (SELECT ROUND(AVG(average_reply_rate), 1) FROM fact_compute_customer_daily
            WHERE stat_date = (SELECT stat_date FROM latest_customer_day))
         ) AS average_reply_rate
-    `, [computeEndTimeExclusive, factWindow.today]),
+    `, [computeEndTimeExclusive, computeDates.today]),
     queryRows(connection, `
       SELECT stat_date, usage_points, added_points, capacity_points, target_points
       FROM fact_compute_usage_daily
       WHERE stat_date < ?
       ORDER BY stat_date
-    `, [factWindow.today]),
+    `, [computeDates.today]),
     queryRows(connection, `
       WITH reporting_boundary AS (
         SELECT ? AS end_time_exclusive, CAST(? AS DATE) AS today
@@ -1516,7 +1570,7 @@ export async function buildDashboardSnapshot(connection) {
       WHERE stat_date = (SELECT stat_date FROM latest_daily)
         AND NOT EXISTS (SELECT 1 FROM latest_period WHERE end_time IS NOT NULL)
       ORDER BY value DESC
-    `, [computeEndTimeExclusive, factWindow.today]),
+    `, [computeEndTimeExclusive, computeDates.today]),
     queryRows(connection, `
       WITH reporting_boundary AS (
         SELECT ? AS end_time_exclusive, CAST(? AS DATE) AS today
@@ -1539,7 +1593,7 @@ export async function buildDashboardSnapshot(connection) {
       WHERE d.stat_date = (SELECT stat_date FROM latest_daily)
         AND NOT EXISTS (SELECT 1 FROM latest_period WHERE end_time IS NOT NULL)
       ORDER BY name
-    `, [computeEndTimeExclusive, factWindow.today]),
+    `, [computeEndTimeExclusive, computeDates.today]),
     queryRows(connection, `
       WITH reporting_boundary AS (
         SELECT CAST(? AS DATE) AS today
@@ -1569,7 +1623,7 @@ export async function buildDashboardSnapshot(connection) {
         AND NOT EXISTS (SELECT 1 FROM latest_snapshot WHERE snapshot_date IS NOT NULL)
       ORDER BY \`usage\` DESC
       LIMIT 20
-    `, [factWindow.today]),
+    `, [computeDates.today]),
     queryRows(connection, `
       WITH reporting_boundary AS (
         SELECT ? AS end_time_exclusive, CAST(? AS DATE) AS today
@@ -1605,7 +1659,7 @@ export async function buildDashboardSnapshot(connection) {
       FROM fact_compute_usage_daily d
       WHERE d.stat_date >= DATE_SUB((SELECT stat_date FROM latest_usage_day), INTERVAL 29 DAY)
         AND d.stat_date < (SELECT today FROM reporting_boundary)
-    `, [computeEndTimeExclusive, factWindow.today]),
+    `, [computeEndTimeExclusive, computeDates.today]),
     queryRows(connection, `
       SELECT d.engineer_id, COALESCE(s.staff_name, CONCAT('工程师', d.engineer_id)) AS engineer_name,
              COUNT(*) AS delivered_count,
@@ -1672,7 +1726,7 @@ export async function buildDashboardSnapshot(connection) {
       WHERE m.\`year_month\` LIKE CONCAT(?, '%')
         AND m.\`year_month\` <= ?
       ORDER BY m.\`year_month\`, m.source_id
-    `, [latestYear, factWindow.reportingMonth]) : useRevenueOrders ? queryRows(connection, `
+    `, [latestYear, latestMonth]) : useRevenueOrders ? queryRows(connection, `
       SELECT
         DATE_FORMAT(o.stat_date, '%Y-%m-%d') AS \`date\`,
         DATE_FORMAT(o.stat_date, '%Y-%m') AS yearMonth,
@@ -1779,6 +1833,10 @@ export async function buildDashboardSnapshot(connection) {
 
   return mapDashboardRowsToSnapshot({
     latestMonth,
+    latestAvailableMonth,
+    previousAvailableMonth,
+    businessAsOfDate: factWindow.reportingDate,
+    isHistorical: latestMonth !== latestAvailableMonth,
     previousMonth,
     useRevenueOrders,
     useRevenueMonthly,
@@ -1819,22 +1877,25 @@ export async function buildDashboardSnapshot(connection) {
   });
 }
 
-export async function handleDashboardDataRequest(_req, res) {
+export async function handleDashboardDataRequest(req, res) {
   let connection;
   try {
+    const now = Date.now();
+    const requestedMonth = parseDashboardMonthRequest(req?.url || '/', now);
     connection = await mysql.createConnection(dbConfigFromEnv());
-    const snapshot = await buildDashboardSnapshot(connection);
+    const snapshot = await buildDashboardSnapshot(connection, { requestedMonth, now });
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
     });
     res.end(JSON.stringify(snapshot));
   } catch (err) {
+    const statusCode = Number(err?.statusCode) === 400 ? 400 : 500;
     if (!res.headersSent) {
-      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
     }
     res.end(JSON.stringify({
-      error: `真实数据库数据接口异常：${err.message}`,
+      error: statusCode === 400 ? err.message : `真实数据库数据接口异常：${err.message}`,
     }));
   } finally {
     await connection?.end();
