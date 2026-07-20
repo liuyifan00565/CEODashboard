@@ -468,6 +468,7 @@ phase_rank() {
     account) echo 6 ;;
     customer) echo 7 ;;
     daily) echo 8 ;;
+    cleanup) echo 9 ;;
     *) return 1 ;;
   esac
 }

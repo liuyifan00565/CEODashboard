@@ -59,6 +59,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'account:20260717_account_system',
       'customer:20260717_customer_name_matching',
       'daily:20260720_daily_data_correction',
+      'cleanup:20260721_drop_dead_tables',
     ],
   );
 });
