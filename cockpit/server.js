@@ -48,7 +48,7 @@ import {
 } from './server/dailyDataCorrection.js';
 import { loadLocalEnv } from './server/env.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
-import { startComputeSyncScheduler } from './server/computeSyncScheduler.js';
+import { handleComputeSyncRequest, startComputeSyncScheduler } from './server/computeSyncScheduler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const projectRoot = path.dirname(__filename);
@@ -198,6 +198,16 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `算力客户接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/compute-sync' && req.method === 'POST') {
+    requireWriteBusinessData(handleComputeSyncRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `算力手动同步接口异常：${err.message}` }));
     });
     return;
   }

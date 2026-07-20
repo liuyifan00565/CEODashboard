@@ -5,6 +5,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { handleAiAnalyzeRequest } from './server/dashscope.js'
 import { handleAiHoverCueRequest } from './server/hoverCue.js'
 import { handleComputeDataRequest, handleComputeCustomersRequest } from './server/computeDb.js'
+import { handleComputeSyncRequest } from './server/computeSyncScheduler.js'
 import { handleDashboardDataRequest } from './server/dashboardData.js'
 import { handleMaintenanceImportRequest } from './server/maintenanceImport.js'
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js'
@@ -168,6 +169,19 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `算力客户接口异常：${err.message}` }))
+          })
+        })
+        server.middlewares.use('/api/compute-sync', (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requireWriteBusinessData(handleComputeSyncRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `算力手动同步接口异常：${err.message}` }))
           })
         })
         server.middlewares.use('/api/maintenance/data', (req, res) => {

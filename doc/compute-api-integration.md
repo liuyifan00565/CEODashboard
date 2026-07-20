@@ -1,5 +1,14 @@
 # Compute API Integration
 
+更新时间: 2026-07-20 CST
+更新内容: 系统管理 → 全量数据管理页新增“算力 token 用量同步”区块和“手动同步 token 用量”按钮
+          （`canWriteBusinessData` 权限可见），点击调用新增的 `POST /api/compute-sync`
+          （`server/computeSyncScheduler.js` 的 `handleComputeSyncRequest`，复用 `requireWriteBusinessData`
+          鉴权），与每日定时任务共享同一个 `runScheduledComputeSync` 逻辑（同一份外部 API 拉取 + 落库代码，
+          防并发用模块级 in-flight 标记，同时只允许一次同步在跑）。同步成功后回调
+          `App.jsx` 的 `handleComputeSyncComplete` 重新拉取 `/api/compute-data` 并重置算力页客户分页同步状态，
+          切回算力用量分析页即可看到刷新后的数据。
+
 更新时间: 2026-07-17 11:45:00 CST
 更新内容: 实时看板与定时落库统一截止到北京时间 D-1 完整日；首页日卡改为“昨日开户数”，月累计只统计到 D-1。
 
@@ -126,6 +135,7 @@ COMPUTE_CUSTOMER_BOARD_PATH
 - `/api/dashboard-data`：只生成本地 MySQL 经营快照，不再实时调用外部算力接口；这是前端首屏的优先读取入口。
 - `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的算力表（`fact_compute_platform_period`、`fact_compute_customer_summary_period`、`fact_compute_usage_daily`、`fact_compute_level_deduct_period`、`fact_compute_usage_range_period`、`fact_compute_customer_snapshot`、`fact_opening_account_daily`），返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）、`computeResourceHealth`，SQL 与 `/api/dashboard-data` 的算力段互为镜像，口径一致。首页开户卡使用的 `computeOverview.monthOpeningCustomers`（北京时间 D-1 所在报告月内 `SUM(opening_count)`）与 `yesterdayOpeningCustomers`（严格取 D-1）来自 `fact_opening_account_daily`。前端在 `/api/dashboard-data` 成功后后台调用该接口；本地库尚无算力数据时返回 503 并提示先运行同步脚本。
 - `/api/compute-customers?page=&pageSize=`（`server/computeDb.js`）：直读 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日并分页，返回 `{ rows, total, page, pageSize }`（含 `salesOwner`/`successOwner` 真实负责人）。`App` 在 `/api/compute-data` 就绪后，于后台按 `pageSize=200` 从 `page=1` 开始循环调用该接口，每页到达后立即按手机号合并进客户表（不整体替换、不阻塞其它区块渲染），直到某页返回的行数少于 `pageSize` 或已合并数量达到 `total` 为止。该流程不依赖算力页是否已经打开；算力页只展示同步状态和已合并结果。
+- `POST /api/compute-sync`（`server/computeSyncScheduler.js` 的 `handleComputeSyncRequest`，需要 `canWriteBusinessData` 权限）：手动触发一次与每日定时任务相同的外部算力 API 拉取 + 落库（`runScheduledComputeSync`）。未配置外部算力接口时返回 503；已有同步在进行中时返回 409（模块级变量防止并发重复拉取/写入）；成功后返回落库结果 JSON。系统管理 → 全量数据管理页的“手动同步 token 用量”按钮（`AdminDataPage.jsx`）调用该接口，成功后通过 `onComputeSyncComplete` 回调 `App.jsx` 重新加载 `/api/compute-data` 并重置算力页客户分页同步状态。
 
 页面数据新鲜度等于最近一次 `npm run sync:compute` 的落库时间（当前按每日执行设计）。外部接口的实时请求逻辑仍保留在 `server/computeApi.js`，仅供同步脚本和排查外部接口配置使用，不再参与页面加载。
 

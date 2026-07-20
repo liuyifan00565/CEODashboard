@@ -51,9 +51,10 @@ function downloadBlob(blob, filename) {
   URL.revokeObjectURL(url);
 }
 
-export default function AdminDataPage({ user, onDataChanged }) {
+export default function AdminDataPage({ user, onDataChanged, onComputeSyncComplete }) {
   const canImport = hasPermission(user, PERMISSIONS.BULK_IMPORT);
   const canClear = hasPermission(user, PERMISSIONS.CLEAR_DATA);
+  const canSyncCompute = hasPermission(user, PERMISSIONS.WRITE_BUSINESS_DATA);
   const fileInputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -67,6 +68,8 @@ export default function AdminDataPage({ user, onDataChanged }) {
   const [clearPhrase, setClearPhrase] = useState('');
   const [clearStatus, setClearStatus] = useState('idle');
   const [clearMessage, setClearMessage] = useState('');
+  const [syncStatus, setSyncStatus] = useState('idle');
+  const [syncMessage, setSyncMessage] = useState('');
 
   const totalRows = useMemo(() => (
     countAdminDataBusinessRows(preview?.rowCounts)
@@ -88,6 +91,23 @@ export default function AdminDataPage({ user, onDataChanged }) {
     } catch (error) {
       setStatus('error');
       setMessage(error.message || '模板下载失败');
+    }
+  }
+
+  async function handleSyncCompute() {
+    if (syncStatus === 'loading') return;
+    setSyncStatus('loading');
+    setSyncMessage('正在从算力平台同步最新数据…');
+    try {
+      const response = await authAwareFetch('/api/compute-sync', { method: 'POST' });
+      const body = await responseJson(response);
+      if (!response.ok) throw new Error(body?.error || `同步失败（${response.status}）`);
+      await onComputeSyncComplete?.();
+      setSyncStatus('success');
+      setSyncMessage('同步完成，token 用量数据已刷新。');
+    } catch (error) {
+      setSyncStatus('error');
+      setSyncMessage(error.message || '同步失败');
     }
   }
 
@@ -260,6 +280,21 @@ export default function AdminDataPage({ user, onDataChanged }) {
         </div>
         {canImport && <button className="adm-btn" type="button" onClick={handleDownloadTemplate} disabled={status === 'downloading'}>{status === 'downloading' ? '下载中…' : '下载完整模板'}</button>}
       </header>
+
+      {canSyncCompute && (
+        <section className="adm-surface" aria-labelledby="admin-compute-sync-title">
+          <div className="adm-section-head">
+            <div>
+              <h3 id="admin-compute-sync-title">算力 token 用量同步</h3>
+              <p>手动触发一次与每日定时任务相同的算力平台数据拉取，落库后立即刷新算力用量分析页。</p>
+            </div>
+            <div className="adm-section-actions">
+              <button className="adm-btn" type="button" onClick={handleSyncCompute} disabled={syncStatus === 'loading'}>{syncStatus === 'loading' ? '同步中…' : '手动同步 token 用量'}</button>
+            </div>
+          </div>
+          {syncMessage && <p className={`adm-message adm-message--${syncStatus}`} role={syncStatus === 'error' ? 'alert' : 'status'}>{syncMessage}</p>}
+        </section>
+      )}
 
       {canImport && (
         <section className="adm-surface" aria-labelledby="admin-import-title">
