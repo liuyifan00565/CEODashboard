@@ -1,5 +1,8 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
+更新时间: 2026-07-20 11:04:00 CST
+更新内容: 交付脚本补齐共享 manifest 的 `customer` 迁移阶段；旧卷升级会在账号结构后执行客户名称匹配表迁移，不再因未知阶段中断。
+
 更新时间: 2026-07-17 22:10:00 CST
 更新内容: 补充账号系统迁移、生产自动登录禁用、首个超级管理员初始化和登录态验收要求。
 
@@ -93,6 +96,7 @@ deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 - `docker/migrations/20260716_presale_trial_tables.sql`：空库或旧版本升级时建立售前试用生命周期、行为、人员归属与延期流水表
 - `docker/migrations/20260717_presale_trial_customer_fields.sql`：幂等补充客户开户日期与实际购买版本字段、索引和外键，并把实际付款列改为可空；不用意向版本或预计金额回填未知实际值
 - `docker/migrations/20260717_account_system.sql`：建立固定三级角色、首次改密与账号审计结构，并迁移存量账号角色
+- `docker/migrations/20260717_customer_name_matching.sql`：建立客户名称匹配退款流水表，支撑真实客户工作簿导入与客户全量视图
 
 ## 2.1) 导入真实自营收入 Excel
 
@@ -178,8 +182,9 @@ bash update.sh /opt/ceodashboard
 - 只启动 MySQL，并等待 `mysqladmin ping` 就绪。
 - 停止旧 `cockpit` 容器，确保迁移期间没有本项目应用继续写库。
 - 在读取任何历史版本前先执行 `CREATE TABLE IF NOT EXISTS schema_migrations`，兼容没有迁移台账的旧数据卷。
-- 严格按 `docker/migrations/manifest.tsv` 执行“基础表 → 完整性 → runtime → 经营维护 → 算力唯一键 → 售前 → account”依赖顺序；已存在的版本跳过，每个文件成功后才写入台账。
+- 严格按 `docker/migrations/manifest.tsv` 执行“基础表 → 完整性 → runtime → 经营维护 → 算力唯一键 → 售前 → account → customer”依赖顺序；已存在的版本跳过，每个文件成功后才写入台账。
 - `account` 阶段执行 `20260717_account_system.sql`，建立固定三级角色、账号生命周期字段和管理审计表；现有 `admin` 账号提升为超级管理员，所有存量账号首次登录强制改密。
+- `customer` 阶段执行 `20260717_customer_name_matching.sql`，补齐真实客户工作簿导入和全量客户视图依赖的退款流水结构。
 - 数据库迁移成功后再启动或切换到新版 `cockpit` 容器。
 - 等待 `http://127.0.0.1:${COCKPIT_PORT}/api/health` 最多 120 秒。
 

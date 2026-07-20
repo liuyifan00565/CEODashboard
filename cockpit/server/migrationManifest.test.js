@@ -14,6 +14,7 @@ import {
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const localComposeSource = readFileSync(path.join(repositoryRoot, 'docker-compose.yml'), 'utf8');
 const fullInitSource = readFileSync(path.join(repositoryRoot, 'docker/db-init/ceo_dashboard_full.sql'), 'utf8');
+const aliyunPackageScriptSource = readFileSync(path.join(repositoryRoot, 'scripts/package_aliyun_amd64.sh'), 'utf8');
 
 test('keeps migrations in explicit dependency phase order and every source file exists', () => {
   const phaseRanks = new Map(MIGRATION_PHASES.map((phase, index) => [phase, index]));
@@ -23,6 +24,21 @@ test('keeps migrations in explicit dependency phase order and every source file 
   for (const migration of MIGRATION_MANIFEST) {
     assert.equal(existsSync(path.join(repositoryRoot, migration.sourceFile)), true, migration.sourceFile);
   }
+});
+
+test('Aliyun package migration phases stay aligned with the shared JS manifest', () => {
+  const phaseRankBody = aliyunPackageScriptSource.match(
+    /phase_rank\(\) \{\s*case "\$1" in([\s\S]*?)\n\s*\*\) return 1 ;;/,
+  )?.[1];
+  assert.ok(phaseRankBody, 'phase_rank case body should exist in the package script');
+
+  const packagePhases = [...phaseRankBody.matchAll(/^\s*([a-z][a-z0-9_]*)\)\s+echo\s+([0-9]+)\s+;;\s*$/gm)]
+    .map(([, phase, rank]) => ({ phase, rank: Number(rank) }));
+
+  assert.deepEqual(
+    packagePhases,
+    MIGRATION_PHASES.map((phase, rank) => ({ phase, rank })),
+  );
 });
 
 test('manifest includes compute, runtime, maintenance, presale, account, and customer migrations as required schema versions', () => {
