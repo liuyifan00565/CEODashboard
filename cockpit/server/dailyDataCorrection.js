@@ -932,16 +932,17 @@ async function requireCorrectionActor(connection, actorUserId, { lock = false } 
     [actorUserId]);
   const actor = rows[0];
   if (!actor || Number(actor.is_enabled) !== 1
+    || String(actor.role_key) !== 'super_admin'
     || Number(actor.can_access_maintenance) !== 1
     || Number(actor.can_write_business_data) !== 1) {
-    throw new DailyDataCorrectionError('当前账号无日级业务数据修改权限', 'DAILY_DATA_FORBIDDEN', 403);
+    throw new DailyDataCorrectionError('仅超级管理员可修改日级原始业务数据', 'DAILY_DATA_FORBIDDEN', 403);
   }
   return {
     userId: String(actor.user_id),
     displayName: actor.display_name,
     passwordHash: actor.password_hash,
     roleKey: String(actor.role_key),
-    isSuperAdmin: String(actor.role_key) === 'super_admin',
+    isSuperAdmin: true,
   };
 }
 

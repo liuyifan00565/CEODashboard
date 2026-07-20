@@ -21,3 +21,11 @@ test('authoritative actual source is visible and disables ineffective edits', ()
   assert.match(source, /actualDisabled=\{orderPolicy\.writable === false\}/);
   assert.match(source, /actualWritePolicy: d\.actualWritePolicy/);
 });
+
+test('future target months are presented as expectations without editable actual facts', () => {
+  assert.match(source, /未来目标不会由存量业务数据导入自动生成/);
+  assert.match(source, /column\.targetPhase === 'future'/);
+  assert.match(source, /未来预期/);
+  assert.match(source, /futurePlanningWindow/);
+  assert.match(source, /未来月份只维护目标预期；实际数据在业务发生后由事实数据形成/);
+});

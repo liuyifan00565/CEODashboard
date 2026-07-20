@@ -152,7 +152,7 @@ test('revenue order APIs never expose or accept server-only source fields', asyn
     async execute(sql) {
       if (/FROM dim_user u/.test(sql)) return [[{
         user_id: '7', display_name: 'Operator', password_hash: 'hash', is_enabled: 1,
-        role_key: 'admin', can_access_maintenance: 1, can_write_business_data: 1,
+        role_key: 'super_admin', can_access_maintenance: 1, can_write_business_data: 1,
       }]];
       if (/FROM business_daily_change_request/.test(sql)) return [[]];
       if (/FROM fact_revenue_order t/.test(sql)) return [[]];
@@ -371,7 +371,7 @@ test('pending impact reports only unsuperseded, unreverted manual correction bat
   assert.match(impact.confirmationToken, /^[0-9a-f]{64}$/);
 });
 
-test('history grants cross-user undo only to the exact super_admin role', async () => {
+test('history rejects non-super actors and grants cross-user undo to super_admin', async () => {
   const historyForRole = async (roleKey) => {
     const connection = {
       async execute(sql) {
@@ -396,7 +396,10 @@ test('history grants cross-user undo only to the exact super_admin role', async 
       actorUserId: '2', now: NOW, connectionFactory: async () => connection,
     });
   };
-  assert.equal((await historyForRole('operations_admin')).items[0].undoable, false);
+  await assert.rejects(
+    historyForRole('admin'),
+    (error) => error.code === 'DAILY_DATA_FORBIDDEN' && error.statusCode === 403,
+  );
   assert.equal((await historyForRole('super_admin')).items[0].undoable, true);
 });
 
@@ -405,7 +408,7 @@ test('history keeps a partially superseded batch pending only for its uncovered 
     async execute(sql) {
       if (/FROM dim_user u/.test(sql)) return [[{
         user_id: '3', display_name: 'Operator', password_hash: 'hash', is_enabled: 1,
-        role_key: 'admin', can_access_maintenance: 1, can_write_business_data: 1,
+        role_key: 'super_admin', can_access_maintenance: 1, can_write_business_data: 1,
       }]];
       if (/FROM business_daily_change_set cs/.test(sql)) return [[{
         change_set_id: '81', kind: 'manual_batch', reason: '跨类型精确修正',

@@ -56,6 +56,13 @@ test('registers all six canonical daily datasets and excludes compute opening da
   assert.match(pageSource, /数据口径|当前来源只读/);
 });
 
+test('limits the workspace copy to super-admin correction of happened facts', () => {
+  assert.match(pageSource, /仅超级管理员 · 修正已发生的原始日数据/);
+  assert.match(pageSource, /这里只修正六类已发生日级事实，不维护未来目标/);
+  assert.match(pageSource, /完整工作簿覆盖导入会以 Excel 内容覆盖相关修正/);
+  assert.match(pageSource, /永久清空会删除这些事实并使对应撤销失效/);
+});
+
 test('uses a product field allowlist and keeps stable business keys immutable', () => {
   assert.match(pageSource, /const sourceFields = new Map/);
   assert.match(pageSource, /fallback\.fields\.map\(\(fallbackField\)/);

@@ -1,12 +1,17 @@
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
 
-import { normalizeCustomerName, parseCustomerWorkbook } from '../src/lib/customerWorkbookSchema.js';
+import {
+  CUSTOMER_WORKBOOK_SCHEMA,
+  normalizeCustomerName,
+  parseCustomerWorkbook,
+} from '../src/lib/customerWorkbookSchema.js';
 import { acquireBusinessWriteLock, releaseBusinessWriteLock } from './businessWriteLock.js';
 import { createDbConnection, queryRows } from './db.js';
 import { readBinaryRequest, requestWorkbookFileName } from './adminDataWorkbook.js';
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 import { sendJson } from './maintenanceImport.js';
+import { chinaToday } from './reportingCutoff.js';
 
 const CUSTOMER_WORKBOOK_MAX_BYTES = 25 * 1024 * 1024;
 const ONLINE_CHANNEL_KEY = 'online';
@@ -88,7 +93,84 @@ function workbookFromBuffer(buffer) {
   }
 }
 
-function addServerValidationErrors(parsed) {
+const OPERATIONAL_FACT_CUTOFF_CODE = 'FACT_DATE_AFTER_OPERATIONAL_CUTOFF';
+
+function validDateKey(value) {
+  const text = String(value ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
+function assertOperationalCutoff(operationalCutoff) {
+  if (validDateKey(operationalCutoff)) return;
+  throw new CustomerWorkbookImportError('客户工作簿导入截止日无效', {
+    code: 'INVALID_OPERATIONAL_CUTOFF',
+    errors: [{
+      code: 'INVALID_OPERATIONAL_CUTOFF',
+      sheetName: null,
+      rowNumber: null,
+      field: 'operationalCutoff',
+      message: 'operationalCutoff 必须是有效的 YYYY-MM-DD 日期',
+    }],
+  });
+}
+
+function operationalCutoffIssue(sheetName, row, field, value, cutoffDate, message = null) {
+  return {
+    code: OPERATIONAL_FACT_CUTOFF_CODE,
+    sheetName,
+    rowNumber: row.rowNumber,
+    field,
+    message: message || `已发生事实「${field}」为 ${value}，晚于北京时间今天 ${cutoffDate}；日常存量导入不能写入明天及未来事实。`,
+  };
+}
+
+function addOperationalCutoffErrors(parsed, errors, cutoffDate) {
+  const addFields = (sheetName, rows, fields) => {
+    for (const row of rows) {
+      for (const [property, field] of fields) {
+        const value = row[property];
+        if (value && String(value).slice(0, 10) > cutoffDate) {
+          errors.push(operationalCutoffIssue(sheetName, row, field, value, cutoffDate));
+        }
+      }
+    }
+  };
+
+  addFields(CUSTOMER_WORKBOOK_SCHEMA.payments.sheetName, parsed.payments, [
+    ['statDate', '发放日期'],
+  ]);
+  addFields(CUSTOMER_WORKBOOK_SCHEMA.trials.sheetName, parsed.trials, [
+    ['accountOpenedDate', '开户日期'],
+    ['assignedDate', '这个客户从几号开始接入你手上的'],
+    ['paymentDate', '付款日期'],
+    ['upgradeDate', '升级日期'],
+    ['transferDate', '实际转接售中日期（落实到有售中具体人员接手的日期，进群）'],
+  ]);
+  addFields(CUSTOMER_WORKBOOK_SCHEMA.refunds.sheetName, parsed.refunds, [
+    ['refundDate', '退款时间'],
+    ['paymentDate', '回款时间'],
+  ]);
+
+  for (const row of parsed.trials) {
+    const status = trialStatus(row);
+    if (['completed', 'cancelled', 'lost'].includes(status)
+        && row.trialExpiryDate
+        && row.trialExpiryDate > cutoffDate) {
+      errors.push(operationalCutoffIssue(
+        CUSTOMER_WORKBOOK_SCHEMA.trials.sheetName,
+        row,
+        '试用到期日期',
+        row.trialExpiryDate,
+        cutoffDate,
+        `试用到期日期 ${row.trialExpiryDate} 晚于北京时间今天 ${cutoffDate}，不能据此生成「${status}」已发生终态；未来到期计划仅能保持非终态。`,
+      ));
+    }
+  }
+}
+
+function addServerValidationErrors(parsed, cutoffDate) {
   const errors = [...parsed.errors];
   const totalRows = parsed.payments.length + parsed.trials.length + parsed.refunds.length;
   if (totalRows === 0) {
@@ -100,12 +182,14 @@ function addServerValidationErrors(parsed) {
       message: '三张业务表都没有数据行，已拒绝空导入',
     });
   }
+  addOperationalCutoffErrors(parsed, errors, cutoffDate);
   return errors;
 }
 
-export function parseCustomerWorkbookBuffer(buffer) {
+export function parseCustomerWorkbookBuffer(buffer, { operationalCutoff = chinaToday() } = {}) {
+  assertOperationalCutoff(operationalCutoff);
   const parsed = parseCustomerWorkbook(workbookFromBuffer(buffer));
-  const errors = addServerValidationErrors(parsed);
+  const errors = addServerValidationErrors(parsed, operationalCutoff);
   if (errors.length) {
     throw new CustomerWorkbookImportError(`客户工作簿校验失败，共 ${errors.length} 个问题`, {
       errors,
@@ -467,9 +551,11 @@ export async function importCustomerWorkbook(buffer, {
   actorUserId,
   fileName = 'customer-workbook.xlsx',
   connectionFactory = createDbConnection,
+  now = Date.now(),
 } = {}) {
   const binary = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-  const parsed = parseCustomerWorkbookBuffer(binary);
+  const operationalCutoff = chinaToday(now);
+  const parsed = parseCustomerWorkbookBuffer(binary, { operationalCutoff });
   const connection = await connectionFactory();
   let locked = false;
   let began = false;

@@ -32,6 +32,7 @@ import {
 import { dailyCorrectionGateway as defaultDailyCorrectionGateway } from './dailyDataCorrection.js';
 import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
+import { chinaReportingMonth } from './reportingCutoff.js';
 
 export const CLEAR_CONFIRMATION_TEXT = ADMIN_DATA_CLEAR_CONFIRMATION;
 
@@ -65,6 +66,33 @@ export const ADMIN_DATA_IMPORT_DAILY_DATASETS = Object.freeze([
 ]);
 
 const DEFAULT_DAILY_CORRECTION_GATEWAY = defaultDailyCorrectionGateway;
+
+const IMPORT_PLAN_CLEAR_SPECS = Object.freeze([
+  Object.freeze({
+    key: 'organizationTargets',
+    sheet: '10_组织目标',
+    table: 'biz_target_monthly',
+    label: '组织目标',
+    columns: 'target_id, `year_month`, department_id, staff_id, channel_id, version_id, target_amount_yuan, target_opening_count, target_order_count',
+    orderBy: 'target_id',
+  }),
+  Object.freeze({
+    key: 'channelCosts',
+    sheet: '12_渠道成本',
+    table: 'biz_channel_cost_monthly',
+    label: '渠道成本',
+    columns: 'cost_id, `year_month`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan',
+    orderBy: 'cost_id',
+  }),
+  Object.freeze({
+    key: 'laborCosts',
+    sheet: '13_人力成本',
+    table: 'biz_labor_cost_monthly',
+    label: '人力成本',
+    columns: 'labor_cost_id, `year_month`, cost_type, department_id, amount_yuan',
+    orderBy: 'labor_cost_id',
+  }),
+]);
 
 const CUSTOMER_WORKBOOK_DATA_ORIGIN = 'customer_workbook';
 const PRESALE_CHILD_TABLES = new Set([
@@ -151,6 +179,60 @@ function buildCorrectionOverwriteToken({ actorUserId, workbookSha256, impact }) 
     actorUserId: String(actorUserId),
     workbookSha256,
     pendingState: impact.confirmationToken,
+  })).digest('hex');
+}
+
+function stableDatabaseRow(row) {
+  return Object.fromEntries(Object.entries(row).map(([key, value]) => [
+    key,
+    value == null ? null : String(value),
+  ]));
+}
+
+async function readImportPlanClearImpact(connection, sheets, reportingMonth) {
+  const items = [];
+  const planState = [];
+  for (const spec of IMPORT_PLAN_CLEAR_SPECS) {
+    const rows = await queryRows(
+      connection,
+      `SELECT ${spec.columns}
+         FROM \`${spec.table}\`
+        ORDER BY ${spec.orderBy}
+        FOR UPDATE`,
+    );
+    const stableRows = rows.map(stableDatabaseRow);
+    const existingRows = stableRows.length;
+    const futureRows = stableRows.filter((row) => row.year_month > reportingMonth).length;
+    const incomingRows = sheets[spec.sheet]?.length ?? 0;
+    const incomingFutureRows = (sheets[spec.sheet] ?? [])
+      .filter((row) => row.year_month > reportingMonth).length;
+    items.push({
+      key: spec.key,
+      sheet: spec.sheet,
+      label: spec.label,
+      existingRows,
+      futureRows,
+      incomingRows,
+      incomingFutureRows,
+    });
+    planState.push({ table: spec.table, rows: stableRows });
+  }
+  return {
+    reportingMonth,
+    existingRows: items.reduce((sum, item) => sum + item.existingRows, 0),
+    futureRows: items.reduce((sum, item) => sum + item.futureRows, 0),
+    incomingRows: items.reduce((sum, item) => sum + item.incomingRows, 0),
+    incomingFutureRows: items.reduce((sum, item) => sum + item.incomingFutureRows, 0),
+    items,
+    stateHash: createHash('sha256').update(JSON.stringify(planState)).digest('hex'),
+  };
+}
+
+function buildPlanDataClearToken({ actorUserId, workbookSha256, impact }) {
+  return createHash('sha256').update(JSON.stringify({
+    actorUserId: String(actorUserId),
+    workbookSha256,
+    planState: impact.stateHash,
   })).digest('hex');
 }
 
@@ -718,7 +800,10 @@ export async function importAdminDataWorkbook(buffer, {
   connectionFactory = createDbConnection,
   confirmOverwriteCorrections = false,
   overwriteConfirmationToken = '',
+  confirmPlanDataClear = false,
+  planDataClearConfirmationToken = '',
   dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
+  now = Date.now(),
 } = {}) {
   const binary = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   const sha256 = hashBuffer(binary);
@@ -770,6 +855,42 @@ export async function importAdminDataWorkbook(buffer, {
     await connection.beginTransaction();
     transactionStarted = true;
     await lockAndRequireActorPermission(connection, actorUserId, 'can_bulk_import');
+    const planClearImpact = await readImportPlanClearImpact(
+      connection,
+      parsed.sheets,
+      chinaReportingMonth(now),
+    );
+    const expectedPlanClearToken = buildPlanDataClearToken({
+      actorUserId,
+      workbookSha256: sha256,
+      impact: planClearImpact,
+    });
+    const publicPlanClearImpact = {
+      reportingMonth: planClearImpact.reportingMonth,
+      existingRows: planClearImpact.existingRows,
+      futureRows: planClearImpact.futureRows,
+      incomingRows: planClearImpact.incomingRows,
+      incomingFutureRows: planClearImpact.incomingFutureRows,
+      items: planClearImpact.items,
+    };
+    const planClearConfirmed = planClearImpact.existingRows === 0 || (
+      confirmPlanDataClear === true
+      && String(planDataClearConfirmationToken || '') === expectedPlanClearToken
+    );
+    metadata.planDataImpact = publicPlanClearImpact;
+    metadata.planDataClearConfirmed = planClearConfirmed;
+    if (planClearImpact.existingRows > 0 && !planClearConfirmed) {
+      throw new AdminDataOperationError(
+        `完整工作簿将以 ${planClearImpact.incomingRows} 行计划替换数据库现有 ${planClearImpact.existingRows} 行计划（未来月份 ${planClearImpact.futureRows} 行 → ${planClearImpact.incomingFutureRows} 行），请核对后再次确认`,
+        'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED',
+        409,
+        {
+          planDataImpact: publicPlanClearImpact,
+          planDataClearConfirmationToken: expectedPlanClearToken,
+          requiresPlanDataClearConfirmation: true,
+        },
+      );
+    }
     const correctionGateway = requireDailyCorrectionGateway(dailyCorrectionGateway);
     const correctionImpact = normalizePendingCorrectionImpact(
       await correctionGateway.getPendingCorrectionImpact(connection, {
@@ -982,6 +1103,8 @@ export async function handleAdminDataImportRequest(req, res) {
       fileName: requestWorkbookFileName(req),
       confirmOverwriteCorrections: String(req.headers?.['x-confirm-daily-correction-overwrite'] || '').trim().toLowerCase() === 'true',
       overwriteConfirmationToken: String(req.headers?.['x-daily-correction-overwrite-token'] || '').trim(),
+      confirmPlanDataClear: String(req.headers?.['x-confirm-plan-data-clear'] || '').trim().toLowerCase() === 'true',
+      planDataClearConfirmationToken: String(req.headers?.['x-plan-data-clear-token'] || '').trim(),
     });
     sendJson(res, 200, result);
   } catch (error) {

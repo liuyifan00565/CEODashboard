@@ -32,7 +32,7 @@ test('权限判断仅接受严格 true，未知角色默认无权限', () => {
   assert.equal(hasPermission(user('admin', { canAccessMaintenance: true }), PERMISSIONS.ACCESS_MAINTENANCE), true);
 });
 
-test('员工只显示看板菜单，具备维护写入权限的管理员显示数据维护和系统管理', () => {
+test('员工只显示看板菜单，业务管理员只增加数据维护入口', () => {
   const employee = user('employee', {
     canAccessMaintenance: false,
     canManageAccounts: false,
@@ -42,7 +42,7 @@ test('员工只显示看板菜单，具备维护写入权限的管理员显示�
   const admin = user('admin', { canAccessMaintenance: true, canWriteBusinessData: true });
 
   assert.deepEqual(buildDashboardMenu(dashboardMenu, employee).map((item) => item.key), ['overview', 'delivery']);
-  assert.deepEqual(buildDashboardMenu(dashboardMenu, admin).map((item) => item.key), ['overview', 'delivery', 'data-maintenance', 'system-management']);
+  assert.deepEqual(buildDashboardMenu(dashboardMenu, admin).map((item) => item.key), ['overview', 'delivery', 'data-maintenance']);
   assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, employee).map((item) => item.key), ['dashboard-home']);
 });
 
@@ -85,27 +85,26 @@ test('普通管理员不能打开超管页', () => {
   });
 
   assert.equal(canOpenMaintenancePage(admin, 'target-maintenance'), true);
-  assert.equal(canOpenMaintenancePage(admin, 'daily-data-correction'), true);
+  assert.equal(canOpenMaintenancePage(admin, 'daily-data-correction'), false);
   assert.equal(canOpenMaintenancePage(admin, 'admin-data'), false);
   assert.equal(canOpenMaintenancePage(admin, 'admin-accounts'), false);
 });
 
-test('系统管理中的日数据修正同时要求维护访问和业务写入权限', () => {
-  const readonlyAdmin = user('admin', { canAccessMaintenance: true, canWriteBusinessData: false });
-  const writeOnlyAdmin = user('admin', { canAccessMaintenance: false, canWriteBusinessData: true });
-  const writer = user('admin', { canAccessMaintenance: true, canWriteBusinessData: true });
+test('日数据修正只允许同时具备维护写入权限的超级管理员', () => {
+  const adminWriter = user('admin', { canAccessMaintenance: true, canWriteBusinessData: true });
+  const readonlySuperAdmin = user('super_admin', { canAccessMaintenance: true, canWriteBusinessData: false });
+  const superAdminWriter = user('super_admin', { canAccessMaintenance: true, canWriteBusinessData: true });
 
-  assert.equal(canOpenMaintenancePage(readonlyAdmin, 'daily-data-correction'), false);
-  assert.equal(canOpenMaintenancePage(writeOnlyAdmin, 'daily-data-correction'), false);
-  assert.equal(canOpenMaintenancePage(writer, 'daily-data-correction'), true);
-  assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, readonlyAdmin).map((item) => item.key), ['dashboard-home', 'target-maintenance']);
-  assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, writer).map((item) => item.key), ['dashboard-home', 'target-maintenance']);
-  assert.deepEqual(buildSystemMenu(readonlyAdmin).map((item) => item.key), ['dashboard-home']);
-  assert.deepEqual(buildSystemMenu(writeOnlyAdmin).map((item) => item.key), ['dashboard-home']);
-  assert.deepEqual(buildSystemMenu(writer).map((item) => item.key), ['dashboard-home', 'daily-data-correction']);
-  assert.equal(canUseSystemManagement(readonlyAdmin), false);
-  assert.equal(canUseSystemManagement(writeOnlyAdmin), false);
-  assert.equal(canUseSystemManagement(writer), true);
+  assert.equal(canOpenMaintenancePage(adminWriter, 'daily-data-correction'), false);
+  assert.equal(canOpenMaintenancePage(readonlySuperAdmin, 'daily-data-correction'), false);
+  assert.equal(canOpenMaintenancePage(superAdminWriter, 'daily-data-correction'), true);
+  assert.deepEqual(buildMaintenanceMenu(maintenanceMenu, adminWriter).map((item) => item.key), ['dashboard-home', 'target-maintenance']);
+  assert.deepEqual(buildSystemMenu(adminWriter).map((item) => item.key), ['dashboard-home']);
+  assert.deepEqual(buildSystemMenu(readonlySuperAdmin).map((item) => item.key), ['dashboard-home']);
+  assert.deepEqual(buildSystemMenu(superAdminWriter).map((item) => item.key), ['dashboard-home', 'daily-data-correction']);
+  assert.equal(canUseSystemManagement(adminWriter), false);
+  assert.equal(canUseSystemManagement(readonlySuperAdmin), false);
+  assert.equal(canUseSystemManagement(superAdminWriter), true);
 });
 
 test('isSystemPage 只认系统管理页面', () => {
@@ -133,9 +132,18 @@ test('canUseSystemManagement 对任一已授权系统页面成立', () => {
   const bulkImportOnly = user('super_admin', { canManageAccounts: false, canBulkImport: true, canClearData: false });
   const admin = user('admin', { canAccessMaintenance: true, canManageAccounts: false, canBulkImport: false, canClearData: false });
   const writer = user('admin', { canAccessMaintenance: true, canWriteBusinessData: true, canManageAccounts: false, canBulkImport: false, canClearData: false });
+  const misconfiguredAdmin = user('admin', {
+    canAccessMaintenance: true,
+    canWriteBusinessData: true,
+    canManageAccounts: true,
+    canBulkImport: true,
+    canClearData: true,
+  });
 
   assert.equal(canUseSystemManagement(accountsOnly), true);
   assert.equal(canUseSystemManagement(bulkImportOnly), true);
   assert.equal(canUseSystemManagement(admin), false);
-  assert.equal(canUseSystemManagement(writer), true);
+  assert.equal(canUseSystemManagement(writer), false);
+  assert.equal(canUseSystemManagement(misconfiguredAdmin), false);
+  assert.deepEqual(buildSystemMenu(misconfiguredAdmin).map((item) => item.key), ['dashboard-home']);
 });

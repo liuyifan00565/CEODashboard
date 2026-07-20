@@ -57,7 +57,7 @@ export const MAINTENANCE_IMPORT_CONFIG = {
       { field: 'target_order_count', header: '订单目标(单)', aliases: ['订单目标', '订单目标单'], required: false, type: 'number', min: 0, description: '对应 biz_target_monthly.target_order_count' },
     ],
     uniqueKey: ['department_name', 'target_month'],
-    notes: '口径：这是目标维护页面的组织目标模板。导入写入 biz_target_monthly 的 department_id 口径；金额按“万”填写，写库时自动转元。',
+    notes: '口径：这是“目标与预期”页面专用的计划模板，可显式导入未来目标；普通客户、订单、回款等存量事实导入不会生成这些目标。导入写入 biz_target_monthly 的 department_id 口径；金额按“万”填写，写库时自动转元。',
   },
 
   'target-actual-import': {

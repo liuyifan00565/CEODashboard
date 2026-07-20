@@ -65,7 +65,7 @@ test('defines overview, compute usage, and delivery entries while hiding custome
 test('defines the existing entries in the data maintenance sidebar', () => {
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.name),
-    ['目标维护', '成本维护', '客户数据导入', '售前试用导入', '数据更新看板']
+    ['目标与预期', '成本维护', '客户数据导入', '售前试用导入', '数据更新看板']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.key),
@@ -93,19 +93,19 @@ test('defines maintenance period columns matching the reference yearly matrix', 
 });
 
 test('keeps metadata for every maintenance screen', () => {
-  assert.equal(getMaintenancePageMeta('target-maintenance').title, '目标维护');
+  assert.equal(getMaintenancePageMeta('target-maintenance').title, '目标与预期');
   assert.equal(getMaintenancePageMeta('daily-data-correction').title, '日数据修正');
   assert.equal(getMaintenancePageMeta('cost-maintenance').title, '成本维护');
   assert.equal(getMaintenancePageMeta('org-maintenance').title, '组织维护');
   assert.equal(getMaintenancePageMeta('channel-maintenance').title, '渠道维护');
   assert.equal(getMaintenancePageMeta('customer-workbook-maintenance').title, '客户数据导入');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '售前试用导入');
-  assert.equal(getMaintenancePageMeta('target-maintenance').scope, '所有部门');
+  assert.equal(getMaintenancePageMeta('target-maintenance').scope, '所有部门 / 未来月份');
   assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '全部渠道');
   assert.equal(getMaintenancePageMeta('org-maintenance').scope, 'BI销售 21 人 / 卫瓴人员 28 人');
   assert.equal(getMaintenancePageMeta('channel-maintenance').scope, '卫瓴线索来源字典');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').scope, '真实生命周期 / 行为 / 人员归属');
-  assert.equal(getMaintenancePageMeta('unknown').title, '目标维护');
+  assert.equal(getMaintenancePageMeta('unknown').title, '目标与预期');
 });
 
 test('provides target maintenance organization tree and editable user rows', () => {

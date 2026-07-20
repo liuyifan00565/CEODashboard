@@ -21,6 +21,7 @@ import {
   requireClearDataAccess,
   requireMaintenanceAccess,
   requireMaintenanceWriteAccess,
+  requireSuperAdminMaintenanceWriteAccess,
   requireWriteBusinessData,
 } from './server/auth.js'
 import {
@@ -32,6 +33,7 @@ import {
 import {
   handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
+  handleAdminDataClearPreviewRequest,
   handleAdminDataImportRequest,
   handleAdminDataTemplateRequest,
 } from './server/adminData.js'
@@ -318,6 +320,10 @@ export default defineConfig({
             handler = handleAdminDataClearRequest
             guard = requireClearDataAccess
             label = '业务数据清空接口异常'
+          } else if (pathname === '/api/admin/data/clear/preview' && req.method === 'GET') {
+            handler = handleAdminDataClearPreviewRequest
+            guard = requireClearDataAccess
+            label = '业务数据清空影响预览接口异常'
           } else if (pathname === '/api/admin/data/rollback/status' && req.method === 'GET') {
             handler = handleAdminDataRollbackStatusRequest
             guard = requireClearDataAccess
@@ -333,7 +339,7 @@ export default defineConfig({
           } else if (pathname === '/api/maintenance/daily-data'
             || pathname.startsWith('/api/maintenance/daily-data/')) {
             handler = handleDailyDataCorrectionRequest
-            guard = requireMaintenanceWriteAccess
+            guard = requireSuperAdminMaintenanceWriteAccess
             label = '日数据修正接口异常'
           }
 

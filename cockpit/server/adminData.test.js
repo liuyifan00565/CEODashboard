@@ -95,8 +95,33 @@ function nonEmptyImportWorkbook() {
   return workbookFromMatrices(matrices);
 }
 
+function partialPlanImportWorkbook() {
+  const matrices = validMatrices();
+  matrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'root', department_name: '总部', sort_order: 1, is_enabled: 1,
+  }));
+  matrices['03_渠道'].push(rowFor('03_渠道', {
+    channel_key: 'online', channel_name: '线上', is_enabled: 1,
+  }));
+  matrices['10_组织目标'].push(rowFor('10_组织目标', {
+    year_month: '2026-08', department_code: 'root', target_amount_yuan: 100,
+    target_opening_count: 1, target_order_count: 2,
+  }));
+  matrices['12_渠道成本'].push(rowFor('12_渠道成本', {
+    year_month: '2026-08', channel_key: 'online', operations_amount_yuan: 30,
+    refund_amount_yuan: 0,
+  }));
+  matrices['13_人力成本'].push(rowFor('13_人力成本', {
+    year_month: '2026-08', cost_type: 'sales', department_code: 'root', amount_yuan: 40,
+  }));
+  return workbookFromMatrices(matrices);
+}
+
 function mockConnection({
   existingTables = [],
+  tableRowCounts = {},
+  futureRowCounts = {},
+  planRowsByTable = {},
   failOn = null,
   lockAcquired = 1,
   actor = {
@@ -120,6 +145,15 @@ function mockConnection({
       if (sql.includes('RELEASE_LOCK')) return [[{ released: 1 }], []];
       if (sql.includes('INFORMATION_SCHEMA.TABLES')) {
         return [existingTables.map((name) => ({ TABLE_NAME: name })), []];
+      }
+      const planStateTable = sql.match(/SELECT[\s\S]+FROM `((?:biz_target|biz_channel_cost|biz_labor_cost)_monthly)`[\s\S]+FOR UPDATE/i)?.[1];
+      if (planStateTable) return [planRowsByTable[planStateTable] ?? [], []];
+      const countedTable = sql.match(/SELECT COUNT\(\*\) AS row_count FROM `([^`]+)`/i)?.[1];
+      if (countedTable) {
+        const rows = sql.includes('`year_month` > ?')
+          ? futureRowCounts[countedTable]
+          : tableRowCounts[countedTable];
+        return [[{ row_count: Number(rows || 0) }], []];
       }
       if (sql.includes('FROM dim_user AS u')) return [actor ? [actor] : [], []];
       if (sql.includes('SELECT password_hash FROM dim_user')) return [[{ password_hash: 'stored' }], []];
@@ -742,6 +776,243 @@ test('bulk import blocks before replacement when unsynchronized daily correction
   assert.equal(connection.state.rolledBack, 1);
   assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
   assert.deepEqual(gateway.calls.map((call) => call.method), ['getPendingCorrectionImpact']);
+});
+
+test('empty plan sheets require an independent state-bound confirmation before daily-correction confirmation', async () => {
+  const connection = mockConnection({
+    planRowsByTable: {
+      biz_target_monthly: [
+        { target_id: 1, year_month: '2026-07', department_id: 10, target_amount_yuan: '100.00', target_opening_count: 1, target_order_count: 2 },
+        { target_id: 2, year_month: '2026-08', department_id: 10, target_amount_yuan: '200.00', target_opening_count: 2, target_order_count: 3 },
+      ],
+      biz_channel_cost_monthly: [
+        { cost_id: 3, year_month: '2026-09', channel_id: 20, operations_amount_yuan: '30.00', labor_amount_yuan: null, refund_amount_yuan: null },
+      ],
+      biz_labor_cost_monthly: [
+        { labor_cost_id: 4, year_month: '2026-06', cost_type: 'sales', department_id: null, amount_yuan: '40.00' },
+      ],
+    },
+  });
+  const gateway = mockDailyCorrectionGateway({
+    impact: {
+      batchCount: 1,
+      changeCount: 2,
+      dates: ['2026-07-19'],
+      datasets: ['revenue_daily'],
+      confirmationToken: 'd'.repeat(64),
+    },
+  });
+  const workbook = nonEmptyImportWorkbook();
+  let planDataClearConfirmationToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => {
+      planDataClearConfirmationToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED'
+        && error.statusCode === 409
+        && error.details?.requiresPlanDataClearConfirmation === true
+        && error.details?.planDataImpact?.existingRows === 4
+        && error.details?.planDataImpact?.futureRows === 2
+        && error.details?.planDataImpact?.incomingRows === 0
+        && error.details?.planDataImpact?.incomingFutureRows === 0
+        && error.details?.planDataImpact?.items?.length === 3;
+    },
+  );
+  assert.match(planDataClearConfirmationToken, /^[0-9a-f]{64}$/);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+  assert.deepEqual(gateway.calls, []);
+
+  let overwriteConfirmationToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      confirmPlanDataClear: true,
+      planDataClearConfirmationToken,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => {
+      overwriteConfirmationToken = error.details?.overwriteConfirmationToken || '';
+      return error.code === 'DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED';
+    },
+  );
+  assert.match(overwriteConfirmationToken, /^[0-9a-f]{64}$/);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+
+  const result = await importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    confirmPlanDataClear: true,
+    planDataClearConfirmationToken,
+    confirmOverwriteCorrections: true,
+    overwriteConfirmationToken,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: gateway,
+    now: Date.parse('2026-07-20T04:00:00.000Z'),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.planDataImpact.existingRows, 4);
+  assert.equal(result.planDataImpact.futureRows, 2);
+  assert.equal(result.planDataClearConfirmed, true);
+  assert.equal(result.correctionOverwriteConfirmed, true);
+  assert.deepEqual(gateway.calls.map((call) => call.method), [
+    'getPendingCorrectionImpact',
+    'getPendingCorrectionImpact',
+    'supersedeCorrectionsForDatasets',
+  ]);
+});
+
+test('non-empty partial plan sheets still require confirmation before replacing all stored plans', async () => {
+  const connection = mockConnection({
+    planRowsByTable: {
+      biz_target_monthly: [
+        { target_id: 1, year_month: '2026-07', department_id: 10, target_amount_yuan: '100.00', target_opening_count: 1, target_order_count: 2 },
+        { target_id: 2, year_month: '2026-08', department_id: 10, target_amount_yuan: '200.00', target_opening_count: 2, target_order_count: 3 },
+        { target_id: 3, year_month: '2026-09', department_id: 10, target_amount_yuan: '300.00', target_opening_count: 3, target_order_count: 4 },
+      ],
+      biz_channel_cost_monthly: [
+        { cost_id: 4, year_month: '2026-09', channel_id: 20, operations_amount_yuan: '30.00', labor_amount_yuan: null, refund_amount_yuan: null },
+      ],
+      biz_labor_cost_monthly: [
+        { labor_cost_id: 5, year_month: '2026-06', cost_type: 'sales', department_id: null, amount_yuan: '40.00' },
+      ],
+    },
+  });
+  const workbook = partialPlanImportWorkbook();
+  const gateway = mockDailyCorrectionGateway();
+  let confirmationToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => {
+      confirmationToken = error.details?.planDataClearConfirmationToken || '';
+      const targetImpact = error.details?.planDataImpact?.items?.find((item) => item.key === 'organizationTargets');
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED'
+        && error.details?.planDataImpact?.existingRows === 5
+        && error.details?.planDataImpact?.futureRows === 3
+        && error.details?.planDataImpact?.incomingRows === 3
+        && error.details?.planDataImpact?.incomingFutureRows === 3
+        && targetImpact?.existingRows === 3
+        && targetImpact?.incomingRows === 1;
+    },
+  );
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+  const result = await importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    confirmPlanDataClear: true,
+    planDataClearConfirmationToken: confirmationToken,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: gateway,
+    now: Date.parse('2026-07-20T04:00:00.000Z'),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.planDataClearConfirmed, true);
+  assert.equal(result.planDataImpact.incomingRows, 3);
+  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM `biz_target_monthly`'), true);
+});
+
+test('plan-data clear confirmation token expires when a same-sized plan changes', async () => {
+  const targetRows = [
+    { target_id: 1, year_month: '2026-08', department_id: 10, target_amount_yuan: '100.00', target_opening_count: 1, target_order_count: 2 },
+  ];
+  const connection = mockConnection({ planRowsByTable: { biz_target_monthly: targetRows } });
+  const workbook = partialPlanImportWorkbook();
+  let staleToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => {
+      staleToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+    },
+  );
+  targetRows[0] = { ...targetRows[0], target_amount_yuan: '101.00' };
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      confirmPlanDataClear: true,
+      planDataClearConfirmationToken: staleToken,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED'
+      && error.details?.planDataImpact?.existingRows === 1
+      && error.details?.planDataClearConfirmationToken !== staleToken,
+  );
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('plan-data clear confirmation token is bound to the actor and workbook hash', async () => {
+  const connection = mockConnection({
+    planRowsByTable: {
+      biz_target_monthly: [
+        { target_id: 1, year_month: '2026-08', department_id: 10, target_amount_yuan: '100.00', target_opening_count: 1, target_order_count: 2 },
+      ],
+    },
+  });
+  const workbook = nonEmptyImportWorkbook();
+  let originalToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+    }),
+    (error) => {
+      originalToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+    },
+  );
+  let actorToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 8,
+      confirmPlanDataClear: true,
+      planDataClearConfirmationToken: originalToken,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+    }),
+    (error) => {
+      actorToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+    },
+  );
+  assert.notEqual(actorToken, originalToken);
+
+  const differentMatrices = validMatrices();
+  differentMatrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'branch', department_name: '分部', sort_order: 1, is_enabled: 1,
+  }));
+  let workbookToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbookFromMatrices(differentMatrices), {
+      actorUserId: 7,
+      confirmPlanDataClear: true,
+      planDataClearConfirmationToken: originalToken,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+    }),
+    (error) => {
+      workbookToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+    },
+  );
+  assert.notEqual(workbookToken, originalToken);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
 });
 
 test('confirmed full import atomically supersedes daily corrections after the success audit', async () => {

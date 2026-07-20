@@ -53,12 +53,13 @@ test('MySQL correction is idempotent, ETag-safe, auditable, and reverses within 
     const [users] = await admin.execute(`
       SELECT u.user_id
       FROM dim_user u JOIN dim_role r ON r.role_key = u.role
-      WHERE u.is_enabled = 1 AND r.can_access_maintenance = 1 AND r.can_write_business_data = 1
+      WHERE u.is_enabled = 1 AND r.role_key = 'super_admin'
+        AND r.can_access_maintenance = 1 AND r.can_write_business_data = 1
         AND (? IS NULL OR u.username = ?)
       ORDER BY u.user_id LIMIT 1
     `, [actorUsername || null, actorUsername || null]);
     actorUserId = users[0]?.user_id;
-    assert.ok(actorUserId, 'integration database needs one enabled maintenance writer');
+    assert.ok(actorUserId, 'integration database needs one enabled super-admin maintenance writer');
   } finally {
     await admin.end();
   }
@@ -269,12 +270,13 @@ test('MySQL 8.4 daily correction safety matrix covers six datasets and protected
     const [users] = await admin.execute(`
       SELECT u.user_id
       FROM dim_user u JOIN dim_role r ON r.role_key = u.role
-      WHERE u.is_enabled = 1 AND r.can_access_maintenance = 1 AND r.can_write_business_data = 1
+      WHERE u.is_enabled = 1 AND r.role_key = 'super_admin'
+        AND r.can_access_maintenance = 1 AND r.can_write_business_data = 1
         AND (? IS NULL OR u.username = ?)
       ORDER BY u.user_id LIMIT 1
     `, [actorUsername || null, actorUsername || null]);
     actorUserId = users[0]?.user_id;
-    assert.ok(actorUserId, 'integration database needs one enabled maintenance writer');
+    assert.ok(actorUserId, 'integration database needs one enabled super-admin maintenance writer');
 
     const [stateRows] = await admin.execute(
       `SELECT dataset_key, CAST(generation AS CHAR) AS generation,

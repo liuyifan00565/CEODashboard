@@ -72,6 +72,34 @@ test('requires a second confirmation before Excel can overwrite pending daily co
   assert.match(adminDataSource, /30 天撤销立即失效/);
 });
 
+test('requires an independent state-bound confirmation whenever Excel replaces stored plans', () => {
+  assert.match(adminDataSource, /PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED/);
+  assert.match(adminDataSource, /X-Confirm-Plan-Data-Clear/);
+  assert.match(adminDataSource, /X-Plan-Data-Clear-Token/);
+  assert.match(adminDataSource, /计划数据覆盖确认/);
+  assert.match(adminDataSource, /10_组织目标/);
+  assert.match(adminDataSource, /12_渠道成本/);
+  assert.match(adminDataSource, /13_人力成本/);
+  assert.match(adminDataSource, /现有计划行/);
+  assert.match(adminDataSource, /工作簿计划行/);
+  assert.match(adminDataSource, /现有未来月份/);
+  assert.match(adminDataSource, /工作簿未来月份/);
+  assert.match(adminDataSource, /现有 → 工作簿行数/);
+  assert.match(adminDataSource, /空 Sheet 会清空该类计划/);
+  assert.match(adminDataSource, /依次完成两次确认/);
+  assert.match(adminDataSource, /confirmPlanDataClear: true/);
+  assert.match(adminDataSource, /planDataImpact\?\.confirmed === true/);
+  assert.match(adminDataSource, /overwriteImpact\?\.confirmed === true/);
+});
+
+test('explains how full import, permanent clear, daily correction and future targets relate', () => {
+  assert.match(adminDataSource, /完整工作簿会覆盖模板承载的数据/);
+  assert.match(adminDataSource, /“10_组织目标”中明确填写的未来目标/);
+  assert.match(adminDataSource, /不会从回款、客户或订单事实推导目标/);
+  assert.match(adminDataSource, /“10_组织目标”“12_渠道成本”和“13_人力成本”会完整替换数据库对应计划/);
+  assert.match(adminDataSource, /日常录入错误请使用“日数据修正”/);
+});
+
 test('blocks an empty full-import workbook and directs deletion to the scoped clear panel', () => {
   assert.equal(EMPTY_FULL_IMPORT_WORKBOOK_CODE, 'EMPTY_FULL_IMPORT_WORKBOOK');
   assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /空模板等价为清空/);

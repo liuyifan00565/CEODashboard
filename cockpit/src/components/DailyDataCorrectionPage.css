@@ -46,6 +46,25 @@
   line-height: 1.2;
 }
 
+.ddc-responsibility-note {
+  display: grid;
+  grid-template-columns: minmax(120px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.ddc-responsibility-note strong {
+  color: color-mix(in srgb, var(--semantic-warning) 72%, var(--txt));
+  font-size: 12px;
+  font-weight: 780;
+}
+
 .ddc-toolbar__actions {
   min-width: 0;
   display: flex;
@@ -1054,6 +1073,11 @@
 }
 
 @media (max-width: 800px) {
+  .ddc-responsibility-note {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
   .ddc-page {
     gap: 10px;
     padding-bottom: 70px;

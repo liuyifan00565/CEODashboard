@@ -7,16 +7,17 @@ import {
   buildChannelSnapshot,
 } from './maintenanceMappers.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
+import { chinaReportingDate } from './reportingCutoff.js';
 
 function sendJson(res, status, payload) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(payload));
 }
 
-function parseYear(yearStr) {
+function parseYear(yearStr, now = Date.now()) {
   const y = Number(yearStr);
   if (Number.isInteger(y) && y >= 2000 && y <= 2100) return y;
-  return reportingYearForNow();
+  return reportingYearForNow(now);
 }
 
 export function reportingYearForNow(now = Date.now()) {
@@ -33,8 +34,8 @@ export function reportingRangeForYear(year, now = Date.now()) {
   return { start, endExclusive: today };
 }
 
-async function readTarget(connection, year) {
-  const reportingRange = reportingRangeForYear(year);
+async function readTarget(connection, year, now = Date.now()) {
+  const reportingRange = reportingRangeForYear(year, now);
   const [departments, staff, targets, revenue, openingFacts, orderFacts, actualWritePolicy] = await Promise.all([
     queryRows(connection, 'SELECT department_id, department_name, parent_id, is_enabled FROM dim_department'),
     queryRows(connection, 'SELECT staff_id, staff_name, department_id, is_sales, is_delivery, is_success, is_enabled, external_bi_user_id FROM dim_staff WHERE is_sales = 1 AND department_id IS NOT NULL AND is_enabled = 1'),
@@ -124,6 +125,7 @@ async function readTarget(connection, year) {
       revenue: [...normalizedRevenue, ...openingFacts, ...orderFacts],
     }),
     actualWritePolicy,
+    reportingDate: chinaReportingDate(now),
   };
 }
 
@@ -228,7 +230,7 @@ async function readPresaleTrialMaintenance(connection) {
 
 const READERS = {
   'update-monitor-maintenance': (conn, year) => buildUpdateMonitorSnapshot(conn, { year }),
-  'target-maintenance': (conn, year) => readTarget(conn, year),
+  'target-maintenance': (conn, year, now) => readTarget(conn, year, now),
   'cost-maintenance': (conn, year) => readCost(conn, year),
   'org-maintenance': (conn) => readOrg(conn),
   'channel-maintenance': (conn) => readChannel(conn),
@@ -239,7 +241,8 @@ const READERS = {
 export async function handleMaintenanceDataRequest(req, res) {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const page = url.searchParams.get('page');
-  const year = parseYear(url.searchParams.get('year'));
+  const now = Date.now();
+  const year = parseYear(url.searchParams.get('year'), now);
   const reader = page ? READERS[page] : null;
   if (!reader) {
     sendJson(res, 400, { error: `未配置的维护页：${page || '(空)'}` });
@@ -249,7 +252,7 @@ export async function handleMaintenanceDataRequest(req, res) {
   let connection;
   try {
     connection = await createDbConnection();
-    const data = await reader(connection, year);
+    const data = await reader(connection, year, now);
     sendJson(res, 200, { page, year, data });
   } catch (err) {
     if (!res.headersSent) {

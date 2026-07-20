@@ -7,6 +7,10 @@ function normalizeNow(now) {
   return Number.isFinite(value) ? value : Date.now();
 }
 
+export function chinaToday(now = Date.now()) {
+  return new Date(normalizeNow(now) + CHINA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 export function chinaReportingDate(now = Date.now()) {
   return new Date(normalizeNow(now) + CHINA_OFFSET_MS - DAY_MS).toISOString().slice(0, 10);
 }
