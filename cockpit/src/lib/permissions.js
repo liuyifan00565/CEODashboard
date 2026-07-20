@@ -71,14 +71,10 @@ export function buildSystemMenu(user) {
 export function buildMaintenanceMenu(menuItems, user) {
   const items = [{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' }];
 
+  // 全量数据管理/账户管理已经在主看板侧栏的"系统管理"入口里单独露出（见 buildSystemMenu），
+  // 数据维护侧栏不再重复展示，避免同一个页面在两个地方都能进。
   if (hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)) {
     items.push(...menuItems.map((item) => ({ ...item, section: '数据维护' })));
-  }
-  if (hasPermission(user, PERMISSIONS.BULK_IMPORT) || hasPermission(user, PERMISSIONS.CLEAR_DATA)) {
-    items.push({ key: 'admin-data', name: '全量数据管理', icon: 'database', section: '系统管理' });
-  }
-  if (hasPermission(user, PERMISSIONS.MANAGE_ACCOUNTS)) {
-    items.push({ key: 'admin-accounts', name: '账户管理', icon: 'accounts', section: '系统管理' });
   }
   return items;
 }
