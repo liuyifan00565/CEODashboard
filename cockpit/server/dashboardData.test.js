@@ -407,7 +407,7 @@ test('historical June snapshot caps every business window at June month-end whil
   ]);
 
   const computeLatestQueries = calls.filter(({ sql }) => sql.includes('fact_compute') && sql.includes('MAX(stat_date)'));
-  assert.ok(computeLatestQueries.length >= 5);
+  assert.ok(computeLatestQueries.length >= 2);
   assert.ok(computeLatestQueries.every(({ sql, params }) => (
     (sql.includes('stat_date < ?') || sql.includes('stat_date < (SELECT today FROM reporting_boundary)'))
     && params.includes('2026-08-01')

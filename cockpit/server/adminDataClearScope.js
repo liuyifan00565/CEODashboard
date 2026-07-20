@@ -63,11 +63,7 @@ const GROUP_SPECS = Object.freeze({
     period('fact_compute_level_deduct_period'),
     period('fact_compute_platform_period'),
     period('fact_compute_usage_range_period'),
-    daily('fact_compute_customer_daily', 'stat_date'),
-    daily('fact_compute_resource_health_daily', 'stat_date'),
     daily('fact_compute_usage_daily', 'stat_date'),
-    daily('fact_compute_usage_distribution_daily', 'stat_date'),
-    daily('fact_compute_version_consumption_daily', 'stat_date'),
   ],
   delivery: [daily('fact_delivery_order', 'delivery_date')],
   presaleTrial: [

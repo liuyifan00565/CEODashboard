@@ -1,4 +1,4 @@
-<!-- Update time: 2026-07-21 | Update content: Remove dropped dead tables (sys_*, operation_log, import_error, AI config/interaction) from the exclusion notes. -->
+<!-- Update time: 2026-07-21 | Update content: computeSync group narrowed to 2 tables after legacy compute tables were dropped; removed dropped dead tables (sys_*, operation_log, import_error, AI config/interaction) from the exclusion notes. -->
 <!-- Update time: 2026-07-17 11:24 CST | Update content: Define the live-schema-aligned 12-group update monitor and its read-only freshness rules. -->
 
 # 数据更新看板数据组设计
@@ -37,7 +37,7 @@
 | 版本销售 | 事实表 · 日级数据 | `fact_version_sales_daily.stat_date` |
 | 续费数据 | 事实表 · 日级数据 | `fact_renewal_daily.stat_date` |
 | 算力目标 | 业务表 · 月度数据 | `biz_compute_target_monthly.year_month` |
-| 算力同步数据 | 5 张事实表 · 日级数据 | `fact_compute_usage_daily.stat_date`、`fact_compute_customer_snapshot.snapshot_date`、`fact_compute_resource_health_daily.stat_date`、`fact_compute_usage_distribution_daily.stat_date`、`fact_compute_version_consumption_daily.stat_date` |
+| 算力同步数据 | 2 张事实表 · 日级数据 | `fact_compute_usage_daily.stat_date`、`fact_compute_customer_snapshot.snapshot_date` |
 | 交付订单 | 事实表 · 日级数据 | `fact_delivery_order.delivery_date` |
 | 交付目标 | 业务表 · 月度数据 | `biz_delivery_target_monthly.year_month` |
 

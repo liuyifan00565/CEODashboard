@@ -68,6 +68,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260717_customer_name_matching',
     '20260720_daily_data_correction',
     '20260721_drop_dead_tables',
+    '20260721_drop_legacy_compute_tables',
   ]);
 });
 
@@ -93,6 +94,7 @@ test('local empty-volume initialization records every required schema phase', ()
   assert.match(fullInitSource, /20260717_customer_name_matching/);
   assert.match(fullInitSource, /20260720_daily_data_correction/);
   assert.match(fullInitSource, /20260721_drop_dead_tables/);
+  assert.match(fullInitSource, /20260721_drop_legacy_compute_tables/);
   assert.match(fullInitSource, /uq_fact_revenue_daily_business_key/);
   assert.match(fullInitSource, /uq_fact_revenue_order_order_no/);
   assert.match(fullInitSource, /uq_fact_opening_daily_business_key/);

@@ -238,59 +238,6 @@ INSERT INTO `dim_channel_source` VALUES (7001,'1001','百度搜索',3001,0),(700
 UNLOCK TABLES;
 
 --
--- Table structure for table `dim_compute_resource`
---
-
-DROP TABLE IF EXISTS `dim_compute_resource`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `dim_compute_resource` (
-  `resource_key` varchar(80) NOT NULL COMMENT '资源键；资源唯一键',
-  `resource_name` varchar(100) NOT NULL COMMENT '资源名称；页面展示',
-  `resource_color` varchar(30) DEFAULT NULL COMMENT '展示颜色；图表配色',
-  `is_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否启用；控制展示',
-  PRIMARY KEY (`resource_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力资源表；自动回复、商品同步、会眼智宝等算力资源类型；算力资源健康、算力用量分析';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `dim_compute_resource`
---
-
-LOCK TABLES `dim_compute_resource` WRITE;
-/*!40000 ALTER TABLE `dim_compute_resource` DISABLE KEYS */;
-INSERT INTO `dim_compute_resource` VALUES ('dialog-test','对话测试',NULL,1),('guard','后置回复拦截',NULL,1),('reply','自动回复',NULL,1),('smart-eye','会眼智宝',NULL,1),('sync','商品同步',NULL,1),('vision','视频识别',NULL,1);
-/*!40000 ALTER TABLE `dim_compute_resource` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `dim_compute_usage_bucket`
---
-
-DROP TABLE IF EXISTS `dim_compute_usage_bucket`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `dim_compute_usage_bucket` (
-  `bucket_key` varchar(80) NOT NULL COMMENT '分桶键；分桶唯一键',
-  `bucket_name` varchar(120) NOT NULL COMMENT '分桶名称；图表展示',
-  `lower_bound` bigint DEFAULT NULL COMMENT '下界；分桶下界',
-  `upper_bound` bigint DEFAULT NULL COMMENT '上界；分桶上界',
-  `sort_order` int NOT NULL DEFAULT '0' COMMENT '排序；分桶排序',
-  PRIMARY KEY (`bucket_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力用量分桶表；算力用量分布图的客户分层口径；算力用量分布';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `dim_compute_usage_bucket`
---
-
-LOCK TABLES `dim_compute_usage_bucket` WRITE;
-/*!40000 ALTER TABLE `dim_compute_usage_bucket` DISABLE KEYS */;
-INSERT INTO `dim_compute_usage_bucket` VALUES ('bucket_01','算力用量=0',NULL,NULL,10),('bucket_02','0<算力用量<=100',NULL,NULL,20),('bucket_03','100<算力用量<=1000',NULL,NULL,30),('bucket_04','1000<算力用量<=5000',NULL,NULL,40),('bucket_05','5000<算力用量<=10000',NULL,NULL,50),('bucket_06','算力用量>10000',NULL,NULL,60);
-/*!40000 ALTER TABLE `dim_compute_usage_bucket` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
 -- Table structure for table `dim_department`
 --
 
@@ -390,75 +337,6 @@ INSERT INTO `dim_staff` VALUES (2001,'staff_2001','王丽英',1002,'online','wl_
 UNLOCK TABLES;
 
 --
--- Table structure for table `fact_compute_customer_daily`
---
-
-DROP TABLE IF EXISTS `fact_compute_customer_daily`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_compute_customer_daily` (
-  `id` bigint NOT NULL COMMENT '记录ID',
-  `stat_date` date NOT NULL COMMENT '统计日期；客户排行日期',
-  `customer_phone_masked` varchar(50) DEFAULT NULL COMMENT '脱敏手机号；客户标识',
-  `customer_name` varchar(200) DEFAULT NULL COMMENT '客户名称；客户展示',
-  `account_type` varchar(100) DEFAULT NULL COMMENT '账号版本；账号版本筛选',
-  `sales_owner_id` bigint DEFAULT NULL COMMENT '销售负责人ID；销售负责人筛选',
-  `success_owner_id` bigint DEFAULT NULL COMMENT '客成负责人ID；客成负责人筛选',
-  `usage_points` bigint NOT NULL DEFAULT '0' COMMENT '用量；客户用量',
-  `balance_points` bigint NOT NULL DEFAULT '0' COMMENT '余额；客户余额',
-  `average_reply_rate` decimal(5,2) NOT NULL DEFAULT '0.00' COMMENT '平均回复率；回复效率',
-  PRIMARY KEY (`id`),
-  KEY `idx_stat_date` (`stat_date`),
-  KEY `idx_sales_owner_id` (`sales_owner_id`),
-  KEY `idx_success_owner_id` (`success_owner_id`),
-  CONSTRAINT `fk_fact_compute_customer_daily_sales_owner_id` FOREIGN KEY (`sales_owner_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT `fk_fact_compute_customer_daily_success_owner_id` FOREIGN KEY (`success_owner_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力客户日表；客户算力排行、余额、账号类型、销售和客成负责人；客户算力明细排行';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_compute_customer_daily`
---
-
-LOCK TABLES `fact_compute_customer_daily` WRITE;
-/*!40000 ALTER TABLE `fact_compute_customer_daily` DISABLE KEYS */;
-INSERT INTO `fact_compute_customer_daily` VALUES (906000,'2026-06-30','138****6300','星河服饰旗舰店','旗舰店',2001,2201,920000,14600000,86.50),(906001,'2026-06-30','138****6301','山海户外专营店','专营店',2002,2202,1058000,13770000,87.85),(906002,'2026-06-30','138****6302','知微家居馆','企业店',2003,2203,1196000,12940000,89.20),(906003,'2026-06-30','138****6303','南桥母婴店','旗舰店',2004,2201,1334000,12110000,90.55),(906004,'2026-06-30','138****6304','一橙数码店','专营店',2005,2202,1472000,11280000,91.90),(906005,'2026-06-30','138****6305','乐町美妆集合店','企业店',2001,2203,1610000,10450000,93.25),(906006,'2026-06-30','138****6306','青禾食品铺','旗舰店',2002,2201,1748000,9620000,94.60),(906007,'2026-06-30','138****6307','远帆文创社','专营店',2003,2202,1886000,8790000,95.95);
-/*!40000 ALTER TABLE `fact_compute_customer_daily` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `fact_compute_resource_health_daily`
---
-
-DROP TABLE IF EXISTS `fact_compute_resource_health_daily`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_compute_resource_health_daily` (
-  `id` bigint NOT NULL COMMENT '记录ID',
-  `stat_date` date NOT NULL COMMENT '统计日期；统计日期',
-  `resource_key` varchar(80) NOT NULL COMMENT '资源键；资源维度',
-  `usage_rate` decimal(5,2) NOT NULL DEFAULT '0.00' COMMENT '用量占比；资源使用占比',
-  `trend_text` varchar(30) DEFAULT NULL COMMENT '趋势文本；页面展示',
-  `state_text` varchar(80) DEFAULT NULL COMMENT '状态文本；页面展示',
-  `tone` varchar(30) DEFAULT NULL COMMENT '状态色调；预警样式',
-  PRIMARY KEY (`id`),
-  KEY `idx_stat_date` (`stat_date`),
-  KEY `idx_resource_key` (`resource_key`),
-  CONSTRAINT `fk_fact_compute_resource_health_daily_resource_key` FOREIGN KEY (`resource_key`) REFERENCES `dim_compute_resource` (`resource_key`) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力资源健康表；各资源用量占比、趋势和状态；算力资源健康';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_compute_resource_health_daily`
---
-
-LOCK TABLES `fact_compute_resource_health_daily` WRITE;
-/*!40000 ALTER TABLE `fact_compute_resource_health_daily` DISABLE KEYS */;
-INSERT INTO `fact_compute_resource_health_daily` VALUES (907000,'2026-06-30','reply',76.50,'较昨日 +3.2%','稳定高效','good'),(907001,'2026-06-30','guard',68.20,'较昨日 +1.1%','健康','good'),(907002,'2026-06-30','sync',61.80,'较昨日 -0.8%','观察','neutral'),(907003,'2026-06-30','vision',54.70,'较昨日 +4.5%','增长','good'),(907004,'2026-06-30','smart-eye',49.40,'较昨日 +2.0%','平稳','neutral'),(907005,'2026-06-30','dialog-test',38.60,'较昨日 -1.5%','低负载','muted');
-/*!40000 ALTER TABLE `fact_compute_resource_health_daily` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
 -- Table structure for table `fact_compute_usage_daily`
 --
 
@@ -487,61 +365,6 @@ INSERT INTO `fact_compute_usage_daily` VALUES (905001,'2026-06-01',2559000,78100
 /*!40000 ALTER TABLE `fact_compute_usage_daily` ENABLE KEYS */;
 UNLOCK TABLES;
 
---
--- Table structure for table `fact_compute_usage_distribution_daily`
---
-
-DROP TABLE IF EXISTS `fact_compute_usage_distribution_daily`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_compute_usage_distribution_daily` (
-  `id` bigint NOT NULL COMMENT '记录ID',
-  `stat_date` date NOT NULL COMMENT '统计日期；统计日期',
-  `bucket_key` varchar(80) NOT NULL COMMENT '分桶键；分桶维度',
-  `customer_weight` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '客户占比权重；饼图权重',
-  PRIMARY KEY (`id`),
-  KEY `idx_stat_date` (`stat_date`),
-  KEY `idx_bucket_key` (`bucket_key`),
-  CONSTRAINT `fk_fact_compute_usage_distribution_daily_bucket_key` FOREIGN KEY (`bucket_key`) REFERENCES `dim_compute_usage_bucket` (`bucket_key`) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力用量分布表；各算力用量分桶的客户占比权重；算力用量分布饼图';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_compute_usage_distribution_daily`
---
-
-LOCK TABLES `fact_compute_usage_distribution_daily` WRITE;
-/*!40000 ALTER TABLE `fact_compute_usage_distribution_daily` DISABLE KEYS */;
-INSERT INTO `fact_compute_usage_distribution_daily` VALUES (908000,'2026-06-30','bucket_01',4.00),(908001,'2026-06-30','bucket_02',11.00),(908002,'2026-06-30','bucket_03',28.00),(908003,'2026-06-30','bucket_04',31.00),(908004,'2026-06-30','bucket_05',17.00),(908005,'2026-06-30','bucket_06',9.00);
-/*!40000 ALTER TABLE `fact_compute_usage_distribution_daily` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `fact_compute_version_consumption_daily`
---
-
-DROP TABLE IF EXISTS `fact_compute_version_consumption_daily`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_compute_version_consumption_daily` (
-  `id` bigint NOT NULL COMMENT '记录ID',
-  `stat_date` date NOT NULL COMMENT '统计日期；统计日期',
-  `version_name` varchar(100) NOT NULL COMMENT '版本名称；图表名称',
-  `consumption_weight` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '消耗权重；饼图权重',
-  PRIMARY KEY (`id`),
-  KEY `idx_stat_date` (`stat_date`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='版本算力消耗表；各产品版本算力消耗权重；各版本算力消耗饼图';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_compute_version_consumption_daily`
---
-
-LOCK TABLES `fact_compute_version_consumption_daily` WRITE;
-/*!40000 ALTER TABLE `fact_compute_version_consumption_daily` DISABLE KEYS */;
-INSERT INTO `fact_compute_version_consumption_daily` VALUES (909000,'2026-06-30','启航版',18.00),(909001,'2026-06-30','卓越版',25.00),(909002,'2026-06-30','至尊版',21.00),(909003,'2026-06-30','定制版',16.00),(909004,'2026-06-30','试用版',6.00),(909005,'2026-06-30','增购包',14.00);
-/*!40000 ALTER TABLE `fact_compute_version_consumption_daily` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `fact_delivery_order`
@@ -1902,6 +1725,9 @@ VALUES ('20260720_daily_data_correction', '日级真实数据修正、乐观锁�
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260721_drop_dead_tables', '删除历史 sys_* 权限体系、AI 配置交互、菜单字典和导入错误等 10 张死表');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260721_drop_legacy_compute_tables', '删除旧版算力日表体系 6 张表；算力展示统一走外部同步的周期/快照家族');
 
 --
 -- Dumping events for database 'ceo_dashboard'

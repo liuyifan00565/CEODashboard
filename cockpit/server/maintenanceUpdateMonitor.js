@@ -13,12 +13,9 @@ const DATA_GROUPS = [
   { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_version_sales_daily', dateColumn: 'stat_date' }] },
   { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_renewal_daily', dateColumn: 'stat_date' }] },
   { key: 'computeTarget', name: '算力目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_compute_target_monthly', dateColumn: 'year_month' }] },
-  { key: 'computeSync', name: '算力同步数据', structureLabel: '5 张事实表 · 日级数据', type: 'daily', sources: [
+  { key: 'computeSync', name: '算力同步数据', structureLabel: '2 张事实表 · 日级数据', type: 'daily', sources: [
     { table: 'fact_compute_usage_daily', dateColumn: 'stat_date' },
     { table: 'fact_compute_customer_snapshot', dateColumn: 'snapshot_date' },
-    { table: 'fact_compute_resource_health_daily', dateColumn: 'stat_date' },
-    { table: 'fact_compute_usage_distribution_daily', dateColumn: 'stat_date' },
-    { table: 'fact_compute_version_consumption_daily', dateColumn: 'stat_date' },
   ] },
   { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_delivery_order', dateColumn: 'delivery_date' }] },
   { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_delivery_target_monthly', dateColumn: 'year_month' }] },
