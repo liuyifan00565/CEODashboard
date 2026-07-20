@@ -1,4 +1,7 @@
 /*
+ 更新时间: 2026-07-20 10:40:00 CST
+ 更新内容: 算力本地快照增加完整性、窗口一致性与时效性校验，异常快照返回 503，避免旧趋势与
+          缺失汇总拼成全零经营指标。
  更新时间: 2026-07-16 22:04:08 CST
  更新内容: 新增本地库直读版 /api/compute-data 与 /api/compute-customers——算力页数据每日由
           npm run sync:compute 落库，页面加载不再实时请求外部算力平台（此前每次加载发 4 个外部请求、
@@ -17,6 +20,62 @@ function num(value, fallback = 0) {
 
 function round0(value) {
   return Math.round(num(value));
+}
+
+function normalizeDate(value) {
+  return value ? String(value).slice(0, 10) : '';
+}
+
+function beijingDateDaysAgo(now, daysAgo) {
+  const shifted = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  shifted.setUTCDate(shifted.getUTCDate() - daysAgo);
+  return shifted.toISOString().slice(0, 10);
+}
+
+export function assessComputeDbReadiness({ sourceState = {}, overview = null } = {}, {
+  now = new Date(),
+  maxAgeDays = 2,
+} = {}) {
+  const dates = {
+    platform: normalizeDate(sourceState.platformDate),
+    customerSummary: normalizeDate(sourceState.customerSummaryDate),
+    usage: normalizeDate(sourceState.usageDate),
+    customerSnapshot: normalizeDate(sourceState.customerSnapshotDate),
+  };
+  const missingSources = [];
+  if (!dates.platform) missingSources.push('平台汇总');
+  if (!dates.customerSummary) missingSources.push('客户汇总');
+  if (!dates.usage) missingSources.push('日趋势');
+  if (round0(overview?.total_customers) > 0 && !dates.customerSnapshot) missingSources.push('客户快照');
+
+  if (missingSources.length) {
+    return {
+      status: 'incomplete',
+      latestDate: dates.usage,
+      message: `算力同步数据不完整（缺少${missingSources.join('、')}），请运行 npm run sync:compute。`,
+    };
+  }
+
+  const requiredDates = [dates.platform, dates.customerSummary, dates.usage];
+  if (round0(overview?.total_customers) > 0) requiredDates.push(dates.customerSnapshot);
+  if (new Set(requiredDates).size > 1) {
+    return {
+      status: 'inconsistent',
+      latestDate: dates.usage,
+      message: `算力同步数据窗口不一致（${requiredDates.join(' / ')}），请重新运行 npm run sync:compute。`,
+    };
+  }
+
+  const minimumFreshDate = beijingDateDaysAgo(now, maxAgeDays);
+  if (dates.usage < minimumFreshDate) {
+    return {
+      status: 'stale',
+      latestDate: dates.usage,
+      message: `算力同步数据已过期（最新 ${dates.usage}，至少应更新到 ${minimumFreshDate}），请运行 npm run sync:compute。`,
+    };
+  }
+
+  return { status: 'ready', latestDate: dates.usage, message: '' };
 }
 
 // 北京时区当前自然月，与同步脚本/开户卡口径一致。
@@ -51,7 +110,14 @@ function mapCustomerRow(row) {
 export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
   const connection = await createDbConnection();
   try {
-    const [overviewRows, usageDaily, versionRows, distributionRows, customerRows, resourceAggRows, openingRows] = await Promise.all([
+    const [sourceStateRows, overviewRows, usageDaily, versionRows, distributionRows, customerRows, resourceAggRows, openingRows] = await Promise.all([
+      queryRows(connection, `
+        SELECT
+          (SELECT DATE(FROM_UNIXTIME(MAX(end_time))) FROM fact_compute_platform_period) AS platformDate,
+          (SELECT DATE(FROM_UNIXTIME(MAX(end_time))) FROM fact_compute_customer_summary_period) AS customerSummaryDate,
+          (SELECT MAX(stat_date) FROM fact_compute_usage_daily) AS usageDate,
+          (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot) AS customerSnapshotDate
+      `),
       queryRows(connection, `
         SELECT
           (SELECT p.total_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS total_capacity,
@@ -115,13 +181,16 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
       `, [beijingYearMonth(now)]),
     ]);
 
+    const sourceState = sourceStateRows[0] ?? {};
     const overview = overviewRows[0];
     if (!overview && !usageDaily.length) return null;
 
     const openingByMetric = new Map(openingRows.map((row) => [row.metric, row.value]));
     const agg = resourceAggRows[0];
+    const computeSyncStatus = assessComputeDbReadiness({ sourceState, overview }, { now });
 
     return {
+      computeSyncStatus,
       computeOverview: {
         totalCapacity: round0(overview?.total_capacity),
         addedCapacity: round0(overview?.added_capacity),
@@ -208,11 +277,18 @@ function sendJson(res, status, payload) {
   res.end(JSON.stringify(payload));
 }
 
-export async function handleComputeDataRequest(_req, res) {
+export async function handleComputeDataRequest(_req, res, { loadSnapshot = loadComputeDbSnapshot } = {}) {
   try {
-    const snapshot = await loadComputeDbSnapshot();
+    const snapshot = await loadSnapshot();
     if (!snapshot) {
       sendJson(res, 503, { error: '本地库暂无算力数据，请先运行 npm run sync:compute 同步落库。' });
+      return;
+    }
+    if (snapshot.computeSyncStatus?.status !== 'ready') {
+      sendJson(res, 503, {
+        error: snapshot.computeSyncStatus?.message || '算力同步数据不可用，请运行 npm run sync:compute。',
+        syncStatus: snapshot.computeSyncStatus,
+      });
       return;
     }
     sendJson(res, 200, { source: 'mysql', ...snapshot });

@@ -87,6 +87,11 @@ test('renders compute usage analysis as an independent dashboard page', () => {
   assert.match(appSource, /: \(\s*<>\s*<OperatingOverview[\s\S]*?searchTerm=\{searchTerm\}/);
 });
 
+test('uses the shared glass system for the compute synchronization error', () => {
+  assert.match(computePageCss, /\.cpu-sync--error\s*\{[\s\S]*?border:\s*1px solid var\(--line-2\);[\s\S]*?background:\s*transparent;[\s\S]*?backdrop-filter:\s*var\(--glass-blur\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(computePageCss, /\.cpu-sync--error span\s*\{[\s\S]*?color:\s*var\(--warn\);/);
+});
+
 test('uses neutral dark glass backgrounds without BorderGlow sweep for top compute KPI cards', () => {
   const computeKpiBlock = cssRuleBody(computePageCss, '.cpu-kpi');
   const computeTrendPanelBlock = cssRuleBody(computePageCss, '.cpu-panel');

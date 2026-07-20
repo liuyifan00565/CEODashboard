@@ -77,3 +77,9 @@ test('gates compute page content on real compute data while loading', () => {
   assert.match(computePageSource, /className="cpu-skeleton-grid"/);
   assert.match(computePageSource, /className="cpu-sync cpu-sync--loading"/);
 });
+
+test('shows the compute api error instead of rendering bundled example metrics', () => {
+  assert.match(computePageSource, /if \(computeDataState\.status === 'error'\) \{/);
+  assert.match(computePageSource, /className="cpu-sync cpu-sync--error" role="alert"/);
+  assert.match(computePageSource, /\{computeDataState\.error \|\| '请稍后重试，或联系管理员检查算力同步任务。'\}/);
+});
