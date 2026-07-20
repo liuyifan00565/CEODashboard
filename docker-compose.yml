@@ -41,7 +41,6 @@ services:
 
   cockpit:
     build: ./cockpit
-    container_name: ceodashboard-cockpit
     restart: unless-stopped
     # 复用已有 .env.local（含 DASHSCOPE_* 通义密钥）；下面的 environment 会覆盖其中的 DB_* 指向容器内 db
     env_file:
