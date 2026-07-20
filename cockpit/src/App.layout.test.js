@@ -416,7 +416,7 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(appSource, /const \[dashboardDataVersion, setDashboardDataVersion\] = useState\(0\);/);
   assert.match(appSource, /\}, \[authState\.status, authState\.user\?\.id, authState\.user\?\.mustChangePassword, dashboardDataVersion\]\);/);
   assert.match(appSource, /loadComputeData\(\)[\s\S]*dashboardDataState\.status,[\s\S]*dashboardDataVersion,[\s\S]*\]\);/);
-  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isComputePage \? \(/);
+  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCustomerPage \? \([\s\S]*?<CustomerManagementPage \/>[\s\S]*?\) : isComputePage \? \(/);
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{ activePage = 'target-maintenance', onDataChanged \}\)/);
   assert.match(maintenancePageSource, /function handleImported\(\) \{[\s\S]*?onDataChanged\?\.\(\);/);
   assert.match(maintenancePageSource, /setDataVersion\(\(v\) => v \+ 1\);[\s\S]*?markSaved\(\);[\s\S]*?onDataChanged\?\.\(\);/);

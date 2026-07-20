@@ -1140,6 +1140,7 @@ export function getDeliveryCollaborationSummary() {
 // 侧边菜单
 export const MENU = [
   { key: 'overview', name: '经营总览', channelKey: 'all' },
+  { key: 'customers', name: '全量用户管理', channelKey: 'all', icon: 'accounts' },
   { key: 'compute', name: '算力用量分析', channelKey: 'all' },
   { key: 'delivery', name: '交付', channelKey: 'all', icon: 'delivery' },
 ];
@@ -1148,6 +1149,7 @@ export const MAINTENANCE_MENU = [
   { key: 'target-maintenance', name: '目标维护', icon: 'target' },
   { key: 'org-maintenance', name: '组织维护', icon: 'organization' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
+  { key: 'customer-workbook-maintenance', name: '客户数据导入', icon: 'accounts' },
   { key: 'presale-trial-maintenance', name: '售前试用导入', icon: 'delivery' },
   { key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor' },
 ];
@@ -1361,6 +1363,7 @@ export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
     'cost-maintenance': { title: '成本维护', scope: '全部渠道', saveText: '保存成本' },
     'org-maintenance': { title: '组织维护', scope: 'BI销售 21 人 / 卫瓴人员 28 人', saveText: '保存组织' },
     'channel-maintenance': { title: '渠道维护', scope: '卫瓴线索来源字典', saveText: '保存渠道' },
+    'customer-workbook-maintenance': { title: '客户数据导入', scope: '回款 / 试用 / 退款', saveText: 'Excel 导入' },
     'presale-trial-maintenance': { title: '售前试用导入', scope: '真实生命周期 / 行为 / 人员归属', saveText: 'Excel 导入' },
   };
   return meta[pageKey] ?? meta['target-maintenance'];

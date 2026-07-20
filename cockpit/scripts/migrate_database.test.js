@@ -38,7 +38,7 @@ test('includes compute token usage tables and level-aware snapshot dedup migrati
   );
 });
 
-test('uses the shared dependency order and includes the account-system migration', () => {
+test('uses the shared dependency order and includes account and customer-name migrations', () => {
   assert.deepEqual(
     MIGRATIONS.map(({ version, phase }) => `${phase}:${version}`),
     [
@@ -57,6 +57,7 @@ test('uses the shared dependency order and includes the account-system migration
       'presale:20260716_presale_trial_lifecycle',
       'presale:20260717_presale_trial_customer_fields',
       'account:20260717_account_system',
+      'customer:20260717_customer_name_matching',
     ],
   );
 });

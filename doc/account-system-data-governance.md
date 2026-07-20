@@ -1,4 +1,4 @@
-<!-- Update time: 2026-07-17 14:50 CST | Update content: Define the three-role account lifecycle, super-admin data workbook, atomic import/clear, transaction-time permission rechecks, and presale extension-chain validation. -->
+<!-- Update time: 2026-07-20 09:59 CST | Update content: Finalize customer-workbook import isolation so full imports preserve its payment, trial, and refund facts while compute data remains outside Excel. -->
 
 # 账号系统与超级管理员数据治理
 
@@ -8,7 +8,7 @@
 
 | 能力 | 超级管理员 `super_admin` | 管理员 `admin` | 员工 `employee` |
 | --- | --- | --- | --- |
-| 查看经营、算力、交付看板 | 是 | 是 | 是 |
+| 查看经营、全量用户、算力、交付看板 | 是 | 是 | 是 |
 | 修改业务数据、进入数据维护 | 是 | 是 | 否 |
 | 管理账号 | 是 | 否 | 否 |
 | 完整工作簿导入、清空业务数据 | 是 | 否 | 否 |
@@ -27,7 +27,7 @@
 
 ## 完整业务工作簿
 
-完整导入使用版本化 XLSX 文件。以下 21 个 Sheet 必须全部存在；没有数据时保留表头，缺少、重名或出现未知 Sheet 都会拒绝整包：
+完整导入使用版本化 XLSX 文件。以下 20 个 Sheet 必须全部存在；没有数据时保留表头，缺少、重名或出现未知 Sheet 都会拒绝整包：
 
 - `00_说明`
 - `01_组织`、`02_人员`、`03_渠道`、`04_渠道来源`、`05_产品版本`
@@ -42,6 +42,12 @@
 售前延期流水必须从主表原始到期日开始连续衔接；每条延期天数必须等于前后日期差，累计天数和最终到期日必须与售前试用主表一致。上传期间若操作者被降权、停用或重新进入强制改密状态，服务端会在事务内重新锁定账号和角色权限并拒绝继续写入。
 
 算力事实由外部同步任务维护，不进入人工工作簿；兼容旧交付表也不进入模板。
+
+## 客户业务工作簿
+
+客户业务工作簿与上述超级管理员完整导入相互独立。它只读取 `销售回款表明细`、`试用转正式表` 和 `退款明细`，分别以 `福客系统负责人`、`客户名（与后台负责人字段一致）`、`退款客户` 作为客户名，并在格式归一后进行精确匹配。`汇总表` 不导入，算力数据仍只走外部接口。
+
+退款以独立正金额事件写入 `fact_customer_refund`，不要求原订单号；销售和管理提成扣除仅供审计，不参与客户退款额或净回款的二次扣减。同一客户存在独立退款明细时，页面不再叠加订单内嵌退款。完整业务工作簿导入保留该独立表，一键清空仍会删除。导入、替换、页面字段和异常处理的完整约定见 [`customer-management-name-matching.md`](./customer-management-name-matching.md)。
 
 ## 清空与审计
 

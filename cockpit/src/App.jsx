@@ -60,12 +60,16 @@ const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // 页面 chunk 的 import 工厂与 lazy 共用，预取后模块进入缓存，lazy 首次挂载即时完成。
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
+const loadCustomerManagementPageChunk = () => import('./components/CustomerManagementPage');
+const loadCustomerWorkbookMaintenancePageChunk = () => import('./components/CustomerWorkbookMaintenancePage');
 const loadDeliveryPanelChunk = () => import('./components/DeliveryPanel');
 const loadMaintenancePageChunk = () => import('./components/MaintenancePage');
 const loadAdminDataPageChunk = () => import('./components/AdminDataPage');
 const loadAdminAccountsPageChunk = () => import('./components/AdminAccountsPage');
 const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
+const CustomerManagementPage = lazy(loadCustomerManagementPageChunk);
+const CustomerWorkbookMaintenancePage = lazy(loadCustomerWorkbookMaintenancePageChunk);
 const DeliveryPanel = lazy(loadDeliveryPanelChunk);
 const MaintenancePage = lazy(loadMaintenancePageChunk);
 const AdminDataPage = lazy(loadAdminDataPageChunk);
@@ -107,6 +111,7 @@ export default function App() {
   const aiInsightFocusTimerRef = useRef(null);
   const isMaintenancePage = maintenanceMode;
   const isComputePage = activeMenu === 'compute';
+  const isCustomerPage = activeMenu === 'customers';
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
   const sidebarBrandMeta = META.monthLabel;
@@ -202,6 +207,8 @@ export default function App() {
   useEffect(() => {
     if (dashboardDataState.status !== 'ready') return;
     loadComputeUsagePageChunk();
+    loadCustomerManagementPageChunk();
+    loadCustomerWorkbookMaintenancePageChunk();
     loadDeliveryPanelChunk();
     loadMaintenancePageChunk();
   }, [dashboardDataState.status]);
@@ -581,7 +588,11 @@ export default function App() {
           <div className="dash-content" ref={gridRef} key={contentKey}>
             <Suspense fallback={null}>
               {isMaintenancePage ? (
-                activeMaintenanceMenu === 'admin-data' ? (
+                activeMaintenanceMenu === 'customer-workbook-maintenance' ? (
+                  <CustomerWorkbookMaintenancePage
+                    onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                  />
+                ) : activeMaintenanceMenu === 'admin-data' ? (
                   <AdminDataPage
                     user={authState.user}
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
@@ -595,6 +606,8 @@ export default function App() {
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
                   />
                 )
+              ) : isCustomerPage ? (
+                <CustomerManagementPage />
               ) : isComputePage ? (
                 <ComputeUsagePage
                   searchTerm={searchTerm}
