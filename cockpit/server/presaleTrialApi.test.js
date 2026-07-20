@@ -3,8 +3,8 @@
  更新内容: 回归客户开户/购买字段、意向与购买版本双关联，并锁定未知付款金额不被转换为零。
 */
 /*
- 更新时间: 2026-07-16 22:34:00 CST
- 更新内容: 覆盖售前试用 API 的可比统计日、数据库行映射、延期校验、事务写入、幂等返回和参数冲突拒绝。
+ 更新时间: 2026-07-20 14:20 CST
+ 更新内容: 覆盖售前试用 API 的当前月可比统计日和历史月完整自然月截止逻辑。
 */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -68,6 +68,15 @@ test('resolves default month and comparable cutoffs from Beijing D-1 across cale
 
 test('clamps historical month cutoffs and rejects months after the D-1 reporting month', () => {
   assert.equal(resolvePresaleCutoffs('2026-02', '2026-07-31').asOfDate, '2026-02-28');
+  assert.deepEqual(resolvePresaleCutoffs('2026-06', '2026-07-19'), {
+    reportingDate: '2026-07-19',
+    comparableDay: 19,
+    currentMonthKey: '2026-07',
+    monthKey: '2026-06',
+    asOfDate: '2026-06-30',
+    previousMonthKey: '2026-05',
+    previousAsOfDate: '2026-05-31',
+  });
   assert.throws(() => resolvePresaleCutoffs('2026-08', '2026-07-16'), /未来月份/);
 });
 

@@ -208,12 +208,61 @@ test('D0 starts, behaviors, deals, extensions and assignments do not enter a D-1
 test('conversion deduplicates repeated usage while requiring both completion and deal by cutoff', () => {
   const result = snapshot();
   assert.equal(result.kpis.conversionCohort, 4);
-  assert.equal(result.kpis.convertedCustomers, 1);
-  assert.equal(result.kpis.conversionRate, 25);
+  assert.equal(result.kpis.convertedCustomers, 2);
+  assert.equal(result.kpis.conversionBase, 7);
+  assert.equal(result.kpis.cohortConvertedCustomers, 1);
+  assert.equal(result.kpis.conversionRate, 28.6);
   assert.equal(calculateConversionRate(1, 4), 25);
+  assert.equal(calculateConversionRate(2, 7), 28.6);
+  assert.equal(sum(result.channelConversion, 'trialPoolUsers'), 7);
   assert.equal(sum(result.channelConversion, 'trialBehaviorUsers'), 4);
-  assert.equal(sum(result.channelConversion, 'closedDeals'), 1);
-  assert.equal(result.channelConversion.find((row) => row.key === 'agent').status, '暂无样本');
+  assert.equal(sum(result.channelConversion, 'closedDeals'), 2);
+  assert.equal(sum(result.channelConversion, 'cohortClosedDeals'), 1);
+  assert.equal(result.channelConversion.find((row) => row.key === 'agent').status, '风险');
+});
+
+test('monthly conversion count includes deals closed in the month regardless of trial usage month', () => {
+  const result = snapshot({
+    trials: [
+      trial({
+        id: 'old-usage-july-deal',
+        channelKey: 'online',
+        channelName: '线上',
+        trialStartDate: '2026-06-01',
+        baseExpiryDate: '2026-08-01',
+        status: 'won',
+        trialCompletedAt: '2026-07-12 10:00:00',
+        dealAt: '2026-07-13 15:00:00',
+        purchasedVersionKey: 'zhuoyue',
+        purchasedVersionName: '卓越版',
+        behaviors: [{ type: 'trial_usage', at: '2026-06-20 10:00:00' }],
+      }),
+      trial({
+        id: 'july-usage-july-deal',
+        channelKey: 'east',
+        channelName: '华东线下',
+        status: 'won',
+        trialCompletedAt: '2026-07-10 10:00:00',
+        dealAt: '2026-07-11 15:00:00',
+        purchasedVersionKey: 'qihang',
+        purchasedVersionName: '启航版',
+        behaviors: [{ type: 'trial_usage', at: '2026-07-03 10:00:00' }],
+      }),
+    ],
+  });
+
+  assert.equal(result.kpis.convertedCustomers, 2);
+  assert.equal(result.kpis.conversionBase, 2);
+  assert.equal(result.kpis.cohortConvertedCustomers, 1);
+  assert.equal(result.kpis.conversionCohort, 1);
+  assert.equal(result.kpis.conversionRate, 100);
+  assert.equal(sum(result.channelConversion, 'trialPoolUsers'), 2);
+  assert.equal(sum(result.channelConversion, 'closedDeals'), 2);
+  assert.equal(sum(result.channelConversion, 'cohortClosedDeals'), 1);
+  assert.deepEqual(
+    result.conversionVersionBreakdown.map(({ key, count }) => [key, count]),
+    [['qihang', 1], ['zhuoyue', 1]],
+  );
 });
 
 test('conversion versions close by purchased version overall and by source channel', () => {
@@ -277,8 +326,62 @@ test('conversion does not reuse a customer deal that happened before the monthly
     ],
   });
   assert.equal(result.kpis.conversionCohort, 1);
+  assert.equal(result.kpis.conversionBase, 1);
   assert.equal(result.kpis.convertedCustomers, 0);
+  assert.equal(result.kpis.cohortConvertedCustomers, 0);
   assert.equal(result.kpis.conversionRate, 0);
+});
+
+test('conversion rate uses monthly closed deals over the active trial pool', () => {
+  const result = snapshot({
+    trials: [
+      trial({
+        id: 'june-start-july-deal',
+        channelKey: 'online',
+        channelName: '线上',
+        trialStartDate: '2026-06-10',
+        baseExpiryDate: '2026-08-10',
+        status: 'won',
+        trialCompletedAt: '2026-07-08 10:00:00',
+        dealAt: '2026-07-09 15:00:00',
+        behaviors: [{ type: 'trial_usage', at: '2026-06-20 10:00:00' }],
+      }),
+      trial({
+        id: 'july-active',
+        channelKey: 'online',
+        channelName: '线上',
+        trialStartDate: '2026-07-02',
+        baseExpiryDate: '2026-08-02',
+        behaviors: [{ type: 'trial_usage', at: '2026-07-03 10:00:00' }],
+      }),
+      trial({
+        id: 'lost-before-month',
+        channelKey: 'online',
+        channelName: '线上',
+        trialStartDate: '2026-06-01',
+        baseExpiryDate: '2026-07-20',
+        status: 'lost',
+        lostAt: '2026-06-25 12:00:00',
+      }),
+      trial({
+        id: 'won-before-month',
+        channelKey: 'east',
+        channelName: '华东线下',
+        trialStartDate: '2026-05-01',
+        baseExpiryDate: '2026-07-20',
+        status: 'won',
+        trialCompletedAt: '2026-06-20 10:00:00',
+        dealAt: '2026-06-25 15:00:00',
+      }),
+    ],
+  });
+
+  assert.equal(result.kpis.convertedCustomers, 1);
+  assert.equal(result.kpis.conversionBase, 2);
+  assert.equal(result.kpis.conversionRate, 50);
+  assert.equal(result.channelConversion.find((row) => row.key === 'online').trialPoolUsers, 2);
+  assert.equal(result.channelConversion.find((row) => row.key === 'online').conversionRate, 50);
+  assert.equal(result.channelConversion.find((row) => row.key === 'east').trialPoolUsers, 0);
 });
 
 test('average trial period ends on deal date rather than trial completion date', () => {

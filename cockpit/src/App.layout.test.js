@@ -1162,7 +1162,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /compactMonthLabel\(previousMonthLabel\)[\s\S]*?row\.previousLabel[\s\S]*?compactMonthLabel\(monthLabel\)[\s\S]*?row\.currentLabel/);
   assert.match(deliveryPanelSource, /连线只看方向，环比看幅度；风险和周期下降为改善/);
   assert.doesNotMatch(deliveryPanelSource, /交付执行明细|配置人员完成情况/);
-  assert.match(deliveryPanelSource, /className="dlv-card--conversion"[\s\S]*?row\.expectedAmountWan[\s\S]*?row\.currentTrials[\s\S]*?row\.closedDeals[\s\S]*?row\.trialBehaviorUsers[\s\S]*?row\.conversionRate/);
+  assert.match(deliveryPanelSource, /className="dlv-card--conversion"[\s\S]*?row\.expectedAmountWan[\s\S]*?row\.currentTrials[\s\S]*?row\.closedDeals[\s\S]*?row\.trialPoolUsers[\s\S]*?row\.cohortClosedDeals[\s\S]*?row\.trialBehaviorUsers[\s\S]*?row\.conversionRate/);
   assert.match(deliveryPanelSource, /function buildConversionVersionOption[\s\S]*?type: 'pie'[\s\S]*?conversionVersionBreakdown/);
   assert.match(deliveryPanelSource, /id="delivery-conversion-version-card" aria-live="polite"[\s\S]*?conversionVersionOption \?[\s\S]*?<div className="dlv-version-share-body">[\s\S]*?: <EmptyBlock text=\{`\$\{conversionScopeName\}暂无成交版本数据`\} \/>/);
 
