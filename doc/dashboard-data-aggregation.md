@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-20 22:00 CST | Update content: 目标维护完成金额新增渠道销售人员回款下限，页内保存与 Excel 导入统一校验。 -->
 <!-- Update time: 2026-07-20 20:05 CST | Update content: 5 月订单导入明确为非删除式增量导入，只能更新自身历史批次，保护客户工作簿和其他来源，并与日数据修正失效处理同事务提交。 -->
 <!-- Update time: 2026-07-20 18:40 CST | Update content: 6 月订单专项导入采用批次所有权、全局订单号冲突保护和跨年日数据修正失效，空正式订单不得替换旧数据。 -->
 <!-- Update time: 2026-07-20 17:20 CST | Update content: 订单级回款启用时，首页版本情况和版本二级趋势改由 fact_revenue_order 聚合，并把导入产生的原始版本 key 归一到启航/卓越/至尊/定制四个主版本。 -->
@@ -59,7 +60,7 @@
 - `v_revenue_refund_canonical` 以成本维护的非 `NULL` 月渠道退款为优先值；`0` 表示人工明确覆盖为零，`NULL` 表示未维护并回退公司月度或订单来源退款。收入导入只写事实表退款，不再改写人工退款。所有来源都只在统一聚合阶段扣减一次；退款允许超过毛回款，并按月渠道补齐分摊尾差，无毛回款渠道生成负向调整。
 - `fact_sales_member_monthly.recovered_amount_yuan` 不再作为实际回款覆盖源。当订单级真实表启用时，即使同时存在公司月度事实，`salesMemberRows` 仍按订单 `staff_id` 汇总本月/年度实际回款；人员目标不再导入、查询或展示。没有人员订单时人员下钻显示空状态。
 - 本月目标、年度目标和月趋势目标使用 `biz_target_monthly.target_amount_yuan`，仅取 `staff_id IS NULL` 的部门级目标；本次公司业绩工作簿不导入目标。
-- 目标维护同时读取并汇总金额、开户数和订单数：目标写入 `biz_target_monthly.target_amount_yuan / target_opening_count / target_order_count`，手工实际写入 `fact_revenue_monthly_override.recovered_amount_yuan / actual_opening_count / order_count`，各字段独立更新，不因只编辑一项而清零其余项。首次建立某组织月度实际覆盖且只提交部分字段时，服务端会在同一事务内锁定该业务键，并从 `v_revenue_gross_canonical` 按组织树聚合当前日报口径补齐未提交字段；没有任何权威来源行时拒绝写入，不能把数据库默认 0 当作业务事实。只有能唯一映射到启用经营渠道的组织才能写入实际覆盖值；总部等无单一渠道的父级组织只能维护目标。若该自然年已由公司月度事实或真实订单选为权威回款源，维护页把实际完成显示为只读，保存与 Excel 导入都会拒绝写入注定不被 `v_revenue_gross_canonical` 采用的覆盖值，并提示应修改的权威来源。保存接口与 Excel 导入还会拒绝晚于 D-1 报告月的实际完成，但目标计划仍允许维护未来月份。同一月份存在父、子组织覆盖值时只采用最上层覆盖值；没有权威来源时继续使用日报/手工覆盖。统一视图输出毛回款，不包含运营成本或人力成本。
+- 目标维护同时读取并汇总金额、开户数和订单数：目标写入 `biz_target_monthly.target_amount_yuan / target_opening_count / target_order_count`，手工实际写入 `fact_revenue_monthly_override.recovered_amount_yuan / actual_opening_count / order_count`，各字段独立更新，不因只编辑一项而清零其余项。首次建立某组织月度实际覆盖且只提交部分字段时，服务端会在同一事务内锁定该业务键，并从 `v_revenue_gross_canonical` 按组织树聚合当前日报口径补齐未提交字段；没有任何权威来源行时拒绝写入，不能把数据库默认 0 当作业务事实。完成金额还不得低于同月同渠道 `fact_revenue_daily` 中所有 `dim_staff.is_sales = 1` 人员的回款合计；渠道优先取日报归属，缺失时回退人员渠道，页内保存和 Excel 导入共用同一服务端校验。只有能唯一映射到启用经营渠道的组织才能写入实际覆盖值；总部等无单一渠道的父级组织只能维护目标。若该自然年已由公司月度事实或真实订单选为权威回款源，维护页把实际完成显示为只读，保存与 Excel 导入都会拒绝写入注定不被 `v_revenue_gross_canonical` 采用的覆盖值，并提示应修改的权威来源。保存接口与 Excel 导入还会拒绝晚于 D-1 报告月的实际完成，但目标计划仍允许维护未来月份。同一月份存在父、子组织覆盖值时只采用最上层覆盖值；没有权威来源时继续使用日报/手工覆盖。统一视图输出毛回款，不包含运营成本或人力成本。
 
 - 数据更新看板以所选年份计算要求日：当前报告年要求精确到 D-1，历史年要求到 12 月 31 日，未来年标记为未到统计期。D0/未来日事实不会算作“已更新”，而是单列为“超前数据异常”；月度目标、成本和交付目标检查要求月是否真实存在，不能再由预填的未来月份 `MAX(year_month)` 掩盖缺数。经营回款监控读取 `v_revenue_gross_canonical` 并显示 `source_kind`，同时反查日报、订单、公司月度和手工覆盖中的超前实际行。
 - 渠道目标：`biz_target_monthly.channel_id` 直接关联 `dim_channel` 按渠道汇总，仅取 `staff_id IS NULL` 的部门级目标。

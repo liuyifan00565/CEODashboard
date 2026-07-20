@@ -125,6 +125,37 @@ test('persistActual atomically upserts organization actual completion into month
   assert.deepEqual(invalidation.params, ['revenue_daily', 'business']);
 });
 
+test('persistActual rejects completed amount below all sales recovery in the channel', async () => {
+  const { conn, execs } = makeConn((sql, params) => {
+    if (sql.includes('FROM dim_department WHERE department_name')) return [{ id: 1002, name: '线上销售部', department_code: 'online-sales', parent_id: 1001 }];
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [
+        { department_id: 1001, department_code: 'headquarters', parent_id: null },
+        { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
+      ];
+    }
+    if (sql.includes('FROM dim_channel')) return [{ id: 3001 }];
+    if (sql.includes('AS sales_recovery_floor_yuan')) {
+      assert.deepEqual(params, ['2026-07', '2026-07', 3001]);
+      return [{ sales_recovery_floor_yuan: '900000.50' }];
+    }
+    return [];
+  });
+
+  const result = await persistActual(conn, [{
+    department_name: '线上销售部',
+    actual_month: '2026-07',
+    recovered_amount_yuan: 90,
+    actual_opening_count: 7,
+    order_count: 12,
+  }]);
+
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /销售人员回款合计为 90\.0001 万/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override')), false);
+});
+
 test('persistActual rejects actual months after the D-1 report month', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql.includes('FROM dim_department WHERE department_name')) {

@@ -82,6 +82,34 @@ const MONTHLY_ACTUAL_COLUMNS = new Set([
   'order_count',
 ]);
 
+function formatStoredWan(yuan) {
+  return (Math.ceil(Number(yuan || 0)) / 10000).toFixed(4).replace(/\.?0+$/, '');
+}
+
+async function assertChannelSalesRecoveryFloor(connection, {
+  channelId,
+  yearMonth,
+  recoveredAmountYuan,
+}) {
+  const rows = await queryRows(connection, `
+    SELECT CAST(COALESCE(SUM(daily.recovered_amount_yuan), 0) AS CHAR) AS sales_recovery_floor_yuan
+    FROM fact_revenue_daily daily
+    JOIN dim_staff staff ON staff.staff_id = daily.staff_id
+    LEFT JOIN dim_channel staff_channel ON staff_channel.channel_key = staff.channel_key
+    WHERE daily.stat_date >= STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d')
+      AND daily.stat_date < DATE_ADD(STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+      AND staff.is_sales = 1
+      AND COALESCE(daily.channel_id, staff_channel.channel_id) = ?
+  `, [yearMonth, yearMonth, channelId]);
+  const floorYuan = Number(rows[0]?.sales_recovery_floor_yuan || 0);
+  if (Number(recoveredAmountYuan) >= Math.ceil(floorYuan)) return;
+  const error = new Error(
+    `${yearMonth} 该渠道销售人员回款合计为 ${formatStoredWan(floorYuan)} 万，完成金额不能低于该金额。`,
+  );
+  error.code = 'ACTUAL_AMOUNT_BELOW_CHANNEL_SALES';
+  throw error;
+}
+
 function missingMonthlyActualBaselineError({ departmentId, yearMonth }) {
   const error = new Error(
     `首次建立 ${yearMonth} 的组织实际覆盖时，无法从当前权威日报取得 department_id=${departmentId} 的未编辑指标；为避免把同月数据清零，本次实际完成未保存。请完整填写回款、开户、订单三项，或先补齐该月日报。`,
@@ -106,6 +134,14 @@ export async function upsertDepartmentMonthlyActual(connection, {
   const requestedColumns = Object.keys(values || {});
   if (!requestedColumns.length || requestedColumns.some((column) => !MONTHLY_ACTUAL_COLUMNS.has(column))) {
     throw new Error('实际完成写入字段非法');
+  }
+
+  if (requestedColumns.includes('recovered_amount_yuan')) {
+    await assertChannelSalesRecoveryFloor(connection, {
+      channelId,
+      yearMonth,
+      recoveredAmountYuan: values.recovered_amount_yuan,
+    });
   }
 
   const existingRows = await queryRows(connection, `
@@ -276,7 +312,7 @@ export async function persistActual(connection, rows, { now = Date.now() } = {})
       });
       written += 1;
     } catch (error) {
-      if (error?.code !== 'MONTHLY_ACTUAL_BASELINE_MISSING') throw error;
+      if (!['MONTHLY_ACTUAL_BASELINE_MISSING', 'ACTUAL_AMOUNT_BELOW_CHANNEL_SALES'].includes(error?.code)) throw error;
       skipped += 1;
       errors.push({ row: null, field: 'actual_month', message: error.message });
     }

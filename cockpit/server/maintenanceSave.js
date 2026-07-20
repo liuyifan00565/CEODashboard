@@ -230,7 +230,7 @@ export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
           rowWritten = true;
           wroteRevenueActual = true;
         } catch (error) {
-          if (error?.code !== 'MONTHLY_ACTUAL_BASELINE_MISSING') throw error;
+          if (!['MONTHLY_ACTUAL_BASELINE_MISSING', 'ACTUAL_AMOUNT_BELOW_CHANNEL_SALES'].includes(error?.code)) throw error;
           skipped += 1;
           errors.push({ field: 'actual', message: error.message });
         }
