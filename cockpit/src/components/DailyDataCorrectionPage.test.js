@@ -87,6 +87,18 @@ test('keeps CRUD edits as cross-tab drafts until preview and atomic execute', ()
   assert.match(pageSource, /稳定业务键重复/);
 });
 
+test('keeps technical provenance out of the worksheet while preserving operational status', () => {
+  assert.doesNotMatch(pageSource, /<th>来源<\/th>/);
+  assert.doesNotMatch(pageSource, /data-label="来源"/);
+  assert.doesNotMatch(pageSource, /function sourceLabel/);
+  assert.match(pageSource, /source: row\?\.source \?\? ''/);
+  assert.match(pageSource, /待同步到权威 Excel/);
+  assert.match(pageSource, />待同步<\/span>/);
+  assert.match(pageSource, />只读<\/span>/);
+  assert.match(pageSource, /className="ddc-row-readonly" title=\{row\.readOnlyReason\}/);
+  assert.match(pageSource, /key: 'source_code', label: '渠道来源'/);
+});
+
 test('honors source authority and both preview response shapes before enabling writes', () => {
   assert.match(pageSource, /readOnlyReason: row\?\.readOnlyReason/);
   assert.match(pageSource, /editable: payload\?\.editable !== false/);

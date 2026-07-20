@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-20 CST | Update content: Move daily correction into System Management and hide internal row provenance from the operational worksheet while retaining server-side audit evidence. -->
 <!-- Update time: 2026-07-20 18:40 CST | Update content: Harden the June business-detail import with module-based ownership, global order-number conflict checks, scoped correction supersede, and empty-input protection. -->
 <!-- Update time: 2026-07-20 CST | Update content: Define daily correction, row-level undo, Excel authority, empty-import protection, protected compute slices, and globally unique revenue order numbers. -->
 
@@ -5,7 +6,7 @@
 
 ## 结论
 
-数据库按天持续写入，经营指标又由原始事实数据实时计算，因此日常纠错不采用“回退整个月”，也不按日期整批删除。管理人员在“数据维护 → 日数据修正”选择业务日期，只改动错误的原始记录；六类数据可以组成一个批次，经服务端差异预览后原子保存。
+数据库按天持续写入，经营指标又由原始事实数据实时计算，因此日常纠错不采用“回退整个月”，也不按日期整批删除。管理人员在“系统管理 → 日数据修正”选择业务日期，只改动错误的原始记录；六类数据可以组成一个批次，经服务端差异预览后原子保存。
 
 系统不为此建立全库快照。每个批次仅保存被改动行的前值、后值、业务键和哈希，30 天内可在没有后续冲突时执行反向事务。30 天后清除客户和订单明细，只永久保留操作者、时间、日期、数据类型、行数、哈希和结果摘要。
 
@@ -15,6 +16,7 @@
 - 今天的数据允许修正，但界面提示“今天的数据明日才进入正式看板口径”。
 - 日历按六类数据展示每天的记录数，并分别表达“无记录”和“已明确填 0”；尚未同步回 Excel 的已保存修正使用独立标记，不与当前未保存草稿混淆。
 - 日期是页面主锚点；六个标签共享一个草稿，允许跨标签一次保存，不做六张互不关联的卡片。
+- 工作表不展示 `baseline`、`manual` 等内部技术来源，只展示新增、修改、删除、只读和待同步 Excel 等可操作状态；服务端仍保留来源、操作者、行级前后值和哈希，供冲突校验与审计使用。业务字段“渠道来源”不受影响。
 - 表格支持新增、直接编辑、标记删除和恢复删除。切换日期或离开页面时，只要存在草稿就必须拦截。
 - 修改原因必填，长度 5–500 字。保存前展示字段级差异、增改删数量和金额影响。
 - 批次包含删除时，必须再次验证当前密码并输入 `删除YYYY-MM-DD日数据`。

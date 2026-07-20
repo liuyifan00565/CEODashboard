@@ -61,18 +61,18 @@ test('defines overview, compute usage, customer management, and delivery entries
   );
 });
 
-test('defines daily correction and existing entries in the data maintenance sidebar', () => {
+test('defines the existing entries in the data maintenance sidebar', () => {
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.name),
-    ['目标维护', '日数据修正', '成本维护', '客户数据导入', '售前试用导入', '数据更新看板']
+    ['目标维护', '成本维护', '客户数据导入', '售前试用导入', '数据更新看板']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.key),
-    ['target-maintenance', 'daily-data-correction', 'cost-maintenance', 'customer-workbook-maintenance', 'presale-trial-maintenance', 'update-monitor-maintenance']
+    ['target-maintenance', 'cost-maintenance', 'customer-workbook-maintenance', 'presale-trial-maintenance', 'update-monitor-maintenance']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.icon),
-    ['target', 'calendar', 'cost', 'accounts', 'delivery', 'monitor']
+    ['target', 'cost', 'accounts', 'delivery', 'monitor']
   );
   assert.deepEqual(
     MENU.map((item) => item.name),

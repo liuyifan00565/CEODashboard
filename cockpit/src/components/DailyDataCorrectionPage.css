@@ -577,8 +577,8 @@
   position: sticky;
   z-index: 2;
   left: 0;
-  width: 82px;
-  min-width: 82px;
+  width: 124px;
+  min-width: 124px;
   background: rgba(0, 0, 0, .14);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
@@ -694,7 +694,6 @@
 }
 
 .ddc-row-state,
-.ddc-source,
 .ddc-history-expiry {
   display: inline-flex;
   align-items: center;
@@ -708,8 +707,7 @@
   white-space: nowrap;
 }
 
-.ddc-row-state--saved,
-.ddc-source {
+.ddc-row-state--saved {
   border-color: var(--line);
   color: var(--muted);
 }
@@ -719,13 +717,25 @@
   color: var(--warn);
 }
 
-.ddc-source--pending {
+.ddc-row-state--pending {
   border-style: dashed;
+}
+
+.ddc-row-state--readonly {
+  border-color: var(--line-2);
+  color: var(--muted);
+}
+
+.ddc-row-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
 }
 
 .ddc-row-readonly {
   display: block;
-  max-width: 220px;
+  max-width: 110px;
   margin-top: 5px;
   color: var(--muted);
   font-size: 10px;
@@ -1272,8 +1282,7 @@
   }
 
   .ddc-table td > .ddc-cell-control,
-  .ddc-table td > .ddc-row-state,
-  .ddc-table td > .ddc-source,
+  .ddc-table td > .ddc-row-status,
   .ddc-table td > .ddc-text-btn,
   .ddc-table td > .ddc-field-error,
   .ddc-table td > .ddc-row-readonly {
