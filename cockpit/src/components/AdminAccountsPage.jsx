@@ -8,6 +8,7 @@ import {
 } from '../lib/auth';
 import { getRoleLabel } from '../lib/permissions';
 import AccessibleDialog from './AccessibleDialog';
+import GlassSelect from './GlassSelect';
 import './AdminSystem.css';
 
 const ROLE_OPTIONS = [
@@ -212,9 +213,15 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
                       </td>
                       <td data-label="显示名称"><input className="adm-input adm-input--table" value={account.displayName ?? ''} onChange={(event) => updateDraft(account.id, { displayName: event.target.value })} disabled={busy} maxLength={64} aria-label={`${account.username}显示名称`} /></td>
                       <td data-label="权限">
-                        <select className="adm-select" value={account.role} onChange={(event) => updateDraft(account.id, { role: event.target.value })} disabled={busy || isCurrent} aria-label={`${account.username}权限`} title={isCurrent ? '不能修改当前超管的权限' : getRoleLabel(account.role)}>
-                          {ROLE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
-                        </select>
+                        <GlassSelect
+                          className="adm-select"
+                          value={account.role}
+                          onChange={(role) => updateDraft(account.id, { role })}
+                          options={ROLE_OPTIONS}
+                          disabled={busy || isCurrent}
+                          aria-label={`${account.username}权限`}
+                          title={isCurrent ? '不能修改当前超管的权限' : getRoleLabel(account.role)}
+                        />
                       </td>
                       <td data-label="状态">
                         <label className="adm-check" title={isCurrent ? '不能停用当前超管' : ''}>
@@ -246,7 +253,16 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
         <form className="adm-form" onSubmit={handleCreate}>
           <label className="adm-field"><span>账号</span><input data-autofocus className="adm-input" value={createDraft.username} onChange={(event) => setCreateDraft((current) => ({ ...current, username: event.target.value }))} autoComplete="off" maxLength={64} required /></label>
           <label className="adm-field"><span>显示名称</span><input className="adm-input" value={createDraft.displayName} onChange={(event) => setCreateDraft((current) => ({ ...current, displayName: event.target.value }))} maxLength={64} required /></label>
-          <label className="adm-field"><span>权限</span><select className="adm-select" value={createDraft.role} onChange={(event) => setCreateDraft((current) => ({ ...current, role: event.target.value }))}>{ROLE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+          <label className="adm-field">
+            <span>权限</span>
+            <GlassSelect
+              className="adm-select"
+              value={createDraft.role}
+              onChange={(role) => setCreateDraft((current) => ({ ...current, role }))}
+              options={ROLE_OPTIONS}
+              aria-label="权限"
+            />
+          </label>
           {message && status === 'error' && <p className="adm-message adm-message--error" role="alert">{message}</p>}
           <footer className="adm-dialog__actions">
             <button className="adm-btn" type="button" onClick={() => setCreateOpen(false)} disabled={busyId === 'create'}>取消</button>

@@ -674,9 +674,14 @@
   box-shadow: 0 0 0 2px rgba(var(--warn-rgb), .08);
 }
 
-.ddc-cell-control option {
-  background: var(--bg);
-  color: var(--txt);
+.ddc-table .glass-select {
+  width: 100%;
+}
+
+.ddc-table .glass-select .ddc-cell-control {
+  border-radius: 9px;
+  min-height: 32px;
+  padding: 0 8px;
 }
 
 .ddc-field-error {
@@ -1282,6 +1287,7 @@
   }
 
   .ddc-table td > .ddc-cell-control,
+  .ddc-table td > .glass-select,
   .ddc-table td > .ddc-row-status,
   .ddc-table td > .ddc-text-btn,
   .ddc-table td > .ddc-field-error,

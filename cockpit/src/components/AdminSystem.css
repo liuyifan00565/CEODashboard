@@ -552,9 +552,19 @@
   min-height: 30px;
 }
 
-.adm-select option {
-  background: #151722;
-  color: var(--txt);
+.adm-table .glass-select,
+.adm-field .glass-select {
+  width: 100%;
+}
+
+.adm-table .glass-select .adm-select {
+  min-height: 30px;
+  border-radius: 10px;
+}
+
+.adm-field .glass-select .adm-select {
+  min-height: 36px;
+  border-radius: 10px;
 }
 
 .adm-check {

@@ -21,6 +21,7 @@ import {
   chinaDateKey,
 } from '../data/dailyDataCorrectionApi';
 import AccessibleDialog from './AccessibleDialog';
+import GlassSelect from './GlassSelect';
 import './AdminSystem.css';
 import './DailyDataCorrectionPage.css';
 
@@ -780,19 +781,42 @@ function FieldControl({ field, value, options, disabled, error, errorId, onChang
     onChange: (event) => onChange(field.type === 'boolean' ? event.target.value === 'true' : event.target.value),
   };
   if (field.type === 'dimension' || field.type === 'enum' || options.length) {
+    const selectOptions = [
+      { value: '', label: field.required ? `请选择${field.label}` : '—' },
+      ...options.map((option) => ({ ...option, value: String(option.value) })),
+    ];
     return (
-      <select {...common} aria-label={field.label}>
-        <option value="">{field.required ? `请选择${field.label}` : '—'}</option>
-        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
+      <GlassSelect
+        className={common.className}
+        value={String(value ?? '')}
+        onChange={onChange}
+        options={selectOptions}
+        disabled={disabled}
+        aria-label={field.label}
+        aria-invalid={common['aria-invalid']}
+        aria-describedby={common['aria-describedby']}
+        aria-required={common['aria-required']}
+        title={common.title}
+      />
     );
   }
   if (field.type === 'boolean') {
     return (
-      <select {...common} aria-label={field.label}>
-        <option value="true">是</option>
-        <option value="false">否</option>
-      </select>
+      <GlassSelect
+        className={common.className}
+        value={String(value ?? false)}
+        onChange={(nextValue) => onChange(nextValue === 'true')}
+        options={[
+          { value: 'true', label: '是' },
+          { value: 'false', label: '否' },
+        ]}
+        disabled={disabled}
+        aria-label={field.label}
+        aria-invalid={common['aria-invalid']}
+        aria-describedby={common['aria-describedby']}
+        aria-required={common['aria-required']}
+        title={common.title}
+      />
     );
   }
   const inputType = ['decimal', 'integer'].includes(field.type) ? 'number' : (field.type === 'date' ? 'date' : 'text');
