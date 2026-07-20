@@ -1144,6 +1144,34 @@ CREATE TABLE IF NOT EXISTS `fact_revenue_order` (
   CONSTRAINT `fk_fact_revenue_order_version_id` FOREIGN KEY (`version_id`) REFERENCES `dim_product_version` (`version_id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='自营收入订单级事实表；承接真实 Excel 明细，保留销售、客户、企微群、负责人、版本、订单号、价格、退款、备注和渠道原始值';
 
+CREATE TABLE IF NOT EXISTS `fact_customer_refund` (
+  `refund_id` bigint NOT NULL AUTO_INCREMENT COMMENT '客户退款流水ID',
+  `customer_name` varchar(255) NOT NULL COMMENT 'Excel 原始客户名称',
+  `customer_name_normalized` varchar(255) NOT NULL COMMENT 'NFKC、去空白并统一 ASCII 大小写后的精确匹配键',
+  `refund_at` datetime NOT NULL COMMENT '退款发生时间',
+  `payment_at` datetime DEFAULT NULL COMMENT '原回款时间；仅作客户级退款追溯',
+  `refund_amount_yuan` decimal(18,2) NOT NULL COMMENT '退款金额；正数保存',
+  `sales_staff_id` bigint DEFAULT NULL COMMENT '销售人员ID；由销售姓名映射 dim_staff',
+  `sales_name_raw` varchar(100) DEFAULT NULL COMMENT 'Excel 原始销售姓名',
+  `manager_name_raw` varchar(100) DEFAULT NULL COMMENT 'Excel 原始 +1 管理姓名',
+  `sales_commission_deduction_yuan` decimal(18,2) DEFAULT NULL COMMENT '扣除销售提成；不参与客户退款金额计算',
+  `manager_commission_deduction_yuan` decimal(18,2) DEFAULT NULL COMMENT '扣除管理提成；不参与客户退款金额计算',
+  `data_origin` varchar(30) NOT NULL DEFAULT 'customer_workbook' COMMENT '数据来源',
+  `source_workbook` varchar(255) NOT NULL COMMENT '来源工作簿名',
+  `source_sheet` varchar(100) NOT NULL COMMENT '来源工作表',
+  `source_row_no` int NOT NULL COMMENT '来源 Excel 行号',
+  `source_row_hash` char(64) NOT NULL COMMENT '规范化退款事实哈希；用于幂等更新',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`refund_id`),
+  UNIQUE KEY `uk_customer_refund_source_hash` (`source_row_hash`),
+  KEY `idx_customer_refund_name` (`customer_name_normalized`),
+  KEY `idx_customer_refund_date` (`refund_at`),
+  KEY `idx_customer_refund_sales` (`sales_staff_id`),
+  CONSTRAINT `fk_customer_refund_sales_staff` FOREIGN KEY (`sales_staff_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `chk_customer_refund_amount` CHECK ((`refund_amount_yuan` > 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='客户名称精确匹配的独立退款流水；多次及部分退款逐笔保留';
+
 CREATE TABLE IF NOT EXISTS `fact_revenue_channel_monthly` (
   `monthly_revenue_id` bigint NOT NULL AUTO_INCREMENT COMMENT '月度回款事实ID',
   `year_month` char(7) NOT NULL COMMENT '统计月份；YYYY-MM',
@@ -1902,6 +1930,9 @@ VALUES ('20260715_runtime_schema', '登录表与订单导入结构显式迁移�
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260717_account_system', '三级账号权限、强制改密、角色外键与管理审计');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260717_customer_name_matching', '新增客户名称匹配退款流水表');
 
 --
 -- Dumping events for database 'ceo_dashboard'

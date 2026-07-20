@@ -190,7 +190,7 @@ export default function AdminDataPage({ user, onDataChanged }) {
       <header className="adm-toolbar">
         <div>
           <h2>全量数据管理</h2>
-          <span>模板 {WORKBOOK_TEMPLATE_VERSION} · 21 个必需 Sheet</span>
+          <span>模板 {WORKBOOK_TEMPLATE_VERSION} · {ADMIN_DATA_SHEET_NAMES.length} 个必需 Sheet</span>
         </div>
         {canImport && <button className="adm-btn" type="button" onClick={handleDownloadTemplate} disabled={status === 'downloading'}>{status === 'downloading' ? '下载中…' : '下载完整模板'}</button>}
       </header>

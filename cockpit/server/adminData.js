@@ -41,7 +41,16 @@ export const IMPORT_REPLACE_TABLES = Object.freeze([
   'biz_compute_target_monthly',
 ]);
 
+const CUSTOMER_WORKBOOK_DATA_ORIGIN = 'customer_workbook';
+const CUSTOMER_WORKBOOK_PAYMENT_SHEET = '销售回款表明细';
+const PRESALE_CHILD_TABLES = new Set([
+  'fact_presale_trial_extension',
+  'fact_presale_trial_assignment',
+  'fact_presale_trial_behavior',
+]);
+
 const CLEAR_BEFORE_COMPUTE = Object.freeze([
+  'fact_customer_refund',
   'fact_presale_trial_extension',
   'fact_presale_trial_assignment',
   'fact_presale_trial_behavior',
@@ -623,6 +632,25 @@ export async function persistValidatedAdminData(connection, parsed, { fileName }
       await connection.execute(
         `DELETE FROM \`${table}\`
          WHERE opening_metric_type IS NULL OR opening_metric_type <> 'external_compute_new_customer'`,
+      );
+    } else if (table === 'fact_revenue_order') {
+      await connection.execute(
+        `DELETE FROM \`${table}\`
+         WHERE source_sheet IS NULL OR source_sheet <> ?`,
+        [CUSTOMER_WORKBOOK_PAYMENT_SHEET],
+      );
+    } else if (PRESALE_CHILD_TABLES.has(table)) {
+      await connection.execute(
+        `DELETE FROM \`${table}\`
+         WHERE trial_id IN (
+           SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?
+         )`,
+        [CUSTOMER_WORKBOOK_DATA_ORIGIN],
+      );
+    } else if (table === 'fact_presale_trial') {
+      await connection.execute(
+        `DELETE FROM \`${table}\` WHERE data_origin <> ?`,
+        [CUSTOMER_WORKBOOK_DATA_ORIGIN],
       );
     } else {
       await connection.execute(`DELETE FROM \`${table}\``);

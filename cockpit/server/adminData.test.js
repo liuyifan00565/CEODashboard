@@ -361,6 +361,23 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
   }
   const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_opening_account_daily`'));
   assert.match(openingDelete.sql, /opening_metric_type <> 'external_compute_new_customer'/);
+  assert.equal(IMPORT_REPLACE_TABLES.includes('fact_customer_refund'), false);
+  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM `fact_customer_refund`'), false);
+  const orderDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_revenue_order`'));
+  assert.match(orderDelete.sql, /source_sheet IS NULL OR source_sheet <> \?/);
+  assert.deepEqual(orderDelete.params, ['销售回款表明细']);
+  for (const childTable of [
+    'fact_presale_trial_extension',
+    'fact_presale_trial_assignment',
+    'fact_presale_trial_behavior',
+  ]) {
+    const childDelete = connection.calls.find((call) => call.sql.startsWith(`DELETE FROM \`${childTable}\``));
+    assert.match(childDelete.sql, /data_origin <> \?/);
+    assert.deepEqual(childDelete.params, ['customer_workbook']);
+  }
+  const trialDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_presale_trial`'));
+  assert.match(trialDelete.sql, /data_origin <> \?/);
+  assert.deepEqual(trialDelete.params, ['customer_workbook']);
 });
 
 test('bulk import transaction rechecks the actor and fails closed after privilege changes', async () => {

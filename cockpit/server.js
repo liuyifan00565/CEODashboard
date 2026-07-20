@@ -35,6 +35,8 @@ import {
   handleAdminDataTemplateRequest,
 } from './server/adminData.js';
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
+import { handleCustomerManagementRequest } from './server/customerManagement.js';
+import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js';
 import { loadLocalEnv } from './server/env.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
 import { startComputeSyncScheduler } from './server/computeSyncScheduler.js';
@@ -157,6 +159,16 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/customer-management' && req.method === 'GET') {
+    requireAuth(handleCustomerManagementRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `全量用户数据接口异常：${err.message}` }));
     });
     return;
   }
@@ -317,6 +329,16 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `完整导入接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/customer-workbook/import' && req.method === 'POST') {
+    requireMaintenanceWriteAccess(handleCustomerWorkbookImportRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `客户工作簿导入接口异常：${err.message}` }));
     });
     return;
   }

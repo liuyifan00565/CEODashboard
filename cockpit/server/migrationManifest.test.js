@@ -25,7 +25,7 @@ test('keeps migrations in explicit dependency phase order and every source file 
   }
 });
 
-test('manifest includes compute, runtime, maintenance, presale, and account migrations as required schema versions', () => {
+test('manifest includes compute, runtime, maintenance, presale, account, and customer migrations as required schema versions', () => {
   assert.deepEqual(REQUIRED_SCHEMA_VERSIONS, [
     '20260709_compute_token_usage',
     '20260714_database_integrity',
@@ -39,6 +39,7 @@ test('manifest includes compute, runtime, maintenance, presale, and account migr
     '20260716_presale_trial_lifecycle',
     '20260717_presale_trial_customer_fields',
     '20260717_account_system',
+    '20260717_customer_name_matching',
   ]);
 });
 
@@ -61,4 +62,5 @@ test('local empty-volume initialization records every required schema phase', ()
   assert.match(localComposeSource, /create_presale_trial_tables\.sql:\/docker-entrypoint-initdb\.d\/90_/);
   assert.match(localComposeSource, /migrate_presale_trial_customer_fields\.sql:\/docker-entrypoint-initdb\.d\/91_/);
   assert.match(fullInitSource, /20260717_account_system/);
+  assert.match(fullInitSource, /20260717_customer_name_matching/);
 });
