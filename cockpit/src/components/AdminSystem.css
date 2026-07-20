@@ -70,6 +70,301 @@
   line-height: 1.55;
 }
 
+.adm-clear-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  background: transparent;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+
+.adm-clear-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.adm-clear-card__head h4,
+.adm-clear-card__head p {
+  margin: 0;
+}
+
+.adm-clear-card__head h4 {
+  color: var(--txt);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.adm-clear-card__head p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.adm-clear-calendar__nav {
+  display: grid;
+  grid-template-columns: 30px minmax(106px, auto) 30px;
+  align-items: center;
+  gap: 5px;
+}
+
+.adm-clear-calendar__nav button {
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--glass-cell);
+  color: var(--txt);
+  font: inherit;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.adm-clear-calendar__nav button:hover {
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+}
+
+.adm-clear-calendar__nav button:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: 2px;
+}
+
+.adm-clear-calendar__nav strong {
+  color: var(--txt);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.adm-clear-calendar__weekdays,
+.adm-clear-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.adm-clear-calendar__weekdays {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 720;
+  text-align: center;
+}
+
+.adm-clear-calendar__grid {
+  margin-top: 7px;
+}
+
+.adm-clear-calendar__day {
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--txt);
+  font: inherit;
+  cursor: pointer;
+}
+
+.adm-clear-calendar__day:hover:not(:disabled) { background: var(--glass-cell-hover); }
+.adm-clear-calendar__day:disabled { cursor: not-allowed; opacity: .48; }
+.adm-clear-calendar__day.is-outside { opacity: .38; }
+.adm-clear-calendar__day.is-in-range { background: var(--glass-cell-hover); }
+.adm-clear-calendar__day.is-start,
+.adm-clear-calendar__day.is-end {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line-2));
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.adm-clear-calendar__day:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: 2px;
+}
+
+.adm-clear-calendar__range {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.adm-clear-workspace {
+  display: grid;
+  grid-template-columns: minmax(320px, .92fr) minmax(420px, 1.08fr);
+  align-items: stretch;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.adm-clear-groups {
+  display: flex;
+  flex-direction: column;
+}
+
+.adm-clear-groups__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.adm-clear-group {
+  min-width: 0;
+  min-height: 54px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--glass-cell);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, opacity .18s ease, box-shadow .18s ease;
+}
+
+.adm-clear-group:hover:not(.is-disabled) {
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+}
+
+.adm-clear-group.is-selected {
+  border-color: color-mix(in srgb, var(--warn) 48%, var(--line-2));
+  background: color-mix(in srgb, var(--warn) 9%, var(--glass-cell));
+}
+
+.adm-clear-group.is-loading {
+  box-shadow: inset 3px 0 color-mix(in srgb, var(--txt) 42%, transparent);
+}
+
+.adm-clear-group.is-error {
+  border-color: color-mix(in srgb, var(--warn) 72%, var(--line-2));
+  box-shadow: inset 3px 0 color-mix(in srgb, var(--warn) 74%, transparent);
+}
+
+.adm-clear-group.is-disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
+
+.adm-clear-group input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--warn);
+}
+
+.adm-clear-group input:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: 2px;
+}
+
+.adm-clear-group span {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.adm-clear-group strong,
+.adm-clear-group small,
+.adm-clear-group b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adm-clear-group strong {
+  color: var(--txt);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.adm-clear-group small,
+.adm-clear-group b {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.adm-clear-group b {
+  font-weight: 680;
+  text-align: right;
+}
+
+.adm-clear-summary {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.adm-clear-summary > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.adm-clear-summary strong,
+.adm-clear-summary span,
+.adm-clear-summary em {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.adm-clear-summary strong { color: var(--txt); }
+.adm-clear-summary span { color: var(--muted); }
+.adm-clear-summary em {
+  color: color-mix(in srgb, var(--warn) 78%, white);
+  font-style: normal;
+  font-weight: 680;
+}
+
+.adm-clear-summary .adm-message {
+  margin-top: 2px;
+}
+
+.adm-clear-confirmation {
+  margin: 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.adm-clear-confirmation > div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.adm-clear-confirmation dt,
+.adm-clear-confirmation dd {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.adm-clear-confirmation dt { color: var(--muted); }
+.adm-clear-confirmation dd {
+  margin: 0;
+  color: var(--txt);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.adm-clear-confirmation__total dd {
+  color: color-mix(in srgb, var(--warn) 78%, white);
+}
+
 .adm-section-actions,
 .adm-row-actions,
 .adm-dialog__actions {
@@ -701,6 +996,12 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@media (max-width: 900px) {
+  .adm-clear-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 760px) {
   .adm-toolbar,
   .adm-section-head {
@@ -733,6 +1034,19 @@
   .adm-row-actions {
     justify-content: flex-start;
   }
+
+  .adm-clear-groups__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .adm-clear-summary {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .adm-clear-summary .adm-btn {
+    align-self: flex-start;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -741,7 +1055,8 @@
   }
 
   .adm-btn,
-  .adm-icon-button {
+  .adm-icon-button,
+  .adm-clear-group {
     transition: none;
   }
 }

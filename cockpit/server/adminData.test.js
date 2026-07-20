@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import * as XLSX from 'xlsx';
@@ -15,10 +16,11 @@ import {
   CLEAR_CONFIRMATION_TEXT,
   IMPORT_REPLACE_SHEET_TABLES,
   IMPORT_REPLACE_TABLES,
-  PRESERVED_DATA_TABLES,
-  buildClearTableOrder,
   clearAdminData,
+  handleAdminDataClearPreviewRequest,
+  handleAdminDataClearRequest,
   importAdminDataWorkbook,
+  previewAdminDataClear,
 } from './adminData.js';
 import {
   AdminDataValidationError,
@@ -26,6 +28,13 @@ import {
   parseAdminDataWorkbook,
   readBinaryRequest,
 } from './adminDataWorkbook.js';
+
+test('removes the unreachable whole-database clear plan', () => {
+  const source = readFileSync(new URL('./adminData.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /buildClearTableOrder/);
+  assert.doesNotMatch(source, /CLEAR_BEFORE_COMPUTE|CLEAR_AFTER_COMPUTE|CLEAR_COMPUTE_TABLES/);
+  assert.doesNotMatch(source, /fact_ai_interaction/);
+});
 
 function emptyMatrices() {
   return Object.fromEntries(ADMIN_DATA_WORKBOOK_SCHEMA.map((sheet) => [
@@ -158,6 +167,21 @@ function mockDailyCorrectionGateway({
   };
 }
 
+function mockJsonResponse() {
+  return {
+    headersSent: false,
+    statusCode: null,
+    payload: null,
+    writeHead(statusCode) {
+      this.headersSent = true;
+      this.statusCode = statusCode;
+    },
+    end(body) {
+      this.payload = JSON.parse(body);
+    },
+  };
+}
+
 test('template contains exactly 21 required sheets with a valid version marker and empty headers', () => {
   const buffer = createAdminDataTemplateBuffer({ generatedAt: '2026-07-17T00:00:00.000Z' });
   const workbook = XLSX.read(buffer, { type: 'buffer' });
@@ -186,7 +210,8 @@ test('full import rejects the downloaded empty template before any replacement w
     (error) => error.code === 'EMPTY_FULL_IMPORT_WORKBOOK'
       && error.statusCode === 400
       && /所有业务 Sheet 不能均为空/.test(error.message)
-      && /永久清空全部业务数据/.test(error.message)
+      && /清空业务数据/.test(error.message)
+      && /日期范围和业务类别/.test(error.message)
       && error.rowCounts?.['00_说明'] === 3,
   );
   assert.equal(connection.state.began, 0);
@@ -755,146 +780,300 @@ test('bulk import rolls back all writes and records failure when any table write
   assert.ok(audit.params.includes('failed'));
 });
 
-test('clear removes only business facts and targets while preserving compute, master data, audit, and unknown tables', () => {
-  const existing = [
-    'fact_compute_usage_daily',
-    'fact_compute_future_snapshot',
-    'fact_revenue_daily',
-    'biz_compute_target_monthly',
-    'fact_ai_interaction',
-    'dim_department',
-    ...PRESERVED_DATA_TABLES,
-    'customer_private_table',
-  ];
-  const order = buildClearTableOrder(existing);
-  assert.equal(order.includes('fact_compute_usage_daily'), false);
-  assert.equal(order.includes('fact_compute_future_snapshot'), false);
-  assert.ok(order.includes('fact_revenue_daily'));
-  assert.equal(order.includes('biz_compute_target_monthly'), false);
-  assert.equal(order.includes('fact_ai_interaction'), false);
-  assert.equal(order.includes('dim_department'), false);
-  assert.equal(order.some((table) => PRESERVED_DATA_TABLES.includes(table)), false);
-  assert.equal(order.includes('customer_private_table'), false);
-});
-
-test('clear verifies current password, deletes only allowlisted tables in one transaction, and never audits plaintext password', async () => {
-  const existingTables = [
-    'fact_presale_trial_extension',
-    'fact_presale_trial',
-    'fact_compute_usage_daily',
-    'fact_opening_account_daily',
-    'fact_revenue_daily',
-    'biz_compute_target_monthly',
-    'dim_staff',
-    'dim_department',
-    'dim_user',
-    'admin_audit_log',
-  ];
-  const connection = mockConnection({ existingTables });
+test('scoped clear validates scope, verifies password, holds one lock and audits actual rows', async () => {
+  const connection = mockConnection({ existingTables: [] });
   const dailyCorrectionGateway = mockDailyCorrectionGateway();
+  let receivedScope = null;
   let verifiedInput = null;
   const result = await clearAdminData({
     actorUserId: 9,
     password: 'Secret-123',
     confirmation: CLEAR_CONFIRMATION_TEXT,
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['revenue'],
     connectionFactory: async () => connection,
     passwordVerifier: async (password, stored) => {
-      const lockIndex = connection.calls.findIndex((call) => call.sql.includes('GET_LOCK'));
-      const beginIndex = connection.calls.findIndex((call) => call.sql === 'BEGIN');
-      const actorCheckIndex = connection.calls.findIndex((call) => call.sql.includes('FROM dim_user AS u'));
-      assert.ok(lockIndex < beginIndex);
-      assert.ok(beginIndex < actorCheckIndex);
-      assert.match(connection.calls[actorCheckIndex].sql, /FOR UPDATE/);
-      assert.equal(connection.calls.some((call) => call.sql.includes('INFORMATION_SCHEMA.TABLES')), false);
       verifiedInput = { password, stored };
       return true;
     },
     dailyCorrectionGateway,
+    scopeDeleter: async (_connection, scope) => {
+      assert.deepEqual(verifiedInput, { password: 'Secret-123', stored: 'stored' });
+      receivedScope = scope;
+      return {
+        scope: { startDate: scope.startDate, endDate: scope.endDate, groupKeys: scope.groupKeys },
+        months: ['2026-07'],
+        groups: [{ key: 'revenue', rows: 12 }],
+        cleared: [{ groupKey: 'revenue', table: 'fact_revenue_daily', rows: 12 }],
+        totalRows: 12,
+      };
+    },
   });
-  assert.equal(result.ok, true);
+  assert.equal(receivedScope.endExclusive, '2026-07-16');
   assert.deepEqual(verifiedInput, { password: 'Secret-123', stored: 'stored' });
+  assert.equal(result.ok, true);
+  assert.equal(result.totalRows, 12);
   assert.equal(connection.state.began, 1);
   assert.equal(connection.state.committed, 1);
   assert.equal(connection.state.rolledBack, 0);
-  const deletes = connection.calls.filter((call) => call.sql.startsWith('DELETE FROM')).map((call) => call.sql);
-  assert.equal(deletes.some((sql) => sql.includes('fact_compute_usage_daily')), false);
-  assert.equal(deletes.some((sql) => sql.includes('biz_compute_target_monthly')), false);
-  assert.equal(deletes.some((sql) => sql.includes('dim_staff')), false);
-  const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_opening_account_daily`'));
-  assert.match(openingDelete.sql, /opening_metric_type <> \?/);
-  assert.deepEqual(openingDelete.params, ['external_compute_new_customer']);
-  assert.equal(deletes.some((sql) => sql.includes('dim_user')), false);
   assert.equal(JSON.stringify(connection.calls).includes('Secret-123'), false);
   assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
-  assert.equal(connection.calls.some((call) => /SELECT COALESCE\(MAX\(id\)/i.test(call.sql)), false);
   assert.equal(dailyCorrectionGateway.calls.length, 1);
-  assert.deepEqual(dailyCorrectionGateway.calls[0].options.datasets, ADMIN_DATA_IMPORT_DAILY_DATASETS);
+  assert.deepEqual(dailyCorrectionGateway.calls[0], {
+    method: 'supersedeCorrectionsForDatasets',
+    options: {
+      datasets: ['revenue_daily', 'revenue_order'],
+      coverageByDataset: {
+        revenue_daily: { dateRanges: [{ startDate: '2026-07-01', endExclusive: '2026-07-16' }] },
+        revenue_order: { dateRanges: [{ startDate: '2026-07-01', endExclusive: '2026-07-16' }] },
+      },
+      source: 'admin_range_clear',
+      actorUserId: 9,
+      auditId: 99,
+    },
+  });
+  assert.equal(connection.calls.filter((call) => call.sql.includes('GET_LOCK')).length, 1);
+  assert.equal(connection.calls.filter((call) => call.sql.includes('RELEASE_LOCK')).length, 1);
+  const audit = connection.calls.find((call) => call.sql.includes('INSERT INTO admin_audit_log'));
+  const metadata = JSON.parse(audit.params[5]);
+  assert.equal(metadata.confirmationMatched, true);
+  assert.equal(metadata.totalRows, 12);
   const auditIndex = connection.calls.findIndex((call) => call.sql.includes('admin_audit_log'));
   const supersedeIndex = connection.calls.findIndex((call) => call.sql === 'DAILY_CORRECTION_SUPERSEDE');
   const commitIndex = connection.calls.findIndex((call) => call.sql === 'COMMIT');
   assert.ok(auditIndex < supersedeIndex && supersedeIndex < commitIndex);
 });
 
-test('clear rolls back all deletes when daily correction invalidation fails', async () => {
-  const connection = mockConnection({ existingTables: ['fact_revenue_daily'] });
+test('scoped clear rolls back the range delete when daily correction invalidation fails', async () => {
+  const connection = mockConnection();
+  let deleted = false;
   await assert.rejects(clearAdminData({
     actorUserId: 9,
     password: 'Secret-123',
     confirmation: CLEAR_CONFIRMATION_TEXT,
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['revenue'],
     connectionFactory: async () => connection,
     passwordVerifier: async () => true,
     dailyCorrectionGateway: mockDailyCorrectionGateway({ failSupersede: true }),
+    scopeDeleter: async () => {
+      deleted = true;
+      return {
+        scope: { startDate: '2026-07-01', endDate: '2026-07-15', groupKeys: ['revenue'] },
+        months: ['2026-07'],
+        groups: [{ key: 'revenue', rows: 1 }],
+        cleared: [{ groupKey: 'revenue', table: 'fact_revenue_daily', rows: 1 }],
+        totalRows: 1,
+      };
+    },
   }), /forced correction supersession failure/);
+  assert.equal(deleted, true);
   assert.equal(connection.state.committed, 0);
   assert.equal(connection.state.rolledBack, 1);
-  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM `fact_revenue_daily`')), true);
 });
 
-test('clear transaction rechecks clear privilege before password verification or table enumeration', async () => {
+test('missing scope never falls back to whole-table delete', async () => {
+  let opened = false;
+  await assert.rejects(clearAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: '清除所选业务数据',
+    connectionFactory: async () => {
+      opened = true;
+      return mockConnection();
+    },
+  }), (error) => error.statusCode === 400);
+  assert.equal(opened, false);
+});
+
+test('invalid scope returns 400 before opening a database connection', async () => {
+  let opened = false;
+  await assert.rejects(clearAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: '清除所选业务数据',
+    startDate: '2026-07-15',
+    endDate: '2026-07-01',
+    groupKeys: ['revenue'],
+    connectionFactory: async () => {
+      opened = true;
+      return mockConnection();
+    },
+  }), (error) => error.statusCode === 400 && error.code === 'REVERSED_CLEAR_RANGE');
+  assert.equal(opened, false);
+});
+
+test('clear requires the fixed confirmation phrase before opening a database connection', async () => {
+  let opened = false;
+  await assert.rejects(clearAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: '清除业务数据',
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['revenue'],
+    connectionFactory: async () => {
+      opened = true;
+      return mockConnection();
+    },
+  }), (error) => error.statusCode === 400 && error.code === 'CLEAR_CONFIRMATION_MISMATCH');
+  assert.equal(CLEAR_CONFIRMATION_TEXT, '清除所选业务数据');
+  assert.equal(opened, false);
+});
+
+test('preview is read-only and returns the shared scope summary', async () => {
+  const connection = mockConnection();
+  const result = await previewAdminDataClear({
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['cost'],
+    connectionFactory: async () => connection,
+    scopePreviewer: async (_connection, scope) => ({
+      scope: { startDate: scope.startDate, endDate: scope.endDate, groupKeys: scope.groupKeys },
+      months: scope.months,
+      groups: [{ key: 'cost', rows: 3 }],
+      cleared: [],
+      totalRows: 3,
+    }),
+  });
+  assert.equal(result.totalRows, 3);
+  assert.equal(connection.state.began, 0);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 0);
+  assert.equal(connection.state.ended, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+  assert.equal(connection.calls.some((call) => call.sql.includes('admin_audit_log')), false);
+});
+
+test('preview always closes its connection when the shared preview engine fails', async () => {
+  const connection = mockConnection();
+  await assert.rejects(previewAdminDataClear({
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['cost'],
+    connectionFactory: async () => connection,
+    scopePreviewer: async () => {
+      throw new Error('forced preview failure');
+    },
+  }), /forced preview failure/);
+  assert.equal(connection.state.ended, 1);
+  assert.equal(connection.state.began, 0);
+});
+
+test('clear preview and delete handlers reject non-super-admin users even if permission data is misconfigured', async () => {
+  for (const handler of [handleAdminDataClearPreviewRequest, handleAdminDataClearRequest]) {
+    const request = new EventEmitter();
+    request.headers = {};
+    request.user = { role: 'admin', permissions: { canClearData: true } };
+    const response = mockJsonResponse();
+    const pending = handler(request, response);
+    request.emit('end');
+    await pending;
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.payload.code, 'FORBIDDEN');
+  }
+});
+
+test('clear transaction rejects a non-super-admin before password verification or scoped deletion', async () => {
   const connection = mockConnection({
-    existingTables: ['fact_revenue_daily'],
     actor: {
       password_hash: 'stored',
       is_enabled: 1,
       must_change_password: 0,
-      role_key: 'super_admin',
+      role_key: 'admin',
       can_bulk_import: 1,
-      can_clear_data: 0,
+      can_clear_data: 1,
     },
   });
   let passwordVerified = false;
+  let deleted = false;
   await assert.rejects(clearAdminData({
     actorUserId: 9,
     password: 'Secret-123',
-    confirmation: CLEAR_CONFIRMATION_TEXT,
+    confirmation: '清除所选业务数据',
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['revenue'],
     connectionFactory: async () => connection,
     passwordVerifier: async () => {
       passwordVerified = true;
       return true;
     },
+    scopeDeleter: async () => {
+      deleted = true;
+      return { months: [], groups: [], cleared: [], totalRows: 0 };
+    },
   }), (error) => error.code === 'ADMIN_PERMISSION_REVOKED' && error.statusCode === 403);
   assert.equal(passwordVerified, false);
+  assert.equal(deleted, false);
   assert.equal(connection.state.began, 1);
   assert.equal(connection.state.committed, 0);
   assert.equal(connection.state.rolledBack, 1);
-  assert.equal(connection.calls.some((call) => call.sql.includes('INFORMATION_SCHEMA.TABLES')), false);
-  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
 });
 
-test('clear rollback covers every delete when a write fails', async () => {
-  const connection = mockConnection({
-    existingTables: ['fact_revenue_daily', 'biz_target_monthly'],
-    failOn: 'DELETE FROM `biz_target_monthly`',
-  });
+test('scoped clear revalidates the current password before calling the delete engine', async () => {
+  const connection = mockConnection();
+  let deleted = false;
+  await assert.rejects(clearAdminData({
+    actorUserId: 9,
+    password: 'Wrong-123',
+    confirmation: '清除所选业务数据',
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['revenue'],
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => false,
+    scopeDeleter: async () => {
+      deleted = true;
+      return { months: [], groups: [], cleared: [], totalRows: 0 };
+    },
+  }), (error) => error.code === 'INVALID_CURRENT_PASSWORD' && error.statusCode === 400);
+  assert.equal(deleted, false);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(JSON.stringify(connection.calls).includes('Wrong-123'), false);
+});
+
+test('scoped clear rolls back and audits normalized scope when deletion fails', async () => {
+  const connection = mockConnection();
   await assert.rejects(clearAdminData({
     actorUserId: 9,
     password: 'Secret-123',
-    confirmation: CLEAR_CONFIRMATION_TEXT,
+    confirmation: '清除所选业务数据',
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['revenue'],
     connectionFactory: async () => connection,
     passwordVerifier: async () => true,
-  }), /forced write failure/);
+    scopeDeleter: async () => {
+      throw new Error('forced scoped delete failure');
+    },
+  }), /forced scoped delete failure/);
   assert.equal(connection.state.began, 1);
   assert.equal(connection.state.committed, 0);
   assert.equal(connection.state.rolledBack, 1);
-  assert.equal(connection.calls.filter((call) => call.sql.includes('admin_audit_log')).length, 1);
+  const audits = connection.calls.filter((call) => call.sql.includes('INSERT INTO admin_audit_log'));
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].params[2], 'failed');
+  assert.deepEqual(JSON.parse(audits[0].params[5]).scope, {
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['revenue'],
+  });
+  assert.equal(JSON.stringify(connection.calls).includes('Secret-123'), false);
+});
+
+test('registers scoped clear preview behind the clear-data guard in production and Vite', () => {
+  const serverSource = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const viteSource = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
+  assert.match(
+    serverSource,
+    /\/api\/admin\/data\/clear\/preview'[\s\S]*?requireClearDataAccess\(handleAdminDataClearPreviewRequest\)/,
+  );
+  assert.match(
+    viteSource,
+    /\/api\/admin\/data\/clear\/preview'[\s\S]*?handler = handleAdminDataClearPreviewRequest[\s\S]*?guard = requireClearDataAccess/,
+  );
 });

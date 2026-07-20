@@ -440,6 +440,55 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(maintenancePageSource, /'presale-trial-maintenance': PresaleTrialMaintenancePage/);
 });
 
+test('admin clear calendar exposes an accessible continuous range picker', () => {
+  const source = readFileSync(new URL('./components/AdminDataRangeCalendar.jsx', import.meta.url), 'utf8');
+  assert.match(source, /role="grid"/);
+  assert.match(source, /aria-pressed=/);
+  assert.match(source, /buildAdminDataClearCalendarDays/);
+  assert.match(source, /applyAdminDataClearDate/);
+  assert.match(source, /上一个月/);
+  assert.match(source, /下一个月/);
+});
+
+test('admin data clear panel previews and submits an explicit scope', () => {
+  const panel = readFileSync(new URL('./components/AdminDataClearPanel.jsx', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('./components/AdminDataPage.jsx', import.meta.url), 'utf8');
+  assert.match(panel, /\/api\/admin\/data\/clear\/preview/);
+  assert.match(panel, /\/api\/admin\/data\/clear/);
+  assert.match(panel, /ADMIN_DATA_CLEAR_GROUPS/);
+  assert.match(panel, /ADMIN_DATA_CLEAR_CONFIRMATION/);
+  assert.match(panel, /月度数据将按整月删除/);
+  assert.match(panel, /预计删除/);
+  assert.match(panel, /当前密码/);
+  assert.match(panel, /const currentPreview = isAdminDataClearPreviewComplete\(preview, range, selectedKeys\) \? preview : null;/);
+  assert.match(panel, /const canSubmit = canOpenDialog[\s\S]*?phrase === ADMIN_DATA_CLEAR_CONFIRMATION;/);
+  assert.match(panel, /previewIsCurrent && currentPreview\.totalRows === 0/);
+  assert.match(panel, /所选范围暂无数据/);
+  assert.match(page, /<AdminDataClearPanel onDataChanged=\{onDataChanged\}/);
+  assert.match(page, /const canClear = user\?\.role === 'super_admin'\s*&& hasPermission\(user, PERMISSIONS\.CLEAR_DATA\);/);
+  assert.doesNotMatch(page, /一键清空/);
+  assert.doesNotMatch(page, /清空全部业务数据/);
+});
+
+test('admin data clear panel rejects obsolete preview writes and centralizes secret cleanup', () => {
+  const panel = readFileSync(new URL('./components/AdminDataClearPanel.jsx', import.meta.url), 'utf8');
+  assert.match(panel, /isAdminDataClearPreviewComplete/);
+  assert.match(panel, /if \(!isAdminDataClearPreviewComplete\(body, \{ startDate, endDate \}, selectedKeys\)\) throw new Error/);
+  assert.doesNotMatch(panel, /function previewMatchesScope/);
+  assert.match(panel, /import \{ useEffect, useMemo, useRef, useState \} from 'react';/);
+  assert.match(panel, /const previewRequestRef = useRef\(0\);/);
+  assert.match(panel, /const requestId = previewRequestRef\.current \+ 1;\s*previewRequestRef\.current = requestId;/);
+  assert.match(panel, /let active = true;\s*const isCurrentRequest = \(\) => active && previewRequestRef\.current === requestId;/);
+  assert.match(panel, /const body = await responseJson\(response\);\s*if \(!isCurrentRequest\(\)\) return;[\s\S]*?if \(!isCurrentRequest\(\)\) return;\s*setPreview\(body\);\s*if \(!isCurrentRequest\(\)\) return;\s*setPreviewStatus\('ready'\);/);
+  assert.match(panel, /\.catch\(\(error\) => \{\s*if \(!isCurrentRequest\(\)\) return;[\s\S]*?setPreviewStatus\('error'\);\s*if \(!isCurrentRequest\(\)\) return;\s*setPreviewMessage/);
+  assert.match(panel, /return \(\) => \{\s*active = false;\s*controller\.abort\(\);\s*\};/);
+  assert.match(panel, /function handleDialogClose\(\) \{\s*setPassword\(''\);\s*setPhrase\(''\);\s*setDialogOpen\(false\);\s*\}/);
+  assert.match(panel, /onClose=\{handleDialogClose\}/);
+  assert.equal((panel.match(/onClick=\{handleDialogClose\}/g) || []).length, 2);
+  assert.match(panel, /if \(body\?\.code === 'INVALID_CURRENT_PASSWORD'\) setPassword\(''\);/);
+  assert.match(panel, /\} catch \(error\) \{\s*setSubmitStatus\('error'\);\s*setSubmitMessage\(error\.message \|\| '清除失败'\);\s*\}/);
+});
+
 test('keeps lazy page switches silent without the loading page text', () => {
   assert.match(appSource, /const loadDeliveryPanelChunk = \(\) => import\('\.\/components\/DeliveryPanel'\);/);
   assert.match(appSource, /const DeliveryPanel = lazy\(loadDeliveryPanelChunk\);/);

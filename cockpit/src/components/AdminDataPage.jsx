@@ -11,12 +11,12 @@ import {
 import { authAwareFetch } from '../lib/auth';
 import { hasPermission, PERMISSIONS } from '../lib/permissions';
 import AccessibleDialog from './AccessibleDialog';
+import AdminDataClearPanel from './AdminDataClearPanel';
 import AdminDataRollbackSection from './AdminDataRollbackSection';
 import './AdminSystem.css';
 
 const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const CLEAR_CONFIRMATION = '清空全部业务数据';
 const DAILY_DATASET_LABELS = {
   revenue_daily: '回款日报',
   revenue_order: '回款订单',
@@ -53,7 +53,8 @@ function downloadBlob(blob, filename) {
 
 export default function AdminDataPage({ user, onDataChanged, onComputeSyncComplete }) {
   const canImport = hasPermission(user, PERMISSIONS.BULK_IMPORT);
-  const canClear = hasPermission(user, PERMISSIONS.CLEAR_DATA);
+  const canClear = user?.role === 'super_admin'
+    && hasPermission(user, PERMISSIONS.CLEAR_DATA);
   const canSyncCompute = hasPermission(user, PERMISSIONS.WRITE_BUSINESS_DATA);
   const fileInputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
@@ -63,11 +64,6 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
   const [importConfirmOpen, setImportConfirmOpen] = useState(false);
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
   const [overwriteImpact, setOverwriteImpact] = useState(null);
-  const [clearOpen, setClearOpen] = useState(false);
-  const [clearPassword, setClearPassword] = useState('');
-  const [clearPhrase, setClearPhrase] = useState('');
-  const [clearStatus, setClearStatus] = useState('idle');
-  const [clearMessage, setClearMessage] = useState('');
   const [syncStatus, setSyncStatus] = useState('idle');
   const [syncMessage, setSyncMessage] = useState('');
 
@@ -237,40 +233,6 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
     }
   }
 
-  function openClearDialog() {
-    setClearPassword('');
-    setClearPhrase('');
-    setClearStatus('idle');
-    setClearMessage('');
-    setClearOpen(true);
-  }
-
-  async function handleClear(event) {
-    event.preventDefault();
-    if (clearPhrase !== CLEAR_CONFIRMATION) {
-      setClearStatus('error');
-      setClearMessage(`请完整输入“${CLEAR_CONFIRMATION}”`);
-      return;
-    }
-    setClearStatus('submitting');
-    setClearMessage('');
-    try {
-      const response = await authAwareFetch('/api/admin/data/clear', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: clearPassword, confirmation: CLEAR_CONFIRMATION }),
-      });
-      const body = await responseJson(response);
-      if (!response.ok) throw new Error(body?.error || `清空失败（${response.status}）`);
-      setClearStatus('success');
-      setClearMessage(`已清空 ${Number(body?.totalRows ?? 0).toLocaleString('zh-CN')} 行业务数据，外部算力、基础资料、账号与审计记录已保留。`);
-      onDataChanged?.();
-    } catch (error) {
-      setClearStatus('error');
-      setClearMessage(error.message || '清空失败');
-    }
-  }
-
   return (
     <div className="adm-page">
       <header className="adm-toolbar">
@@ -354,32 +316,24 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
       )}
 
       {canClear && (
-        <details className="adm-danger-operations">
-          <summary>
-            <span>
-              <strong>高级危险操作</strong>
-              <small>仅限超级管理员处理整批数据严重损坏</small>
-            </span>
-            <span className="adm-danger-operations__toggle" aria-hidden="true">展开</span>
-          </summary>
-          <div className="adm-danger-operations__body">
-            <p className="adm-danger-operations__warning">
-              日常录入错误请使用“日数据修正”。灾备恢复和永久清空都可能造成大范围、不可逆的数据丢失。
-            </p>
-
-            <AdminDataRollbackSection onDataChanged={onDataChanged} />
-
-            <section className="adm-surface adm-danger-zone" aria-labelledby="admin-clear-title">
-              <div className="adm-section-head">
-                <div>
-                  <h3 id="admin-clear-title">永久清空全部业务数据</h3>
-                  <p>与灾备恢复分开执行；外部算力数据、账号、会话、基础资料、迁移及审计记录保留。</p>
-                </div>
-                <button className="adm-btn adm-btn--danger" type="button" onClick={openClearDialog}>清空全部业务数据</button>
-              </div>
-            </section>
-          </div>
-        </details>
+        <>
+          <AdminDataClearPanel onDataChanged={onDataChanged} />
+          <details className="adm-danger-operations">
+            <summary>
+              <span>
+                <strong>高级危险操作</strong>
+                <small>仅限超级管理员处理整批数据严重损坏</small>
+              </span>
+              <span className="adm-danger-operations__toggle" aria-hidden="true">展开</span>
+            </summary>
+            <div className="adm-danger-operations__body">
+              <p className="adm-danger-operations__warning">
+                日常录入错误请使用“日数据修正”。灾备恢复可能造成大范围数据变化，请先核对预览。
+              </p>
+              <AdminDataRollbackSection onDataChanged={onDataChanged} />
+            </div>
+          </details>
+        </>
       )}
 
       <AccessibleDialog
@@ -414,34 +368,6 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
         </footer>
       </AccessibleDialog>
 
-      <AccessibleDialog
-        open={clearOpen}
-        title="永久清空全部业务数据"
-        description="此操作无法在页面中撤销，需验证当前超管密码。"
-        onClose={() => setClearOpen(false)}
-        lockClose={clearStatus === 'submitting'}
-        className="adm-dialog__panel--narrow"
-      >
-        <form className="adm-form" onSubmit={handleClear}>
-          <label className="adm-field">
-            <span>当前密码</span>
-            <input data-autofocus className="adm-input" type="password" autoComplete="current-password" value={clearPassword} onChange={(event) => setClearPassword(event.target.value)} disabled={clearStatus === 'submitting'} required />
-          </label>
-          <label className="adm-field">
-            <span>输入确认短语“{CLEAR_CONFIRMATION}”</span>
-            <input className="adm-input" value={clearPhrase} onChange={(event) => setClearPhrase(event.target.value)} disabled={clearStatus === 'submitting'} autoComplete="off" required />
-          </label>
-          {clearMessage && <p className={`adm-message adm-message--${clearStatus}`} role={clearStatus === 'error' ? 'alert' : 'status'}>{clearMessage}</p>}
-          <footer className="adm-dialog__actions">
-            {clearStatus !== 'success' && <button className="adm-btn" type="button" onClick={() => setClearOpen(false)} disabled={clearStatus === 'submitting'}>取消</button>}
-            {clearStatus === 'success' ? (
-              <button className="adm-btn" type="button" onClick={() => setClearOpen(false)}>关闭</button>
-            ) : (
-              <button className="adm-btn adm-btn--danger" type="submit" disabled={clearStatus === 'submitting' || !clearPassword || clearPhrase !== CLEAR_CONFIRMATION}>{clearStatus === 'submitting' ? '清空中…' : '确认清空'}</button>
-            )}
-          </footer>
-        </form>
-      </AccessibleDialog>
     </div>
   );
 }

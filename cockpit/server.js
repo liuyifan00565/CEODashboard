@@ -30,6 +30,7 @@ import {
   handleAdminAccountUpdateRequest,
 } from './server/adminAccounts.js';
 import {
+  handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
   handleAdminDataImportRequest,
   handleAdminDataTemplateRequest,
@@ -358,6 +359,16 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `客户工作簿导入接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/clear/preview' && req.method === 'POST') {
+    requireClearDataAccess(handleAdminDataClearPreviewRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `业务数据清除预览接口异常：${err.message}` }));
     });
     return;
   }

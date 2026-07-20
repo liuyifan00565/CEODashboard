@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-20 16:49 CST | Update content: Align customer-workbook fact clearing with the scoped super-admin preview and preserved-data contract. -->
 <!-- Update time: 2026-07-20 20:25 CST | Update content: Customer workbook replacement owns only null-batch payment rows, so same-file/same-sheet June batch orders remain isolated. -->
 <!-- Update time: 2026-07-20 16:35 CST | Update content: Clarify that the June commission workbook import uses a channel-aware dedicated script instead of the online-only full customer workbook importer. -->
 <!-- Update time: 2026-07-20 15:50 CST | Update content: Keep customer facts in full import boundaries and clarify that only the separate permanent business clear removes them. -->
@@ -71,7 +72,7 @@
 
 6 月提成核算工作簿包含线上、线下、渠道和南棠混合来源。该文件用于 6 月经营订单时通过 `server/importJuneBusinessDetails.js` 导入：订单渠道按 `线索来源`、销售和上级映射，`渠道/南棠` 由 `Book3.xlsx` 的代理明细覆盖，退款仍写入 `fact_customer_refund`。不要用全量用户管理的 `customer_workbook` 导入入口替代该流程，否则所有回款会按线上渠道写入，人员和渠道下钻会失真。
 
-完整业务工作簿导入只替换自身管理的数据，保留客户工作簿来源的回款、试用主档及其行为/归属/延期、独立退款，避免只剩退款而回款或试用被清除。只有明确执行独立的“永久清空全部业务数据”才会清除这些客户工作簿业务事实。
+完整业务工作簿导入只替换自身管理的数据，保留客户工作簿来源的回款、试用主档及其行为/归属/延期、独立退款，避免只剩退款而回款或试用被清除。超级管理员只有在选择连续日期范围和固定业务类别、预览预计删除行数后才能清除相应客户工作簿业务事实；基础资料、账号体系和管理审计等始终保留。
 
 ## 页面反馈范围
 

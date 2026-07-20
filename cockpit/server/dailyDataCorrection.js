@@ -766,7 +766,9 @@ function normalizeSupersedeCoverage(keys, coverageByDataset) {
     const raw = coverageByDataset[key];
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
     if (raw.all === true) {
-      coverage.set(key, { all: true, recordUids: [], years: [] });
+      coverage.set(key, {
+        all: true, recordUids: [], years: [], dateRanges: [],
+      });
       continue;
     }
     const recordUids = [...new Set((Array.isArray(raw.recordUids) ? raw.recordUids : [])
@@ -776,7 +778,19 @@ function normalizeSupersedeCoverage(keys, coverageByDataset) {
     if (years.some((year) => !/^\d{4}$/.test(year) || year < '2000' || year >= '9999')) {
       throw new DailyDataCorrectionError('覆盖年份非法', 'DAILY_DATA_SUPERSEDE_COVERAGE_INVALID');
     }
-    if (recordUids.length || years.length) coverage.set(key, { all: false, recordUids, years });
+    const dateRanges = (Array.isArray(raw.dateRanges) ? raw.dateRanges : []).map((range) => {
+      const startDate = String(range?.startDate || '');
+      const endExclusive = String(range?.endExclusive || '');
+      if (!validDate(startDate) || !validDate(endExclusive) || endExclusive <= startDate) {
+        throw new DailyDataCorrectionError('覆盖日期范围非法', 'DAILY_DATA_SUPERSEDE_COVERAGE_INVALID');
+      }
+      return { startDate, endExclusive };
+    });
+    if (recordUids.length || years.length || dateRanges.length) {
+      coverage.set(key, {
+        all: false, recordUids, years, dateRanges,
+      });
+    }
   }
   return coverage;
 }
@@ -800,7 +814,13 @@ function supersedeCoverageSql(keys, coverage, alias = 'item') {
       matches.push(`${alias}.record_uid IN (${scope.recordUids.map(() => '?').join(', ')})`);
     }
     const dateColumn = datasetConfig(key).dateColumn;
-    for (let index = 0; index < scope.years.length; index += 1) {
+    const dateRanges = [
+      ...scope.years.map((year) => ({
+        startDate: `${year}-01-01`, endExclusive: `${Number(year) + 1}-01-01`,
+      })),
+      ...scope.dateRanges,
+    ];
+    for (let index = 0; index < dateRanges.length; index += 1) {
       matches.push(`(
         (${alias}.record_date >= ? AND ${alias}.record_date < ?)
         OR (
@@ -812,10 +832,8 @@ function supersedeCoverageSql(keys, coverage, alias = 'item') {
     if (!matches.length) continue;
     branches.push(`(${alias}.dataset_key = ? AND (${matches.join(' OR ')}))`);
     params.push(key, ...scope.recordUids);
-    for (const year of scope.years) {
-      const from = `${year}-01-01`;
-      const to = `${Number(year) + 1}-01-01`;
-      params.push(from, to, from, to);
+    for (const range of dateRanges) {
+      params.push(range.startDate, range.endExclusive, range.startDate, range.endExclusive);
     }
   }
   return { sql: branches.length ? `(${branches.join(' OR ')})` : '1 = 0', params };

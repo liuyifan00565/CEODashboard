@@ -554,3 +554,42 @@ test('specialized import supersession can target one year without covering unrel
   assert.match(headUpdate.sql, /h\.record_uid IN \(\?\)/);
   assert.deepEqual(headUpdate.params, ['revenue_order', 'business', januaryUid]);
 });
+
+test('range clear supersession can target one inclusive business-date range', async () => {
+  const calls = [];
+  const recordUid = '00000000-0000-4000-8000-000000000102';
+  const connection = {
+    async execute(sql, params = []) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      calls.push({ sql: normalized, params });
+      if (/SELECT CAST\(item\.item_id AS CHAR\)/.test(sql)) {
+        assert.match(normalized, /item\.record_date >= \? AND item\.record_date < \?/);
+        assert.match(normalized, /JSON_EXTRACT\(item\.before_json, '\$\.stat_date'\)/);
+        assert.deepEqual(params, [
+          'opening_daily',
+          '2026-07-01', '2026-07-16',
+          '2026-07-01', '2026-07-16',
+        ]);
+        return [[{
+          item_id: '502', change_set_id: '52', dataset_key: 'opening_daily', record_uid: recordUid,
+        }]];
+      }
+      if (/UPDATE business_daily_change_item/.test(sql)) return [{ affectedRows: 1 }];
+      if (/UPDATE business_daily_change_set/.test(sql)) return [{ affectedRows: 1 }];
+      if (/UPDATE business_daily_record_head h/.test(sql)) return [{ affectedRows: 1 }];
+      if (/INSERT INTO business_daily_dataset_state/.test(sql)) return [{ affectedRows: 1 }];
+      throw new Error(`unexpected query: ${sql}`);
+    },
+  };
+  const result = await supersedeCorrectionsForDatasets(connection, {
+    datasets: ['opening_daily'], source: 'admin_range_clear', actorUserId: '9',
+    coverageByDataset: {
+      opening_daily: {
+        dateRanges: [{ startDate: '2026-07-01', endExclusive: '2026-07-16' }],
+      },
+    },
+  });
+  assert.equal(result.supersededItemCount, 1);
+  const headUpdate = calls.find((call) => /UPDATE business_daily_record_head h/.test(call.sql));
+  assert.deepEqual(headUpdate.params, ['opening_daily', 'business', recordUid]);
+});

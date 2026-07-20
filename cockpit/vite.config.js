@@ -30,6 +30,7 @@ import {
   handleAdminAccountUpdateRequest,
 } from './server/adminAccounts.js'
 import {
+  handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
   handleAdminDataImportRequest,
   handleAdminDataTemplateRequest,
@@ -309,6 +310,10 @@ export default defineConfig({
             handler = handleCustomerWorkbookImportRequest
             guard = requireMaintenanceWriteAccess
             label = '客户工作簿导入接口异常'
+          } else if (pathname === '/api/admin/data/clear/preview' && req.method === 'POST') {
+            handler = handleAdminDataClearPreviewRequest
+            guard = requireClearDataAccess
+            label = '业务数据清除预览接口异常'
           } else if (pathname === '/api/admin/data/clear' && req.method === 'POST') {
             handler = handleAdminDataClearRequest
             guard = requireClearDataAccess

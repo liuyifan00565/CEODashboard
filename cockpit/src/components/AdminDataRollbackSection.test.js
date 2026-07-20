@@ -53,13 +53,13 @@ test('renders preview and unresolved failures as alerts', () => {
   assert.match(rollbackSource, /role=\{executionUnresolved \|\| previewState === 'error'/);
 });
 
-test('keeps disaster recovery and permanent clear separate inside collapsed advanced operations', () => {
+test('keeps scoped clear visible while disaster recovery stays collapsed and separate', () => {
+  assert.match(adminDataSource, /<AdminDataClearPanel onDataChanged=\{onDataChanged\} \/>[\s\S]*?<details className="adm-danger-operations">/);
   assert.match(adminDataSource, /<details className="adm-danger-operations">/);
   assert.match(adminDataSource, /高级危险操作/);
   assert.match(adminDataSource, /<AdminDataRollbackSection onDataChanged=\{onDataChanged\} \/>/);
-  assert.match(adminDataSource, /永久清空全部业务数据/);
-  assert.match(adminDataSource, />清空全部业务数据<\/button>/);
-  assert.match(adminDataSource, /外部算力数据、账号、会话、基础资料、迁移及审计记录保留/);
+  assert.doesNotMatch(adminDataSource, /永久清空全部业务数据/);
+  assert.doesNotMatch(adminDataSource, />清空全部业务数据<\/button>/);
   assert.doesNotMatch(adminDataSource, /一键清空/);
 });
 
@@ -72,11 +72,11 @@ test('requires a second confirmation before Excel can overwrite pending daily co
   assert.match(adminDataSource, /30 天撤销立即失效/);
 });
 
-test('blocks an empty full-import workbook and directs clearing to the separate danger action', () => {
+test('blocks an empty full-import workbook and directs deletion to the scoped clear panel', () => {
   assert.equal(EMPTY_FULL_IMPORT_WORKBOOK_CODE, 'EMPTY_FULL_IMPORT_WORKBOOK');
   assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /空模板等价为清空/);
-  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /高级危险操作/);
-  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /永久清空全部业务数据/);
+  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /清空业务数据/);
+  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /日期范围和业务类别/);
   assert.equal(countAdminDataBusinessRows({ '00_说明': 3 }), 0);
   assert.equal(countAdminDataBusinessRows({ '00_说明': 3, '01_组织': 1 }), 1);
   assert.match(adminDataSource, /emptyFullImport = result\.valid && countAdminDataBusinessRows\(result\.rowCounts\) === 0/);

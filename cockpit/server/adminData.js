@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 
 import {
+  ADMIN_DATA_CLEAR_CONFIRMATION,
+  normalizeAdminDataClearScope,
+} from '../src/lib/adminDataClearSchema.js';
+import {
   EMPTY_FULL_IMPORT_WORKBOOK_CODE,
   EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE,
   WORKBOOK_TEMPLATE_VERSION,
@@ -8,6 +12,10 @@ import {
 } from '../src/lib/adminDataWorkbookSchema.js';
 import { CUSTOMER_WORKBOOK_PAYMENT_SHEET } from '../src/lib/businessDataProtection.js';
 import { verifyPassword } from './auth.js';
+import {
+  deleteAdminDataClearScope,
+  previewAdminDataClearScope,
+} from './adminDataClearScope.js';
 import {
   ADMIN_DATA_TEMPLATE_FILE_NAME,
   AdminDataValidationError,
@@ -25,7 +33,7 @@ import { dailyCorrectionGateway as defaultDailyCorrectionGateway } from './daily
 import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 
-export const CLEAR_CONFIRMATION_TEXT = '清空全部业务数据';
+export const CLEAR_CONFIRMATION_TEXT = ADMIN_DATA_CLEAR_CONFIRMATION;
 
 export const IMPORT_REPLACE_SHEET_TABLES = Object.freeze([
   ['33_试用延期', 'fact_presale_trial_extension'],
@@ -65,66 +73,13 @@ const PRESALE_CHILD_TABLES = new Set([
   'fact_presale_trial_behavior',
 ]);
 
-const CLEAR_FACT_TABLES = Object.freeze([
-  'fact_customer_refund',
-  'fact_presale_trial_extension',
-  'fact_presale_trial_assignment',
-  'fact_presale_trial_behavior',
-  'fact_presale_trial',
-  'fact_revenue_order',
-  'fact_revenue_channel_monthly',
-  'fact_revenue_monthly_override',
-  'fact_renewal_daily',
-  'fact_version_sales_daily',
-  'fact_opening_account_daily',
-  'fact_revenue_daily',
-  'fact_sales_member_monthly',
-  'fact_delivery_order',
-]);
-
-const CLEAR_BUSINESS_TABLES = Object.freeze([
-  'biz_delivery_target_monthly',
-  'biz_target_monthly',
-  'biz_channel_cost_monthly',
-  'biz_labor_cost_monthly',
-]);
-
-const EXTERNAL_COMPUTE_TABLES = Object.freeze([
-  'fact_compute_customer_snapshot',
-  'fact_compute_customer_summary_period',
-  'fact_compute_level_deduct_period',
-  'fact_compute_platform_period',
-  'fact_compute_usage_range_period',
-  'fact_compute_customer_daily',
-  'fact_compute_resource_health_daily',
-  'fact_compute_usage_daily',
-  'fact_compute_usage_distribution_daily',
-  'fact_compute_version_consumption_daily',
-  'biz_compute_target_monthly',
-]);
-
-export const PRESERVED_DATA_TABLES = Object.freeze([
-  'dim_user',
-  'dim_role',
-  'user_session',
-  'schema_migrations',
-  'biz_ai_config',
-  'dim_ai_scene',
-  'dim_menu',
-  'dim_compute_level',
-  'dim_compute_resource',
-  'dim_compute_usage_bucket',
-  'import_batch',
-  'import_error',
-  'admin_audit_log',
-  'fact_ai_interaction',
-  'dim_channel_source',
-  'dim_staff',
-  'dim_product_version',
-  'dim_channel',
-  'dim_department',
-  ...EXTERNAL_COMPUTE_TABLES,
-]);
+const CLEAR_GROUP_DAILY_DATASETS = Object.freeze({
+  revenue: Object.freeze(['revenue_daily', 'revenue_order']),
+  opening: Object.freeze(['opening_daily']),
+  versionSales: Object.freeze(['version_sales_daily']),
+  renewal: Object.freeze(['renewal_daily']),
+  delivery: Object.freeze(['delivery_order']),
+});
 
 class AdminDataOperationError extends Error {
   constructor(message, code, statusCode = 400, details = null) {
@@ -147,6 +102,18 @@ function requireDailyCorrectionGateway(gateway) {
     );
   }
   return gateway;
+}
+
+function dailyCorrectionCoverageForClearScope(scope) {
+  const datasets = [...new Set(scope.groupKeys.flatMap(
+    (groupKey) => CLEAR_GROUP_DAILY_DATASETS[groupKey] || [],
+  ))];
+  return {
+    datasets,
+    coverageByDataset: Object.fromEntries(datasets.map((dataset) => [dataset, {
+      dateRanges: [{ startDate: scope.startDate, endExclusive: scope.endExclusive }],
+    }])),
+  };
 }
 
 function normalizePendingCorrectionImpact(value) {
@@ -872,37 +839,51 @@ export async function importAdminDataWorkbook(buffer, {
   }
 }
 
-export function buildClearTableOrder(existingTableNames) {
-  const existing = new Set(existingTableNames || []);
-  const ordered = [...CLEAR_FACT_TABLES, ...CLEAR_BUSINESS_TABLES];
-  return ordered.filter((name, index) => existing.has(name) && ordered.indexOf(name) === index);
-}
-
-async function listDatabaseTables(connection) {
-  const rows = await queryRows(
-    connection,
-    'SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = ?',
-    ['BASE TABLE'],
-  );
-  return rows.map((row) => row.TABLE_NAME || row.table_name).filter(Boolean);
+export async function previewAdminDataClear({
+  startDate,
+  endDate,
+  groupKeys,
+  connectionFactory = createDbConnection,
+  scopePreviewer = previewAdminDataClearScope,
+} = {}) {
+  const scope = normalizeAdminDataClearScope({ startDate, endDate, groupKeys });
+  const connection = await connectionFactory();
+  try {
+    return await scopePreviewer(connection, scope);
+  } finally {
+    await safeEnd(connection);
+  }
 }
 
 export async function clearAdminData({
   actorUserId,
   password,
   confirmation,
+  startDate,
+  endDate,
+  groupKeys,
   connectionFactory = createDbConnection,
   passwordVerifier = verifyPassword,
   dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
+  scopeDeleter = deleteAdminDataClearScope,
 } = {}) {
+  const scope = normalizeAdminDataClearScope({ startDate, endDate, groupKeys });
+  if (confirmation !== CLEAR_CONFIRMATION_TEXT) {
+    throw new AdminDataOperationError(`确认短语必须完整输入“${CLEAR_CONFIRMATION_TEXT}”`, 'CLEAR_CONFIRMATION_MISMATCH');
+  }
   const connection = await connectionFactory();
-  const baseMetadata = { confirmationMatched: confirmation === CLEAR_CONFIRMATION_TEXT };
+  const baseMetadata = {
+    confirmationMatched: true,
+    scope: {
+      startDate: scope.startDate,
+      endDate: scope.endDate,
+      groupKeys: scope.groupKeys,
+    },
+    months: scope.months,
+  };
   let locked = false;
   let transactionStarted = false;
   try {
-    if (confirmation !== CLEAR_CONFIRMATION_TEXT) {
-      throw new AdminDataOperationError(`确认短语必须完整输入“${CLEAR_CONFIRMATION_TEXT}”`, 'CLEAR_CONFIRMATION_MISMATCH');
-    }
     locked = await acquireBusinessWriteLock(connection, 0);
     if (!locked) throw new BusinessWriteLockError();
     await connection.beginTransaction();
@@ -911,38 +892,30 @@ export async function clearAdminData({
     if (!await passwordVerifier(String(password || ''), actor.password_hash)) {
       throw new AdminDataOperationError('当前密码不正确', 'INVALID_CURRENT_PASSWORD');
     }
-    const correctionGateway = requireDailyCorrectionGateway(dailyCorrectionGateway);
-    const tableOrder = buildClearTableOrder(await listDatabaseTables(connection));
-    const cleared = [];
-    for (const table of tableOrder) {
-      const sql = table === 'fact_opening_account_daily'
-        ? `DELETE FROM \`${table}\` WHERE opening_metric_type IS NULL OR opening_metric_type <> ?`
-        : `DELETE FROM \`${table}\``;
-      const params = table === 'fact_opening_account_daily' ? ['external_compute_new_customer'] : [];
-      const [result] = await connection.execute(sql, params);
-      cleared.push({ table, rows: Number(result?.affectedRows || 0) });
-    }
-    const totalRows = cleared.reduce((sum, item) => sum + item.rows, 0);
-    const metadata = { ...baseMetadata, cleared, totalRows };
+    const result = await scopeDeleter(connection, scope);
+    const metadata = { confirmationMatched: true, ...result };
     const auditId = await recordAdminAudit(connection, {
       actorUserId,
       actionType: 'clear_business_data',
       status: 'success',
       metadata,
     });
-    const dailyCorrectionSupersession = await correctionGateway.supersedeCorrectionsForDatasets(connection, {
-      datasets: [...ADMIN_DATA_IMPORT_DAILY_DATASETS],
-      source: 'admin_clear',
-      actorUserId,
-      auditId,
-    });
+    const correctionCoverage = dailyCorrectionCoverageForClearScope(scope);
+    const dailyCorrectionSupersession = correctionCoverage.datasets.length
+      ? await requireDailyCorrectionGateway(dailyCorrectionGateway).supersedeCorrectionsForDatasets(connection, {
+        datasets: correctionCoverage.datasets,
+        coverageByDataset: correctionCoverage.coverageByDataset,
+        source: 'admin_range_clear',
+        actorUserId,
+        auditId,
+      })
+      : null;
     await connection.commit();
     transactionStarted = false;
     return {
       ok: true,
       auditId,
-      cleared,
-      totalRows,
+      ...result,
       dailyCorrectionSupersession: dailyCorrectionSupersession ?? null,
     };
   } catch (error) {
@@ -963,6 +936,12 @@ export async function clearAdminData({
 
 function requirePermission(req, res, permission) {
   if (req.user?.permissions?.[permission] === true) return true;
+  sendJson(res, 403, { error: '当前账号无此操作权限', code: 'FORBIDDEN' });
+  return false;
+}
+
+function requireClearPermission(req, res) {
+  if (req.user?.role === 'super_admin') return requirePermission(req, res, 'canClearData');
   sendJson(res, 403, { error: '当前账号无此操作权限', code: 'FORBIDDEN' });
   return false;
 }
@@ -1011,14 +990,36 @@ export async function handleAdminDataImportRequest(req, res) {
 }
 
 export async function handleAdminDataClearRequest(req, res) {
-  if (!requirePermission(req, res, 'canClearData')) return;
+  if (!requireClearPermission(req, res)) return;
   try {
     const body = await readJsonBody(req, 64 * 1024);
+    const scopeInput = {
+      startDate: body?.startDate,
+      endDate: body?.endDate,
+      groupKeys: body?.groupKeys,
+    };
     const result = await clearAdminData({
       actorUserId: req.user.id,
       password: body?.password,
       confirmation: body?.confirmation,
+      ...scopeInput,
     });
+    sendJson(res, 200, result);
+  } catch (error) {
+    if (!res.headersSent) sendOperationError(res, error);
+  }
+}
+
+export async function handleAdminDataClearPreviewRequest(req, res) {
+  if (!requireClearPermission(req, res)) return;
+  try {
+    const body = await readJsonBody(req, 64 * 1024);
+    const scopeInput = {
+      startDate: body?.startDate,
+      endDate: body?.endDate,
+      groupKeys: body?.groupKeys,
+    };
+    const result = await previewAdminDataClear(scopeInput);
     sendJson(res, 200, result);
   } catch (error) {
     if (!res.headersSent) sendOperationError(res, error);

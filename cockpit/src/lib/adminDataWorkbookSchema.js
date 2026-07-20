@@ -298,7 +298,7 @@ export const ADMIN_DATA_BUSINESS_SHEET_NAMES = Object.freeze(
   ADMIN_DATA_SHEET_NAMES.filter((name) => name !== '00_说明'),
 );
 export const EMPTY_FULL_IMPORT_WORKBOOK_CODE = 'EMPTY_FULL_IMPORT_WORKBOOK';
-export const EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE = '完整导入工作簿的所有业务 Sheet 不能均为空。已阻止将空模板等价为清空；如需清空，请使用“高级危险操作”中的“永久清空全部业务数据”。';
+export const EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE = '完整导入工作簿的所有业务 Sheet 不能均为空。已阻止将空模板等价为清空；如需删除数据，请在“清空业务数据”中选择日期范围和业务类别，预览后执行。';
 
 export function countAdminDataBusinessRows(rowCounts) {
   return ADMIN_DATA_BUSINESS_SHEET_NAMES.reduce((sum, name) => {
