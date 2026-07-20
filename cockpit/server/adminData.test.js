@@ -396,6 +396,165 @@ test('date and month strings reject trailing text and incomplete dates', () => {
   assert.ok(result.errors.some((error) => error.sheet === '23_开户日报' && error.code === 'INVALID_VALUE'));
 });
 
+test('full workbook cutoff allows future targets and costs but rejects future monthly actuals', () => {
+  const matrices = validMatrices();
+  matrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'sales', department_name: '销售部', sort_order: 1, is_enabled: 1,
+  }));
+  matrices['03_渠道'].push(rowFor('03_渠道', {
+    channel_key: 'online', channel_name: '线上', is_enabled: 1,
+  }));
+  matrices['10_组织目标'].push(rowFor('10_组织目标', {
+    year_month: '2026-12', department_code: 'sales', target_amount_yuan: 100,
+    target_opening_count: 10, target_order_count: 5,
+  }));
+  matrices['12_渠道成本'].push(rowFor('12_渠道成本', {
+    year_month: '2026-12', channel_key: 'online', operations_amount_yuan: 30,
+    refund_amount_yuan: 0,
+  }));
+  matrices['13_人力成本'].push(rowFor('13_人力成本', {
+    year_month: '2026-12', cost_type: 'sales', department_code: 'sales', amount_yuan: 20,
+  }));
+  matrices['11_组织实际'].push(rowFor('11_组织实际', {
+    year_month: '2026-08', department_code: 'sales', channel_key: 'online',
+    recovered_amount_yuan: 100, actual_opening_count: 10, order_count: 5,
+  }));
+  matrices['20_公司月回款'].push(rowFor('20_公司月回款', {
+    year_month: '2026-08', record_level: 'total', gross_amount_yuan: 100,
+    refund_amount_yuan: 0,
+  }));
+
+  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices, {
+    reportingDate: '2026-07-19',
+  });
+
+  assert.equal(result.errors.some((error) => ['10_组织目标', '12_渠道成本', '13_人力成本'].includes(error.sheet)
+    && error.code === 'ACTUAL_MONTH_AFTER_REPORTING_CUTOFF'), false);
+  assert.deepEqual(
+    result.errors
+      .filter((error) => error.code === 'ACTUAL_MONTH_AFTER_REPORTING_CUTOFF')
+      .map((error) => error.sheet),
+    ['11_组织实际', '20_公司月回款'],
+  );
+  assert.ok(result.errors.every((error) => !['10_组织目标', '12_渠道成本', '13_人力成本'].includes(error.sheet)));
+  assert.match(
+    result.errors.find((error) => error.sheet === '11_组织实际').message,
+    /北京时间报告截止日 2026-07-19（D-1）.*实际月份最多为 2026-07/,
+  );
+});
+
+test('full workbook cutoff rejects D0 and future dates in sheets 21 through 26', () => {
+  const matrices = validMatrices();
+  matrices['02_人员'].push(rowFor('02_人员', {
+    staff_code: 'engineer-1', staff_name: '实施一', is_sales: 0, is_delivery: 1,
+    is_success: 0, is_enabled: 1,
+  }));
+  matrices['05_产品版本'].push(rowFor('05_产品版本', {
+    version_key: 'standard', version_name: '标准版', standard_price_yuan: 100,
+    sort_order: 1, is_trial: 0, is_enabled: 1,
+  }));
+  matrices['21_自营订单'].push(rowFor('21_自营订单', {
+    stat_date: '2026-07-20', order_no: 'ORDER-1', sales_amount_yuan: 100,
+    price_amount_yuan: 100, refund_amount_yuan: 0, order_type: 'new',
+  }));
+  matrices['22_回款日报'].push(rowFor('22_回款日报', {
+    stat_date: '2026-07-20', order_type: 'new', recovered_amount_yuan: 100,
+    actual_opening_count: 1, order_count: 1,
+  }));
+  matrices['23_开户日报'].push(rowFor('23_开户日报', {
+    stat_date: '2026-07-20', opening_count: 1, opening_metric_type: 'manual',
+  }));
+  matrices['24_版本销售'].push(rowFor('24_版本销售', {
+    stat_date: '2026-07-20', version_key: 'standard', units: 1, recovered_amount_yuan: 100,
+  }));
+  matrices['25_续费日报'].push(rowFor('25_续费日报', {
+    stat_date: '2026-07-20', due_count: 1, renewed_count: 1, renewal_amount_yuan: 100,
+  }));
+  matrices['26_交付订单'].push(rowFor('26_交付订单', {
+    delivery_order_code: 'DELIVERY-1', delivery_date: '2026-07-20',
+    engineer_staff_code: 'engineer-1', order_price_yuan: 100, knowledge_base_configured: 1,
+  }));
+
+  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices, {
+    reportingDate: '2026-07-19',
+  });
+  const futureFactErrors = result.errors.filter((error) => error.code === 'FACT_DATE_AFTER_REPORTING_CUTOFF');
+
+  assert.deepEqual(futureFactErrors.map((error) => error.sheet), [
+    '21_自营订单',
+    '22_回款日报',
+    '23_开户日报',
+    '24_版本销售',
+    '25_续费日报',
+    '26_交付订单',
+  ]);
+  assert.ok(futureFactErrors.every((error) => /晚于北京时间报告截止日 2026-07-19（D-1）/.test(error.message)));
+});
+
+test('presale cutoff allows future expiry plans but rejects future occurred events', () => {
+  const matrices = validMatrices();
+  matrices['02_人员'].push(rowFor('02_人员', {
+    staff_code: 'owner-1', staff_name: '负责人一', is_sales: 1, is_delivery: 0,
+    is_success: 0, is_enabled: 1,
+  }));
+  addTrial(matrices, {
+    account_opened_date: '2026-07-20',
+    trial_start_date: '2026-07-20',
+    base_expiry_date: '2026-08-01',
+    current_expiry_date: '2026-08-05',
+    total_extension_days: 4,
+    first_login_at: '2026-07-20 09:00:00',
+  });
+  matrices['31_试用行为'].push(rowFor('31_试用行为', {
+    trial_code: 'trial-1', behavior_type: 'trial_usage', behavior_at: '2026-07-20 09:30:00',
+  }));
+  matrices['32_试用归属'].push(rowFor('32_试用归属', {
+    trial_code: 'trial-1', channel_key: 'online', staff_code: 'owner-1',
+    assigned_at: '2026-07-20 08:00:00',
+  }));
+  addExtension(matrices, {
+    additional_days: 4,
+    previous_expiry_date: '2026-08-01',
+    new_expiry_date: '2026-08-05',
+    approved_at: '2026-07-20 10:00:00',
+  });
+
+  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices, {
+    reportingDate: '2026-07-19',
+  });
+  const dateErrors = result.errors.filter((error) => error.code === 'FACT_DATE_AFTER_REPORTING_CUTOFF');
+  const eventErrors = result.errors.filter((error) => error.code === 'FACT_EVENT_AFTER_REPORTING_CUTOFF');
+
+  assert.deepEqual(dateErrors.map((error) => [error.sheet, error.column]), [
+    ['30_售前试用', '开户日期'],
+    ['30_售前试用', '试用开始日期'],
+  ]);
+  assert.deepEqual(eventErrors.map((error) => [error.sheet, error.column]), [
+    ['30_售前试用', '首次登录时间'],
+    ['31_试用行为', '行为时间'],
+    ['32_试用归属', '接手时间'],
+    ['33_试用延期', '批准时间'],
+  ]);
+  assert.equal(result.errors.some((error) => ['原始到期日期', '当前到期日期', '延期前到期日', '延期后到期日'].includes(error.column)), false);
+});
+
+test('presale cutoff accepts occurred events on the reporting date and future expiry dates', () => {
+  const matrices = validMatrices();
+  addTrial(matrices, {
+    account_opened_date: '2026-07-19',
+    trial_start_date: '2026-07-19',
+    base_expiry_date: '2026-08-01',
+    current_expiry_date: '2026-08-01',
+    first_login_at: '2026-07-19 23:59:59',
+  });
+
+  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices, {
+    reportingDate: '2026-07-19',
+  });
+
+  assert.equal(result.valid, true, JSON.stringify(result.errors));
+});
+
 test('extension validator rejects a non-zero trial summary without history rows', () => {
   const matrices = validMatrices();
   addTrial(matrices, { current_expiry_date: '2026-07-08', total_extension_days: 1 });
