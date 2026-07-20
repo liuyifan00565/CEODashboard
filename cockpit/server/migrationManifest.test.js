@@ -14,6 +14,7 @@ import {
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const localComposeSource = readFileSync(path.join(repositoryRoot, 'docker-compose.yml'), 'utf8');
 const fullInitSource = readFileSync(path.join(repositoryRoot, 'docker/db-init/ceo_dashboard_full.sql'), 'utf8');
+const aliyunPackageScriptSource = readFileSync(path.join(repositoryRoot, 'scripts/package_aliyun_amd64.sh'), 'utf8');
 
 test('keeps migrations in explicit dependency phase order and every source file exists', () => {
   const phaseRanks = new Map(MIGRATION_PHASES.map((phase, index) => [phase, index]));
@@ -23,6 +24,31 @@ test('keeps migrations in explicit dependency phase order and every source file 
   for (const migration of MIGRATION_MANIFEST) {
     assert.equal(existsSync(path.join(repositoryRoot, migration.sourceFile)), true, migration.sourceFile);
   }
+});
+
+test('Aliyun package migration phases stay aligned with the shared JS manifest', () => {
+  const phaseRankBody = aliyunPackageScriptSource.match(
+    /phase_rank\(\) \{\s*case "\$1" in([\s\S]*?)\n\s*\*\) return 1 ;;/,
+  )?.[1];
+  assert.ok(phaseRankBody, 'phase_rank case body should exist in the package script');
+
+  const packagePhases = [...phaseRankBody.matchAll(/^\s*([a-z][a-z0-9_]*)\)\s+echo\s+([0-9]+)\s+;;\s*$/gm)]
+    .map(([, phase, rank]) => ({ phase, rank: Number(rank) }));
+
+  assert.deepEqual(
+    packagePhases,
+    MIGRATION_PHASES.map((phase, rank) => ({ phase, rank })),
+  );
+});
+
+test('Aliyun package carries the isolated backup rollback source assets without auto-starting it', () => {
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/docker-compose\.aliyun\.yml" "\$WORK_DIR\/docker-compose\.aliyun\.yml"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$PACKAGE_DIR\/docker-compose\.aliyun\.yml" "\$DEPLOY_DIR\/docker-compose\.aliyun\.yml"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/docker-compose\.rollback\.yml" "\$WORK_DIR\/docker-compose\.rollback\.yml"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/scripts\/prepare_business_rollback_source\.sh" "\$WORK_DIR\/scripts\/prepare_business_rollback_source\.sh"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/cockpit\/server\/migration-manifest\.tsv" "\$WORK_DIR\/scripts\/rollback-migration-manifest\.tsv"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/doc\/business-data-rollback\.md" "\$WORK_DIR\/doc\/business-data-rollback\.md"/);
+  assert.doesNotMatch(aliyunPackageScriptSource, /compose -f docker-compose\.rollback\.yml up/);
 });
 
 test('manifest includes compute, runtime, maintenance, presale, account, and customer migrations as required schema versions', () => {

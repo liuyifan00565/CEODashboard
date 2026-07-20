@@ -442,7 +442,7 @@ test('bulk import rolls back all writes and records failure when any table write
   assert.ok(audit.params.includes('failed'));
 });
 
-test('clear uses an explicit compute table allowlist and excludes auth, schema, config dictionaries, audit, and unknown tables', () => {
+test('clear removes only business facts and targets while preserving compute, master data, audit, and unknown tables', () => {
   const existing = [
     'fact_compute_usage_daily',
     'fact_compute_future_snapshot',
@@ -454,12 +454,12 @@ test('clear uses an explicit compute table allowlist and excludes auth, schema, 
     'customer_private_table',
   ];
   const order = buildClearTableOrder(existing);
-  assert.ok(order.includes('fact_compute_usage_daily'));
+  assert.equal(order.includes('fact_compute_usage_daily'), false);
   assert.equal(order.includes('fact_compute_future_snapshot'), false);
   assert.ok(order.includes('fact_revenue_daily'));
-  assert.ok(order.includes('biz_compute_target_monthly'));
-  assert.ok(order.includes('fact_ai_interaction'));
-  assert.ok(order.includes('dim_department'));
+  assert.equal(order.includes('biz_compute_target_monthly'), false);
+  assert.equal(order.includes('fact_ai_interaction'), false);
+  assert.equal(order.includes('dim_department'), false);
   assert.equal(order.some((table) => PRESERVED_DATA_TABLES.includes(table)), false);
   assert.equal(order.includes('customer_private_table'), false);
 });
@@ -469,6 +469,7 @@ test('clear verifies current password, deletes only allowlisted tables in one tr
     'fact_presale_trial_extension',
     'fact_presale_trial',
     'fact_compute_usage_daily',
+    'fact_opening_account_daily',
     'fact_revenue_daily',
     'biz_compute_target_monthly',
     'dim_staff',
@@ -501,7 +502,12 @@ test('clear verifies current password, deletes only allowlisted tables in one tr
   assert.equal(connection.state.committed, 1);
   assert.equal(connection.state.rolledBack, 0);
   const deletes = connection.calls.filter((call) => call.sql.startsWith('DELETE FROM')).map((call) => call.sql);
-  assert.ok(deletes.some((sql) => sql.includes('fact_compute_usage_daily')));
+  assert.equal(deletes.some((sql) => sql.includes('fact_compute_usage_daily')), false);
+  assert.equal(deletes.some((sql) => sql.includes('biz_compute_target_monthly')), false);
+  assert.equal(deletes.some((sql) => sql.includes('dim_staff')), false);
+  const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_opening_account_daily`'));
+  assert.match(openingDelete.sql, /opening_metric_type <> \?/);
+  assert.deepEqual(openingDelete.params, ['external_compute_new_customer']);
   assert.equal(deletes.some((sql) => sql.includes('dim_user')), false);
   assert.equal(JSON.stringify(connection.calls).includes('Secret-123'), false);
   assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
@@ -540,8 +546,8 @@ test('clear transaction rechecks clear privilege before password verification or
 
 test('clear rollback covers every delete when a write fails', async () => {
   const connection = mockConnection({
-    existingTables: ['fact_revenue_daily', 'dim_department'],
-    failOn: 'DELETE FROM `dim_department`',
+    existingTables: ['fact_revenue_daily', 'biz_target_monthly'],
+    failOn: 'DELETE FROM `biz_target_monthly`',
   });
   await assert.rejects(clearAdminData({
     actorUserId: 9,

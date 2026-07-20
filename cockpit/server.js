@@ -34,6 +34,11 @@ import {
   handleAdminDataImportRequest,
   handleAdminDataTemplateRequest,
 } from './server/adminData.js';
+import {
+  handleAdminDataRollbackExecuteRequest,
+  handleAdminDataRollbackPreviewRequest,
+  handleAdminDataRollbackStatusRequest,
+} from './server/adminDataRollback.js';
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
 import { handleCustomerManagementRequest } from './server/customerManagement.js';
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js';
@@ -349,6 +354,36 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `业务数据清空接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/rollback/status' && req.method === 'GET') {
+    requireClearDataAccess(handleAdminDataRollbackStatusRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `业务数据回退状态接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/rollback/preview' && req.method === 'POST') {
+    requireClearDataAccess(handleAdminDataRollbackPreviewRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `业务数据回退预览接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/rollback/execute' && req.method === 'POST') {
+    requireClearDataAccess(handleAdminDataRollbackExecuteRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `业务数据回退执行接口异常：${err.message}` }));
     });
     return;
   }

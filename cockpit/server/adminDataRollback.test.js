@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  BUSINESS_ROLLBACK_PRESERVED,
+  BUSINESS_ROLLBACK_TABLES,
+  adminDataRollbackWindow,
+  getAdminDataRollbackStatus,
+  rollbackSourceConfigFromEnv,
+} from './adminDataRollback.js';
+
+test('rollback window restores the reporting month to the preceding month end', () => {
+  const window = adminDataRollbackWindow(new Date('2026-07-20T02:00:00.000Z'));
+  assert.deepEqual(window, {
+    currentMonth: '2026-07',
+    currentMonthLabel: '2026年7月',
+    rollbackMonth: '2026-06',
+    rollbackMonthLabel: '2026年6月',
+    cutoffExclusive: '2026-07-01 00:00:00',
+    cutoffLabel: '2026-06-30 23:59（北京时间）',
+    confirmation: '回退2026年7月业务改动',
+  });
+});
+
+test('rollback uses the Beijing calendar month even on the first day', () => {
+  const window = adminDataRollbackWindow(new Date('2026-06-30T16:05:00.000Z'));
+  assert.equal(window.currentMonth, '2026-07');
+  assert.equal(window.rollbackMonth, '2026-06');
+  assert.equal(window.cutoffExclusive, '2026-07-01 00:00:00');
+});
+
+test('rollback whitelist contains only business facts and targets', () => {
+  assert.equal(BUSINESS_ROLLBACK_TABLES.length, 18);
+  assert.ok(BUSINESS_ROLLBACK_TABLES.includes('fact_presale_trial'));
+  assert.ok(BUSINESS_ROLLBACK_TABLES.includes('biz_target_monthly'));
+  assert.ok(BUSINESS_ROLLBACK_TABLES.includes('fact_opening_account_daily'));
+  assert.equal(BUSINESS_ROLLBACK_TABLES.some((table) => table.startsWith('fact_compute_')), false);
+  assert.equal(BUSINESS_ROLLBACK_TABLES.some((table) => table.startsWith('dim_')), false);
+  assert.equal(BUSINESS_ROLLBACK_TABLES.includes('biz_compute_target_monthly'), false);
+  assert.equal(BUSINESS_ROLLBACK_TABLES.includes('fact_ai_interaction'), false);
+  assert.ok(BUSINESS_ROLLBACK_PRESERVED.some((label) => label.includes('外部算力')));
+  assert.ok(BUSINESS_ROLLBACK_PRESERVED.some((label) => label.includes('基础资料')));
+});
+
+test('rollback status fails closed without opening a database when no source is configured', async () => {
+  let opened = false;
+  const status = await getAdminDataRollbackStatus({
+    now: new Date('2026-07-20T02:00:00.000Z'),
+    env: {},
+    connectionFactory: async () => {
+      opened = true;
+      throw new Error('must not open');
+    },
+  });
+  assert.equal(opened, false);
+  assert.equal(status.ready, false);
+  assert.equal(status.code, 'ROLLBACK_SOURCE_NOT_CONFIGURED');
+  assert.equal(status.rollbackMonth, '2026-06');
+});
+
+test('rollback status rejects an unsafe source identifier before connecting', async () => {
+  let opened = false;
+  const status = await getAdminDataRollbackStatus({
+    now: new Date('2026-07-20T02:00:00.000Z'),
+    env: {
+      ROLLBACK_DB_HOST: 'rollback-db',
+      ROLLBACK_DB_PORT: '3306',
+      ROLLBACK_DB_NAME: 'ceo_dashboard`; DROP DATABASE ceo_dashboard; --',
+      ROLLBACK_DB_USERNAME: 'reader',
+      ROLLBACK_DB_PASSWORD: 'secret',
+    },
+    connectionFactory: async () => {
+      opened = true;
+      throw new Error('must not open');
+    },
+  });
+  assert.equal(opened, false);
+  assert.equal(status.ready, false);
+  assert.equal(status.code, 'ROLLBACK_SOURCE_IDENTIFIER_INVALID');
+});
+
+test('rollback source configuration requires a separate non-root reader account', () => {
+  assert.throws(() => rollbackSourceConfigFromEnv({
+    ROLLBACK_DB_HOST: 'rollback-db',
+    ROLLBACK_DB_PORT: '3306',
+    ROLLBACK_DB_NAME: 'ceo_dashboard_rollback',
+    ROLLBACK_DB_USERNAME: 'root',
+    ROLLBACK_DB_PASSWORD: 'secret',
+  }), (error) => error.code === 'ROLLBACK_SOURCE_ACCOUNT_UNSAFE');
+  assert.throws(() => rollbackSourceConfigFromEnv({ ROLLBACK_DB_HOST: 'rollback-db' }),
+    (error) => error.code === 'ROLLBACK_SOURCE_CONFIG_INCOMPLETE');
+});
+
+test('rollback source preserves BIGINT identifiers as exact strings', () => {
+  const config = rollbackSourceConfigFromEnv({
+    ROLLBACK_DB_HOST: 'rollback-db',
+    ROLLBACK_DB_PORT: '3306',
+    ROLLBACK_DB_NAME: 'ceo_dashboard_rollback',
+    ROLLBACK_DB_USERNAME: 'rollback_reader',
+    ROLLBACK_DB_PASSWORD: 'secret',
+  });
+  assert.equal(config.supportBigNumbers, true);
+  assert.equal(config.bigNumberStrings, true);
+  assert.equal(config.jsonStrings, true);
+});
