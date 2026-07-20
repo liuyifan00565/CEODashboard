@@ -3,7 +3,9 @@
  * 更新内容: 为侧边栏经营月份控件增加紧凑玻璃态、加载态及移动端适配。
  */
 .analysis-period {
+  box-sizing: border-box;
   min-width: 0;
+  min-height: 88px;
   margin: 0 2px 12px;
   padding: 9px;
   border: 1px solid var(--line-2);

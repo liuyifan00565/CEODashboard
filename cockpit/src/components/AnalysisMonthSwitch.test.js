@@ -24,6 +24,7 @@ test('shows compute as latest external sync instead of a historical selector', (
   assert.match(source, /算力口径/);
   assert.match(source, /最新同步/);
   assert.match(source, /外部接口数据，不随经营月份切换/);
+  assert.match(css, /\.analysis-period\s*\{[\s\S]*?box-sizing:\s*border-box;[\s\S]*?min-height:\s*88px;/);
 });
 
 test('uses existing glass tokens and reduced-motion behavior', () => {
