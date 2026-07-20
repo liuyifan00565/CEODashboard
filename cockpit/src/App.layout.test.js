@@ -322,6 +322,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.match(appSource, /const sidebarTransitionKey = maintenanceMode \? 'maintenance' : 'dashboard';/);
   assert.doesNotMatch(appSource, /`数据维护 · \$\{activeMaintenanceLabel\}`/);
   assert.match(appSource, /function handleSidebarChange\(nextMenu\) \{[\s\S]*?if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?setMaintenanceMode\(true\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?if \(nextMenu === 'dashboard-home'\) \{[\s\S]*?handleMaintenanceBack\(\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?if \(maintenanceMode\) \{[\s\S]*?setActiveMaintenanceMenu\(nextMenu\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?handleMenuChange\(nextMenu\);[\s\S]*?\}/);
+  assert.match(appSource, /if \(nextMenu === 'system-management'\) \{[\s\S]*?const nextSystemPage = buildSystemMenu\(authState\.user\)[\s\S]*?\.find\(\(item\) => item\.key !== 'dashboard-home'\)\?\.key;[\s\S]*?if \(!nextSystemPage\) return;[\s\S]*?setActiveMaintenanceMenu\(nextSystemPage\);/);
   assert.doesNotMatch(appSource, /function handleMaintenanceModeToggle\(\)/);
   assert.match(appSource, sidebarInvocationPattern);
   assert.doesNotMatch(appSource, /className="maintenance-back-glass"/);
@@ -1373,7 +1374,7 @@ test('target maintenance rows with sub-departments (e.g. headquarters, offline s
   assert.match(maintenancePageSource, /<TargetPeriodCell key=\{column\.key\} row=\{row\} column=\{column\} onEdit=\{handleEdit\} actualWritePolicy=\{actualWritePolicy\} deptIdsWithChildren=\{deptIdsWithChildren\} \/>/);
 });
 
-test('data-maintenance sidebar no longer repeats admin-data/admin-accounts already exposed via the system-management entry', () => {
+test('data-maintenance sidebar no longer repeats pages already exposed via the system-management entry', () => {
   assert.doesNotMatch(permissionsSource, /function buildMaintenanceMenu[\s\S]*?admin-data[\s\S]*?export function/);
   assert.match(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?items\.push\(\.\.\.menuItems[\s\S]*?\.filter\(\(item\) => !item\.requiredPermission \|\| hasPermission\(user, item\.requiredPermission\)\)[\s\S]*?\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);[\s\S]*?return items;/);
 });

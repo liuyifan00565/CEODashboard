@@ -282,18 +282,6 @@ function normalizeRowsPayload(payload) {
   };
 }
 
-function sourceLabel(source) {
-  if (!source) return '手工维护';
-  if (typeof source === 'object') return source.label || source.name || source.type || '已有数据';
-  const labels = {
-    excel: 'Excel 导入',
-    workbook: 'Excel 导入',
-    manual: '手工维护',
-    api: '接口同步',
-  };
-  return labels[String(source)] || String(source);
-}
-
 function authorityGuidance(authority, reason, fallback) {
   if (authority === 'company_monthly') {
     return `${reason || '本年度由公司月回款作为权威来源'}。请到“全量数据管理”下载最新版模板，在“20_公司月回款”中修正后重新导入；本页不会保存。`;
@@ -862,7 +850,6 @@ function DatasetGrid({
                   {field.immutable ? <small className="ddc-immutable">锁定</small> : null}
                 </th>
               ))}
-              <th>来源</th>
               <th className="ddc-col-action">操作</th>
             </tr>
           </thead>
@@ -873,10 +860,23 @@ function DatasetGrid({
               return (
                 <tr className={`ddc-row${row.changeAction ? ` ddc-row--${row.changeAction}` : ''}${!row.editable ? ' is-readonly' : ''}`} key={row.clientId || row.rowId}>
                   <td className="ddc-col-state" data-label="状态">
-                    {row.changeAction === 'insert' && <span className="ddc-row-state">新增</span>}
-                    {row.changeAction === 'update' && <span className="ddc-row-state">已修改</span>}
-                    {row.changeAction === 'delete' && <span className="ddc-row-state ddc-row-state--delete">待删除</span>}
-                    {!row.changeAction && <span className="ddc-row-state ddc-row-state--saved">已保存</span>}
+                    <div
+                      className="ddc-row-status"
+                      title={[
+                        row.pendingExcelSync ? '待同步到权威 Excel；后续完整导入可能覆盖本次修正' : '',
+                        !row.editable ? row.readOnlyReason || '当前记录只读' : '',
+                      ].filter(Boolean).join('；') || undefined}
+                    >
+                      {row.changeAction === 'insert' && <span className="ddc-row-state">新增</span>}
+                      {row.changeAction === 'update' && <span className="ddc-row-state">已修改</span>}
+                      {row.changeAction === 'delete' && <span className="ddc-row-state ddc-row-state--delete">待删除</span>}
+                      {!row.changeAction && <span className="ddc-row-state ddc-row-state--saved">已保存</span>}
+                      {row.pendingExcelSync && <span className="ddc-row-state ddc-row-state--pending">待同步</span>}
+                      {!row.editable && <span className="ddc-row-state ddc-row-state--readonly">只读</span>}
+                    </div>
+                    {!row.editable && row.readOnlyReason && (
+                      <small className="ddc-row-readonly" title={row.readOnlyReason}>{row.readOnlyReason}</small>
+                    )}
                   </td>
                   {fields.map((field) => {
                     const options = optionSource(meta, field);
@@ -898,12 +898,6 @@ function DatasetGrid({
                       </td>
                     );
                   })}
-                  <td data-label="来源">
-                    <span className={`ddc-source${row.pendingExcelSync ? ' ddc-source--pending' : ''}`} title={row.readOnlyReason || (row.pendingExcelSync ? '后续同来源 Excel 导入可能覆盖本次修正' : undefined)}>
-                      {sourceLabel(row.source)}
-                    </span>
-                    {!row.editable && row.readOnlyReason && <small className="ddc-row-readonly">{row.readOnlyReason}</small>}
-                  </td>
                   <td className="ddc-col-action" data-label="操作">
                     {row.changeAction === 'delete' ? (
                       <button className="ddc-text-btn" type="button" onClick={() => onRestore(row)}>恢复此行</button>

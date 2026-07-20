@@ -1151,7 +1151,6 @@ export const MENU = [
 
 export const MAINTENANCE_MENU = [
   { key: 'target-maintenance', name: '目标维护', icon: 'target' },
-  { key: 'daily-data-correction', name: '日数据修正', icon: 'calendar', requiredPermission: 'canWriteBusinessData' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
   { key: 'customer-workbook-maintenance', name: '客户数据导入', icon: 'accounts' },
   { key: 'presale-trial-maintenance', name: '售前试用导入', icon: 'delivery' },
