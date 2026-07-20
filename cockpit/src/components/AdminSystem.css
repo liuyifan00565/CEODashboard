@@ -191,7 +191,9 @@
   line-height: 1.45;
 }
 
-.adm-message--error {
+.adm-message--error,
+.adm-message--expired,
+.adm-message--unknown {
   color: var(--warn);
 }
 
@@ -321,6 +323,100 @@
 
 .adm-danger-zone {
   border-color: color-mix(in srgb, var(--warn) 26%, var(--line-2));
+}
+
+.adm-rollback-zone {
+  border-color: color-mix(in srgb, var(--good) 24%, var(--line-2));
+}
+
+.adm-rollback-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.adm-rollback-meta > div,
+.adm-rollback-summary > div {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--glass-cell);
+}
+
+.adm-rollback-meta > div {
+  padding: 9px 10px;
+}
+
+.adm-rollback-meta dt,
+.adm-rollback-meta dd {
+  margin: 0;
+}
+
+.adm-rollback-meta dt {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.adm-rollback-meta dd {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 720;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adm-rollback-preserved,
+.adm-rollback-warning {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.adm-rollback-preserved strong {
+  color: var(--txt);
+}
+
+.adm-rollback-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.adm-rollback-summary > div {
+  display: grid;
+  gap: 4px;
+  padding: 11px;
+}
+
+.adm-rollback-summary strong {
+  color: var(--txt);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.adm-rollback-summary span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.adm-table-shell--rollback {
+  max-height: 240px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.adm-rollback-warning {
+  margin-top: 0;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 24%, var(--line));
+  border-radius: 10px;
+  color: color-mix(in srgb, var(--warn) 72%, var(--txt));
 }
 
 .adm-input,
@@ -510,6 +606,11 @@
     flex-direction: column;
     gap: 4px;
     padding: 8px 0;
+  }
+
+  .adm-rollback-meta,
+  .adm-rollback-summary {
+    grid-template-columns: 1fr;
   }
 
   .adm-dialog {

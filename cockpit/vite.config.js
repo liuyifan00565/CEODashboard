@@ -33,6 +33,11 @@ import {
   handleAdminDataImportRequest,
   handleAdminDataTemplateRequest,
 } from './server/adminData.js'
+import {
+  handleAdminDataRollbackExecuteRequest,
+  handleAdminDataRollbackPreviewRequest,
+  handleAdminDataRollbackStatusRequest,
+} from './server/adminDataRollback.js'
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
 import { handleCustomerManagementRequest } from './server/customerManagement.js'
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js'
@@ -287,6 +292,18 @@ export default defineConfig({
             handler = handleAdminDataClearRequest
             guard = requireClearDataAccess
             label = '业务数据清空接口异常'
+          } else if (pathname === '/api/admin/data/rollback/status' && req.method === 'GET') {
+            handler = handleAdminDataRollbackStatusRequest
+            guard = requireClearDataAccess
+            label = '业务数据回退状态接口异常'
+          } else if (pathname === '/api/admin/data/rollback/preview' && req.method === 'POST') {
+            handler = handleAdminDataRollbackPreviewRequest
+            guard = requireClearDataAccess
+            label = '业务数据回退预览接口异常'
+          } else if (pathname === '/api/admin/data/rollback/execute' && req.method === 'POST') {
+            handler = handleAdminDataRollbackExecuteRequest
+            guard = requireClearDataAccess
+            label = '业务数据回退执行接口异常'
           }
 
           if (!handler) {

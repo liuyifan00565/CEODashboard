@@ -1,5 +1,8 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
+更新时间: 2026-07-20 15:50:00 CST
+更新内容: 交付包加入独立只读备份恢复源编排、校验脚本和操作文档；安装升级不会自动启动或覆盖恢复源卷。
+
 更新时间: 2026-07-20 11:04:00 CST
 更新内容: 交付脚本补齐共享 manifest 的 `customer` 迁移阶段；旧卷升级会在账号结构后执行客户名称匹配表迁移，不再因未知阶段中断。
 
@@ -75,6 +78,8 @@ deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 - `install.sh`：首次部署
 - `update.sh`：升级部署
 - `docker-compose.yml`：生产编排文件
+- `docker-compose.aliyun.yml`：供恢复源准备脚本显式叠加的同版生产编排文件
+- `docker-compose.rollback.yml`：可选的独立只读备份恢复源编排；无宿主端口且使用独立数据卷
 - `.env`：生产运行时配置，包含真实 `DASHSCOPE_API_KEY`、数据库密码和 `APP_IMAGE_TAG`
 - `.env.example`：占位示例，不用于直接上线
 - `ENV_KEY_STATUS.txt`：关键环境变量是否为 `SET`
@@ -82,6 +87,10 @@ deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 - `images/ceodashboard-cockpit-*.tar.gz`：应用镜像，`linux/amd64`
 - `images/mysql-8.4-amd64.tar.gz`：MySQL 镜像，`linux/amd64`
 - `docker/db-init/ceo_dashboard_full.sql`：MySQL 空卷首次初始化数据
+- `docker/rollback-source.env.example`：恢复源 reader 连接及 root/reader Docker secret 文件路径示例
+- `scripts/prepare_business_rollback_source.sh`：校验既有备份、准备/复核/清理独立恢复源的 fail-closed 脚本
+- `scripts/rollback-migration-manifest.tsv`：恢复源升级使用的原始迁移清单及校验哈希来源
+- `doc/business-data-rollback.md`：月度差异回退的风险边界与完整运维流程
 - `docker/migrations/manifest.tsv`：唯一迁移执行清单；记录版本、包内文件、依赖阶段和是否属于启动必需版本
 - `docker/migrations/20260709_compute_token_usage_tables.sql`：升级时补齐算力表结构
 - `docker/migrations/20260713_cost_components.sql`：升级时拆分渠道月运营成本与人力成本，并修复渠道月份唯一键
@@ -97,6 +106,8 @@ deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 - `docker/migrations/20260717_presale_trial_customer_fields.sql`：幂等补充客户开户日期与实际购买版本字段、索引和外键，并把实际付款列改为可空；不用意向版本或预计金额回填未知实际值
 - `docker/migrations/20260717_account_system.sql`：建立固定三级角色、首次改密与账号审计结构，并迁移存量账号角色
 - `docker/migrations/20260717_customer_name_matching.sql`：建立客户名称匹配退款流水表，支撑真实客户工作簿导入与客户全量视图
+
+安装和升级脚本只复制上述恢复源文件，不会自动启动 `rollback-db`，也不会创建、覆盖或删除 `ceodashboard_rollback_db_data`。真实数据月度回退必须由运维单独核验备份 SHA256 与北京时间月初排他截止点，再按包内 `doc/business-data-rollback.md` 操作。
 
 ## 2.1) 导入真实自营收入 Excel
 

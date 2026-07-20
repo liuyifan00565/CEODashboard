@@ -8,6 +8,7 @@ import {
 import { authAwareFetch } from '../lib/auth';
 import { hasPermission, PERMISSIONS } from '../lib/permissions';
 import AccessibleDialog from './AccessibleDialog';
+import AdminDataRollbackSection from './AdminDataRollbackSection';
 import './AdminSystem.css';
 
 const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -177,7 +178,7 @@ export default function AdminDataPage({ user, onDataChanged }) {
       const body = await responseJson(response);
       if (!response.ok) throw new Error(body?.error || `清空失败（${response.status}）`);
       setClearStatus('success');
-      setClearMessage(`已清空 ${Number(body?.totalRows ?? 0).toLocaleString('zh-CN')} 行业务数据，账号与审计记录已保留。`);
+      setClearMessage(`已清空 ${Number(body?.totalRows ?? 0).toLocaleString('zh-CN')} 行业务数据，外部算力、基础资料、账号与审计记录已保留。`);
       onDataChanged?.();
     } catch (error) {
       setClearStatus('error');
@@ -252,14 +253,16 @@ export default function AdminDataPage({ user, onDataChanged }) {
         </section>
       )}
 
+      {canClear && <AdminDataRollbackSection onDataChanged={onDataChanged} />}
+
       {canClear && (
         <section className="adm-surface adm-danger-zone" aria-labelledby="admin-clear-title">
           <div className="adm-section-head">
             <div>
-              <h3 id="admin-clear-title">清空业务数据</h3>
-              <p>删除经营、算力与售前交付数据；账号、会话、迁移及审计记录保留。</p>
+              <h3 id="admin-clear-title">永久清空业务数据</h3>
+              <p>永久删除经营与售前交付业务数据；外部算力数据、账号、会话、基础资料、迁移及审计记录保留。</p>
             </div>
-            <button className="adm-btn adm-btn--danger" type="button" onClick={openClearDialog}>一键清空</button>
+            <button className="adm-btn adm-btn--danger" type="button" onClick={openClearDialog}>清空全部业务数据</button>
           </div>
         </section>
       )}
@@ -278,7 +281,7 @@ export default function AdminDataPage({ user, onDataChanged }) {
 
       <AccessibleDialog
         open={clearOpen}
-        title="清空全部业务数据"
+        title="永久清空全部业务数据"
         description="此操作无法在页面中撤销，需验证当前超管密码。"
         onClose={() => setClearOpen(false)}
         lockClose={clearStatus === 'submitting'}

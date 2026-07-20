@@ -41,6 +41,16 @@ test('Aliyun package migration phases stay aligned with the shared JS manifest',
   );
 });
 
+test('Aliyun package carries the isolated backup rollback source assets without auto-starting it', () => {
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/docker-compose\.aliyun\.yml" "\$WORK_DIR\/docker-compose\.aliyun\.yml"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$PACKAGE_DIR\/docker-compose\.aliyun\.yml" "\$DEPLOY_DIR\/docker-compose\.aliyun\.yml"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/docker-compose\.rollback\.yml" "\$WORK_DIR\/docker-compose\.rollback\.yml"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/scripts\/prepare_business_rollback_source\.sh" "\$WORK_DIR\/scripts\/prepare_business_rollback_source\.sh"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/cockpit\/server\/migration-manifest\.tsv" "\$WORK_DIR\/scripts\/rollback-migration-manifest\.tsv"/);
+  assert.match(aliyunPackageScriptSource, /cp "\$ROOT_DIR\/doc\/business-data-rollback\.md" "\$WORK_DIR\/doc\/business-data-rollback\.md"/);
+  assert.doesNotMatch(aliyunPackageScriptSource, /compose -f docker-compose\.rollback\.yml up/);
+});
+
 test('manifest includes compute, runtime, maintenance, presale, account, and customer migrations as required schema versions', () => {
   assert.deepEqual(REQUIRED_SCHEMA_VERSIONS, [
     '20260709_compute_token_usage',
