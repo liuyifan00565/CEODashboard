@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-20 16:56:00 CST
+// 更新内容: 经营总览侧栏隐藏全量用户管理入口，保留页面与数据能力。
 // 更新时间: 2026-07-20 09:55:00 CST
 // 更新内容: 解耦经营与算力快照，并保护历史月开户数不被迟到的最新算力响应覆盖。
 // 更新时间: 2026-07-17 11:48:00 CST
@@ -1144,7 +1146,6 @@ export function getDeliveryCollaborationSummary() {
 // 侧边菜单
 export const MENU = [
   { key: 'overview', name: '经营总览', channelKey: 'all' },
-  { key: 'customers', name: '全量用户管理', channelKey: 'all', icon: 'accounts' },
   { key: 'compute', name: '算力用量分析', channelKey: 'all' },
   { key: 'delivery', name: '交付', channelKey: 'all', icon: 'delivery' },
 ];
