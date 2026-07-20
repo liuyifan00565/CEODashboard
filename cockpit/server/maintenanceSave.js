@@ -1,9 +1,16 @@
 import { createDbConnection, queryRows } from './db.js';
-import { WAN_TO_YUAN, readJsonBody, sendJson, resolveDepartmentChannelId } from './maintenanceImport.js';
+import {
+  WAN_TO_YUAN,
+  readJsonBody,
+  sendJson,
+  resolveDepartmentChannelId,
+  upsertDepartmentMonthlyActual,
+} from './maintenanceImport.js';
 import { buildDepartmentChannelKeyMap } from './departmentChannel.js';
 import { withBusinessWriteLock } from './businessWriteLock.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
 import { chinaReportingMonth, isActualMonthDue } from './reportingCutoff.js';
+import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 
 function isTempId(value, prefix) {
   return String(value || '').startsWith(prefix);
@@ -102,40 +109,12 @@ async function saveDepartmentTargetCount(connection, { departmentId, yearMonth, 
   );
 }
 
-async function saveDepartmentActualAmount(connection, { departmentId, yearMonth, channelId, amountWan }) {
-  const amountYuan = WAN_TO_YUAN(amountWan);
-  await connection.execute(
-    `INSERT INTO fact_revenue_monthly_override
-       (\`year_month\`, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
-     VALUES (?, ?, ?, ?, 0, 0)
-     ON DUPLICATE KEY UPDATE
-       channel_id = VALUES(channel_id),
-       recovered_amount_yuan = VALUES(recovered_amount_yuan)`,
-    [yearMonth, departmentId, channelId, amountYuan],
-  );
-}
-
-async function saveDepartmentActualCount(connection, { departmentId, yearMonth, channelId, field, value }) {
-  const allowedFields = new Set(['actual_opening_count', 'order_count']);
-  if (!allowedFields.has(field)) throw new Error(`实际计数字段非法：${field}`);
-  const openingCount = field === 'actual_opening_count' ? Math.round(Number(value || 0)) : 0;
-  const orderCount = field === 'order_count' ? Math.round(Number(value || 0)) : 0;
-  await connection.execute(
-    `INSERT INTO fact_revenue_monthly_override
-       (\`year_month\`, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
-     VALUES (?, ?, ?, 0, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       channel_id = VALUES(channel_id),
-       ${field} = VALUES(${field})`,
-    [yearMonth, departmentId, channelId, openingCount, orderCount],
-  );
-}
-
 export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
   let written = 0;
   let skipped = 0;
   const errors = [];
   const actualWritePolicyByYear = new Map();
+  let wroteRevenueActual = false;
   for (const row of rows) {
     const departmentId = Number(row.department_id);
     const yearMonth = String(row.year_month || '');
@@ -231,38 +210,36 @@ export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
           message: `department_id=${departmentId} 无法唯一映射到启用经营渠道，实际完成未保存`,
         });
       } else if (writableActualFields.length) {
-        if (writableActualFields.some(({ rowField }) => rowField === 'actual_amount_wan')) {
-          await saveDepartmentActualAmount(connection, {
-            departmentId,
-            yearMonth,
-            channelId,
-            amountWan: row.actual_amount_wan,
-          });
-          rowWritten = true;
+        const actualValues = {};
+        for (const { rowField } of writableActualFields) {
+          if (rowField === 'actual_amount_wan') {
+            actualValues.recovered_amount_yuan = WAN_TO_YUAN(row.actual_amount_wan);
+          } else if (rowField === 'actual_opening_count') {
+            actualValues.actual_opening_count = Math.round(Number(row.actual_opening_count || 0));
+          } else if (rowField === 'order_count') {
+            actualValues.order_count = Math.round(Number(row.order_count || 0));
+          }
         }
-        if (writableActualFields.some(({ rowField }) => rowField === 'actual_opening_count')) {
-          await saveDepartmentActualCount(connection, {
+        try {
+          await upsertDepartmentMonthlyActual(connection, {
             departmentId,
             yearMonth,
             channelId,
-            field: 'actual_opening_count',
-            value: row.actual_opening_count,
+            values: actualValues,
           });
           rowWritten = true;
-        }
-        if (writableActualFields.some(({ rowField }) => rowField === 'order_count')) {
-          await saveDepartmentActualCount(connection, {
-            departmentId,
-            yearMonth,
-            channelId,
-            field: 'order_count',
-            value: row.order_count,
-          });
-          rowWritten = true;
+          wroteRevenueActual = true;
+        } catch (error) {
+          if (error?.code !== 'MONTHLY_ACTUAL_BASELINE_MISSING') throw error;
+          skipped += 1;
+          errors.push({ field: 'actual', message: error.message });
         }
       }
     }
     if (rowWritten) written += 1;
+  }
+  if (wroteRevenueActual) {
+    await invalidateDailyDatasetPreviews(connection, { datasets: ['revenue_daily'] });
   }
   return { written, skipped, errors };
 }

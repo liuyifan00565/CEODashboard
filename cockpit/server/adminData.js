@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 
-import { WORKBOOK_TEMPLATE_VERSION } from '../src/lib/adminDataWorkbookSchema.js';
+import {
+  EMPTY_FULL_IMPORT_WORKBOOK_CODE,
+  EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE,
+  WORKBOOK_TEMPLATE_VERSION,
+  countAdminDataBusinessRows,
+} from '../src/lib/adminDataWorkbookSchema.js';
+import { CUSTOMER_WORKBOOK_PAYMENT_SHEET } from '../src/lib/businessDataProtection.js';
 import { verifyPassword } from './auth.js';
 import {
   ADMIN_DATA_TEMPLATE_FILE_NAME,
@@ -15,34 +21,44 @@ import {
   acquireBusinessWriteLock,
   releaseBusinessWriteLock,
 } from './businessWriteLock.js';
+import { dailyCorrectionGateway as defaultDailyCorrectionGateway } from './dailyDataCorrection.js';
 import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 
 export const CLEAR_CONFIRMATION_TEXT = '清空全部业务数据';
 
-export const IMPORT_REPLACE_TABLES = Object.freeze([
-  'fact_presale_trial_extension',
-  'fact_presale_trial_assignment',
-  'fact_presale_trial_behavior',
-  'fact_presale_trial',
-  'fact_revenue_order',
-  'fact_revenue_channel_monthly',
-  'fact_revenue_monthly_override',
-  'fact_version_sales_daily',
-  'fact_renewal_daily',
-  'fact_opening_account_daily',
-  'fact_revenue_daily',
-  'fact_sales_member_monthly',
-  'fact_delivery_order',
-  'biz_target_monthly',
-  'biz_channel_cost_monthly',
-  'biz_labor_cost_monthly',
-  'biz_delivery_target_monthly',
-  'biz_compute_target_monthly',
+export const IMPORT_REPLACE_SHEET_TABLES = Object.freeze([
+  ['33_试用延期', 'fact_presale_trial_extension'],
+  ['32_试用归属', 'fact_presale_trial_assignment'],
+  ['31_试用行为', 'fact_presale_trial_behavior'],
+  ['30_售前试用', 'fact_presale_trial'],
+  ['21_自营订单', 'fact_revenue_order'],
+  ['20_公司月回款', 'fact_revenue_channel_monthly'],
+  ['11_组织实际', 'fact_revenue_monthly_override'],
+  ['24_版本销售', 'fact_version_sales_daily'],
+  ['25_续费日报', 'fact_renewal_daily'],
+  ['23_开户日报', 'fact_opening_account_daily'],
+  ['22_回款日报', 'fact_revenue_daily'],
+  ['26_交付订单', 'fact_delivery_order'],
+  ['10_组织目标', 'biz_target_monthly'],
+  ['12_渠道成本', 'biz_channel_cost_monthly'],
+  ['13_人力成本', 'biz_labor_cost_monthly'],
+].map((entry) => Object.freeze(entry)));
+
+export const IMPORT_REPLACE_TABLES = Object.freeze(IMPORT_REPLACE_SHEET_TABLES.map(([, table]) => table));
+
+export const ADMIN_DATA_IMPORT_DAILY_DATASETS = Object.freeze([
+  'revenue_daily',
+  'revenue_order',
+  'opening_daily',
+  'version_sales_daily',
+  'renewal_daily',
+  'delivery_order',
 ]);
 
+const DEFAULT_DAILY_CORRECTION_GATEWAY = defaultDailyCorrectionGateway;
+
 const CUSTOMER_WORKBOOK_DATA_ORIGIN = 'customer_workbook';
-const CUSTOMER_WORKBOOK_PAYMENT_SHEET = '销售回款表明细';
 const PRESALE_CHILD_TABLES = new Set([
   'fact_presale_trial_extension',
   'fact_presale_trial_assignment',
@@ -111,12 +127,64 @@ export const PRESERVED_DATA_TABLES = Object.freeze([
 ]);
 
 class AdminDataOperationError extends Error {
-  constructor(message, code, statusCode = 400) {
+  constructor(message, code, statusCode = 400, details = null) {
     super(message);
     this.name = 'AdminDataOperationError';
     this.code = code;
     this.statusCode = statusCode;
+    this.details = details;
   }
+}
+
+function requireDailyCorrectionGateway(gateway) {
+  if (!gateway
+    || typeof gateway.getPendingCorrectionImpact !== 'function'
+    || typeof gateway.supersedeCorrectionsForDatasets !== 'function') {
+    throw new AdminDataOperationError(
+      '日级修正状态服务不可用，已阻止全量导入',
+      'DAILY_CORRECTION_GATEWAY_UNAVAILABLE',
+      503,
+    );
+  }
+  return gateway;
+}
+
+function normalizePendingCorrectionImpact(value) {
+  const impact = value && typeof value === 'object' ? value : {};
+  const batchCount = Number(impact.batchCount ?? 0);
+  const changeCount = Number(impact.changeCount ?? 0);
+  if (!Number.isSafeInteger(batchCount) || batchCount < 0
+    || !Number.isSafeInteger(changeCount) || changeCount < 0) {
+    throw new AdminDataOperationError(
+      '日级修正状态返回无效，已阻止全量导入',
+      'DAILY_CORRECTION_GATEWAY_INVALID_RESPONSE',
+      503,
+    );
+  }
+  const dates = Array.isArray(impact.dates) ? [...new Set(impact.dates.map(String))] : [];
+  const datasets = Array.isArray(impact.datasets) ? [...new Set(impact.datasets.map(String))] : [];
+  const generations = impact.generations && typeof impact.generations === 'object'
+    ? Object.fromEntries(Object.entries(impact.generations).map(([key, generation]) => [String(key), String(generation)]))
+    : {};
+  const confirmationToken = /^[0-9a-f]{64}$/i.test(String(impact.confirmationToken || ''))
+    ? String(impact.confirmationToken).toLowerCase()
+    : createHash('sha256').update(JSON.stringify({ batchCount, changeCount, dates, datasets, generations })).digest('hex');
+  return {
+    batchCount,
+    changeCount,
+    dates,
+    datasets,
+    generations,
+    confirmationToken,
+  };
+}
+
+function buildCorrectionOverwriteToken({ actorUserId, workbookSha256, impact }) {
+  return createHash('sha256').update(JSON.stringify({
+    actorUserId: String(actorUserId),
+    workbookSha256,
+    pendingState: impact.confirmationToken,
+  })).digest('hex');
 }
 
 async function lockAndRequireActorPermission(connection, actorUserId, permissionColumn) {
@@ -484,17 +552,12 @@ async function insertRevenueFacts(connection, sheets, refs, fileName) {
       ],
     );
   }
-  const openingIdRows = sheets['23_开户日报'].length
-    ? await queryRows(connection, 'SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM fact_opening_account_daily')
-    : [];
-  let nextOpeningId = Number(openingIdRows[0]?.next_id || 1);
   for (const row of sheets['23_开户日报']) {
     await connection.execute(
       `INSERT INTO fact_opening_account_daily
-         (id, stat_date, channel_id, staff_id, opening_count, opening_metric_type)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+         (stat_date, channel_id, staff_id, opening_count, opening_metric_type)
+       VALUES (?, ?, ?, ?, ?)`,
       [
-        nextOpeningId,
         row.stat_date,
         refs.channels.get(row.channel_key) ?? null,
         refs.staff.get(row.staff_code) ?? null,
@@ -502,16 +565,13 @@ async function insertRevenueFacts(connection, sheets, refs, fileName) {
         row.opening_metric_type,
       ],
     );
-    nextOpeningId += 1;
   }
-  let nextVersionSalesId = 1;
   for (const row of sheets['24_版本销售']) {
     await connection.execute(
       `INSERT INTO fact_version_sales_daily
-         (id, stat_date, version_id, channel_id, units, recovered_amount_yuan, mom_rate)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (stat_date, version_id, channel_id, units, recovered_amount_yuan, mom_rate)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       [
-        nextVersionSalesId,
         row.stat_date,
         refs.versions.get(row.version_key),
         refs.channels.get(row.channel_key) ?? null,
@@ -520,16 +580,13 @@ async function insertRevenueFacts(connection, sheets, refs, fileName) {
         row.mom_rate,
       ],
     );
-    nextVersionSalesId += 1;
   }
-  let nextRenewalId = 1;
   for (const row of sheets['25_续费日报']) {
     await connection.execute(
       `INSERT INTO fact_renewal_daily
-         (id, stat_date, channel_id, version_id, due_count, renewed_count, renewal_amount_yuan)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (stat_date, channel_id, version_id, due_count, renewed_count, renewal_amount_yuan)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       [
-        nextRenewalId,
         row.stat_date,
         refs.channels.get(row.channel_key) ?? null,
         refs.versions.get(row.version_key) ?? null,
@@ -538,7 +595,22 @@ async function insertRevenueFacts(connection, sheets, refs, fileName) {
         row.renewal_amount_yuan,
       ],
     );
-    nextRenewalId += 1;
+  }
+  for (const row of sheets['26_交付订单']) {
+    await connection.execute(
+      `INSERT INTO fact_delivery_order
+         (delivery_order_code, delivery_date, engineer_id, customer_name,
+          order_price_yuan, knowledge_base_configured)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        row.delivery_order_code,
+        row.delivery_date,
+        refs.staff.get(row.engineer_staff_code),
+        row.customer_name,
+        row.order_price_yuan,
+        boolInt(row.knowledge_base_configured),
+      ],
+    );
   }
 }
 
@@ -637,7 +709,7 @@ export async function persistValidatedAdminData(connection, parsed, { fileName }
     } else if (table === 'fact_revenue_order') {
       await connection.execute(
         `DELETE FROM \`${table}\`
-         WHERE source_sheet IS NULL OR source_sheet <> ?`,
+         WHERE source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL`,
         [CUSTOMER_WORKBOOK_PAYMENT_SHEET],
       );
     } else if (PRESALE_CHILD_TABLES.has(table)) {
@@ -677,12 +749,30 @@ export async function importAdminDataWorkbook(buffer, {
   actorUserId,
   fileName = 'admin-full-data.xlsx',
   connectionFactory = createDbConnection,
+  confirmOverwriteCorrections = false,
+  overwriteConfirmationToken = '',
+  dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
 } = {}) {
   const binary = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   const sha256 = hashBuffer(binary);
   let parsed;
   try {
     parsed = parseAdminDataWorkbook(binary);
+    if (countAdminDataBusinessRows(parsed.rowCounts) === 0) {
+      throw new AdminDataValidationError(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, {
+        code: EMPTY_FULL_IMPORT_WORKBOOK_CODE,
+        statusCode: 400,
+        templateVersion: parsed.templateVersion,
+        rowCounts: parsed.rowCounts,
+        errors: [{
+          sheet: '00_说明',
+          row: null,
+          column: null,
+          code: EMPTY_FULL_IMPORT_WORKBOOK_CODE,
+          message: EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE,
+        }],
+      });
+    }
   } catch (error) {
     const connection = await connectionFactory();
     await safeRecordAudit(connection, {
@@ -702,7 +792,7 @@ export async function importAdminDataWorkbook(buffer, {
     sha256,
     templateVersion: parsed.templateVersion,
     rowCounts: parsed.rowCounts,
-    totalRows: Object.values(parsed.rowCounts).reduce((sum, count) => sum + count, 0),
+    totalRows: countAdminDataBusinessRows(parsed.rowCounts),
   };
   const connection = await connectionFactory();
   let locked = false;
@@ -713,6 +803,41 @@ export async function importAdminDataWorkbook(buffer, {
     await connection.beginTransaction();
     transactionStarted = true;
     await lockAndRequireActorPermission(connection, actorUserId, 'can_bulk_import');
+    const correctionGateway = requireDailyCorrectionGateway(dailyCorrectionGateway);
+    const correctionImpact = normalizePendingCorrectionImpact(
+      await correctionGateway.getPendingCorrectionImpact(connection, {
+        datasets: [...ADMIN_DATA_IMPORT_DAILY_DATASETS],
+      }),
+    );
+    const expectedOverwriteToken = buildCorrectionOverwriteToken({
+      actorUserId,
+      workbookSha256: sha256,
+      impact: correctionImpact,
+    });
+    const publicCorrectionImpact = {
+      batchCount: correctionImpact.batchCount,
+      changeCount: correctionImpact.changeCount,
+      dates: correctionImpact.dates,
+      datasets: correctionImpact.datasets,
+    };
+    const overwriteConfirmed = correctionImpact.changeCount === 0 || (
+      confirmOverwriteCorrections === true
+      && String(overwriteConfirmationToken || '') === expectedOverwriteToken
+    );
+    metadata.dailyCorrectionImpact = publicCorrectionImpact;
+    metadata.correctionOverwriteConfirmed = overwriteConfirmed;
+    if (correctionImpact.changeCount > 0 && !overwriteConfirmed) {
+      throw new AdminDataOperationError(
+        `全量导入将覆盖 ${correctionImpact.changeCount} 条尚未同步回 Excel 的日级修正，请核对当前影响后重试`,
+        'DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED',
+        409,
+        {
+          dailyCorrectionImpact: publicCorrectionImpact,
+          overwriteConfirmationToken: expectedOverwriteToken,
+          requiresOverwriteConfirmation: true,
+        },
+      );
+    }
     await persistValidatedAdminData(connection, parsed, { fileName });
     const auditId = await recordAdminAudit(connection, {
       actorUserId,
@@ -721,9 +846,15 @@ export async function importAdminDataWorkbook(buffer, {
       targetId: sha256,
       metadata,
     });
+    const dailyCorrectionSupersession = await correctionGateway.supersedeCorrectionsForDatasets(connection, {
+      datasets: [...ADMIN_DATA_IMPORT_DAILY_DATASETS],
+      source: 'admin_full_import',
+      actorUserId,
+      auditId,
+    });
     await connection.commit();
     transactionStarted = false;
-    return { ok: true, auditId, ...metadata };
+    return { ok: true, auditId, ...metadata, dailyCorrectionSupersession: dailyCorrectionSupersession ?? null };
   } catch (error) {
     if (transactionStarted) await safeRollback(connection);
     await safeRecordAudit(connection, {
@@ -762,6 +893,7 @@ export async function clearAdminData({
   confirmation,
   connectionFactory = createDbConnection,
   passwordVerifier = verifyPassword,
+  dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
 } = {}) {
   const connection = await connectionFactory();
   const baseMetadata = { confirmationMatched: confirmation === CLEAR_CONFIRMATION_TEXT };
@@ -779,6 +911,7 @@ export async function clearAdminData({
     if (!await passwordVerifier(String(password || ''), actor.password_hash)) {
       throw new AdminDataOperationError('当前密码不正确', 'INVALID_CURRENT_PASSWORD');
     }
+    const correctionGateway = requireDailyCorrectionGateway(dailyCorrectionGateway);
     const tableOrder = buildClearTableOrder(await listDatabaseTables(connection));
     const cleared = [];
     for (const table of tableOrder) {
@@ -797,9 +930,21 @@ export async function clearAdminData({
       status: 'success',
       metadata,
     });
+    const dailyCorrectionSupersession = await correctionGateway.supersedeCorrectionsForDatasets(connection, {
+      datasets: [...ADMIN_DATA_IMPORT_DAILY_DATASETS],
+      source: 'admin_clear',
+      actorUserId,
+      auditId,
+    });
     await connection.commit();
     transactionStarted = false;
-    return { ok: true, auditId, cleared, totalRows };
+    return {
+      ok: true,
+      auditId,
+      cleared,
+      totalRows,
+      dailyCorrectionSupersession: dailyCorrectionSupersession ?? null,
+    };
   } catch (error) {
     if (transactionStarted) await safeRollback(connection);
     await safeRecordAudit(connection, {
@@ -832,6 +977,7 @@ function sendOperationError(res, error) {
     payload.rowCounts = error.rowCounts;
     payload.templateVersion = error.templateVersion;
   }
+  if (error.details && typeof error.details === 'object') Object.assign(payload, error.details);
   sendJson(res, error.statusCode || 500, payload);
 }
 
@@ -855,6 +1001,8 @@ export async function handleAdminDataImportRequest(req, res) {
     const result = await importAdminDataWorkbook(buffer, {
       actorUserId: req.user.id,
       fileName: requestWorkbookFileName(req),
+      confirmOverwriteCorrections: String(req.headers?.['x-confirm-daily-correction-overwrite'] || '').trim().toLowerCase() === 'true',
+      overwriteConfirmationToken: String(req.headers?.['x-daily-correction-overwrite-token'] || '').trim(),
     });
     sendJson(res, 200, result);
   } catch (error) {

@@ -5,13 +5,32 @@ import * as XLSX from 'xlsx';
 import { CUSTOMER_WORKBOOK_SCHEMA } from '../src/lib/customerWorkbookSchema.js';
 import { importCustomerWorkbook, persistCustomerWorkbook } from './customerWorkbookImport.js';
 
-function mockConnection() {
+function mockConnection({
+  duplicateOrderNos = [],
+  orderConflicts = [],
+  failOrderInsert = false,
+  revenueOrders = null,
+} = {}) {
   const calls = [];
+  const storedRevenueOrders = revenueOrders?.map((row) => ({ ...row })) ?? null;
   return {
     calls,
+    revenueOrders: storedRevenueOrders,
     async execute(sql, params = []) {
       assert.equal((sql.match(/\?/g) || []).length, params.length, `placeholder mismatch: ${sql}`);
       calls.push({ sql, params });
+      if (sql.includes('DELETE FROM fact_revenue_order') && storedRevenueOrders) {
+        const before = storedRevenueOrders.length;
+        for (let index = storedRevenueOrders.length - 1; index >= 0; index -= 1) {
+          const row = storedRevenueOrders[index];
+          if (row.source_workbook === params[0]
+            && row.source_sheet === '销售回款表明细'
+            && (!sql.includes('import_batch_id IS NULL') || row.import_batch_id == null)) {
+            storedRevenueOrders.splice(index, 1);
+          }
+        }
+        return [{ affectedRows: before - storedRevenueOrders.length }, []];
+      }
       if (sql.includes('SELECT channel_id FROM dim_channel')) return [[{ channel_id: 10 }], []];
       if (sql.includes('SELECT staff_id, staff_name FROM dim_staff')) {
         return [[
@@ -28,6 +47,25 @@ function mockConnection() {
       }
       if (sql.includes('SELECT trial_id, trial_code FROM fact_presale_trial')) {
         return [params.map((trialCode, index) => ({ trial_id: 100 + index, trial_code: trialCode })), []];
+      }
+      if (sql.includes('FROM JSON_TABLE') && sql.includes('GROUP BY candidate.order_no')) {
+        return [duplicateOrderNos, []];
+      }
+      if (sql.includes('FROM fact_revenue_order existing') && sql.includes('JOIN JSON_TABLE')) {
+        return [orderConflicts, []];
+      }
+      if (failOrderInsert && sql.includes('INSERT INTO fact_revenue_order')) {
+        const error = new Error('Duplicate entry for order number');
+        error.code = 'ER_DUP_ENTRY';
+        throw error;
+      }
+      if (sql.includes('INSERT INTO fact_revenue_order') && storedRevenueOrders) {
+        storedRevenueOrders.push({
+          id: 'replacement',
+          source_workbook: params[17],
+          source_sheet: '销售回款表明细',
+          import_batch_id: null,
+        });
       }
       return [{ affectedRows: 1, insertId: 1 }, []];
     },
@@ -89,11 +127,114 @@ function parsedWorkbook() {
   };
 }
 
+function validPaymentWorkbookBuffer() {
+  const workbook = XLSX.utils.book_new();
+  const paymentValues = {
+    发放日期: '2026-06-10',
+    福客系统负责人: '客户 A',
+    订单号: 'CW-1',
+    需计算回款: 10000,
+  };
+  for (const [key, schema] of Object.entries(CUSTOMER_WORKBOOK_SCHEMA)) {
+    const rows = [schema.headers];
+    if (key === 'payments') rows.push(schema.headers.map((header) => paymentValues[header] ?? null));
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), schema.sheetName);
+  }
+  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+}
+
+function validRefundWorkbookBuffer() {
+  const workbook = XLSX.utils.book_new();
+  const refundValues = {
+    退款客户: '客户 A',
+    退款时间: '2026-06-20',
+    回款时间: '2026-06-10',
+    退款金额: 2000,
+  };
+  for (const [key, schema] of Object.entries(CUSTOMER_WORKBOOK_SCHEMA)) {
+    const rows = [schema.headers];
+    if (key === 'refunds') rows.push(schema.headers.map((header) => refundValues[header] ?? null));
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), schema.sheetName);
+  }
+  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+}
+
+function importConnection({ failSupersede = false, orderConflicts = [], existingRevenueOrders = [] } = {}) {
+  const calls = [];
+  const events = [];
+  return {
+    calls,
+    events,
+    async beginTransaction() { events.push('begin'); },
+    async commit() { events.push('commit'); },
+    async rollback() { events.push('rollback'); },
+    async end() { events.push('end'); },
+    async execute(sql, params = []) {
+      assert.equal((sql.match(/\?/g) || []).length, params.length, `placeholder mismatch: ${sql}`);
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      calls.push({ sql: normalized, params });
+      if (normalized.includes('GET_LOCK')) {
+        events.push('lock');
+        return [[{ acquired: 1 }], []];
+      }
+      if (normalized.includes('RELEASE_LOCK')) {
+        events.push('unlock');
+        return [[{ released: 1 }], []];
+      }
+      if (normalized.startsWith('SELECT u.is_enabled')) {
+        return [[{
+          is_enabled: 1,
+          must_change_password: 0,
+          role_key: 'admin',
+          can_write_business_data: 1,
+        }], []];
+      }
+      if (normalized.startsWith('SELECT COUNT(*) AS row_count FROM fact_revenue_order')) {
+        const fileName = params[0];
+        const rows = existingRevenueOrders.filter((row) => (
+          row.source_workbook === fileName
+          && row.source_sheet === '销售回款表明细'
+          && (!normalized.includes('import_batch_id IS NULL') || row.import_batch_id == null)
+        ));
+        return [[{ row_count: rows.length }], []];
+      }
+      if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: 10 }], []];
+      if (normalized.startsWith('SELECT staff_id, staff_name FROM dim_staff')) return [[], []];
+      if (normalized.startsWith('SELECT version_id, version_name FROM dim_product_version')) return [[], []];
+      if (normalized.startsWith('SELECT source_id, source_name FROM dim_channel_source')) return [[], []];
+      if (normalized.includes('FROM JSON_TABLE') && normalized.includes('GROUP BY candidate.order_no')) return [[], []];
+      if (normalized.includes('FROM fact_revenue_order existing') && normalized.includes('JOIN JSON_TABLE')) {
+        return [orderConflicts, []];
+      }
+      if (normalized.startsWith('INSERT INTO fact_revenue_order')) events.push('write');
+      if (normalized.startsWith('INSERT INTO admin_audit_log')) {
+        events.push('audit');
+        return [{ affectedRows: 1, insertId: 77 }, []];
+      }
+      if (normalized.startsWith('SELECT DISTINCT cs.change_set_id')) {
+        return [[{ change_set_id: 501 }], []];
+      }
+      if (normalized.startsWith('INSERT INTO business_daily_dataset_state')) {
+        events.push('supersede');
+        if (failSupersede) throw new Error('dataset state unavailable');
+      }
+      return [{ affectedRows: 1, insertId: 1 }, []];
+    },
+  };
+}
+
 test('persists matched payment, trial profile, assignment, and independent refund with valid SQL bindings', async () => {
   const connection = mockConnection();
   await persistCustomerWorkbook(connection, parsedWorkbook(), { fileName: '6月.xlsx' });
 
   assert.ok(connection.calls.some((call) => call.sql.includes('INSERT INTO fact_revenue_order')));
+  const paymentInsert = connection.calls.find((call) => call.sql.includes('INSERT INTO fact_revenue_order'));
+  assert.doesNotMatch(paymentInsert.sql, /ON DUPLICATE KEY UPDATE/);
+  const workbookDeleteIndex = connection.calls.findIndex((call) => call.sql.includes('DELETE FROM fact_revenue_order'));
+  const conflictPreflightIndex = connection.calls.findIndex((call) => call.sql.includes('FROM fact_revenue_order existing'));
+  const paymentInsertIndex = connection.calls.indexOf(paymentInsert);
+  assert.ok(workbookDeleteIndex >= 0 && workbookDeleteIndex < conflictPreflightIndex);
+  assert.ok(conflictPreflightIndex < paymentInsertIndex);
   assert.ok(connection.calls.some((call) => call.sql.includes('INSERT INTO fact_presale_trial (')));
   assert.ok(connection.calls.some((call) => call.sql.includes('INSERT INTO fact_presale_trial_assignment')));
   const profileInsert = connection.calls.find((call) => call.sql.includes('customer_workbook_profile'));
@@ -105,6 +246,33 @@ test('persists matched payment, trial profile, assignment, and independent refun
   assert.ok(refundInsert.params.includes(2000));
   assert.ok(connection.calls.some((call) => call.sql.includes('DELETE FROM fact_customer_refund') && call.params.includes('6月.xlsx')));
   assert.ok(connection.calls.some((call) => call.sql.includes('DELETE FROM fact_presale_trial')));
+});
+
+test('replaces null-batch customer payments while preserving same-file June batch rows', async () => {
+  const connection = mockConnection({
+    revenueOrders: [
+      {
+        id: 'customer-old',
+        source_workbook: '6月.xlsx',
+        source_sheet: '销售回款表明细',
+        import_batch_id: null,
+      },
+      {
+        id: 'june-batch',
+        source_workbook: '6月.xlsx',
+        source_sheet: '销售回款表明细',
+        import_batch_id: '9007199254740993',
+      },
+    ],
+  });
+
+  await persistCustomerWorkbook(connection, parsedWorkbook(), { fileName: '6月.xlsx' });
+
+  const paymentDelete = connection.calls.find((call) => call.sql.includes('DELETE FROM fact_revenue_order'));
+  assert.match(paymentDelete.sql, /source_sheet = '销售回款表明细' AND import_batch_id IS NULL/);
+  assert.equal(connection.revenueOrders.some((row) => row.id === 'customer-old'), false);
+  assert.equal(connection.revenueOrders.some((row) => row.id === 'june-batch'), true);
+  assert.equal(connection.revenueOrders.some((row) => row.id === 'replacement'), true);
 });
 
 test('does not emit an empty trial IN query for payment-only workbooks', async () => {
@@ -136,4 +304,124 @@ test('rejects an empty customer workbook before opening a database connection', 
       && error.errors.some((item) => item.code === 'EMPTY_CUSTOMER_WORKBOOK'),
   );
   assert.equal(connectionRequested, false);
+});
+
+test('rejects duplicate payment order numbers after deleting only the current workbook rows', async () => {
+  const parsed = parsedWorkbook();
+  parsed.payments.push({ ...parsed.payments[0], rowNumber: 4 });
+  const connection = mockConnection({ duplicateOrderNos: [{ order_no: 'SO-1' }] });
+
+  await assert.rejects(
+    persistCustomerWorkbook(connection, parsed, { fileName: '6月.xlsx' }),
+    (error) => error.code === 'CUSTOMER_ORDER_NO_CONFLICT'
+      && error.statusCode === 409
+      && /本次工作簿中重复/.test(error.errors[0]?.message),
+  );
+  assert.ok(connection.calls.some((call) => call.sql.includes('DELETE FROM fact_revenue_order')));
+  assert.equal(connection.calls.some((call) => call.sql.includes('INSERT INTO fact_revenue_order')), false);
+});
+
+test('rejects a payment order number owned by another source without updating that row', async () => {
+  const connection = mockConnection({
+    orderConflicts: [{ order_no: 'SO-1', source_workbook: '自营收入.xlsx', source_sheet: '6月' }],
+  });
+
+  await assert.rejects(
+    persistCustomerWorkbook(connection, parsedWorkbook(), { fileName: '6月.xlsx' }),
+    (error) => error.code === 'CUSTOMER_ORDER_NO_CONFLICT'
+      && /自营收入\.xlsx \/ 6月/.test(error.errors[0]?.message),
+  );
+  assert.equal(connection.calls.some((call) => call.sql.includes('INSERT INTO fact_revenue_order')), false);
+});
+
+test('maps a final unique-key race to an explicit customer order conflict', async () => {
+  const connection = mockConnection({ failOrderInsert: true });
+
+  await assert.rejects(
+    persistCustomerWorkbook(connection, parsedWorkbook(), { fileName: '6月.xlsx' }),
+    (error) => error.code === 'CUSTOMER_ORDER_NO_CONFLICT'
+      && error.statusCode === 409
+      && /重新加载/.test(error.errors[0]?.message),
+  );
+});
+
+test('stales revenue authority previews without superseding unrelated webpage corrections', async () => {
+  const connection = importConnection();
+  const result = await importCustomerWorkbook(validPaymentWorkbookBuffer(), {
+    actorUserId: 42,
+    fileName: '6月客户.xlsx',
+    connectionFactory: async () => connection,
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(connection.events, ['lock', 'begin', 'write', 'audit', 'supersede', 'supersede', 'commit', 'unlock', 'end']);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('UPDATE business_daily_change_set')), false);
+  const datasetStates = connection.calls.filter((call) => call.sql.startsWith('INSERT INTO business_daily_dataset_state'));
+  assert.deepEqual(datasetStates.map((call) => call.params), [
+    ['revenue_daily', 'business'],
+    ['revenue_order', 'business'],
+  ]);
+});
+
+test('existing customer-payment count includes null-batch rows but ignores same-name imported batches', async () => {
+  const cases = [
+    { import_batch_id: null, expectedInvalidations: 2 },
+    { import_batch_id: '9007199254740993', expectedInvalidations: 0 },
+  ];
+  for (const item of cases) {
+    const fileName = '6月客户.xlsx';
+    const connection = importConnection({
+      existingRevenueOrders: [{
+        source_workbook: fileName,
+        source_sheet: '销售回款表明细',
+        import_batch_id: item.import_batch_id,
+      }],
+    });
+    const result = await importCustomerWorkbook(validRefundWorkbookBuffer(), {
+      actorUserId: 42,
+      fileName,
+      connectionFactory: async () => connection,
+    });
+
+    assert.equal(result.rowCounts.payments, 0);
+    const countRead = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_revenue_order'));
+    assert.match(countRead.sql, /source_sheet = '销售回款表明细' AND import_batch_id IS NULL/);
+    assert.equal(
+      connection.calls.filter((call) => call.sql.startsWith('INSERT INTO business_daily_dataset_state')).length,
+      item.expectedInvalidations,
+    );
+  }
+});
+
+test('rolls back customer workbook writes and audit when correction invalidation fails', async () => {
+  const connection = importConnection({ failSupersede: true });
+
+  await assert.rejects(
+    importCustomerWorkbook(validPaymentWorkbookBuffer(), {
+      actorUserId: 42,
+      fileName: '6月客户.xlsx',
+      connectionFactory: async () => connection,
+    }),
+    /dataset state unavailable/,
+  );
+
+  assert.deepEqual(connection.events, ['lock', 'begin', 'write', 'audit', 'supersede', 'rollback', 'unlock', 'end']);
+});
+
+test('rolls back the current workbook deletion when an order number belongs to another source', async () => {
+  const connection = importConnection({
+    orderConflicts: [{ order_no: 'CW-1', source_workbook: '自营收入.xlsx', source_sheet: '6月' }],
+  });
+
+  await assert.rejects(
+    importCustomerWorkbook(validPaymentWorkbookBuffer(), {
+      actorUserId: 42,
+      fileName: '6月客户.xlsx',
+      connectionFactory: async () => connection,
+    }),
+    (error) => error.code === 'CUSTOMER_ORDER_NO_CONFLICT',
+  );
+
+  assert.deepEqual(connection.events, ['lock', 'begin', 'rollback', 'unlock', 'end']);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('INSERT INTO admin_audit_log')), false);
 });

@@ -6,6 +6,7 @@ import {
   BUSINESS_ROLLBACK_TABLES,
   adminDataRollbackWindow,
   getAdminDataRollbackStatus,
+  rollbackAffectedDailyDatasets,
   rollbackSourceConfigFromEnv,
 } from './adminDataRollback.js';
 
@@ -18,7 +19,7 @@ test('rollback window restores the reporting month to the preceding month end', 
     rollbackMonthLabel: '2026年6月',
     cutoffExclusive: '2026-07-01 00:00:00',
     cutoffLabel: '2026-06-30 23:59（北京时间）',
-    confirmation: '回退2026年7月业务改动',
+    confirmation: '恢复到2026年6月末',
   });
 });
 
@@ -40,6 +41,21 @@ test('rollback whitelist contains only business facts and targets', () => {
   assert.equal(BUSINESS_ROLLBACK_TABLES.includes('fact_ai_interaction'), false);
   assert.ok(BUSINESS_ROLLBACK_PRESERVED.some((label) => label.includes('外部算力')));
   assert.ok(BUSINESS_ROLLBACK_PRESERVED.some((label) => label.includes('基础资料')));
+});
+
+test('rollback invalidates only daily datasets whose source tables actually changed', () => {
+  assert.deepEqual(rollbackAffectedDailyDatasets([
+    { table: 'biz_channel_cost_monthly', total: 5 },
+    { table: 'fact_opening_account_daily', total: 2 },
+    { table: 'fact_delivery_order', total: 0 },
+  ]), ['opening_daily']);
+  assert.deepEqual(rollbackAffectedDailyDatasets([
+    { table: 'fact_revenue_channel_monthly', total: 1 },
+    { table: 'fact_version_sales_daily', total: 3 },
+  ]), ['revenue_daily', 'revenue_order', 'version_sales_daily']);
+  assert.deepEqual(rollbackAffectedDailyDatasets([
+    { table: 'fact_revenue_order', total: 1 },
+  ]), ['revenue_daily', 'revenue_order']);
 });
 
 test('rollback status fails closed without opening a database when no source is configured', async () => {

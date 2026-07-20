@@ -11,7 +11,9 @@ import {
   validateAdminDataWorkbookMatrices,
 } from '../src/lib/adminDataWorkbookSchema.js';
 import {
+  ADMIN_DATA_IMPORT_DAILY_DATASETS,
   CLEAR_CONFIRMATION_TEXT,
+  IMPORT_REPLACE_SHEET_TABLES,
   IMPORT_REPLACE_TABLES,
   PRESERVED_DATA_TABLES,
   buildClearTableOrder,
@@ -73,6 +75,17 @@ function workbookFromMatrices(matrices, sheetNames = ADMIN_DATA_SHEET_NAMES) {
   return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 }
 
+function nonEmptyImportWorkbook() {
+  const matrices = validMatrices();
+  matrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'root',
+    department_name: '总部',
+    sort_order: 1,
+    is_enabled: 1,
+  }));
+  return workbookFromMatrices(matrices);
+}
+
 function mockConnection({
   existingTables = [],
   failOn = null,
@@ -123,17 +136,65 @@ function mockConnection({
   };
 }
 
-test('template contains exactly 20 required sheets with a valid version marker and empty headers', () => {
+function mockDailyCorrectionGateway({
+  impact = { batchCount: 0, changeCount: 0, dates: [], datasets: [] },
+  supersession = { generation: 1 },
+  failSupersede = false,
+} = {}) {
+  const calls = [];
+  return {
+    calls,
+    async getPendingCorrectionImpact(connection, options) {
+      calls.push({ method: 'getPendingCorrectionImpact', options });
+      connection.calls?.push({ sql: 'DAILY_CORRECTION_IMPACT', params: [options] });
+      return impact;
+    },
+    async supersedeCorrectionsForDatasets(connection, options) {
+      calls.push({ method: 'supersedeCorrectionsForDatasets', options });
+      connection.calls?.push({ sql: 'DAILY_CORRECTION_SUPERSEDE', params: [options] });
+      if (failSupersede) throw new Error('forced correction supersession failure');
+      return supersession;
+    },
+  };
+}
+
+test('template contains exactly 21 required sheets with a valid version marker and empty headers', () => {
   const buffer = createAdminDataTemplateBuffer({ generatedAt: '2026-07-17T00:00:00.000Z' });
   const workbook = XLSX.read(buffer, { type: 'buffer' });
   assert.deepEqual(workbook.SheetNames, ADMIN_DATA_SHEET_NAMES);
-  assert.equal(workbook.SheetNames.length, 20);
+  assert.equal(workbook.SheetNames.length, 21);
+  assert.ok(workbook.SheetNames.includes('26_交付订单'));
+  const infoRows = XLSX.utils.sheet_to_json(workbook.Sheets['00_说明'], { header: 1, defval: null });
+  assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /所有 21 个工作表/);
 
   const parsed = parseAdminDataWorkbook(buffer);
   assert.equal(parsed.valid, true);
   assert.equal(parsed.templateVersion, WORKBOOK_TEMPLATE_VERSION);
   assert.equal(parsed.rowCounts['00_说明'], 3);
+  assert.equal(parsed.rowCounts['26_交付订单'], 0);
   assert.equal(parsed.rowCounts['33_试用延期'], 0);
+});
+
+test('full import rejects the downloaded empty template before any replacement write', async () => {
+  const connection = mockConnection();
+  await assert.rejects(
+    importAdminDataWorkbook(createAdminDataTemplateBuffer(), {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+    }),
+    (error) => error.code === 'EMPTY_FULL_IMPORT_WORKBOOK'
+      && error.statusCode === 400
+      && /所有业务 Sheet 不能均为空/.test(error.message)
+      && /永久清空全部业务数据/.test(error.message)
+      && error.rowCounts?.['00_说明'] === 3,
+  );
+  assert.equal(connection.state.began, 0);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 0);
+  assert.equal(connection.calls.some((call) => call.sql.includes('GET_LOCK')), false);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+  assert.equal(connection.calls.some((call) => call.sql.includes('admin_audit_log')), true);
 });
 
 test('validator rejects missing and unknown sheets, version mismatch, and incomplete headers', () => {
@@ -149,6 +210,8 @@ test('validator rejects missing and unknown sheets, version mismatch, and incomp
   assert.ok(codes.has('UNKNOWN_SHEET'));
   assert.ok(codes.has('VERSION_MISMATCH'));
   assert.ok(codes.has('MISSING_COLUMN'));
+  assert.ok(result.errors.some((error) => error.code === 'MISSING_SHEET' && /请下载最新版/.test(error.message)));
+  assert.ok(result.errors.some((error) => error.code === 'VERSION_MISMATCH' && /已拒绝旧版模板/.test(error.message)));
 });
 
 test('validator rejects duplicate natural keys and dangling cross-sheet references', () => {
@@ -169,6 +232,53 @@ test('validator rejects duplicate natural keys and dangling cross-sheet referenc
   const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
   assert.ok(result.errors.some((error) => error.code === 'DUPLICATE_NATURAL_KEY' && error.sheet === '01_组织'));
   assert.ok(result.errors.some((error) => error.code === 'UNKNOWN_REFERENCE' && error.sheet === '02_人员'));
+});
+
+test('delivery sheet uses a stable order code and validates its engineer reference', () => {
+  const matrices = validMatrices();
+  matrices['02_人员'].push(rowFor('02_人员', {
+    staff_code: 'engineer-1', staff_name: '实施一',
+    is_sales: 0, is_delivery: 1, is_success: 0, is_enabled: 1,
+  }));
+  matrices['26_交付订单'].push(
+    rowFor('26_交付订单', {
+      delivery_order_code: 'DELIVERY-001', delivery_date: '2026-07-19',
+      engineer_staff_code: 'engineer-1', customer_name: '客户一',
+      order_price_yuan: 12800, knowledge_base_configured: 1,
+    }),
+    rowFor('26_交付订单', {
+      delivery_order_code: 'delivery-001', delivery_date: '2026-07-20',
+      engineer_staff_code: 'missing-engineer', customer_name: '客户二',
+      order_price_yuan: 13800, knowledge_base_configured: 0,
+    }),
+  );
+  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
+  assert.ok(result.errors.some((error) => error.sheet === '26_交付订单' && error.code === 'DUPLICATE_NATURAL_KEY'));
+  assert.ok(result.errors.some((error) => error.sheet === '26_交付订单' && error.code === 'UNKNOWN_REFERENCE'));
+});
+
+test('delivery sheet survives an XLSX parse round trip with its stable code and business fields', () => {
+  const matrices = validMatrices();
+  matrices['02_人员'].push(rowFor('02_人员', {
+    staff_code: 'engineer-1', staff_name: '实施一',
+    is_sales: 0, is_delivery: 1, is_success: 0, is_enabled: 1,
+  }));
+  matrices['26_交付订单'].push(rowFor('26_交付订单', {
+    delivery_order_code: 'DELIVERY-001', delivery_date: '2026-07-19',
+    engineer_staff_code: 'engineer-1', customer_name: '客户一',
+    order_price_yuan: 12800.25, knowledge_base_configured: 1,
+  }));
+  const parsed = parseAdminDataWorkbook(workbookFromMatrices(matrices));
+  assert.equal(parsed.valid, true, JSON.stringify(parsed.errors));
+  assert.deepEqual(parsed.sheets['26_交付订单'][0], {
+    __rowNumber: 2,
+    delivery_order_code: 'DELIVERY-001',
+    delivery_date: '2026-07-19',
+    engineer_staff_code: 'engineer-1',
+    customer_name: '客户一',
+    order_price_yuan: 12800.25,
+    knowledge_base_configured: true,
+  });
 });
 
 test('validator mirrors case-insensitive database keys and enforces schema lengths and decimal precision', () => {
@@ -328,12 +438,26 @@ test('bulk import validates before acquiring the lock', async () => {
 
 test('bulk import uses one connection, one transaction, advisory lock, and no DDL or TRUNCATE', async () => {
   const connection = mockConnection();
-  const result = await importAdminDataWorkbook(createAdminDataTemplateBuffer(), {
+  const gateway = mockDailyCorrectionGateway({ supersession: { generation: 8, invalidatedUndoCount: 0 } });
+  const matrices = validMatrices();
+  matrices['02_人员'].push(rowFor('02_人员', {
+    staff_code: 'engineer-1', staff_name: '实施一',
+    is_sales: 0, is_delivery: 1, is_success: 0, is_enabled: 1,
+  }));
+  matrices['26_交付订单'].push(rowFor('26_交付订单', {
+    delivery_order_code: 'DELIVERY-001', delivery_date: '2026-07-19',
+    engineer_staff_code: 'engineer-1', customer_name: '客户一',
+    order_price_yuan: 12800, knowledge_base_configured: 1,
+  }));
+  const result = await importAdminDataWorkbook(workbookFromMatrices(matrices), {
     actorUserId: 7,
     fileName: 'full.xlsx',
     connectionFactory: async () => connection,
+    dailyCorrectionGateway: gateway,
   });
   assert.equal(result.ok, true);
+  assert.equal(result.totalRows, 2);
+  assert.deepEqual(result.dailyCorrectionSupersession, { generation: 8, invalidatedUndoCount: 0 });
   assert.equal(connection.state.began, 1);
   assert.equal(connection.state.committed, 1);
   assert.equal(connection.state.rolledBack, 0);
@@ -343,21 +467,37 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
   const lockIndex = connection.calls.findIndex((call) => call.sql.includes('GET_LOCK'));
   const beginIndex = connection.calls.findIndex((call) => call.sql === 'BEGIN');
   const actorCheckIndex = connection.calls.findIndex((call) => call.sql.includes('FROM dim_user AS u'));
+  const impactIndex = connection.calls.findIndex((call) => call.sql === 'DAILY_CORRECTION_IMPACT');
   const firstWriteIndex = connection.calls.findIndex((call) => call.sql.startsWith('DELETE FROM'));
+  const auditIndex = connection.calls.findIndex((call) => (
+    call.sql.includes('INSERT INTO admin_audit_log') && call.params?.[2] === 'success'
+  ));
+  const supersedeIndex = connection.calls.findIndex((call) => call.sql === 'DAILY_CORRECTION_SUPERSEDE');
+  const commitIndex = connection.calls.findIndex((call) => call.sql === 'COMMIT');
   assert.ok(lockIndex < beginIndex);
   assert.ok(beginIndex < actorCheckIndex);
-  assert.ok(actorCheckIndex < firstWriteIndex);
+  assert.ok(actorCheckIndex < impactIndex);
+  assert.ok(impactIndex < firstWriteIndex);
+  assert.ok(firstWriteIndex < auditIndex);
+  assert.ok(auditIndex < supersedeIndex);
+  assert.ok(supersedeIndex < commitIndex);
   assert.match(connection.calls[actorCheckIndex].sql, /FOR UPDATE/);
   assert.ok(connection.calls.some((call) => call.sql.includes("'bulk_import'") || call.params.includes('bulk_import')));
   assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
-  for (const legacyTable of [
-    'fact_delivery_order',
+  for (const [sheet, table] of IMPORT_REPLACE_SHEET_TABLES) {
+    assert.ok(ADMIN_DATA_SHEET_NAMES.includes(sheet), `${table} 缺少承载工作表`);
+    assert.ok(IMPORT_REPLACE_TABLES.includes(table));
+  }
+  assert.ok(IMPORT_REPLACE_TABLES.includes('fact_delivery_order'));
+  assert.ok(connection.calls.some((call) => call.sql === 'DELETE FROM `fact_delivery_order`'));
+  assert.ok(connection.calls.some((call) => call.sql.startsWith('INSERT INTO fact_delivery_order')));
+  for (const tableWithoutSheet of [
     'fact_sales_member_monthly',
     'biz_delivery_target_monthly',
     'biz_compute_target_monthly',
   ]) {
-    assert.ok(IMPORT_REPLACE_TABLES.includes(legacyTable));
-    assert.ok(connection.calls.some((call) => call.sql === `DELETE FROM \`${legacyTable}\``));
+    assert.equal(IMPORT_REPLACE_TABLES.includes(tableWithoutSheet), false);
+    assert.equal(connection.calls.some((call) => call.sql === `DELETE FROM \`${tableWithoutSheet}\``), false);
   }
   const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_opening_account_daily`'));
   assert.match(openingDelete.sql, /opening_metric_type <> 'external_compute_new_customer'/);
@@ -365,6 +505,7 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
   assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM `fact_customer_refund`'), false);
   const orderDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_revenue_order`'));
   assert.match(orderDelete.sql, /source_sheet IS NULL OR source_sheet <> \?/);
+  assert.match(orderDelete.sql, /import_batch_id IS NOT NULL/);
   assert.deepEqual(orderDelete.params, ['销售回款表明细']);
   for (const childTable of [
     'fact_presale_trial_extension',
@@ -378,6 +519,169 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
   const trialDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_presale_trial`'));
   assert.match(trialDelete.sql, /data_origin <> \?/);
   assert.deepEqual(trialDelete.params, ['customer_workbook']);
+  assert.deepEqual(gateway.calls[0], {
+    method: 'getPendingCorrectionImpact',
+    options: { datasets: [...ADMIN_DATA_IMPORT_DAILY_DATASETS] },
+  });
+  assert.deepEqual(gateway.calls[1], {
+    method: 'supersedeCorrectionsForDatasets',
+    options: {
+      datasets: [...ADMIN_DATA_IMPORT_DAILY_DATASETS],
+      source: 'admin_full_import',
+      actorUserId: 7,
+      auditId: 99,
+    },
+  });
+});
+
+test('bulk import blocks before replacement when unsynchronized daily corrections are not confirmed', async () => {
+  const connection = mockConnection();
+  const impact = {
+    batchCount: 2,
+    changeCount: 5,
+    dates: ['2026-07-18', '2026-07-19'],
+    datasets: ['revenue_daily', 'delivery_order'],
+  };
+  const gateway = mockDailyCorrectionGateway({ impact });
+  await assert.rejects(
+    importAdminDataWorkbook(nonEmptyImportWorkbook(), {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+    }),
+    (error) => error.code === 'DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED'
+      && error.statusCode === 409
+      && error.details?.requiresOverwriteConfirmation === true
+      && error.details?.dailyCorrectionImpact?.changeCount === 5,
+  );
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+  assert.deepEqual(gateway.calls.map((call) => call.method), ['getPendingCorrectionImpact']);
+});
+
+test('confirmed full import atomically supersedes daily corrections after the success audit', async () => {
+  const connection = mockConnection();
+  const gateway = mockDailyCorrectionGateway({
+    impact: {
+      batchCount: 1,
+      changeCount: 3,
+      dates: ['2026-07-19'],
+      datasets: ['opening_daily'],
+    },
+    supersession: { generation: 12, invalidatedUndoCount: 3 },
+  });
+  const workbook = nonEmptyImportWorkbook();
+  let overwriteConfirmationToken = '';
+  try {
+    await importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+    });
+    assert.fail('expected overwrite confirmation challenge');
+  } catch (error) {
+    assert.equal(error.code, 'DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED');
+    overwriteConfirmationToken = error.details?.overwriteConfirmationToken || '';
+  }
+  assert.match(overwriteConfirmationToken, /^[0-9a-f]{64}$/);
+  const result = await importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    confirmOverwriteCorrections: true,
+    overwriteConfirmationToken,
+    dailyCorrectionGateway: gateway,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.dailyCorrectionImpact.changeCount, 3);
+  assert.equal(result.correctionOverwriteConfirmed, true);
+  assert.deepEqual(result.dailyCorrectionSupersession, { generation: 12, invalidatedUndoCount: 3 });
+  assert.equal(connection.state.committed, 1);
+  const auditIndex = connection.calls.findIndex((call) => (
+    call.sql.includes('INSERT INTO admin_audit_log') && call.params?.[2] === 'success'
+  ));
+  const supersedeIndex = connection.calls.findIndex((call) => call.sql === 'DAILY_CORRECTION_SUPERSEDE');
+  assert.ok(auditIndex < supersedeIndex);
+  const audit = connection.calls[auditIndex];
+  const auditMetadata = JSON.parse(audit.params[5]);
+  assert.equal(auditMetadata.correctionOverwriteConfirmed, true);
+  assert.equal(auditMetadata.dailyCorrectionImpact.changeCount, 3);
+});
+
+test('full import rejects a confirmation token when pending corrections change before the retry', async () => {
+  const connection = mockConnection();
+  const impacts = [
+    {
+      batchCount: 1, changeCount: 1, dates: ['2026-07-18'], datasets: ['opening_daily'],
+      generations: { opening_daily: '4' }, confirmationToken: 'a'.repeat(64),
+    },
+    {
+      batchCount: 2, changeCount: 2, dates: ['2026-07-18', '2026-07-19'],
+      datasets: ['opening_daily'], generations: { opening_daily: '5' },
+      confirmationToken: 'b'.repeat(64),
+    },
+  ];
+  const gateway = {
+    calls: [],
+    async getPendingCorrectionImpact() {
+      this.calls.push('impact');
+      return impacts.shift();
+    },
+    async supersedeCorrectionsForDatasets() {
+      this.calls.push('supersede');
+      return { supersededBatchCount: 0, supersededItemCount: 0 };
+    },
+  };
+  const workbook = nonEmptyImportWorkbook();
+  let staleToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+    }),
+    (error) => {
+      staleToken = error.details?.overwriteConfirmationToken || '';
+      return error.code === 'DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED';
+    },
+  );
+  assert.match(staleToken, /^[0-9a-f]{64}$/);
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      confirmOverwriteCorrections: true,
+      overwriteConfirmationToken: staleToken,
+      dailyCorrectionGateway: gateway,
+    }),
+    (error) => error.code === 'DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED'
+      && error.details?.dailyCorrectionImpact?.changeCount === 2
+      && error.details?.overwriteConfirmationToken !== staleToken,
+  );
+  assert.deepEqual(gateway.calls, ['impact', 'impact']);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 2);
+});
+
+test('daily correction supersession failure rolls back the imported data and success audit', async () => {
+  const connection = mockConnection();
+  const gateway = mockDailyCorrectionGateway({ failSupersede: true });
+  await assert.rejects(
+    importAdminDataWorkbook(nonEmptyImportWorkbook(), {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+    }),
+    /forced correction supersession failure/,
+  );
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), true);
+  assert.deepEqual(gateway.calls.map((call) => call.method), [
+    'getPendingCorrectionImpact',
+    'supersedeCorrectionsForDatasets',
+  ]);
 });
 
 test('bulk import transaction rechecks the actor and fails closed after privilege changes', async () => {
@@ -399,9 +703,10 @@ test('bulk import transaction rechecks the actor and fails closed after privileg
   for (const actor of revokedActors) {
     const connection = mockConnection({ actor });
     await assert.rejects(
-      importAdminDataWorkbook(createAdminDataTemplateBuffer(), {
+      importAdminDataWorkbook(nonEmptyImportWorkbook(), {
         actorUserId: 7,
         connectionFactory: async () => connection,
+        dailyCorrectionGateway: mockDailyCorrectionGateway(),
       }),
       (error) => error.code === 'ADMIN_PERMISSION_REVOKED' && error.statusCode === 403,
     );
@@ -423,14 +728,22 @@ test('workbook cannot impersonate externally synchronized opening rows', () => {
   }));
   const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
   assert.ok(result.errors.some((error) => error.code === 'RESERVED_VALUE' && error.sheet === '23_开户日报'));
+
+  matrices['23_开户日报'].push(rowFor('23_开户日报', {
+    stat_date: '2026-07-02', opening_count: 1,
+    opening_metric_type: 'ＥＸＴＥＲＮＡＬ＿ＣＯＭＰＵＴＥ＿ＮＥＷ＿ＣＵＳＴＯＭＥＲ',
+  }));
+  const widthVariant = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
+  assert.ok(widthVariant.errors.some((error) => error.code === 'RESERVED_VALUE' && error.sheet === '23_开户日报'));
 });
 
 test('bulk import rolls back all writes and records failure when any table write fails', async () => {
   const connection = mockConnection({ failOn: 'DELETE FROM `fact_revenue_order`' });
   await assert.rejects(
-    importAdminDataWorkbook(createAdminDataTemplateBuffer(), {
+    importAdminDataWorkbook(nonEmptyImportWorkbook(), {
       actorUserId: 7,
       connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
     }),
     /forced write failure/,
   );
@@ -478,6 +791,7 @@ test('clear verifies current password, deletes only allowlisted tables in one tr
     'admin_audit_log',
   ];
   const connection = mockConnection({ existingTables });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway();
   let verifiedInput = null;
   const result = await clearAdminData({
     actorUserId: 9,
@@ -495,6 +809,7 @@ test('clear verifies current password, deletes only allowlisted tables in one tr
       verifiedInput = { password, stored };
       return true;
     },
+    dailyCorrectionGateway,
   });
   assert.equal(result.ok, true);
   assert.deepEqual(verifiedInput, { password: 'Secret-123', stored: 'stored' });
@@ -511,6 +826,28 @@ test('clear verifies current password, deletes only allowlisted tables in one tr
   assert.equal(deletes.some((sql) => sql.includes('dim_user')), false);
   assert.equal(JSON.stringify(connection.calls).includes('Secret-123'), false);
   assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
+  assert.equal(connection.calls.some((call) => /SELECT COALESCE\(MAX\(id\)/i.test(call.sql)), false);
+  assert.equal(dailyCorrectionGateway.calls.length, 1);
+  assert.deepEqual(dailyCorrectionGateway.calls[0].options.datasets, ADMIN_DATA_IMPORT_DAILY_DATASETS);
+  const auditIndex = connection.calls.findIndex((call) => call.sql.includes('admin_audit_log'));
+  const supersedeIndex = connection.calls.findIndex((call) => call.sql === 'DAILY_CORRECTION_SUPERSEDE');
+  const commitIndex = connection.calls.findIndex((call) => call.sql === 'COMMIT');
+  assert.ok(auditIndex < supersedeIndex && supersedeIndex < commitIndex);
+});
+
+test('clear rolls back all deletes when daily correction invalidation fails', async () => {
+  const connection = mockConnection({ existingTables: ['fact_revenue_daily'] });
+  await assert.rejects(clearAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_CONFIRMATION_TEXT,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+    dailyCorrectionGateway: mockDailyCorrectionGateway({ failSupersede: true }),
+  }), /forced correction supersession failure/);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM `fact_revenue_daily`')), true);
 });
 
 test('clear transaction rechecks clear privilege before password verification or table enumeration', async () => {

@@ -33,6 +33,10 @@ export function canOpenSystemPage(user, pageKey) {
 
 export function canOpenMaintenancePage(user, pageKey) {
   if (Object.hasOwn(SYSTEM_PAGE_PERMISSIONS, pageKey)) return canOpenSystemPage(user, pageKey);
+  if (pageKey === 'daily-data-correction') {
+    return hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)
+      && hasPermission(user, PERMISSIONS.WRITE_BUSINESS_DATA);
+  }
   return hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE);
 }
 
@@ -74,7 +78,9 @@ export function buildMaintenanceMenu(menuItems, user) {
   // 全量数据管理/账户管理已经在主看板侧栏的"系统管理"入口里单独露出（见 buildSystemMenu），
   // 数据维护侧栏不再重复展示，避免同一个页面在两个地方都能进。
   if (hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)) {
-    items.push(...menuItems.map((item) => ({ ...item, section: '数据维护' })));
+    items.push(...menuItems
+      .filter((item) => !item.requiredPermission || hasPermission(user, item.requiredPermission))
+      .map((item) => ({ ...item, section: '数据维护' })));
   }
   return items;
 }

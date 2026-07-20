@@ -10,6 +10,7 @@ import {
 } from './presaleTrialImport.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
 import { chinaReportingMonth, isActualMonthDue } from './reportingCutoff.js';
+import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 
 export function readJsonBody(req, limitBytes = 5 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -73,6 +74,94 @@ export async function resolveDepartmentChannelId(connection, departmentId) {
   if (!channelKey) return null;
   const rows = await queryRows(connection, 'SELECT channel_id AS id FROM dim_channel WHERE channel_key = ? AND is_enabled = 1 LIMIT 1', [channelKey]);
   return rows[0]?.id ?? null;
+}
+
+const MONTHLY_ACTUAL_COLUMNS = new Set([
+  'recovered_amount_yuan',
+  'actual_opening_count',
+  'order_count',
+]);
+
+function missingMonthlyActualBaselineError({ departmentId, yearMonth }) {
+  const error = new Error(
+    `首次建立 ${yearMonth} 的组织实际覆盖时，无法从当前权威日报取得 department_id=${departmentId} 的未编辑指标；为避免把同月数据清零，本次实际完成未保存。请完整填写回款、开户、订单三项，或先补齐该月日报。`,
+  );
+  error.code = 'MONTHLY_ACTUAL_BASELINE_MISSING';
+  return error;
+}
+
+/**
+ * 部门月度实际覆盖的唯一安全写入口。
+ *
+ * 覆盖行一旦首次建立，就会替代该部门及其下级组织同月的日报。因此部分字段写入时，
+ * 必须先锁定业务键：已有覆盖保留原字段；首次覆盖则从当前权威日报口径补齐未提交字段。
+ * 查不到任何权威行时不能把数据库默认值 0 当成事实，必须拒绝本次写入。
+ */
+export async function upsertDepartmentMonthlyActual(connection, {
+  departmentId,
+  yearMonth,
+  channelId,
+  values,
+}) {
+  const requestedColumns = Object.keys(values || {});
+  if (!requestedColumns.length || requestedColumns.some((column) => !MONTHLY_ACTUAL_COLUMNS.has(column))) {
+    throw new Error('实际完成写入字段非法');
+  }
+
+  const existingRows = await queryRows(connection, `
+    SELECT override_id,
+           CAST(recovered_amount_yuan AS CHAR) AS recovered_amount_yuan,
+           actual_opening_count,
+           order_count
+    FROM fact_revenue_monthly_override
+    WHERE \`year_month\` = ? AND department_id = ?
+    LIMIT 1
+    FOR UPDATE
+  `, [yearMonth, departmentId]);
+
+  let completeValues = existingRows[0] || null;
+  if (!completeValues && requestedColumns.length < MONTHLY_ACTUAL_COLUMNS.size) {
+    const baselineRows = await queryRows(connection, `
+      SELECT COUNT(*) AS source_row_count,
+             CAST(COALESCE(SUM(revenue.recovered_amount_yuan), 0) AS CHAR) AS recovered_amount_yuan,
+             COALESCE(SUM(revenue.actual_opening_count), 0) AS actual_opening_count,
+             COALESCE(SUM(revenue.order_count), 0) AS order_count
+      FROM v_revenue_gross_canonical revenue
+      JOIN v_department_closure closure
+        ON closure.descendant_id = revenue.department_id
+       AND closure.ancestor_id = ?
+      WHERE revenue.stat_date >= STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d')
+        AND revenue.stat_date < DATE_ADD(STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+    `, [departmentId, yearMonth, yearMonth]);
+    const baseline = baselineRows[0];
+    if (Number(baseline?.source_row_count || 0) === 0) {
+      throw missingMonthlyActualBaselineError({ departmentId, yearMonth });
+    }
+    completeValues = baseline;
+  }
+
+  const insertValues = {
+    recovered_amount_yuan: completeValues?.recovered_amount_yuan ?? values.recovered_amount_yuan,
+    actual_opening_count: completeValues?.actual_opening_count ?? values.actual_opening_count,
+    order_count: completeValues?.order_count ?? values.order_count,
+    ...values,
+  };
+  await connection.execute(
+    `INSERT INTO fact_revenue_monthly_override
+       (\`year_month\`, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       channel_id = VALUES(channel_id),
+       ${requestedColumns.map((column) => `${column} = VALUES(${column})`).join(',\n       ')}`,
+    [
+      yearMonth,
+      departmentId,
+      channelId,
+      insertValues.recovered_amount_yuan,
+      insertValues.actual_opening_count,
+      insertValues.order_count,
+    ],
+  );
 }
 
 export async function persistTarget(connection, rows) {
@@ -177,20 +266,25 @@ export async function persistActual(connection, rows, { now = Date.now() } = {})
       });
       continue;
     }
-    const columns = writableFields.map(({ column }) => column);
-    const values = writableFields.map(({ value }) => value());
-    await connection.execute(
-      `INSERT INTO fact_revenue_monthly_override
-         (\`year_month\`, department_id, channel_id, ${columns.join(', ')})
-       VALUES (?, ?, ?, ${columns.map(() => '?').join(', ')})
-       ON DUPLICATE KEY UPDATE
-         channel_id = VALUES(channel_id),
-         ${columns.map((column) => `${column} = VALUES(${column})`).join(',\n         ')}`,
-      [yearMonth, department.id, channelId, ...values],
-    );
-    written += 1;
+    const values = Object.fromEntries(writableFields.map(({ column, value }) => [column, value()]));
+    try {
+      await upsertDepartmentMonthlyActual(connection, {
+        departmentId: department.id,
+        yearMonth,
+        channelId,
+        values,
+      });
+      written += 1;
+    } catch (error) {
+      if (error?.code !== 'MONTHLY_ACTUAL_BASELINE_MISSING') throw error;
+      skipped += 1;
+      errors.push({ row: null, field: 'actual_month', message: error.message });
+    }
   }
 
+  if (written > 0) {
+    await invalidateDailyDatasetPreviews(connection, { datasets: ['revenue_daily'] });
+  }
   return { written, skipped, errors };
 }
 

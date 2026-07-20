@@ -57,7 +57,7 @@ export default function AdminDataRollbackSection({ onDataChanged }) {
       if (!response.ok) throw new Error(body?.error || body?.message || `恢复点检查失败（${response.status}）`);
       setSource(body);
       setSourceState(body?.ready === true ? 'ready' : 'blocked');
-      setSectionMessage(body?.message || (body?.ready ? '备份恢复点已校验，可以生成回退预览。' : '没有可用且已校验的备份恢复点。'));
+      setSectionMessage(body?.message || (body?.ready ? '隔离只读恢复源已校验，可以生成灾备差异预览。' : '没有可用且已校验的隔离只读恢复源。'));
     } catch (error) {
       setSource(null);
       setSourceState('error');
@@ -191,16 +191,16 @@ export default function AdminDataRollbackSection({ onDataChanged }) {
       <section className="adm-surface adm-rollback-zone" aria-labelledby="admin-rollback-title">
         <div className="adm-section-head">
           <div>
-            <h3 id="admin-rollback-title">回退本月业务改动</h3>
-            <p>以已校验备份为基准：撤销本月新增、还原本月修改、补回本月删除；不是清空，也不是按日期删除。</p>
+            <h3 id="admin-rollback-title">灾难恢复：恢复到上月月末</h3>
+            <p>仅用于整批经营数据严重损坏；执行后，上月月末之后的全部业务变更都会丢失，包括正确录入的数据。</p>
           </div>
           <div className="adm-section-actions">
             <span className={`adm-status${sourceState === 'ready' && !executionUnresolved ? ' adm-status--ok' : sourceState === 'loading' ? '' : ' adm-status--risk'}`}>
-              {executionUnresolved ? '结果待核对' : sourceState === 'loading' ? '检查恢复点…' : sourceState === 'ready' ? '恢复点可用' : '暂不可回退'}
+              {executionUnresolved ? '结果待核对' : sourceState === 'loading' ? '检查灾备恢复点…' : sourceState === 'ready' ? '恢复点可用' : '暂不可恢复'}
             </span>
             {sourceState === 'ready' ? (
               <button className="adm-btn adm-btn--primary" type="button" onClick={handlePreview} disabled={previewState === 'loading' || executionUnresolved}>
-                {executionUnresolved ? '已暂停再次回退' : previewState === 'loading' ? '正在生成预览…' : '预览回退影响'}
+                {executionUnresolved ? '已暂停再次恢复' : previewState === 'loading' ? '正在生成预览…' : '预览全库恢复影响'}
               </button>
             ) : (
               <button className="adm-btn" type="button" onClick={loadStatus} disabled={sourceState === 'loading'}>重新检查</button>
@@ -209,7 +209,7 @@ export default function AdminDataRollbackSection({ onDataChanged }) {
         </div>
 
         <dl className="adm-rollback-meta" aria-live="polite">
-          <div><dt>本次回退</dt><dd>{source?.currentMonthLabel ? `${source.currentMonthLabel}业务改动` : '等待服务端确认'}</dd></div>
+          <div><dt>影响范围</dt><dd>{source?.currentMonthLabel ? `${source.currentMonthLabel}及之后的业务变更` : '等待服务端确认'}</dd></div>
           <div><dt>恢复到</dt><dd>{source?.cutoffLabel || source?.rollbackMonthLabel || '尚无有效恢复点'}</dd></div>
           <div><dt>备份标识</dt><dd>{source?.sourceId || '—'}</dd></div>
         </dl>
@@ -222,8 +222,8 @@ export default function AdminDataRollbackSection({ onDataChanged }) {
 
       <AccessibleDialog
         open={dialogOpen}
-        title={`确认回退${source?.currentMonthLabel || '本月'}业务改动`}
-        description={`将业务数据恢复到 ${source?.cutoffLabel || source?.rollbackMonthLabel || '备份恢复点'}。请先核对差异，再验证当前超管密码。`}
+        title="确认恢复到上月月末"
+        description={`将整批业务数据恢复到 ${source?.cutoffLabel || source?.rollbackMonthLabel || '上月月末恢复点'}。上月月末之后正确录入的数据也会丢失，请先核对差异，再验证当前超管密码。`}
         onClose={closeDialog}
         lockClose={executeState === 'submitting'}
       >
@@ -251,7 +251,7 @@ export default function AdminDataRollbackSection({ onDataChanged }) {
           </div>
         )}
 
-        <p className="adm-rollback-warning" role="note">外部算力、账号、会话、基础资料、审计与迁移记录不参与回退。</p>
+        <p className="adm-rollback-warning" role="note">这是全库灾备恢复，不属于日数据的 30 天撤销；外部算力、账号、会话、基础资料、审计与迁移记录不参与恢复。</p>
 
         <form className="adm-form" onSubmit={handleExecute}>
           <label className="adm-field">
@@ -269,7 +269,7 @@ export default function AdminDataRollbackSection({ onDataChanged }) {
             ) : (
               <>
                 <button className="adm-btn" type="button" onClick={closeDialog} disabled={executeState === 'submitting'}>取消</button>
-                <button className="adm-btn adm-btn--danger" type="submit" disabled={!canExecute}>{executeState === 'submitting' ? '回退中…' : `确认回退到${source?.rollbackMonthLabel || '恢复点'}`}</button>
+                <button className="adm-btn adm-btn--danger" type="submit" disabled={!canExecute}>{executeState === 'submitting' ? '恢复中…' : `确认恢复到${source?.rollbackMonthLabel || '上月月末'}`}</button>
               </>
             )}
           </footer>

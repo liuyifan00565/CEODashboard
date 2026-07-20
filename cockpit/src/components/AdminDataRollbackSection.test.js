@@ -1,8 +1,14 @@
 // 更新时间: 2026-07-20 CST
-// 更新内容: 锁定基于已校验备份的本月业务回退、强阻断与清空操作隔离。
+// 更新内容: 锁定日数据修正与上月月末灾备恢复的入口、文案和风险隔离。
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+
+import {
+  EMPTY_FULL_IMPORT_WORKBOOK_CODE,
+  EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE,
+  countAdminDataBusinessRows,
+} from '../lib/adminDataWorkbookSchema.js';
 
 const rollbackSource = readFileSync(new URL('./AdminDataRollbackSection.jsx', import.meta.url), 'utf8');
 const adminDataSource = readFileSync(new URL('./AdminDataPage.jsx', import.meta.url), 'utf8');
@@ -25,13 +31,13 @@ test('blocks rollback until the server validates a recovery source and preview',
 });
 
 test('shows the restore cutoff, three-way diff and explicit preserved data', () => {
-  assert.match(rollbackSource, /回退本月业务改动/);
-  assert.match(rollbackSource, /撤销本月新增、还原本月修改、补回本月删除；不是清空，也不是按日期删除/);
+  assert.match(rollbackSource, /灾难恢复：恢复到上月月末/);
+  assert.match(rollbackSource, /仅用于整批经营数据严重损坏；执行后，上月月末之后的全部业务变更都会丢失，包括正确录入的数据/);
   assert.match(rollbackSource, /source\?\.cutoffLabel/);
   assert.match(rollbackSource, /撤销本月新增/);
   assert.match(rollbackSource, /还原本月修改/);
   assert.match(rollbackSource, /恢复本月删除/);
-  assert.match(rollbackSource, /外部算力、账号、会话、基础资料、审计与迁移记录不参与回退/);
+  assert.match(rollbackSource, /不属于日数据的 30 天撤销；外部算力、账号、会话、基础资料、审计与迁移记录不参与恢复/);
 });
 
 test('treats ambiguous execute responses as unresolved and blocks a repeat', () => {
@@ -47,15 +53,39 @@ test('renders preview and unresolved failures as alerts', () => {
   assert.match(rollbackSource, /role=\{executionUnresolved \|\| previewState === 'error'/);
 });
 
-test('keeps permanent clear visibly separate and excludes compute and master data', () => {
+test('keeps disaster recovery and permanent clear separate inside collapsed advanced operations', () => {
+  assert.match(adminDataSource, /<details className="adm-danger-operations">/);
+  assert.match(adminDataSource, /高级危险操作/);
   assert.match(adminDataSource, /<AdminDataRollbackSection onDataChanged=\{onDataChanged\} \/>/);
-  assert.match(adminDataSource, /永久清空业务数据/);
+  assert.match(adminDataSource, /永久清空全部业务数据/);
   assert.match(adminDataSource, />清空全部业务数据<\/button>/);
   assert.match(adminDataSource, /外部算力数据、账号、会话、基础资料、迁移及审计记录保留/);
   assert.doesNotMatch(adminDataSource, /一键清空/);
 });
 
+test('requires a second confirmation before Excel can overwrite pending daily corrections', () => {
+  assert.match(adminDataSource, /DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED/);
+  assert.match(adminDataSource, /X-Confirm-Daily-Correction-Overwrite/);
+  assert.match(adminDataSource, /确认覆盖尚未同步的日数据修正/);
+  assert.match(adminDataSource, /overwriteImpact\?\.dates/);
+  assert.match(adminDataSource, /overwriteImpact\?\.datasets/);
+  assert.match(adminDataSource, /30 天撤销立即失效/);
+});
+
+test('blocks an empty full-import workbook and directs clearing to the separate danger action', () => {
+  assert.equal(EMPTY_FULL_IMPORT_WORKBOOK_CODE, 'EMPTY_FULL_IMPORT_WORKBOOK');
+  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /空模板等价为清空/);
+  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /高级危险操作/);
+  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /永久清空全部业务数据/);
+  assert.equal(countAdminDataBusinessRows({ '00_说明': 3 }), 0);
+  assert.equal(countAdminDataBusinessRows({ '00_说明': 3, '01_组织': 1 }), 1);
+  assert.match(adminDataSource, /emptyFullImport = result\.valid && countAdminDataBusinessRows\(result\.rowCounts\) === 0/);
+  assert.match(adminDataSource, /setMessage\(checkedResult\.valid[\s\S]*?emptyFullImport[\s\S]*?EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE/);
+  assert.match(adminDataSource, /body\?\.code === EMPTY_FULL_IMPORT_WORKBOOK_CODE/);
+});
+
 test('uses the maintenance glass system for rollback surfaces', () => {
+  assert.match(adminSystemCss, /\.adm-danger-operations \{[\s\S]*?background: var\(--glass\);/);
   assert.match(adminSystemCss, /\.adm-rollback-meta > div,[\s\S]*?background: var\(--glass-cell\);/);
   assert.match(adminSystemCss, /\.adm-table-shell--rollback[\s\S]*?border: 1px solid var\(--line\);/);
   assert.doesNotMatch(adminSystemCss.match(/\.adm-rollback-zone[\s\S]*?(?=\.adm-input,)/)?.[0] || '', /linear-gradient|radial-gradient/);

@@ -41,6 +41,11 @@ import {
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
 import { handleCustomerManagementRequest } from './server/customerManagement.js'
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js'
+import {
+  handleDailyDataCorrectionRequest,
+  startDailyDataCorrectionCleanupScheduler,
+  stopDailyDataCorrectionCleanupScheduler,
+} from './server/dailyDataCorrection.js'
 import { loadLocalEnv } from './server/env.js'
 import { verifyDatabaseSchema } from './server/schemaVersion.js'
 
@@ -81,6 +86,8 @@ export default defineConfig({
       name: 'ceo-ai-analysis-api',
       async configureServer(server) {
         await verifyDatabaseSchema()
+        startDailyDataCorrectionCleanupScheduler()
+        server.httpServer?.once('close', stopDailyDataCorrectionCleanupScheduler)
         server.middlewares.use('/api/health', (req, res) => {
           handleHealthRequest(req, res)
         })
@@ -304,6 +311,11 @@ export default defineConfig({
             handler = handleAdminDataRollbackExecuteRequest
             guard = requireClearDataAccess
             label = '业务数据回退执行接口异常'
+          } else if (pathname === '/api/maintenance/daily-data'
+            || pathname.startsWith('/api/maintenance/daily-data/')) {
+            handler = handleDailyDataCorrectionRequest
+            guard = requireMaintenanceWriteAccess
+            label = '日数据修正接口异常'
           }
 
           if (!handler) {

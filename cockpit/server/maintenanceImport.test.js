@@ -121,6 +121,8 @@ test('persistActual atomically upserts organization actual completion into month
   assert.ok(insert);
   assert.match(insert.sql, /ON DUPLICATE KEY UPDATE/);
   assert.deepEqual(insert.params, ['2026-07', 1002, 3001, 885000, 7, 12]);
+  const invalidation = execs.find((entry) => entry.sql.startsWith('INSERT INTO business_daily_dataset_state'));
+  assert.deepEqual(invalidation.params, ['revenue_daily', 'business']);
 });
 
 test('persistActual rejects actual months after the D-1 report month', async () => {
@@ -165,6 +167,9 @@ test('persistActual rejects imports that authoritative company facts would ignor
 test('persistActual imports writable amount while preserving authoritative opening/order facts', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql.includes('FROM dim_department WHERE department_name')) return [{ id: 1002, name: '线上销售部', department_code: 'online-sales', parent_id: 1001 }];
+    if (sql.includes('COUNT(*) AS source_row_count')) {
+      return [{ source_row_count: 4, recovered_amount_yuan: '730000.00', actual_opening_count: 5, order_count: 6 }];
+    }
     if (sql.includes('FROM v_revenue_gross_canonical')) return [{ source_kind: 'daily' }];
     if (sql.includes('FROM fact_opening_account_daily')) return [{ has_facts: 1 }];
     if (sql.includes('FROM fact_revenue_order')) return [{ has_facts: 1 }];
@@ -189,13 +194,41 @@ test('persistActual imports writable amount while preserving authoritative openi
   assert.match(result.errors[0].message, /开户日事实/);
   assert.match(result.errors[0].message, /真实订单明细/);
   const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override'));
-  assert.deepEqual(insert.params, ['2026-07', 1002, 3001, 885000]);
+  assert.deepEqual(insert.params, ['2026-07', 1002, 3001, 885000, 5, 6]);
   assert.doesNotMatch(insert.sql.split('ON DUPLICATE KEY UPDATE')[1], /actual_opening_count|order_count/);
+});
+
+test('persistActual rejects a first partial Excel actual row without an authoritative daily baseline', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql.includes('FROM dim_department WHERE department_name')) return [{ id: 1002, name: '线上销售部', department_code: 'online-sales', parent_id: 1001 }];
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [
+        { department_id: 1001, department_code: 'headquarters', parent_id: null },
+        { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
+      ];
+    }
+    if (sql.includes('FROM dim_channel')) return [{ id: 3001 }];
+    return [];
+  });
+
+  const result = await persistActual(conn, [{
+    department_name: '线上销售部',
+    actual_month: '2026-07',
+    recovered_amount_yuan: 88.5,
+  }]);
+
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /无法从当前权威日报取得/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override')), false);
 });
 
 test('persistActual never alters schema during a business request', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql.includes('FROM dim_department WHERE department_name')) return [{ id: 1002, name: '线上销售部', department_code: 'online-sales', parent_id: 1001 }];
+    if (sql.includes('COUNT(*) AS source_row_count')) {
+      return [{ source_row_count: 1, recovered_amount_yuan: '100000.00', actual_opening_count: 2, order_count: 3 }];
+    }
     if (sql.includes('SELECT department_id, department_code, parent_id FROM dim_department')) {
       return [
         { department_id: 1001, department_code: 'headquarters', parent_id: null },

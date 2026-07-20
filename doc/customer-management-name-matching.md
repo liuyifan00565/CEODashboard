@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-20 20:25 CST | Update content: Customer workbook replacement owns only null-batch payment rows, so same-file/same-sheet June batch orders remain isolated. -->
 <!-- Update time: 2026-07-20 16:35 CST | Update content: Clarify that the June commission workbook import uses a channel-aware dedicated script instead of the online-only full customer workbook importer. -->
 <!-- Update time: 2026-07-20 15:50 CST | Update content: Keep customer facts in full import boundaries and clarify that only the separate permanent business clear removes them. -->
 
@@ -66,7 +67,7 @@
 
 导入入口位于数据维护的 `客户数据导入`，接口为 `POST /api/admin/customer-workbook/import`，只接受 XLSX，最大 25 MiB。前端先完成表头、必填金额、合法日历日期和客户匹配预检，服务端会再次完整校验；空工作簿在连接数据库前直接拒绝。事务开始后还会重新检查账号状态和业务写权限。管理员或超级管理员可导入，员工不可导入。
 
-导入在统一业务写锁和单个数据库事务中执行。相同文件名再次导入时，会先替换该文件写入的回款与退款流水；当 `试用转正式表` 至少有一行有效数据时，它被视为当前完整快照，会替换此前所有 `customer_workbook` 来源的试用档案。如果该表没有有效行，本次导入保留已有试用快照，确认框会明确提示。不同文件名可用于保留不同月份的回款和退款流水，因此重复文件不要随意改名后再次上传。
+导入在统一业务写锁和单个数据库事务中执行。相同文件名再次导入时，会先替换该文件写入的回款与退款流水；其中回款订单必须同时满足 `source_sheet = 销售回款表明细` 且 `import_batch_id IS NULL` 才归客户工作簿入口管理。即使文件名和 Sheet 相同，June 等专用订单导入产生的非空批次行也不会被此入口删除或计入客户回款覆盖判断。当 `试用转正式表` 至少有一行有效数据时，它被视为当前完整快照，会替换此前所有 `customer_workbook` 来源的试用档案。如果该表没有有效行，本次导入保留已有试用快照，确认框会明确提示。不同文件名可用于保留不同月份的回款和退款流水，因此重复文件不要随意改名后再次上传。
 
 6 月提成核算工作簿包含线上、线下、渠道和南棠混合来源。该文件用于 6 月经营订单时通过 `server/importJuneBusinessDetails.js` 导入：订单渠道按 `线索来源`、销售和上级映射，`渠道/南棠` 由 `Book3.xlsx` 的代理明细覆盖，退款仍写入 `fact_customer_refund`。不要用全量用户管理的 `customer_workbook` 导入入口替代该流程，否则所有回款会按线上渠道写入，人员和渠道下钻会失真。
 

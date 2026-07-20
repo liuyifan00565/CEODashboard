@@ -3,12 +3,19 @@ import * as XLSX from 'xlsx';
 
 import { queryRows } from './db.js';
 import { withBusinessWriteLock } from './businessWriteLock.js';
+import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
+import {
+  CUSTOMER_WORKBOOK_PAYMENT_SHEET,
+  isCustomerWorkbookRevenueOrder,
+} from '../src/lib/businessDataProtection.js';
 
 const MONTH_SHEETS = ['1月', '2月', '3月', '4月'];
 const COMBINED_SHEET = '1-4月';
 const ONLINE_DEPARTMENT_CODE = 'online-sales';
 const ONLINE_CHANNEL_KEY = 'online';
 const CHINA_TIME_ZONE = 'Asia/Shanghai';
+const WEB_CORRECTION_WORKBOOK = 'web-correction';
+const WEB_CORRECTION_SHEET = '网页修正';
 
 function chinaDateString(now = Date.now()) {
   const date = now instanceof Date ? now : new Date(now);
@@ -49,24 +56,23 @@ function assertSelfOperatedRevenueCutoff(parsed, now) {
   }
 }
 
-const DEMO_DATA_TABLES = [
-  'fact_revenue_monthly_override',
-  'fact_revenue_daily',
-  'fact_sales_member_monthly',
-  'fact_version_sales_daily',
-  'fact_renewal_daily',
-  'fact_opening_account_daily',
-  'fact_compute_customer_daily',
-  'fact_compute_resource_health_daily',
-  'fact_compute_usage_daily',
-  'fact_compute_usage_distribution_daily',
-  'fact_compute_version_consumption_daily',
-  'fact_delivery_order',
-  'biz_target_monthly',
-  'biz_channel_cost_monthly',
-  'biz_labor_cost_monthly',
-  'biz_compute_target_monthly',
-  'biz_delivery_target_monthly',
+const DEMO_DATA_RULES = [
+  { table: 'fact_revenue_monthly_override' },
+  { table: 'fact_revenue_daily', dailyDataset: 'revenue_daily' },
+  { table: 'fact_sales_member_monthly' },
+  { table: 'fact_version_sales_daily', dailyDataset: 'version_sales_daily' },
+  { table: 'fact_renewal_daily', dailyDataset: 'renewal_daily' },
+  {
+    table: 'fact_opening_account_daily',
+    where: 'opening_metric_type IS NULL OR opening_metric_type <> ?',
+    params: ['external_compute_new_customer'],
+    dailyDataset: 'opening_daily',
+  },
+  { table: 'fact_delivery_order', dailyDataset: 'delivery_order' },
+  { table: 'biz_target_monthly' },
+  { table: 'biz_channel_cost_monthly' },
+  { table: 'biz_labor_cost_monthly' },
+  { table: 'biz_delivery_target_monthly' },
 ];
 
 const VERSION_RULES = [
@@ -221,31 +227,150 @@ async function assertImportSchema(connection) {
     "SELECT COLUMN_NAME, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'",
   );
   const names = new Set(columns.map((row) => row.COLUMN_NAME));
-  const requiredColumns = ['stat_date', 'channel_source_id', 'net_amount_yuan', 'other_note', 'source_row_hash'];
+  const requiredColumns = ['stat_date', 'channel_source_id', 'net_amount_yuan', 'order_no', 'other_note', 'source_row_hash'];
   const missingColumns = requiredColumns.filter((name) => !names.has(name));
   const statDate = columns.find((row) => row.COLUMN_NAME === 'stat_date');
+  const orderNo = columns.find((row) => row.COLUMN_NAME === 'order_no');
 
   const indexes = await queryRows(
     connection,
     "SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'",
   );
   const indexNames = new Set(indexes.map((row) => row.INDEX_NAME));
-  const requiredIndexes = ['idx_revenue_order_channel_source', 'uk_revenue_order_source_row_hash'];
+  const requiredIndexes = [
+    'idx_revenue_order_channel_source',
+    'uk_revenue_order_source_row_hash',
+    'uq_fact_revenue_order_order_no',
+  ];
   const missingIndexes = requiredIndexes.filter((name) => !indexNames.has(name));
 
-  if (!columns.length || missingColumns.length || statDate?.IS_NULLABLE !== 'YES' || missingIndexes.length) {
+  if (!columns.length || missingColumns.length || statDate?.IS_NULLABLE !== 'YES'
+    || orderNo?.IS_NULLABLE !== 'NO' || missingIndexes.length) {
     throw new Error('fact_revenue_order 结构未迁移，请先执行 npm run db:migrate');
   }
 }
 
+function normalizedOrderNo(value) {
+  return String(value ?? '').normalize('NFKC').trim();
+}
+
+function selfOperatedOrderConflict(message, details = {}) {
+  const error = new Error(message);
+  error.name = 'SelfOperatedRevenueOrderConflictError';
+  error.code = 'SELF_OPERATED_ORDER_NO_CONFLICT';
+  error.statusCode = 409;
+  error.details = details;
+  return error;
+}
+
+async function importOrderNumbers(connection, rows) {
+  const orderNumbers = rows.map((row) => normalizedOrderNo(row.order_no));
+  const missingIndex = orderNumbers.findIndex((orderNo) => !orderNo);
+  if (missingIndex >= 0) {
+    throw selfOperatedOrderConflict(
+      `自营收入第 ${rows[missingIndex]?.source_row_no ?? missingIndex + 1} 行缺少订单号，未写入任何数据`,
+      { rowNumber: rows[missingIndex]?.source_row_no ?? null },
+    );
+  }
+  if (!orderNumbers.length) return orderNumbers;
+  const duplicates = await queryRows(connection, `
+    SELECT candidate.order_no COLLATE utf8mb4_0900_ai_ci AS order_no
+    FROM JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
+    GROUP BY candidate.order_no COLLATE utf8mb4_0900_ai_ci
+    HAVING COUNT(*) > 1
+  `, [JSON.stringify(orderNumbers)]);
+  if (duplicates.length) {
+    throw selfOperatedOrderConflict(
+      `本次自营 Excel 存在重复订单号：${duplicates.map((row) => row.order_no).join('、')}；未写入任何数据`,
+      { orderNumbers: duplicates.map((row) => String(row.order_no)) },
+    );
+  }
+  return orderNumbers;
+}
+
+function existingOrderSource(existing) {
+  if (isCustomerWorkbookRevenueOrder(existing.source_sheet, existing.import_batch_id)) return 'customer_workbook';
+  if (MONTH_SHEETS.includes(existing.source_sheet)) return 'self_operated';
+  if (existing.source_workbook === WEB_CORRECTION_WORKBOOK
+    && existing.source_sheet === WEB_CORRECTION_SHEET) return 'web_correction';
+  return 'unknown';
+}
+
+async function appendOrderMatches(connection, rows, orderNumbers) {
+  const matches = [];
+  for (const [index, row] of rows.entries()) {
+    const orderNo = orderNumbers[index];
+    const existingRows = await queryRows(connection, `
+      SELECT CAST(order_id AS CHAR) AS order_id, record_uid, order_no,
+             YEAR(stat_date) AS revenue_year,
+             source_workbook, source_sheet, import_batch_id, source_row_hash,
+             order_no = ? AS order_no_matches
+      FROM fact_revenue_order
+      WHERE order_no = ? OR source_row_hash = ?
+      FOR UPDATE
+    `, [orderNo, orderNo, row.source_row_hash]);
+    if (existingRows.length > 1) {
+      throw selfOperatedOrderConflict(
+        `订单号 ${orderNo} 与导入行哈希指向不同记录，为避免覆盖错误数据已停止导入`,
+        { orderNo, sourceRowHash: row.source_row_hash },
+      );
+    }
+    const existing = existingRows[0] || null;
+    if (!existing) {
+      matches.push(null);
+      continue;
+    }
+    if (Number(existing.order_no_matches) !== 1) {
+      throw selfOperatedOrderConflict(
+        `订单号 ${orderNo} 的导入行哈希已被其他订单占用，未写入任何数据`,
+        { orderNo, existingOrderNo: existing.order_no, sourceRowHash: row.source_row_hash },
+      );
+    }
+    const source = existingOrderSource(existing);
+    if (source === 'customer_workbook') {
+      throw selfOperatedOrderConflict(
+        `订单号 ${orderNo} 属于受保护的客户工作簿数据，自营 Excel 不得覆盖`,
+        { orderNo, sourceWorkbook: existing.source_workbook, sourceSheet: existing.source_sheet },
+      );
+    }
+    if (source === 'unknown') {
+      throw selfOperatedOrderConflict(
+        `订单号 ${orderNo} 已被未授权覆盖的数据来源占用：${existing.source_workbook || '其他来源'} / ${existing.source_sheet || '未知工作表'}`,
+        { orderNo, sourceWorkbook: existing.source_workbook, sourceSheet: existing.source_sheet },
+      );
+    }
+    matches.push(existing);
+  }
+  return matches;
+}
+
 async function clearDemoData(connection) {
   const cleared = [];
-  for (const table of DEMO_DATA_TABLES) {
-    if (!(await tableExists(connection, table))) continue;
-    const [result] = await connection.execute(`DELETE FROM \`${table}\``);
-    cleared.push({ table, rows: result.affectedRows });
+  for (const rule of DEMO_DATA_RULES) {
+    if (!(await tableExists(connection, rule.table))) continue;
+    const [result] = await connection.execute(
+      `DELETE FROM \`${rule.table}\`${rule.where ? ` WHERE ${rule.where}` : ''}`,
+      rule.params || [],
+    );
+    cleared.push({ table: rule.table, rows: result.affectedRows });
   }
   return cleared;
+}
+
+async function revenueOrderRecordUids(connection, orderNumbers) {
+  const values = [...new Set(orderNumbers.map((value) => String(value || '').trim()).filter(Boolean))];
+  const recordUids = [];
+  for (let offset = 0; offset < values.length; offset += 500) {
+    const chunk = values.slice(offset, offset + 500);
+    const rows = await queryRows(connection,
+      `SELECT record_uid FROM fact_revenue_order
+        WHERE order_no IN (${chunk.map(() => '?').join(', ')})`,
+      chunk);
+    rows.forEach((row) => {
+      if (row.record_uid) recordUids.push(String(row.record_uid));
+    });
+  }
+  return [...new Set(recordUids)].sort();
 }
 
 async function ensureStaff(connection, names) {
@@ -319,12 +444,45 @@ export async function persistSelfOperatedRevenue(connection, parsed, {
   now = Date.now(),
 } = {}) {
   assertSelfOperatedRevenueCutoff(parsed, now);
+  if (!Array.isArray(parsed?.rows) || parsed.rows.length === 0) {
+    const error = new Error('自营收入工作簿没有可导入的订单；为防止误清空，已在任何写入前终止');
+    error.code = 'EMPTY_SELF_OPERATED_REVENUE_IMPORT';
+    error.statusCode = 400;
+    throw error;
+  }
   return withBusinessWriteLock(connection, async () => {
     await assertImportSchema(connection);
     await connection.beginTransaction();
     try {
+    const orderNumbers = await importOrderNumbers(connection, parsed.rows);
+    const matchedOrders = await appendOrderMatches(connection, parsed.rows, orderNumbers);
+    const existingOrders = replaceExisting ? [] : matchedOrders;
     const clearedDemoTables = replaceDemoData ? await clearDemoData(connection) : [];
-    if (replaceExisting) await connection.execute('DELETE FROM fact_revenue_order');
+    const affectedRevenueYears = new Set(parsed.rows
+      .map((row) => String(row.stat_date || '').slice(0, 4))
+      .filter((year) => /^\d{4}$/.test(year)));
+    matchedOrders.forEach((row) => {
+      const year = String(row?.revenue_year || '');
+      if (/^\d{4}$/.test(year)) affectedRevenueYears.add(year);
+    });
+    const replacedOrderRecordUids = [];
+    if (replaceExisting) {
+      const previousOrders = await queryRows(connection,
+        `SELECT record_uid, YEAR(stat_date) AS revenue_year
+           FROM fact_revenue_order
+          WHERE source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL`,
+        [CUSTOMER_WORKBOOK_PAYMENT_SHEET]);
+      previousOrders.forEach((row) => {
+        if (row.record_uid) replacedOrderRecordUids.push(String(row.record_uid));
+        const year = String(row.revenue_year || '');
+        if (/^\d{4}$/.test(year)) affectedRevenueYears.add(year);
+      });
+      await connection.execute(
+        `DELETE FROM fact_revenue_order
+          WHERE source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL`,
+        [CUSTOMER_WORKBOOK_PAYMENT_SHEET],
+      );
+    }
 
     const channelRows = await queryRows(connection, 'SELECT channel_id FROM dim_channel WHERE channel_key = ? AND is_enabled = 1 LIMIT 1', [ONLINE_CHANNEL_KEY]);
     const channelId = channelRows[0]?.channel_id ?? null;
@@ -349,33 +507,84 @@ export async function persistSelfOperatedRevenue(connection, parsed, {
     );
     const batchId = requiredInsertId(batchResult, 'import_batch');
 
-    for (const row of parsed.rows) {
-      await connection.execute(`
-        INSERT INTO fact_revenue_order (
-          stat_date, staff_id, sales_name_raw, channel_id, channel_source_id, channel_name_raw,
-          version_id, version_name_raw, order_no, customer_name, wechat_group_name, system_owner_name,
-          sales_amount_yuan, price_amount_yuan, refund_amount_yuan, order_type, remark, other_note,
-          source_workbook, source_sheet, source_row_no, import_batch_id, source_row_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-          stat_date = VALUES(stat_date), staff_id = VALUES(staff_id), channel_id = VALUES(channel_id),
-          channel_source_id = VALUES(channel_source_id), version_id = VALUES(version_id),
-          customer_name = VALUES(customer_name), wechat_group_name = VALUES(wechat_group_name),
-          system_owner_name = VALUES(system_owner_name), sales_amount_yuan = VALUES(sales_amount_yuan),
-          price_amount_yuan = VALUES(price_amount_yuan), refund_amount_yuan = VALUES(refund_amount_yuan),
-          order_type = VALUES(order_type), remark = VALUES(remark), other_note = VALUES(other_note),
-          import_batch_id = VALUES(import_batch_id)
-      `, [
+    for (const [index, row] of parsed.rows.entries()) {
+      const commonValues = [
         row.stat_date, staffMap.get(row.sales_name_raw) ?? null, row.sales_name_raw, channelId,
         sourceMap.get(row.channel_name_raw) ?? null, row.channel_name_raw,
-        versionMap.get(row.version_name_raw) ?? null, row.version_name_raw, row.order_no,
+        versionMap.get(row.version_name_raw) ?? null, row.version_name_raw,
         row.customer_name, row.wechat_group_name, row.system_owner_name,
         row.sales_amount_yuan, row.price_amount_yuan, row.refund_amount_yuan, row.order_type,
         row.remark, row.other_note, row.source_workbook, row.source_sheet, row.source_row_no,
         String(batchId), row.source_row_hash,
-      ]);
+      ];
+      try {
+        if (existingOrders[index]) {
+          await connection.execute(`
+            UPDATE fact_revenue_order
+            SET stat_date = ?, staff_id = ?, sales_name_raw = ?, channel_id = ?,
+                channel_source_id = ?, channel_name_raw = ?, version_id = ?, version_name_raw = ?,
+                customer_name = ?, wechat_group_name = ?, system_owner_name = ?,
+                sales_amount_yuan = ?, price_amount_yuan = ?, refund_amount_yuan = ?,
+                order_type = ?, remark = ?, other_note = ?, source_workbook = ?, source_sheet = ?,
+                source_row_no = ?, import_batch_id = ?, source_row_hash = ?
+            WHERE order_id = ?
+          `, [...commonValues, existingOrders[index].order_id]);
+        } else {
+          await connection.execute(`
+            INSERT INTO fact_revenue_order (
+              stat_date, staff_id, sales_name_raw, channel_id, channel_source_id, channel_name_raw,
+              version_id, version_name_raw, order_no, customer_name, wechat_group_name, system_owner_name,
+              sales_amount_yuan, price_amount_yuan, refund_amount_yuan, order_type, remark, other_note,
+              source_workbook, source_sheet, source_row_no, import_batch_id, source_row_hash
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `, [
+            ...commonValues.slice(0, 8), orderNumbers[index], ...commonValues.slice(8),
+          ]);
+        }
+      } catch (error) {
+        if (error?.code !== 'ER_DUP_ENTRY') throw error;
+        throw selfOperatedOrderConflict(
+          `订单号 ${orderNumbers[index]} 在预检后发生并发冲突，未写入任何数据`,
+          { orderNo: orderNumbers[index], sourceRowHash: row.source_row_hash },
+        );
+      }
     }
 
+    const importedOrderRecordUids = await revenueOrderRecordUids(
+      connection,
+      orderNumbers,
+    );
+    const affectedOrderRecordUids = [...new Set([
+      ...replacedOrderRecordUids,
+      ...importedOrderRecordUids,
+    ])].sort();
+    const supersededDatasets = new Set(['revenue_order']);
+    const coverageByDataset = {
+      // A replacement is authoritative for the complete editable order slice.
+      // It must also cover manual-delete heads whose row no longer exists in
+      // fact_revenue_order and therefore cannot be rediscovered by record_uid.
+      revenue_order: replaceExisting
+        ? { all: true }
+        : { recordUids: affectedOrderRecordUids },
+    };
+    if (affectedRevenueYears.size) {
+      supersededDatasets.add('revenue_daily');
+      coverageByDataset.revenue_daily = { years: [...affectedRevenueYears].sort() };
+    }
+    if (replaceDemoData) {
+      DEMO_DATA_RULES.forEach((rule) => {
+        if (!rule.dailyDataset) return;
+        supersededDatasets.add(rule.dailyDataset);
+        coverageByDataset[rule.dailyDataset] = { all: true };
+      });
+    }
+    await supersedeCorrectionsForDatasets(connection, {
+      datasets: [...supersededDatasets],
+      source: `self-operated-revenue:${batchId}`,
+      actorUserId: null,
+      auditId: null,
+      coverageByDataset,
+    });
     await connection.commit();
     return { batchId, importedRows: parsed.rows.length, clearedDemoTables, ...parsed.summary };
     } catch (error) {
