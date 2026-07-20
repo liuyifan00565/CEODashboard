@@ -453,6 +453,7 @@ test('admin clear calendar exposes an accessible continuous range picker', () =>
 test('admin data clear panel previews and submits an explicit scope', () => {
   const panel = readFileSync(new URL('./components/AdminDataClearPanel.jsx', import.meta.url), 'utf8');
   const page = readFileSync(new URL('./components/AdminDataPage.jsx', import.meta.url), 'utf8');
+  const schema = readFileSync(new URL('./lib/adminDataClearSchema.js', import.meta.url), 'utf8');
   assert.match(panel, /\/api\/admin\/data\/clear\/preview/);
   assert.match(panel, /\/api\/admin\/data\/clear/);
   assert.match(panel, /ADMIN_DATA_CLEAR_GROUPS/);
@@ -464,10 +465,16 @@ test('admin data clear panel previews and submits an explicit scope', () => {
   assert.match(panel, /const canSubmit = canOpenDialog[\s\S]*?phrase === ADMIN_DATA_CLEAR_CONFIRMATION;/);
   assert.match(panel, /previewIsCurrent && currentPreview\.totalRows === 0/);
   assert.match(panel, /所选范围暂无数据/);
+  assert.match(panel, /按范围清空业务数据/);
+  assert.match(panel, /只处理同步事实，不包含算力目标/);
+  assert.match(schema, /目标（含算力目标）/);
+  assert.match(schema, /算力（外部同步事实）/);
   assert.match(page, /<AdminDataClearPanel onDataChanged=\{onDataChanged\}/);
   assert.match(page, /const canClear = user\?\.role === 'super_admin'\s*&& hasPermission\(user, PERMISSIONS\.CLEAR_DATA\);/);
+  assert.match(page, /id="admin-clear-all-title"/);
+  assert.match(page, /\/api\/admin\/data\/clear-all\/preview/);
+  assert.match(page, /authAwareFetch\('\/api\/admin\/data\/clear-all'/);
   assert.doesNotMatch(page, /一键清空/);
-  assert.doesNotMatch(page, /清空全部业务数据/);
 });
 
 test('admin data clear panel rejects obsolete preview writes and centralizes secret cleanup', () => {

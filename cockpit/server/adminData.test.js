@@ -13,13 +13,18 @@ import {
 } from '../src/lib/adminDataWorkbookSchema.js';
 import {
   ADMIN_DATA_IMPORT_DAILY_DATASETS,
+  CLEAR_ALL_CONFIRMATION_TEXT,
   CLEAR_CONFIRMATION_TEXT,
   IMPORT_REPLACE_SHEET_TABLES,
   IMPORT_REPLACE_TABLES,
+  clearAllAdminData,
   clearAdminData,
+  handleAdminDataClearAllPreviewRequest,
+  handleAdminDataClearAllRequest,
   handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
   importAdminDataWorkbook,
+  previewClearAllAdminData,
   previewAdminDataClear,
 } from './adminData.js';
 import {
@@ -29,11 +34,14 @@ import {
   readBinaryRequest,
 } from './adminDataWorkbook.js';
 
-test('removes the unreachable whole-database clear plan', () => {
+test('keeps scoped and permanent clear operations as distinct contracts', () => {
   const source = readFileSync(new URL('./adminData.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /buildClearTableOrder/);
-  assert.doesNotMatch(source, /CLEAR_BEFORE_COMPUTE|CLEAR_AFTER_COMPUTE|CLEAR_COMPUTE_TABLES/);
-  assert.doesNotMatch(source, /fact_ai_interaction/);
+  assert.equal(CLEAR_CONFIRMATION_TEXT, '清除所选业务数据');
+  assert.equal(CLEAR_ALL_CONFIRMATION_TEXT, '清空全部业务数据');
+  assert.match(source, /export async function clearAdminData\(/);
+  assert.match(source, /export async function clearAllAdminData\(/);
+  assert.match(source, /actionType: 'clear_all_business_data'/);
+  assert.match(source, /source: 'admin_clear_all'/);
 });
 
 function emptyMatrices() {
@@ -204,8 +212,12 @@ function mockDailyCorrectionGateway({
 function mockJsonResponse() {
   return {
     headersSent: false,
+    headers: {},
     statusCode: null,
     payload: null,
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
     writeHead(statusCode) {
       this.headersSent = true;
       this.statusCode = statusCode;
@@ -1393,7 +1405,12 @@ test('preview always closes its connection when the shared preview engine fails'
 });
 
 test('clear preview and delete handlers reject non-super-admin users even if permission data is misconfigured', async () => {
-  for (const handler of [handleAdminDataClearPreviewRequest, handleAdminDataClearRequest]) {
+  for (const handler of [
+    handleAdminDataClearPreviewRequest,
+    handleAdminDataClearRequest,
+    handleAdminDataClearAllPreviewRequest,
+    handleAdminDataClearAllRequest,
+  ]) {
     const request = new EventEmitter();
     request.headers = {};
     request.user = { role: 'admin', permissions: { canClearData: true } };
@@ -1505,5 +1522,301 @@ test('registers scoped clear preview behind the clear-data guard in production a
   assert.match(
     viteSource,
     /\/api\/admin\/data\/clear\/preview'[\s\S]*?handler = handleAdminDataClearPreviewRequest[\s\S]*?guard = requireClearDataAccess/,
+  );
+});
+
+test('permanent clear preview reports its explicit impact, future plans, preserved data, and state token', async () => {
+  const connection = mockConnection({
+    existingTables: [
+      'fact_opening_account_daily',
+      'fact_revenue_daily',
+      'biz_delivery_target_monthly',
+      'biz_target_monthly',
+      'biz_channel_cost_monthly',
+      'biz_labor_cost_monthly',
+    ],
+    tableRowCounts: {
+      fact_opening_account_daily: 8,
+      fact_revenue_daily: 21,
+      biz_delivery_target_monthly: 7,
+      biz_target_monthly: 12,
+      biz_channel_cost_monthly: 6,
+      biz_labor_cost_monthly: 4,
+    },
+    futureRowCounts: {
+      biz_delivery_target_monthly: 3,
+      biz_target_monthly: 5,
+      biz_channel_cost_monthly: 2,
+      biz_labor_cost_monthly: 1,
+    },
+  });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway({
+    impact: {
+      batchCount: 2,
+      changeCount: 9,
+      dates: ['2026-07-18'],
+      datasets: ['revenue_daily', 'delivery_order'],
+      confirmationToken: 'a'.repeat(64),
+    },
+  });
+
+  const result = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway,
+    now: Date.parse('2026-07-20T04:00:00.000Z'),
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.reportingMonth, '2026-07');
+  assert.equal(result.totalRows, 58);
+  assert.equal(result.tableCounts.length, 18);
+  assert.equal(result.tableCounts.find((item) => item.table === 'fact_revenue_daily')?.rows, 21);
+  assert.equal(result.tableCounts.find((item) => item.table === 'fact_customer_refund')?.rows, 0);
+  assert.equal(result.futurePlans.totalRows, 11);
+  assert.deepEqual(result.futurePlans.items.map((item) => [item.key, item.rows]), [
+    ['organizationTargets', 5],
+    ['deliveryTargets', 3],
+    ['channelCosts', 2],
+    ['laborCosts', 1],
+  ]);
+  assert.equal(result.dailyCorrections.batchCount, 2);
+  assert.equal(result.dailyCorrections.changeCount, 9);
+  assert.ok(result.preservedItems.some((item) => /外部算力/.test(item.label)));
+  assert.ok(result.preservedItems.some((item) => /账号/.test(item.label)));
+  assert.ok(result.preservedTableNames.includes('biz_compute_target_monthly'));
+  assert.ok(result.preservedTableNames.includes('dim_department'));
+  assert.ok(result.preservedTableNames.includes('admin_audit_log'));
+  assert.match(result.previewToken, /^[0-9a-f]{64}$/);
+  const openingCount = connection.calls.find((call) => /COUNT\(\*\).*fact_opening_account_daily/.test(call.sql));
+  assert.match(openingCount.sql, /opening_metric_type <> \?/);
+  assert.deepEqual(openingCount.params, ['external_compute_new_customer']);
+  assert.deepEqual(dailyCorrectionGateway.calls[0].options.datasets, ADMIN_DATA_IMPORT_DAILY_DATASETS);
+});
+
+test('permanent clear deletes only the whitelist and invalidates all daily corrections atomically', async () => {
+  const existingTables = [
+    'fact_presale_trial_extension',
+    'fact_presale_trial',
+    'fact_compute_usage_daily',
+    'fact_opening_account_daily',
+    'fact_revenue_daily',
+    'biz_compute_target_monthly',
+    'dim_staff',
+    'dim_department',
+    'dim_user',
+    'admin_audit_log',
+    'customer_private_table',
+  ];
+  const previewConnection = mockConnection({ existingTables });
+  const connection = mockConnection({ existingTables });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway();
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => previewConnection,
+    dailyCorrectionGateway,
+  });
+  let verifiedInput = null;
+
+  const result = await clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async (password, stored) => {
+      verifiedInput = { password, stored };
+      return true;
+    },
+    dailyCorrectionGateway,
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(verifiedInput, { password: 'Secret-123', stored: 'stored' });
+  assert.equal(connection.state.began, 1);
+  assert.equal(connection.state.committed, 1);
+  assert.equal(connection.state.rolledBack, 0);
+  const deletes = connection.calls.filter((call) => call.sql.startsWith('DELETE FROM'));
+  assert.deepEqual(deletes.map((call) => call.sql.match(/`([^`]+)`/)?.[1]), [
+    'fact_presale_trial_extension',
+    'fact_presale_trial',
+    'fact_opening_account_daily',
+    'fact_revenue_daily',
+  ]);
+  assert.equal(deletes.some((call) => call.sql.includes('fact_compute_usage_daily')), false);
+  assert.equal(deletes.some((call) => call.sql.includes('biz_compute_target_monthly')), false);
+  assert.equal(deletes.some((call) => call.sql.includes('dim_staff')), false);
+  assert.equal(deletes.some((call) => call.sql.includes('admin_audit_log')), false);
+  assert.equal(deletes.some((call) => call.sql.includes('customer_private_table')), false);
+  const openingDelete = deletes.find((call) => call.sql.includes('fact_opening_account_daily'));
+  assert.match(openingDelete.sql, /opening_metric_type <> \?/);
+  assert.deepEqual(openingDelete.params, ['external_compute_new_customer']);
+  assert.equal(JSON.stringify(connection.calls).includes('Secret-123'), false);
+  assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
+  const successAudit = connection.calls.find((call) => (
+    call.sql.includes('INSERT INTO admin_audit_log') && call.params[2] === 'success'
+  ));
+  assert.equal(successAudit.params[1], 'clear_all_business_data');
+  const supersession = dailyCorrectionGateway.calls.at(-1);
+  assert.equal(supersession.method, 'supersedeCorrectionsForDatasets');
+  assert.deepEqual(supersession.options.datasets, ADMIN_DATA_IMPORT_DAILY_DATASETS);
+  assert.equal(supersession.options.source, 'admin_clear_all');
+  assert.equal(supersession.options.actorUserId, 9);
+  assert.equal(supersession.options.auditId, 99);
+});
+
+test('permanent clear rejects a stale preview token before deleting any table', async () => {
+  const previewConnection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    tableRowCounts: { fact_revenue_daily: 4 },
+  });
+  const connection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    tableRowCounts: { fact_revenue_daily: 5 },
+  });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway();
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => previewConnection,
+    dailyCorrectionGateway,
+  });
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+    dailyCorrectionGateway,
+  }), (error) => error.code === 'CLEAR_ALL_PREVIEW_STALE' && error.statusCode === 409);
+  assert.equal(connection.state.began, 1);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('permanent clear preview token is bound to the super-admin actor', async () => {
+  const previewConnection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    tableRowCounts: { fact_revenue_daily: 4 },
+  });
+  const connection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    tableRowCounts: { fact_revenue_daily: 4 },
+  });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway();
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => previewConnection,
+    dailyCorrectionGateway,
+  });
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 10,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+    dailyCorrectionGateway,
+  }), (error) => error.code === 'CLEAR_ALL_PREVIEW_STALE' && error.statusCode === 409);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('permanent clear rolls back all deletes when daily correction invalidation fails', async () => {
+  const previewConnection = mockConnection({ existingTables: ['fact_revenue_daily'] });
+  const connection = mockConnection({ existingTables: ['fact_revenue_daily'] });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway({ failSupersede: true });
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => previewConnection,
+    dailyCorrectionGateway,
+  });
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+    dailyCorrectionGateway,
+  }), /forced correction supersession failure/);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM `fact_revenue_daily`')), true);
+  const failureAudit = connection.calls.find((call) => (
+    call.sql.includes('INSERT INTO admin_audit_log') && call.params[2] === 'failed'
+  ));
+  assert.equal(failureAudit.params[1], 'clear_all_business_data');
+});
+
+test('permanent clear rolls back earlier deletes when a later allowlisted delete fails', async () => {
+  const existingTables = ['fact_revenue_daily', 'biz_target_monthly'];
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => mockConnection({ existingTables }),
+  });
+  const connection = mockConnection({
+    existingTables,
+    failOn: 'DELETE FROM `biz_target_monthly`',
+  });
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+  }), /forced write failure/);
+  assert.equal(connection.state.began, 1);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM `fact_revenue_daily`')), true);
+});
+
+test('permanent clear transaction rechecks super-admin clear privilege before password or enumeration', async () => {
+  const connection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    actor: {
+      password_hash: 'stored',
+      is_enabled: 1,
+      must_change_password: 0,
+      role_key: 'admin',
+      can_bulk_import: 1,
+      can_clear_data: 1,
+    },
+  });
+  let passwordVerified = false;
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => {
+      passwordVerified = true;
+      return true;
+    },
+  }), (error) => error.code === 'ADMIN_PERMISSION_REVOKED' && error.statusCode === 403);
+  assert.equal(passwordVerified, false);
+  assert.equal(connection.state.began, 1);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.includes('INFORMATION_SCHEMA.TABLES')), false);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('permanent clear preview handler is no-store and both endpoints use the strict clear guard', () => {
+  const source = readFileSync(new URL('./adminData.js', import.meta.url), 'utf8');
+  assert.match(
+    source,
+    /handleAdminDataClearAllPreviewRequest[\s\S]*?requireClearPermission\(req, res\)[\s\S]*?setHeader\('Cache-Control', 'no-store'\)/,
+  );
+  assert.match(
+    source,
+    /handleAdminDataClearAllRequest[\s\S]*?requireClearPermission\(req, res\)/,
   );
 });

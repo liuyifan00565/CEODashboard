@@ -53,12 +53,14 @@ test('renders preview and unresolved failures as alerts', () => {
   assert.match(rollbackSource, /role=\{executionUnresolved \|\| previewState === 'error'/);
 });
 
-test('keeps scoped clear visible while disaster recovery stays collapsed and separate', () => {
+test('keeps scoped clear visible while disaster recovery and permanent clear stay collapsed and separate', () => {
   assert.match(adminDataSource, /<AdminDataClearPanel onDataChanged=\{onDataChanged\} \/>[\s\S]*?<details className="adm-danger-operations">/);
   assert.match(adminDataSource, /<details className="adm-danger-operations">/);
   assert.match(adminDataSource, /高级危险操作/);
-  assert.match(adminDataSource, /<AdminDataRollbackSection onDataChanged=\{onDataChanged\} \/>/);
-  assert.doesNotMatch(adminDataSource, /永久清空全部业务数据/);
+  assert.match(adminDataSource, /<AdminDataRollbackSection onDataChanged=\{onDataChanged\} \/>[\s\S]*?id="admin-clear-all-title"/);
+  assert.match(adminDataSource, /永久清空经营事实、业务目标与成本/);
+  assert.match(adminDataSource, />预览影响并永久清空<\/button>/);
+  assert.match(adminDataSource, /外部同步算力事实及算力目标、账号、基础资料和审计记录保留/);
   assert.doesNotMatch(adminDataSource, />清空全部业务数据<\/button>/);
   assert.doesNotMatch(adminDataSource, /一键清空/);
 });
@@ -97,7 +99,10 @@ test('explains how full import, permanent clear, daily correction and future tar
   assert.match(adminDataSource, /“10_组织目标”中明确填写的未来目标/);
   assert.match(adminDataSource, /不会从回款、客户或订单事实推导目标/);
   assert.match(adminDataSource, /“10_组织目标”“12_渠道成本”和“13_人力成本”会完整替换数据库对应计划/);
-  assert.match(adminDataSource, /日常录入错误请使用“日数据修正”/);
+  assert.match(adminDataSource, /日常原始事实错误请使用“日数据修正”/);
+  assert.match(adminDataSource, /未来目标请在“目标与预期”维护/);
+  assert.match(adminDataSource, /永久清空都可能造成大范围数据丢失/);
+  assert.match(adminDataSource, /外部同步算力事实及算力目标/);
 });
 
 test('blocks an empty full-import workbook and directs deletion to the scoped clear panel', () => {

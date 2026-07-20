@@ -31,9 +31,10 @@ import {
   handleAdminAccountUpdateRequest,
 } from './server/adminAccounts.js'
 import {
+  handleAdminDataClearAllPreviewRequest,
+  handleAdminDataClearAllRequest,
   handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
-  handleAdminDataClearPreviewRequest,
   handleAdminDataImportRequest,
   handleAdminDataTemplateRequest,
 } from './server/adminData.js'
@@ -320,10 +321,14 @@ export default defineConfig({
             handler = handleAdminDataClearRequest
             guard = requireClearDataAccess
             label = '业务数据清空接口异常'
-          } else if (pathname === '/api/admin/data/clear/preview' && req.method === 'GET') {
-            handler = handleAdminDataClearPreviewRequest
+          } else if (pathname === '/api/admin/data/clear-all/preview' && req.method === 'GET') {
+            handler = handleAdminDataClearAllPreviewRequest
             guard = requireClearDataAccess
-            label = '业务数据清空影响预览接口异常'
+            label = '全部业务数据清空影响预览接口异常'
+          } else if (pathname === '/api/admin/data/clear-all' && req.method === 'POST') {
+            handler = handleAdminDataClearAllRequest
+            guard = requireClearDataAccess
+            label = '全部业务数据清空接口异常'
           } else if (pathname === '/api/admin/data/rollback/status' && req.method === 'GET') {
             handler = handleAdminDataRollbackStatusRequest
             guard = requireClearDataAccess

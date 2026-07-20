@@ -31,9 +31,10 @@ import {
   handleAdminAccountUpdateRequest,
 } from './server/adminAccounts.js';
 import {
+  handleAdminDataClearAllPreviewRequest,
+  handleAdminDataClearAllRequest,
   handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
-  handleAdminDataClearPreviewRequest,
   handleAdminDataImportRequest,
   handleAdminDataTemplateRequest,
 } from './server/adminData.js';
@@ -385,12 +386,22 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (url.pathname === '/api/admin/data/clear/preview' && req.method === 'GET') {
-    requireClearDataAccess(handleAdminDataClearPreviewRequest)(req, res).catch((err) => {
+  if (url.pathname === '/api/admin/data/clear-all/preview' && req.method === 'GET') {
+    requireClearDataAccess(handleAdminDataClearAllPreviewRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
-      res.end(JSON.stringify({ error: `业务数据清空影响预览接口异常：${err.message}` }));
+      res.end(JSON.stringify({ error: `全部业务数据清空影响预览接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/clear-all' && req.method === 'POST') {
+    requireClearDataAccess(handleAdminDataClearAllRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `全部业务数据清空接口异常：${err.message}` }));
     });
     return;
   }
