@@ -205,7 +205,9 @@ test('uses the existing glass tokens, sticky data grid and responsive mobile act
   assert.match(cssSource, /\.ddc-table \.ddc-col-action \{[\s\S]*?position: sticky;[\s\S]*?right: 0;/);
   assert.match(cssSource, /@media \(max-width: 800px\)/);
   assert.match(cssSource, /@media \(max-width: 480px\)[\s\S]*?\.ddc-table thead[\s\S]*?\.ddc-table td::before/);
-  assert.match(cssSource, /\.ddc-cell-control option \{[\s\S]*?background: var\(--bg\);/);
+  assert.match(pageSource, /import GlassSelect from '\.\/GlassSelect';/);
+  assert.doesNotMatch(pageSource, /<select[\s>]|<option[\s>]/);
+  assert.match(cssSource, /\.ddc-table \.glass-select \{[\s\S]*?width: 100%;/);
   assert.match(cssSource, /bottom: 12px;[\s\S]*?left: 12px;[\s\S]*?min-height: 48px/);
   assert.match(cssSource, /@media \(prefers-reduced-motion: reduce\)/);
   assert.doesNotMatch(cssSource, /linear-gradient|radial-gradient|conic-gradient/);

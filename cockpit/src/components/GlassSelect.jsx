@@ -28,11 +28,11 @@ function initialActiveIndex(options, value) {
 }
 
 /**
- * GlassSelect — 深色玻璃下拉选择器。
+ * GlassSelect — 跟随明暗主题的玻璃下拉选择器。
  *
  * 关闭态渲染为一个玻璃按钮（值 + ▾），展开态通过 createPortal 把面板挂到 body，
  * 避免被父级 overflow / transform 裁切。面板样式与顶部按钮同体系，
- * 选中项使用品牌银紫渐变 + ✓，hover 使用更轻的白色蒙层。
+ * 选中项和 hover 使用当前主题的强调层级，并用 ✓ 标识当前值。
  *
  * 完全不依赖原生 option，因此不会出现白底 + 系统蓝的穿帮。
  */
@@ -46,6 +46,10 @@ export default function GlassSelect({
   placeholder = '请选择',
   align = 'start',
   disabled = false,
+  title,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
+  'aria-required': ariaRequired,
 }) {
   const opts = useMemo(() => normalizeOptions(options), [options]);
   const [open, setOpen] = useState(false);
@@ -150,7 +154,11 @@ export default function GlassSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        aria-required={ariaRequired}
         disabled={disabled}
+        title={title}
         onClick={() => setOpen((prev) => !prev)}
         onKeyDown={handleTriggerKeyDown}
       >
