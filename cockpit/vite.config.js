@@ -11,6 +11,10 @@ import { handleMaintenanceImportRequest } from './server/maintenanceImport.js'
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js'
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js'
 import {
+  handlePendingRevenueAssignRequest,
+  handlePendingRevenueListRequest,
+} from './server/revenueAttribution.js'
+import {
   handleAuthChangePasswordRequest,
   handleAuthLoginRequest,
   handleAuthLogoutRequest,
@@ -225,6 +229,33 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `数据维护保存接口异常：${err.message}` }))
+          })
+        })
+        // 注意：/assign 更具体，必须先于列表路由注册（connect 按前缀匹配）。
+        server.middlewares.use('/api/maintenance/pending-revenue/assign', (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requireMaintenanceWriteAccess(handlePendingRevenueAssignRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `待归属标注接口异常：${err.message}` }))
+          })
+        })
+        server.middlewares.use('/api/maintenance/pending-revenue', (req, res) => {
+          if (req.method !== 'GET') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requireMaintenanceAccess(handlePendingRevenueListRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `待归属明细接口异常：${err.message}` }))
           })
         })
         server.middlewares.use('/api/auth/login', (req, res) => {

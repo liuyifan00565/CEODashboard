@@ -60,7 +60,7 @@ test('超管主看板侧栏只多一个系统管理入口，不直接展开系�
   assert.equal(canUseSystemManagement(superAdmin), true);
 });
 
-test('维护侧栏统一展示维护分组与已授权的系统治理页面', () => {
+test('维护侧栏只展示业务维护分组，系统治理独立到系统管理侧栏', () => {
   const superAdmin = user('super_admin', {
     canAccessMaintenance: true,
     canWriteBusinessData: true,
@@ -68,12 +68,21 @@ test('维护侧栏统一展示维护分组与已授权的系统治理页面', ()
     canBulkImport: true,
     canClearData: true,
   });
-  const keys = buildMaintenanceMenu(maintenanceMenu, superAdmin).map((item) => item.key);
 
-  assert.deepEqual(keys, ['dashboard-home', 'target-maintenance', 'admin-data', 'daily-data-correction', 'admin-accounts']);
+  // 数据维护工作台不再混入系统治理页面，即使超管也只看到业务维护分组
+  assert.deepEqual(
+    buildMaintenanceMenu(maintenanceMenu, superAdmin).map((item) => item.key),
+    ['dashboard-home', 'target-maintenance'],
+  );
   assert.deepEqual(
     buildMaintenanceMenu(maintenanceMenu, superAdmin).map((item) => item.section),
-    ['导航', '计划/成本', '系统治理', '系统治理', '系统治理'],
+    ['导航', '计划/成本'],
+  );
+
+  // 系统治理页面改由独立的“系统管理”侧栏展示
+  assert.deepEqual(
+    buildSystemMenu(superAdmin).map((item) => item.key),
+    ['dashboard-home', 'admin-data', 'daily-data-correction', 'admin-accounts'],
   );
   assert.equal(canOpenMaintenancePage(superAdmin, 'admin-data'), true);
   assert.equal(canOpenMaintenancePage(superAdmin, 'admin-accounts'), true);

@@ -60,21 +60,8 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     notes: '口径：这是“目标与预期”页面专用的计划模板，可显式导入未来目标；普通客户、订单、回款等存量事实导入不会生成这些目标。导入写入 biz_target_monthly 的 department_id 口径；金额按“万”填写，写库时自动转元。',
   },
 
-  'target-actual-import': {
-    pageKey: 'target-actual-import',
-    label: '组织实际完成导入',
-    fileName: '目标维护-组织实际完成模板',
-    sheetName: '组织实际完成',
-    columns: [
-      { field: 'department_name', header: '组织名称', aliases: ['所属组织', '组织', '部门', 'BI组织'], required: true, type: 'string', description: '对应 dim_department.department_name' },
-      { field: 'actual_month', header: '完成月份', aliases: ['月份', '实际月份', '统计月份'], required: true, type: 'month', description: 'YYYY-MM，对应 fact_revenue_daily.stat_date 所在月份' },
-      { field: 'recovered_amount_yuan', header: '实际回款(万)', aliases: ['实际回款', '完成金额', '完成总量', '实际完成', '实际回款万'], required: true, type: 'number', min: 0, description: '维护页以万为单位录入，写库时×10000转元，对应 fact_revenue_daily.recovered_amount_yuan' },
-      { field: 'actual_opening_count', header: '实际开户数', aliases: ['实际开户', '开户数', '开户完成数'], required: false, type: 'number', min: 0, description: '对应 fact_revenue_daily.actual_opening_count' },
-      { field: 'order_count', header: '实际订单数', aliases: ['订单数', '成交单数', '成交数', '实际订单'], required: false, type: 'number', min: 0, description: '对应 fact_revenue_daily.order_count' },
-    ],
-    uniqueKey: ['department_name', 'actual_month'],
-    notes: '口径：这是目标维护页面的组织实际完成模板。导入写入 fact_revenue_daily 的 department_id 口径；金额按“万”填写，写库时自动转元。',
-  },
+  // 'target-actual-import'（组织实际完成导入）已按统一改造计划移除：
+  // 实际回款只读、由业务事实（客户工作簿/公司月度/订单明细）自动汇总，不再接受 Excel 覆盖。
 
   'cost-maintenance': {
     pageKey: 'cost-maintenance',

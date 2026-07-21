@@ -54,6 +54,8 @@ test('uses the shared dependency order and includes account and customer-name mi
       'maintenance:20260717_target_effective_nonzero_ancestor',
       'maintenance:20260717_remove_staff_targets',
       'maintenance:20260721_revenue_fact_attribution',
+      'maintenance:20260721_revenue_ownership',
+      'maintenance:20260721_revenue_ownership_annotation',
       'compute:20260716_compute_usage_daily_upsert_key',
       'compute:20260716_compute_customer_snapshot_level_key',
       'presale:20260716_presale_trial_lifecycle',
@@ -80,6 +82,25 @@ test('revenue attribution migration prefers fact channel department before mutab
   assert.match(source, /CASE COALESCE\(`channel_row`\.`channel_key`, `staff_channel`\.`channel_key`\)/);
   assert.match(source, /COALESCE\(`daily_row`\.`department_id`, `staff`\.`department_id`\) AS `department_id`/);
   assert.doesNotMatch(source, /COALESCE\(\s*`staff`\.`department_id`,\s*`channel_department`/);
+});
+
+test('revenue ownership migration freezes explicit attribution and keeps the same derivation order', () => {
+  const migration = MIGRATIONS.find((item) => item.version === '20260721_revenue_ownership');
+  assert.ok(migration, 'revenue ownership migration should be registered');
+  const source = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
+
+  // 新增列与回填只处理未标注行，保证幂等且不覆盖人工标注。
+  assert.match(source, /ADD COLUMN ownership_level VARCHAR\(20\) NULL DEFAULT NULL/);
+  assert.match(source, /ADD COLUMN department_id BIGINT NULL DEFAULT NULL/);
+  assert.match(source, /WHERE o\.ownership_level IS NULL/);
+  // 回填与视图同一优先级：事实渠道 → 渠道别名 → 人员部门；无法推导标记 pending。
+  assert.match(source, /SET o\.department_id = COALESCE\(\s*channel_department\.department_id,\s*channel_department_alias\.department_id,\s*staff\.department_id\s*\)/);
+  assert.match(source, /THEN 'pending'[\s\S]*?WHEN o\.staff_id IS NOT NULL THEN 'personal'[\s\S]*?ELSE 'dept_public'/);
+  // 视图订单分支优先采用显式落库归属，且输出 ownership_level 末尾列。
+  assert.match(source, /CREATE OR REPLACE SQL SECURITY INVOKER VIEW `v_revenue_gross_canonical`/);
+  assert.match(source, /COALESCE\(\s*`order_row`\.`department_id`,\s*`channel_department`\.`department_id`,\s*`channel_department_alias`\.`department_id`,\s*`staff`\.`department_id`\s*\) AS `department_id`/);
+  assert.match(source, /COALESCE\(\s*`order_row`\.`ownership_level`,/);
+  assert.equal((source.match(/AS `ownership_level`/g) ?? []).length, 4, 'all four union branches expose ownership_level');
 });
 
 test('customer identity migration backfills only stable codes or unique exact normalized names', () => {

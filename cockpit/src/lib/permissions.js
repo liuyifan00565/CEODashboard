@@ -79,21 +79,13 @@ export function buildSystemMenu(user) {
 export function buildMaintenanceMenu(menuItems, user) {
   const items = [{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' }];
 
+  // 数据维护工作台只展示业务维护分组；系统治理页面已在“系统管理”入口里独立成一套
+  // 侧栏（见 buildSystemMenu），不再拼进这里，避免和数据维护挤在同一个导航栏。
   if (hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)) {
     items.push(...menuItems
+      .filter((item) => !item.hidden)
       .filter((item) => !item.requiredPermission || hasPermission(user, item.requiredPermission))
       .map((item) => ({ ...item, section: item.section ?? '数据维护' })));
-  }
-
-  // 进入任一维护工作台后都使用同一套信息架构，系统页按权限收进“系统治理”。
-  if (canOpenSystemPage(user, 'admin-data')) {
-    items.push({ key: 'admin-data', name: '全量数据管理', icon: 'database', section: '系统治理' });
-  }
-  if (canOpenSystemPage(user, 'daily-data-correction')) {
-    items.push({ key: 'daily-data-correction', name: '日数据修正', icon: 'calendar', section: '系统治理' });
-  }
-  if (canOpenSystemPage(user, 'admin-accounts')) {
-    items.push({ key: 'admin-accounts', name: '账户管理', icon: 'accounts', section: '系统治理' });
   }
   return items;
 }

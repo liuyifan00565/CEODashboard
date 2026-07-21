@@ -46,12 +46,13 @@ async function readTarget(connection, year, now = Date.now()) {
              r.source_kind,
              r.department_id,
              r.staff_id,
+             r.ownership_level,
              SUM(r.recovered_amount_yuan) AS amt,
              SUM(r.order_count) AS deals,
              SUM(COALESCE(r.actual_opening_count, 0)) AS openings
       FROM v_revenue_gross_canonical r
       WHERE r.stat_date >= ? AND r.stat_date < ?
-      GROUP BY r.source_kind, r.department_id, r.staff_id, ym
+      GROUP BY r.source_kind, r.department_id, r.staff_id, r.ownership_level, ym
     `, [reportingRange.start, reportingRange.endExclusive]),
     queryRows(connection, `
       SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS ym,
@@ -85,7 +86,7 @@ async function readTarget(connection, year, now = Date.now()) {
     queryRows(connection, `
       SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS ym,
              'order_fact' AS source_kind,
-             COALESCE(channel_department.department_id, channel_department_alias.department_id, staff.department_id) AS department_id,
+             COALESCE(o.department_id, channel_department.department_id, channel_department_alias.department_id, staff.department_id) AS department_id,
              o.staff_id,
              SUM(o.sales_amount_yuan) AS amt,
              COUNT(*) AS deals,

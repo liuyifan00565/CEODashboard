@@ -57,6 +57,7 @@ import {
   canUseSystemManagement,
   getRoleLabel,
   hasPermission,
+  isSystemPage,
   PERMISSIONS,
 } from './lib/permissions';
 import { useDashboardTheme } from './lib/theme';
@@ -141,7 +142,9 @@ export default function App() {
   const canUseMaintenance = hasPermission(authState.user, PERMISSIONS.ACCESS_MAINTENANCE);
   const canWriteBusinessData = hasPermission(authState.user, PERMISSIONS.WRITE_BUSINESS_DATA);
   const sidebarItems = maintenanceMode
-    ? buildMaintenanceMenu(MAINTENANCE_MENU, authState.user)
+    ? (isSystemPage(activeMaintenanceMenu)
+        ? buildSystemMenu(authState.user)
+        : buildMaintenanceMenu(MAINTENANCE_MENU, authState.user))
     : buildDashboardMenu(MENU, authState.user);
   const sidebarActive = maintenanceMode ? activeMaintenanceMenu : activeMenu;
   const sidebarTransitionKey = maintenanceMode ? 'maintenance' : 'dashboard';

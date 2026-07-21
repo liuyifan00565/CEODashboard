@@ -728,7 +728,8 @@
   --mnt-target-name-width: 186px;
   --mnt-target-period-width: 172px;
   --mnt-target-head-height: 54px;
-  --mnt-target-row-height: 196px;
+  /* 回款单指标版式：行高从 196px（四行内容时代）压到 104px，作为最小高度自适应内容。 */
+  --mnt-target-row-height: 104px;
   overflow: hidden;
   overflow-y: auto;
 }
@@ -962,6 +963,7 @@
 
 .mnt-matrix--target-name td,
 .mnt-matrix--target td {
+  /* height 在 table cell 上表现为最小高度，内容多时仍可自然撑开。 */
   height: var(--mnt-target-row-height);
 }
 
@@ -1272,9 +1274,10 @@
   vertical-align: top;
 }
 
+/* 目标格改为回款单指标（实际只读 + 目标输入）后收紧高度；原 128px 是按四行(目标/完成/开户/订单)设计的。 */
 .mnt-target-cell-main {
-  height: 128px;
-  min-height: 128px;
+  height: auto;
+  min-height: 56px;
 }
 
 .mnt-target-progress-slot {
@@ -1902,4 +1905,103 @@
   .mnt-update-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* ===== 待归属回款人工标注（处理按钮 + 弹窗） ===== */
+
+.mnt-btn--pending-assign {
+  margin-top: 6px;
+  padding: 2px 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  border-color: color-mix(in srgb, var(--accent-mid) 42%, var(--line));
+  color: color-mix(in srgb, var(--accent-mid) 78%, var(--txt));
+}
+
+.adm-dialog__panel.mnt-pending-dialog {
+  width: min(960px, calc(100vw - 48px));
+  max-height: min(80vh, 720px);
+  display: flex;
+  flex-direction: column;
+}
+
+.mnt-pending-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 2px;
+}
+
+.mnt-pending-dialog__state {
+  padding: 24px 8px;
+  color: var(--muted);
+}
+
+.mnt-pending-dialog__state--error {
+  color: #d6536e;
+}
+
+.mnt-pending-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.mnt-pending-table th,
+.mnt-pending-table td {
+  padding: 8px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.mnt-pending-table__amount {
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+}
+
+.mnt-pending-table__meta {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.mnt-pending-table select,
+.mnt-pending-table input {
+  min-width: 96px;
+  max-width: 150px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--txt);
+  font-size: 12px;
+}
+
+.mnt-pending-table select:disabled,
+.mnt-pending-table input:disabled {
+  opacity: .45;
+}
+
+.mnt-pending-dialog__issues {
+  margin: 10px 4px 0;
+  padding-left: 18px;
+  color: #d6536e;
+  font-size: 12px;
+}
+
+.mnt-pending-dialog__footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.mnt-pending-dialog__count {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
 }

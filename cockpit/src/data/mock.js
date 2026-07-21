@@ -1159,7 +1159,9 @@ export const MAINTENANCE_MENU = [
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost', section: '计划/成本' },
   { key: 'customer-workbook-maintenance', name: '客户业务工作簿（回款/试用转正/退款）', icon: 'accounts', section: '业务事实' },
   { key: 'presale-trial-maintenance', name: '售前试用生命周期', icon: 'delivery', section: '业务事实' },
-  { key: 'delivery-maintenance', name: '正式交付维护', icon: 'delivery', section: '业务事实' },
+  // 正式交付维护：按改造计划暂时隐藏入口（页面实现、路由与存盘全部保留），
+  // 等正式交付看板建设时去掉 hidden 即可恢复显示。
+  { key: 'delivery-maintenance', name: '正式交付维护', icon: 'delivery', section: '业务事实', hidden: true },
 ];
 
 const MAINTENANCE_MONTH_KEYS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'];

@@ -310,7 +310,7 @@ test('separates the FuKe brand from a compact account action row', () => {
 test('restores login gate and hides data maintenance for roles without maintenance access', () => {
   assert.match(permissionsSource, /return user\.permissions\?\.\[permission\] === true;/);
   assert.match(appSource, /const canUseMaintenance = hasPermission\(authState\.user, PERMISSIONS\.ACCESS_MAINTENANCE\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
   assert.match(appSource, /if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?if \(!canUseMaintenance\) return;[\s\S]*?setMaintenanceMode\(true\);/);
   assert.match(appSource, /if \(authState\.status === 'unauthenticated'\) \{[\s\S]*?<LoginPage onLoggedIn=\{\(user\) => \{ setAuthError\(''\); setAuthState\(\{ status: 'authenticated', user \}\); \}\} \/>/);
   assert.match(appSource, /if \(authState\.status === 'error'\) \{[\s\S]*?role="alert"[\s\S]*?\{authError\}[\s\S]*?onClick=\{refreshIdentity\}>重新尝试<\/button>/);
@@ -325,7 +325,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.match(permissionsSource, /items\.push\(\.\.\.menuItems[\s\S]*?\.filter\(\(item\) => !item\.requiredPermission \|\| hasPermission\(user, item\.requiredPermission\)\)[\s\S]*?\.map\(\(item\) => \(\{ \.\.\.item, section: item\.section \?\? '数据维护' \}\)\)\);/);
   assert.match(appSource, /const \[maintenanceMode,\s*setMaintenanceMode\] = useState\(false\);/);
   assert.match(appSource, /const \[activeMaintenanceMenu,\s*setActiveMaintenanceMenu\] = useState\(DEFAULT_MAINTENANCE_MENU\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
   assert.match(appSource, /const sidebarActive = maintenanceMode \? activeMaintenanceMenu : activeMenu;/);
   assert.match(appSource, /const sidebarTransitionKey = maintenanceMode \? 'maintenance' : 'dashboard';/);
   assert.doesNotMatch(appSource, /`数据维护 · \$\{activeMaintenanceLabel\}`/);
@@ -593,7 +593,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
 test('builds the target and cost maintenance pages from reference matrix content', () => {
   assert.match(maintenancePageSource, /MAINTENANCE_PERIOD_COLUMNS/);
   assert.match(maintenancePageSource, /import \{ fetchMaintenanceData \} from '\.\.\/data\/maintenanceLiveData\.js';/);
-  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy, reportingDate: d\.reportingDate \};/);
+  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy, reportingDate: d\.reportingDate, onPendingAssigned: handleImported \};/);
   assert.match(maintenancePageSource, /下载模板/);
   assert.match(maintenancePageSource, /Excel导入/);
   assert.match(maintenancePageSource, /保存目标/);
@@ -1439,13 +1439,16 @@ test('target maintenance rows with sub-departments (e.g. headquarters, offline s
   // 语义整体遮住子部门的真实数据。改成识别"有子部门"的行，直接复用只读汇总的渲染分支。
   assert.match(maintenancePageSource, /function collectDeptIdsWithChildren\(node, ids\) \{[\s\S]*?if \(\(node\.children\?\.length \|\| 0\) > 0\) ids\.add\(String\(node\.id\)\);/);
   assert.match(maintenancePageSource, /function TargetPeriodCell\(\{ row, column, onEdit, actualWritePolicy, deptIdsWithChildren \}\)/);
-  assert.match(maintenancePageSource, /const editable = row\.type === 'department' && column\.month && row\.id !== 'summary-all'\s*&& !\(deptId && deptIdsWithChildren\?\.has\(deptId\)\);/);
+  assert.match(maintenancePageSource, /const editable = row\.type === 'department' && column\.month\s*&& row\.id !== 'summary-all' && row\.id !== 'summary-unassigned' && row\.id !== 'summary-company-public'\s*&& !\(deptId && deptIdsWithChildren\?\.has\(deptId\)\);/);
   assert.match(maintenancePageSource, /const deptIdsWithChildren = useMemo\(\(\) => collectDeptIdsWithChildren\(orgTree, new Set\(\)\), \[orgTree\]\);/);
   assert.match(maintenancePageSource, /<TargetPeriodCell key=\{column\.key\} row=\{row\} column=\{column\} onEdit=\{handleEdit\} actualWritePolicy=\{actualWritePolicy\} deptIdsWithChildren=\{deptIdsWithChildren\} \/>/);
 });
 
-test('data-maintenance sidebar keeps one responsibility map including system governance', () => {
-  assert.match(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?section: item\.section \?\? '数据维护'[\s\S]*?name: '全量数据管理'[\s\S]*?section: '系统治理'[\s\S]*?name: '日数据修正'[\s\S]*?name: '账户管理'[\s\S]*?return items;/);
+test('data-maintenance sidebar 只保留业务维护分组，系统治理独立到 buildSystemMenu', () => {
+  // buildMaintenanceMenu 不再把系统治理页面拼进数据维护工作台
+  assert.doesNotMatch(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?section: '系统治理'[\s\S]*?return items;/);
+  // 系统治理页面改由独立的 buildSystemMenu 输出，归到“系统管理”分组
+  assert.match(permissionsSource, /function buildSystemMenu\(user\) \{[\s\S]*?name: '全量数据管理'[\s\S]*?section: '系统管理'[\s\S]*?name: '日数据修正'[\s\S]*?name: '账户管理'[\s\S]*?return items;/);
 });
 
 test('swaps the total-investment and ad ROI cards so ROI renders first', () => {

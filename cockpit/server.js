@@ -11,6 +11,10 @@ import { handleMaintenanceImportRequest } from './server/maintenanceImport.js';
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js';
 import { handleMaintenanceSaveRequest } from './server/maintenanceSave.js';
 import {
+  handlePendingRevenueAssignRequest,
+  handlePendingRevenueListRequest,
+} from './server/revenueAttribution.js';
+import {
   handleAuthChangePasswordRequest,
   handleAuthLoginRequest,
   handleAuthLogoutRequest,
@@ -242,6 +246,26 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `数据维护保存接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/maintenance/pending-revenue' && req.method === 'GET') {
+    requireMaintenanceAccess(handlePendingRevenueListRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `待归属明细接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/maintenance/pending-revenue/assign' && req.method === 'POST') {
+    requireMaintenanceWriteAccess(handlePendingRevenueAssignRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `待归属标注接口异常：${err.message}` }));
     });
     return;
   }

@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { queryRows } from './db.js';
 import { withBusinessWriteLock } from './businessWriteLock.js';
 import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
+import { backfillRevenueOrderOwnership } from './revenueOwnership.js';
 import {
   CUSTOMER_WORKBOOK_PAYMENT_SHEET,
   isCustomerWorkbookRevenueOrder,
@@ -525,7 +526,8 @@ export async function persistSelfOperatedRevenue(connection, parsed, {
                 customer_name = ?, wechat_group_name = ?, system_owner_name = ?,
                 sales_amount_yuan = ?, price_amount_yuan = ?, refund_amount_yuan = ?,
                 order_type = ?, remark = ?, other_note = ?, source_workbook = ?, source_sheet = ?,
-                source_row_no = ?, import_batch_id = ?, source_row_hash = ?
+                source_row_no = ?, import_batch_id = ?, source_row_hash = ?,
+                ownership_level = NULL, department_id = NULL
             WHERE order_id = ?
           `, [...commonValues, existingOrders[index].order_id]);
         } else {
@@ -548,6 +550,9 @@ export async function persistSelfOperatedRevenue(connection, parsed, {
         );
       }
     }
+
+    // 本批写入/更新的订单行归属未标注（ownership_level NULL），统一按事实渠道/人员部门冻结归属。
+    await backfillRevenueOrderOwnership(connection);
 
     const importedOrderRecordUids = await revenueOrderRecordUids(
       connection,

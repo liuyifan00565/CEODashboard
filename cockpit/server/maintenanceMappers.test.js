@@ -104,6 +104,51 @@ test('buildTargetSnapshot includes unassigned recovery only in the all-organizat
   assert.ok(!rows.some((r) => r.name === '未分配'));
 });
 
+test('buildTargetSnapshot exposes a readonly 待归属 row so unassigned recovery stays visible', () => {
+  const revenue = [
+    { ym: '2026-01', staff_id: 2001, amt: 800000 },
+    { ym: '2026-01', department_id: null, staff_id: null, amt: 500000, deals: 2, openings: 1 },
+  ];
+  const { rows } = buildTargetSnapshot({ departments: DEPARTMENTS, staff: STAFF, revenue });
+
+  const unassigned = rows.find((r) => r.id === 'summary-unassigned');
+  assert.ok(unassigned, '有待归属回款时必须单独成行，不能静默藏进合计');
+  assert.equal(unassigned.type, 'department');
+  assert.equal(unassigned.name, '待归属');
+  assert.equal(unassigned.periods.m01.actual, 50);
+  assert.equal(unassigned.periods.m01.actualOrders, 2);
+  assert.equal(unassigned.periods.m01.actualOpenings, 1);
+  assert.equal(unassigned.periods.m01.target, 0);
+  // 待归属行紧随所有组织合计行，方便对照差额。
+  assert.equal(rows.findIndex((r) => r.id === 'summary-unassigned'), rows.findIndex((r) => r.id === 'summary-all') + 1);
+
+  // 没有待归属数据时不渲染该行（见 keeps protected empty departments visible 用例的行清单断言）。
+  const clean = buildTargetSnapshot({ departments: DEPARTMENTS, staff: STAFF, revenue: [{ ym: '2026-01', staff_id: 2001, amt: 800000 }] });
+  assert.ok(!clean.rows.some((r) => r.id === 'summary-unassigned'));
+});
+
+test('buildTargetSnapshot separates company_public revenue from 待归属 and adds both to the all summary', () => {
+  const revenue = [
+    { ym: '2026-01', staff_id: 2001, amt: 800000 },
+    { ym: '2026-01', department_id: null, staff_id: null, ownership_level: 'company_public', amt: 300000 },
+    { ym: '2026-01', department_id: null, staff_id: null, ownership_level: 'pending', amt: 500000 },
+  ];
+  const { rows } = buildTargetSnapshot({ departments: DEPARTMENTS, staff: STAFF, revenue });
+
+  const companyPublic = rows.find((r) => r.id === 'summary-company-public');
+  const unassigned = rows.find((r) => r.id === 'summary-unassigned');
+  const all = rows.find((r) => r.id === 'summary-all');
+  assert.ok(companyPublic, '公司公共回款必须单独成行');
+  assert.equal(companyPublic.name, '公司公共');
+  assert.equal(companyPublic.periods.m01.actual, 30);
+  assert.equal(unassigned.periods.m01.actual, 50, '公司公共不再混进待归属');
+  // 公司实际 = 部门 80 + 公司公共 30 + 待归属 50。
+  assert.equal(all.periods.m01.actual, 160);
+  // 没有公司公共数据时不渲染该行。
+  const clean = buildTargetSnapshot({ departments: DEPARTMENTS, staff: STAFF, revenue: [{ ym: '2026-01', staff_id: 2001, amt: 800000 }] });
+  assert.ok(!clean.rows.some((r) => r.id === 'summary-company-public'));
+});
+
 test('buildTargetSnapshot keeps disabled staff revenue in its historical department total', () => {
   const revenue = [{
     ym: '2026-01',

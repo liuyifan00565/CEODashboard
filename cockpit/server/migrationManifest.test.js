@@ -61,6 +61,8 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260717_target_effective_nonzero_ancestor',
     '20260717_remove_staff_targets',
     '20260721_revenue_fact_attribution',
+    '20260721_revenue_ownership',
+    '20260721_revenue_ownership_annotation',
     '20260716_compute_usage_daily_upsert_key',
     '20260716_compute_customer_snapshot_level_key',
     '20260716_presale_trial_lifecycle',

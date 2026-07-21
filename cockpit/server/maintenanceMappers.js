@@ -226,6 +226,7 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
   const actualByStaff = new Map();
   const actualDetailByDept = new Map();
   const unassignedActual = {};
+  const companyPublicActual = {};
   const addActual = (bucket, mk, row) => {
     const current = bucket[mk] || { amount: 0, openings: 0, orders: 0 };
     current.amount += roundWan(row.amt);
@@ -247,6 +248,11 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
       if (!actualByStaff.has(r.staff_id)) actualByStaff.set(r.staff_id, {});
       const bucket = actualByStaff.get(r.staff_id);
       addActual(bucket, mk, r);
+      return;
+    }
+    // 人工标注为公司公共的回款：计入公司合计但不落任何部门，与待归属分开呈现。
+    if (r.ownership_level === 'company_public') {
+      addActual(companyPublicActual, mk, r);
       return;
     }
     addActual(unassignedActual, mk, r);
@@ -294,16 +300,20 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
   const allTarget = ALL_MONTH_KEYS.map((_, idx) => rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).target[idx], 0));
   const allTargetOpenings = ALL_MONTH_KEYS.map((_, idx) => rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).targetOpenings[idx], 0));
   const allTargetOrders = ALL_MONTH_KEYS.map((_, idx) => rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).targetOrders[idx], 0));
+  // 公司实际 = 各部门汇总 + 公司公共 + 待归属。
   const allActual = ALL_MONTH_KEYS.map((mk, idx) => (
     rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).actual[idx], 0)
+    + Number(companyPublicActual[mk]?.amount || 0)
     + Number(unassignedActual[mk]?.amount || 0)
   ));
   const allActualOpenings = ALL_MONTH_KEYS.map((mk, idx) => (
     rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).actualOpenings[idx], 0)
+    + Number(companyPublicActual[mk]?.openings || 0)
     + Number(unassignedActual[mk]?.openings || 0)
   ));
   const allActualOrders = ALL_MONTH_KEYS.map((mk, idx) => (
     rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).actualOrders[idx], 0)
+    + Number(companyPublicActual[mk]?.orders || 0)
     + Number(unassignedActual[mk]?.orders || 0)
   ));
   rows.push({
@@ -313,6 +323,43 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
     role: '组织合计',
     periods: buildTargetPeriods(allTarget, allActual, allTargetOpenings, allActualOpenings, allTargetOrders, allActualOrders),
   });
+
+  // 公司公共：人工标注为公司层面的回款（如领导资源牵头），计入公司合计但不落部门。
+  const zeroMonths = ALL_MONTH_KEYS.map(() => 0);
+  const companyPublicAmounts = ALL_MONTH_KEYS.map((mk) => Number(companyPublicActual[mk]?.amount || 0));
+  const companyPublicOpenings = ALL_MONTH_KEYS.map((mk) => Number(companyPublicActual[mk]?.openings || 0));
+  const companyPublicOrders = ALL_MONTH_KEYS.map((mk) => Number(companyPublicActual[mk]?.orders || 0));
+  const hasCompanyPublic = companyPublicAmounts.some((v) => v !== 0)
+    || companyPublicOpenings.some((v) => v !== 0)
+    || companyPublicOrders.some((v) => v !== 0);
+  if (hasCompanyPublic) {
+    rows.push({
+      id: 'summary-company-public',
+      type: 'department',
+      name: '公司公共',
+      role: '公司层面业绩',
+      periods: buildTargetPeriods(zeroMonths, companyPublicAmounts, zeroMonths, companyPublicOpenings, zeroMonths, companyPublicOrders),
+    });
+  }
+
+  // 待归属：无法落到任何部门/人员的回款（ownership_level=pending 或历史无归属数据）。
+  // 已计入"所有组织"合计（公司实际 = 各部门 + 公司公共 + 待归属），这里单独成行让差额可见、
+  // 不再静默消失；行为只读，人工标注归属后自动流回对应部门或公司公共。
+  const unassignedAmounts = ALL_MONTH_KEYS.map((mk) => Number(unassignedActual[mk]?.amount || 0));
+  const unassignedOpenings = ALL_MONTH_KEYS.map((mk) => Number(unassignedActual[mk]?.openings || 0));
+  const unassignedOrders = ALL_MONTH_KEYS.map((mk) => Number(unassignedActual[mk]?.orders || 0));
+  const hasUnassigned = unassignedAmounts.some((v) => v !== 0)
+    || unassignedOpenings.some((v) => v !== 0)
+    || unassignedOrders.some((v) => v !== 0);
+  if (hasUnassigned) {
+    rows.push({
+      id: 'summary-unassigned',
+      type: 'department',
+      name: '待归属',
+      role: '未归属到组织',
+      periods: buildTargetPeriods(zeroMonths, unassignedAmounts, zeroMonths, unassignedOpenings, zeroMonths, unassignedOrders),
+    });
+  }
 
   departments.forEach((d) => {
     const rollup = departmentRollup(d.department_id);

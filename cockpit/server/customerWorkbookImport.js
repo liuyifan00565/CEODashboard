@@ -12,6 +12,7 @@ import { readBinaryRequest, requestWorkbookFileName } from './adminDataWorkbook.
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 import { sendJson } from './maintenanceImport.js';
 import { chinaToday } from './reportingCutoff.js';
+import { backfillRevenueOrderOwnership } from './revenueOwnership.js';
 
 const CUSTOMER_WORKBOOK_MAX_BYTES = 25 * 1024 * 1024;
 const ONLINE_CHANNEL_KEY = 'online';
@@ -826,6 +827,8 @@ export async function persistCustomerWorkbook(connection, parsed, { fileName }) 
   await insertPayments(connection, parsed.payments, refs, fileName, orderNos);
   await insertTrials(connection, parsed.trials, refs);
   await insertRefunds(connection, parsed.refunds, refs, fileName);
+  // 新写入的回款行归属未标注（ownership_level NULL），统一按事实渠道/人员部门冻结归属。
+  await backfillRevenueOrderOwnership(connection);
 }
 
 export async function previewCustomerWorkbook(buffer, {
