@@ -402,6 +402,33 @@
   gap: 16px;
 }
 
+.mnt-delivery-maintenance {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.mnt-scope-note {
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass-cell);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.mnt-scope-note strong {
+  color: var(--txt);
+}
+
+.mnt-scope-note--page {
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+
 .mnt-panel {
   min-width: 0;
   height: 100%;
@@ -417,6 +444,41 @@
   justify-content: space-between;
   gap: 12px;
   flex: none;
+}
+
+.mnt-department-editor {
+  display: grid;
+  gap: 9px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.mnt-department-editor > strong {
+  color: var(--txt);
+  font-size: 12px;
+}
+
+.mnt-department-editor > label:not(.mnt-check) {
+  display: grid;
+  gap: 5px;
+}
+
+.mnt-department-editor > label > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 720;
+}
+
+.mnt-stable-code {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--glass-cell);
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .mnt-planning-context {
@@ -905,6 +967,70 @@
 
 .mnt-user-table {
   min-width: 850px;
+}
+
+.mnt-org-user-table {
+  min-width: 1420px;
+}
+
+.mnt-org-user-table th:nth-child(1),
+.mnt-org-user-table td:nth-child(1) {
+  min-width: 180px;
+}
+
+.mnt-org-user-table th:nth-child(2),
+.mnt-org-user-table td:nth-child(2) {
+  min-width: 190px;
+}
+
+.mnt-org-user-table th:nth-child(3),
+.mnt-org-user-table td:nth-child(3) {
+  min-width: 190px;
+}
+
+.mnt-org-user-table th:nth-child(4),
+.mnt-org-user-table td:nth-child(4) {
+  min-width: 250px;
+}
+
+.mnt-org-user-table th:last-child,
+.mnt-org-user-table td:last-child {
+  min-width: 230px;
+}
+
+.mnt-role-checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.mnt-performance-cell {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.mnt-performance-cell span:first-child {
+  color: var(--txt);
+  font-weight: 760;
+}
+
+.mnt-delivery-table {
+  min-width: 1120px;
+}
+
+.mnt-delivery-target-table {
+  min-width: 720px;
+}
+
+.mnt-delivery-table .mnt-control,
+.mnt-delivery-target-table .mnt-control {
+  width: 100%;
+  min-width: 132px;
 }
 
 .mnt-source-table {

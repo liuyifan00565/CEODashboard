@@ -48,9 +48,9 @@ test('preview uses inclusive daily and whole-month predicates without compute ta
     startDate: '2026-06-28', endDate: '2026-07-03', groupKeys: ['revenue', 'target'],
   });
   assert.deepEqual(result.months, ['2026-06', '2026-07']);
-  assert.deepEqual(result.groups, [{ key: 'revenue', rows: 6 }, { key: 'target', rows: 2 }]);
-  assert.equal(result.cleared.length, 8);
-  assert.equal(result.totalRows, 8);
+  assert.deepEqual(result.groups, [{ key: 'revenue', rows: 5 }, { key: 'target', rows: 2 }]);
+  assert.equal(result.cleared.length, 7);
+  assert.equal(result.totalRows, 7);
   assert.equal(JSON.stringify(connection.calls).includes('biz_compute_target_monthly'), false);
 });
 

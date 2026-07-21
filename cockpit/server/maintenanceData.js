@@ -5,6 +5,7 @@ import {
   buildCostSnapshot,
   buildOrgSnapshot,
   buildChannelSnapshot,
+  buildDeliverySnapshot,
 } from './maintenanceMappers.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
 import { chinaReportingDate } from './reportingCutoff.js';
@@ -55,7 +56,7 @@ async function readTarget(connection, year, now = Date.now()) {
     queryRows(connection, `
       SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS ym,
              'opening_fact' AS source_kind,
-             COALESCE(staff.department_id, channel_department.department_id, channel_department_alias.department_id) AS department_id,
+             COALESCE(channel_department.department_id, channel_department_alias.department_id, staff.department_id) AS department_id,
              o.staff_id,
              0 AS amt,
              0 AS deals,
@@ -84,9 +85,9 @@ async function readTarget(connection, year, now = Date.now()) {
     queryRows(connection, `
       SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS ym,
              'order_fact' AS source_kind,
-             COALESCE(staff.department_id, channel_department.department_id, channel_department_alias.department_id) AS department_id,
+             COALESCE(channel_department.department_id, channel_department_alias.department_id, staff.department_id) AS department_id,
              o.staff_id,
-             0 AS amt,
+             SUM(o.sales_amount_yuan) AS amt,
              COUNT(*) AS deals,
              0 AS openings
       FROM fact_revenue_order o
@@ -112,17 +113,23 @@ async function readTarget(connection, year, now = Date.now()) {
     `, [reportingRange.start, reportingRange.endExclusive]),
     getRevenueActualWritePolicy(connection, year),
   ]);
+  const hasCanonicalOrderRevenue = revenue.some((row) => row.source_kind === 'order');
   const normalizedRevenue = revenue.map((row) => ({
     ...row,
+    amt: orderFacts.length && row.source_kind === 'order' ? 0 : row.amt,
     openings: openingFacts.length ? 0 : row.openings,
     deals: orderFacts.length ? 0 : row.deals,
+  }));
+  const normalizedOrderFacts = orderFacts.map((row) => ({
+    ...row,
+    amt: hasCanonicalOrderRevenue ? row.amt : 0,
   }));
   return {
     ...buildTargetSnapshot({
       departments,
       staff,
       targets,
-      revenue: [...normalizedRevenue, ...openingFacts, ...orderFacts],
+      revenue: [...normalizedRevenue, ...openingFacts, ...normalizedOrderFacts],
     }),
     actualWritePolicy,
     reportingDate: chinaReportingDate(now),
@@ -159,17 +166,70 @@ async function readCost(connection, year) {
         ON r.\`year_month\` = k.\`year_month\` AND r.channel_id <=> k.channel_id
     `, [`${year}-%`, `${year}-%`]),
     queryRows(connection, "SELECT DATE_FORMAT(stat_date, '%Y-%m') AS ym, channel_id, SUM(recovered_amount_yuan) AS amt, SUM(order_count) AS deals FROM v_revenue_gross_canonical WHERE stat_date >= ? AND stat_date < ? GROUP BY channel_id, ym", [reportingRange.start, reportingRange.endExclusive]),
-    queryRows(connection, "SELECT `year_month`, cost_type, amount_yuan FROM biz_labor_cost_monthly WHERE `year_month` LIKE ? AND cost_type IN ('sales', 'marketing')", [`${year}-%`]),
+    queryRows(connection, "SELECT `year_month`, cost_type, amount_yuan FROM biz_labor_cost_monthly WHERE `year_month` LIKE ? AND cost_type IN ('sales', 'marketing', 'delivery')", [`${year}-%`]),
   ]);
   return buildCostSnapshot({ channels, costs, revenue, labor });
 }
 
-async function readOrg(connection) {
-  const [departments, staff] = await Promise.all([
-    queryRows(connection, 'SELECT department_id, department_name, parent_id, is_enabled FROM dim_department'),
-    queryRows(connection, 'SELECT staff_id, staff_name, department_id, is_sales, is_delivery, is_success, is_enabled, external_bi_user_id FROM dim_staff'),
+async function readOrg(connection, year) {
+  const [departments, staff, salesPerformance, deliveryPerformance] = await Promise.all([
+    queryRows(connection, 'SELECT department_id, department_code, department_name, parent_id, is_enabled FROM dim_department'),
+    queryRows(connection, 'SELECT staff_id, staff_code, staff_name, department_id, is_sales, is_delivery, is_success, is_enabled, external_bi_user_id FROM dim_staff'),
+    queryRows(connection, `
+      SELECT staff_id,
+             COUNT(*) AS sales_order_count,
+             SUM(sales_amount_yuan) AS sales_recovered_yuan
+      FROM fact_revenue_order
+      WHERE staff_id IS NOT NULL AND stat_date >= ? AND stat_date < ?
+      GROUP BY staff_id
+    `, [`${year}-01-01`, `${year + 1}-01-01`]),
+    queryRows(connection, `
+      SELECT engineer_id AS staff_id,
+             COUNT(*) AS delivery_order_count,
+             SUM(order_price_yuan) AS delivery_value_yuan
+      FROM fact_delivery_order
+      WHERE delivery_date >= ? AND delivery_date < ?
+      GROUP BY engineer_id
+    `, [`${year}-01-01`, `${year + 1}-01-01`]),
   ]);
-  return buildOrgSnapshot({ departments, staff });
+  return buildOrgSnapshot({ departments, staff, salesPerformance, deliveryPerformance, performanceYear: year });
+}
+
+export async function readDeliveryMaintenance(connection, year) {
+  const [orders, targets, engineers] = await Promise.all([
+    queryRows(connection, `
+      SELECT delivery.delivery_order_id,
+             delivery.delivery_order_code,
+             delivery.delivery_date,
+             delivery.engineer_id,
+             staff.staff_name AS engineer_name,
+             delivery.customer_name,
+             delivery.order_price_yuan,
+             delivery.knowledge_base_configured
+      FROM fact_delivery_order delivery
+      LEFT JOIN dim_staff staff ON staff.staff_id = delivery.engineer_id
+      WHERE delivery.delivery_date >= ? AND delivery.delivery_date < ?
+      ORDER BY delivery.delivery_date DESC, delivery.delivery_order_id DESC
+    `, [`${year}-01-01`, `${year + 1}-01-01`]),
+    queryRows(connection, `
+      SELECT target.delivery_target_id,
+             target.\`year_month\`,
+             target.engineer_id,
+             staff.staff_name AS engineer_name,
+             target.target_count
+      FROM biz_delivery_target_monthly target
+      LEFT JOIN dim_staff staff ON staff.staff_id = target.engineer_id
+      WHERE target.\`year_month\` LIKE ?
+      ORDER BY target.\`year_month\` DESC, target.engineer_id
+    `, [`${year}-%`]),
+    queryRows(connection, `
+      SELECT staff_id, staff_name
+      FROM dim_staff
+      WHERE is_delivery = 1 AND is_enabled = 1
+      ORDER BY staff_name, staff_id
+    `),
+  ]);
+  return buildDeliverySnapshot({ orders, targets, engineers });
 }
 
 async function readChannel(connection) {
@@ -232,8 +292,9 @@ const READERS = {
   'update-monitor-maintenance': (conn, year) => buildUpdateMonitorSnapshot(conn, { year }),
   'target-maintenance': (conn, year, now) => readTarget(conn, year, now),
   'cost-maintenance': (conn, year) => readCost(conn, year),
-  'org-maintenance': (conn) => readOrg(conn),
+  'org-maintenance': (conn, year) => readOrg(conn, year),
   'channel-maintenance': (conn) => readChannel(conn),
+  'delivery-maintenance': (conn, year) => readDeliveryMaintenance(conn, year),
   'presale-trial-maintenance': (conn) => readPresaleTrialMaintenance(conn),
 };
 

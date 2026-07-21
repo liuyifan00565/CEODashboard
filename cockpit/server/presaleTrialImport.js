@@ -1,4 +1,5 @@
 import { queryRows } from './db.js';
+import { normalizeCustomerName } from '../src/lib/customerWorkbookSchema.js';
 import { chinaToday } from './reportingCutoff.js';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -130,6 +131,58 @@ async function findTrial(connection, trialCode) {
   return rows[0] || null;
 }
 
+async function ensureCustomerIdentity(connection, customerCode, customerName) {
+  const normalizedName = normalizeCustomerName(customerName);
+  const codeRows = await queryRows(connection, `
+    SELECT customer_id, customer_code, normalized_name
+    FROM dim_customer
+    WHERE customer_code = ?
+    LIMIT 1
+    FOR UPDATE
+  `, [customerCode]);
+  const [canonicalNameRows, aliasNameRows] = await Promise.all([
+    queryRows(connection, `
+      SELECT customer_id, customer_code, normalized_name
+      FROM dim_customer
+      WHERE normalized_name = ?
+      FOR UPDATE
+    `, [normalizedName]),
+    queryRows(connection, `
+      SELECT customer.customer_id, customer.customer_code, alias.normalized_name
+      FROM dim_customer_alias alias
+      JOIN dim_customer customer ON customer.customer_id = alias.customer_id
+      WHERE alias.normalized_name = ?
+      FOR UPDATE
+    `, [normalizedName]),
+  ]);
+  const nameMatches = [...canonicalNameRows, ...aliasNameRows];
+  const nameCustomerIds = new Set(nameMatches.map((row) => String(row.customer_id)));
+  let customerId = codeRows[0]?.customer_id;
+  if (customerId == null) {
+    if (nameCustomerIds.size > 1) throw new Error(`客户名称对应多个主档，无法唯一精确匹配：${customerName}`);
+    customerId = nameMatches[0]?.customer_id;
+  }
+  if (customerId == null) {
+    const [result] = await connection.execute(`
+      INSERT INTO dim_customer (customer_code, canonical_name, normalized_name, is_enabled)
+      VALUES (?, ?, ?, 1)
+      ON DUPLICATE KEY UPDATE
+        customer_id = LAST_INSERT_ID(customer_id),
+        is_enabled = 1
+    `, [customerCode, customerName, normalizedName]);
+    customerId = result?.insertId;
+  }
+  if (!/^[1-9]\d*$/.test(String(customerId ?? ''))) throw new Error(`客户主档未返回有效主键：${customerName}`);
+  if (nameCustomerIds.size === 0 || (nameCustomerIds.size === 1 && nameCustomerIds.has(String(customerId)))) {
+    await connection.execute(`
+      INSERT INTO dim_customer_alias (customer_id, alias_name, normalized_name)
+      VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE alias_name = VALUES(alias_name)
+    `, [customerId, customerName, normalizedName]);
+  }
+  return customerId;
+}
+
 function validateLifecycle(row) {
   const trialCode = text(row.trial_code, 64);
   const customerCode = text(row.customer_code, 64);
@@ -213,18 +266,19 @@ export async function persistPresaleTrials(connection, rows, { operationalCutoff
 
       const existing = await findTrial(connection, input.trialCode);
       if (existing?.data_origin === 'local_seed') throw new Error(`禁止通过维护导入覆盖本地种子：${input.trialCode}`);
+      const customerId = await ensureCustomerIdentity(connection, input.customerCode, input.customerName);
 
       await connection.execute(`
         INSERT INTO fact_presale_trial (
-          trial_code, customer_code, customer_name, channel_id, config_owner_id,
+          trial_code, customer_code, customer_name, customer_id, channel_id, config_owner_id,
           account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
           trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
           first_login_at, initialization_completed_at, product_sync_completed_at,
           script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at,
           actual_deal_amount_yuan, status, data_origin
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'maintenance_import')
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'maintenance_import')
         ON DUPLICATE KEY UPDATE
-          customer_code = VALUES(customer_code), customer_name = VALUES(customer_name),
+          customer_code = VALUES(customer_code), customer_name = VALUES(customer_name), customer_id = VALUES(customer_id),
           channel_id = VALUES(channel_id), config_owner_id = VALUES(config_owner_id),
           account_opened_date = VALUES(account_opened_date), expected_version_id = VALUES(expected_version_id),
           purchased_version_id = VALUES(purchased_version_id), expected_price_yuan = VALUES(expected_price_yuan),
@@ -238,7 +292,7 @@ export async function persistPresaleTrials(connection, rows, { operationalCutoff
           actual_deal_amount_yuan = VALUES(actual_deal_amount_yuan), status = VALUES(status),
           data_origin = 'maintenance_import'
       `, [
-        input.trialCode, input.customerCode, input.customerName, channel.channel_id, owner?.staff_id ?? null,
+        input.trialCode, input.customerCode, input.customerName, customerId, channel.channel_id, owner?.staff_id ?? null,
         input.accountOpenedDate, expectedVersion?.version_id ?? null, purchasedVersion?.version_id ?? null,
         input.expectedPriceYuan, input.trialStartDate, input.baseExpiryDate, input.baseExpiryDate,
         input.firstLoginAt, input.initializationCompletedAt, input.productSyncCompletedAt,

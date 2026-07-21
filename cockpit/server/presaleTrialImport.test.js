@@ -8,7 +8,14 @@ import {
   persistPresaleTrials,
 } from './presaleTrialImport.js';
 
-function makeConnection({ trial = null, overlap = false, dimensionEnabled = 1, failMainInsert = false } = {}) {
+function makeConnection({
+  trial = null,
+  overlap = false,
+  dimensionEnabled = 1,
+  failMainInsert = false,
+  customerRows = [],
+  customerAliasRows = [],
+} = {}) {
   const calls = [];
   const connection = {
     calls,
@@ -24,6 +31,15 @@ function makeConnection({ trial = null, overlap = false, dimensionEnabled = 1, f
       if (normalized.includes('FROM dim_channel')) return [[{ channel_id: 4, channel_key: 'east', is_enabled: dimensionEnabled }]];
       if (normalized.includes('FROM dim_staff')) return [[{ staff_id: 9, staff_code: 'DEL-9', is_delivery: 1, is_enabled: dimensionEnabled }]];
       if (normalized.includes('FROM dim_product_version')) return [[{ version_id: 2, version_key: 'qihang', is_enabled: dimensionEnabled }]];
+      if (normalized.includes('FROM dim_customer_alias')) {
+        return [customerAliasRows.filter((row) => row.normalized_name === params[0])];
+      }
+      if (normalized.includes('FROM dim_customer') && normalized.includes('WHERE customer_code = ?')) {
+        return [customerRows.filter((row) => row.customer_code === params[0])];
+      }
+      if (normalized.includes('FROM dim_customer') && normalized.includes('WHERE normalized_name = ?')) {
+        return [customerRows.filter((row) => row.normalized_name === params[0])];
+      }
       if (normalized.includes('FROM fact_presale_trial_assignment') && normalized.includes('assignment_id')) {
         return [overlap ? [{ assignment_id: 99 }] : []];
       }
@@ -66,8 +82,57 @@ test('presale main import upserts by trial_code and fixes origin to maintenance_
   assert.match(insert.sql, /ON DUPLICATE KEY UPDATE/);
   assert.match(insert.sql, /data_origin = 'maintenance_import'/);
   assert.match(insert.sql, /current_expiry_date = DATE_ADD/);
+  assert.match(insert.sql, /customer_id/);
   assert.equal(insert.params[0], 'PT-BIZ-001');
-  assert.equal(insert.params[8], 16800);
+  assert.equal(insert.params[3], 1);
+  assert.equal(insert.params[9], 16800);
+});
+
+test('presale customer identity uses stable customer_code before an exact-name match', async () => {
+  const connection = makeConnection({
+    customerRows: [
+      { customer_id: 41, customer_code: 'C-BIZ-001', normalized_name: '旧名称' },
+      { customer_id: 42, customer_code: 'C-OTHER', normalized_name: '真实客户' },
+    ],
+  });
+  const result = await persistPresaleTrials(connection, [activeTrialRow]);
+  const insert = connection.calls.find((call) => call.sql?.includes('INSERT INTO fact_presale_trial'));
+
+  assert.deepEqual(result, { written: 1, skipped: 0, errors: [] });
+  assert.equal(insert.params[3], 41);
+  assert.equal(connection.calls.some((call) => call.sql?.includes('INSERT INTO dim_customer_alias')), false);
+});
+
+test('presale customer identity falls back only to one binary-exact normalized name', async () => {
+  const uniqueConnection = makeConnection({
+    customerRows: [{ customer_id: 52, customer_code: 'C-STABLE', normalized_name: '真实客户' }],
+  });
+  const uniqueResult = await persistPresaleTrials(uniqueConnection, [activeTrialRow]);
+  const uniqueInsert = uniqueConnection.calls.find((call) => call.sql?.includes('INSERT INTO fact_presale_trial'));
+  assert.equal(uniqueResult.written, 1);
+  assert.equal(uniqueInsert.params[3], 52);
+
+  const ambiguousConnection = makeConnection({
+    customerRows: [
+      { customer_id: 61, customer_code: 'C-61', normalized_name: '真实客户' },
+      { customer_id: 62, customer_code: 'C-62', normalized_name: '真实客户' },
+    ],
+  });
+  const ambiguousResult = await persistPresaleTrials(ambiguousConnection, [activeTrialRow]);
+  assert.equal(ambiguousResult.written, 0);
+  assert.match(ambiguousResult.errors[0].message, /无法唯一精确匹配/);
+
+  const accentConnection = makeConnection({
+    customerRows: [{ customer_id: 71, customer_code: 'C-CAFE-ACCENT', normalized_name: 'café' }],
+  });
+  const accentResult = await persistPresaleTrials(accentConnection, [{
+    ...activeTrialRow,
+    customer_code: 'C-CAFE-PLAIN',
+    customer_name: 'Cafe',
+  }]);
+  const newCustomerInsert = accentConnection.calls.find((call) => call.sql?.includes('INSERT INTO dim_customer ('));
+  assert.equal(accentResult.written, 1);
+  assert.ok(newCustomerInsert, 'Cafe must not reuse the binary-distinct Café identity');
 });
 
 test('presale lifecycle import accepts D0 facts and a future base/current expiry plan', async () => {
@@ -82,8 +147,8 @@ test('presale lifecycle import accepts D0 facts and a future base/current expiry
   const insert = connection.calls.find((call) => call.sql?.includes('INSERT INTO fact_presale_trial'));
 
   assert.deepEqual(result, { written: 1, skipped: 0, errors: [] });
-  assert.equal(insert.params[9], '2026-07-20');
-  assert.deepEqual(insert.params.slice(10, 12), ['2026-08-31', '2026-08-31']);
+  assert.equal(insert.params[10], '2026-07-20');
+  assert.deepEqual(insert.params.slice(11, 13), ['2026-08-31', '2026-08-31']);
   assert.match(insert.sql, /current_expiry_date = DATE_ADD/);
 });
 

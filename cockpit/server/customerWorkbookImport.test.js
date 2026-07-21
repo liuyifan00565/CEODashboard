@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import * as XLSX from 'xlsx';
 
@@ -7,6 +8,8 @@ import {
   importCustomerWorkbook,
   parseCustomerWorkbookBuffer,
   persistCustomerWorkbook,
+  previewCustomerWorkbook,
+  previewCustomerWorkbookImpact,
 } from './customerWorkbookImport.js';
 
 function customerWorkbookBuffer(rowsByKey = {}) {
@@ -71,6 +74,9 @@ function mockConnection({
       }
       if (sql.includes('SELECT source_id, source_name FROM dim_channel_source')) {
         return [[{ source_id: 30, source_name: '小红书' }], []];
+      }
+      if (sql.includes('SELECT customer_id, customer_code, normalized_name') && sql.includes('FROM dim_customer')) {
+        return [[], []];
       }
       if (sql.includes('SELECT trial_id, trial_code FROM fact_presale_trial')) {
         return [params.map((trialCode, index) => ({ trial_id: 100 + index, trial_code: trialCode })), []];
@@ -154,6 +160,80 @@ function parsedWorkbook() {
   };
 }
 
+test('previews master-data mutations and exact replacement scope without writing', async () => {
+  const calls = [];
+  const connection = {
+    async execute(sql, params = []) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      calls.push({ sql: normalized, params });
+      if (normalized.startsWith('SELECT channel_id, channel_key, channel_name')) return [[], []];
+      if (normalized.startsWith('SELECT staff_id, staff_name, is_sales')) {
+        return [[
+          { staff_id: 1, staff_name: '销售甲', is_sales: 0, is_delivery: 0, is_enabled: 0 },
+          { staff_id: 2, staff_name: '配置乙', is_sales: 0, is_delivery: 1, is_enabled: 1 },
+        ], []];
+      }
+      if (normalized.startsWith('SELECT version_id, version_name')) return [[], []];
+      if (normalized.startsWith('SELECT source_id, source_name')) return [[], []];
+      if (normalized.startsWith('SELECT customer_id, customer_code, canonical_name')) return [[], []];
+      if (normalized.startsWith('SELECT alias_id, customer_id, alias_name')) return [[], []];
+      if (normalized.includes('FROM fact_revenue_order')) return [[{ order_id: 1 }, { order_id: 2 }, { order_id: 3 }], []];
+      if (normalized.includes('FROM fact_customer_refund')) return [[{ refund_id: 1 }, { refund_id: 2 }], []];
+      if (normalized.includes('FROM fact_presale_trial')) return [[
+        { trial_id: 1 }, { trial_id: 2 }, { trial_id: 3 }, { trial_id: 4 },
+        { trial_id: 5 }, { trial_id: 6 }, { trial_id: 7 },
+      ], []];
+      throw new Error(`Unexpected SQL: ${normalized}`);
+    },
+  };
+
+  const impact = await previewCustomerWorkbookImpact(connection, parsedWorkbook(), { fileName: '6月.xlsx' });
+
+  assert.equal(impact.masterData.createOnlineChannel, true);
+  assert.deepEqual(impact.masterData.versions, ['卓越版']);
+  assert.deepEqual(impact.masterData.channelSources, ['小红书']);
+  assert.deepEqual(impact.masterData.customers, ['客户 A']);
+  assert.deepEqual(impact.replacements, {
+    payments: 3,
+    refunds: 2,
+    trials: 7,
+    trialScope: 'all_customer_workbooks',
+  });
+  assert.ok(impact.masterData.staff.some((item) => item.name === '销售甲' && item.action === 'update'));
+  assert.ok(impact.masterData.staff.some((item) => item.name === '配置丙' && item.action === 'create'));
+  assert.equal(impact.requiresConfirmation, true);
+  assert.equal(calls.some((call) => /\b(INSERT|UPDATE|DELETE)\b/.test(call.sql)), false);
+});
+
+test('blocks name-only import preview when one normalized name has multiple customer identities', async () => {
+  const connection = {
+    async execute(sql) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      if (normalized.startsWith('SELECT channel_id, channel_key, channel_name')) return [[{ channel_id: 10, channel_key: 'online' }], []];
+      if (normalized.startsWith('SELECT staff_id, staff_name, is_sales')) return [[], []];
+      if (normalized.startsWith('SELECT version_id, version_name')) return [[], []];
+      if (normalized.startsWith('SELECT source_id, source_name')) return [[], []];
+      if (normalized.startsWith('SELECT customer_id, customer_code, canonical_name')) {
+        return [[
+          { customer_id: 101, customer_code: 'C-101', canonical_name: '客户 A', normalized_name: '客户a' },
+          { customer_id: 102, customer_code: 'C-102', canonical_name: '客户A', normalized_name: '客户a' },
+        ], []];
+      }
+      if (normalized.startsWith('SELECT alias_id, customer_id, alias_name')) return [[], []];
+      if (normalized.includes('JOIN fact_presale_trial trial')) return [[], []];
+      if (normalized.includes('JOIN JSON_TABLE')) return [[], []];
+      if (normalized.startsWith('SELECT * FROM fact_')) return [[], []];
+      throw new Error(`Unexpected SQL: ${normalized}`);
+    },
+  };
+
+  const impact = await previewCustomerWorkbookImpact(connection, parsedWorkbook(), { fileName: '6月.xlsx' });
+
+  assert.equal(impact.canImport, false);
+  assert.deepEqual(impact.masterData.ambiguousCustomers, ['客户 A']);
+  assert.deepEqual(impact.masterData.customers, []);
+});
+
 function validPaymentWorkbookBuffer() {
   return customerWorkbookBuffer({
     payments: [{
@@ -206,19 +286,31 @@ function importConnection({ failSupersede = false, orderConflicts = [], existing
           can_write_business_data: 1,
         }], []];
       }
-      if (normalized.startsWith('SELECT COUNT(*) AS row_count FROM fact_revenue_order')) {
+      if (normalized.startsWith('SELECT * FROM fact_revenue_order')) {
         const fileName = params[0];
         const rows = existingRevenueOrders.filter((row) => (
           row.source_workbook === fileName
           && row.source_sheet === '销售回款表明细'
           && (!normalized.includes('import_batch_id IS NULL') || row.import_batch_id == null)
         ));
-        return [[{ row_count: rows.length }], []];
+        return [rows.map((row) => ({ ...row })), []];
+      }
+      if (normalized.startsWith('SELECT * FROM fact_customer_refund')) return [[], []];
+      if (normalized.startsWith('SELECT * FROM fact_presale_trial')) return [[], []];
+      if (normalized.includes('JOIN fact_presale_trial trial')) return [[], []];
+      if (normalized.startsWith('SELECT channel_id, channel_key, channel_name')) {
+        return [[{ channel_id: 10, channel_key: 'online', channel_name: '线上', is_enabled: 1 }], []];
       }
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: 10 }], []];
+      if (normalized.startsWith('SELECT staff_id, staff_name, is_sales')) return [[], []];
       if (normalized.startsWith('SELECT staff_id, staff_name FROM dim_staff')) return [[], []];
+      if (normalized.startsWith('SELECT version_id, version_name, is_enabled')) return [[], []];
       if (normalized.startsWith('SELECT version_id, version_name FROM dim_product_version')) return [[], []];
+      if (normalized.startsWith('SELECT source_id, source_name, channel_id')) return [[], []];
       if (normalized.startsWith('SELECT source_id, source_name FROM dim_channel_source')) return [[], []];
+      if (normalized.startsWith('SELECT customer_id, customer_code, canonical_name')) return [[], []];
+      if (normalized.startsWith('SELECT alias_id, customer_id, alias_name')) return [[], []];
+      if (normalized.startsWith('SELECT customer_id, customer_code, normalized_name')) return [[], []];
       if (normalized.includes('FROM JSON_TABLE') && normalized.includes('GROUP BY candidate.order_no')) return [[], []];
       if (normalized.includes('FROM fact_revenue_order existing') && normalized.includes('JOIN JSON_TABLE')) {
         return [orderConflicts, []];
@@ -239,6 +331,113 @@ function importConnection({ failSupersede = false, orderConflicts = [], existing
     },
   };
 }
+
+async function previewTokenFor(connection, buffer, {
+  actorUserId = 42,
+  fileName = '6月客户.xlsx',
+} = {}) {
+  const preview = await previewCustomerWorkbook(buffer, {
+    actorUserId,
+    fileName,
+    connectionFactory: async () => connection,
+  });
+  connection.calls.length = 0;
+  connection.events.length = 0;
+  return preview.previewToken;
+}
+
+function hasBusinessMutation(connection) {
+  return connection.calls.some((call) => /^(?:INSERT|UPDATE|DELETE)\b/.test(call.sql));
+}
+
+test('requires a preview token before opening a customer import connection', async () => {
+  let connectionRequested = false;
+  await assert.rejects(
+    importCustomerWorkbook(validPaymentWorkbookBuffer(), {
+      actorUserId: 42,
+      fileName: '6月客户.xlsx',
+      connectionFactory: async () => {
+        connectionRequested = true;
+        return importConnection();
+      },
+    }),
+    (error) => error.code === 'CUSTOMER_IMPORT_CONFIRMATION_REQUIRED' && error.statusCode === 428,
+  );
+  assert.equal(connectionRequested, false);
+});
+
+test('binds customer import previews to actor, filename, workbook bytes, and database impact state', async (t) => {
+  const originalBuffer = validPaymentWorkbookBuffer();
+  const changedBuffer = customerWorkbookBuffer({
+    payments: [{
+      发放日期: '2026-06-10',
+      福客系统负责人: '客户 A',
+      订单号: 'CW-2',
+      需计算回款: 12000,
+    }],
+  });
+  const cases = [
+    {
+      name: 'actor changes',
+      previewOptions: { actorUserId: 42, fileName: '6月客户.xlsx' },
+      importOptions: { actorUserId: 43, fileName: '6月客户.xlsx' },
+      importBuffer: originalBuffer,
+    },
+    {
+      name: 'filename changes',
+      previewOptions: { actorUserId: 42, fileName: '6月客户.xlsx' },
+      importOptions: { actorUserId: 42, fileName: '改名客户.xlsx' },
+      importBuffer: originalBuffer,
+    },
+    {
+      name: 'workbook bytes change',
+      previewOptions: { actorUserId: 42, fileName: '6月客户.xlsx' },
+      importOptions: { actorUserId: 42, fileName: '6月客户.xlsx' },
+      importBuffer: changedBuffer,
+    },
+  ];
+
+  for (const item of cases) {
+    await t.test(item.name, async () => {
+      const connection = importConnection();
+      const previewToken = await previewTokenFor(connection, originalBuffer, item.previewOptions);
+      assert.match(previewToken, /^[0-9a-f]{64}$/);
+      await assert.rejects(
+        importCustomerWorkbook(item.importBuffer, {
+          ...item.importOptions,
+          previewToken,
+          connectionFactory: async () => connection,
+        }),
+        (error) => error.code === 'CUSTOMER_IMPORT_PREVIEW_STALE' && error.statusCode === 409,
+      );
+      assert.equal(hasBusinessMutation(connection), false);
+    });
+  }
+
+  await t.test('database impact state changes', async () => {
+    const existingRevenueOrders = [];
+    const connection = importConnection({ existingRevenueOrders });
+    const previewToken = await previewTokenFor(connection, originalBuffer);
+    existingRevenueOrders.push({
+      order_id: 99,
+      source_workbook: '6月客户.xlsx',
+      source_sheet: '销售回款表明细',
+      import_batch_id: null,
+      source_row_hash: 'f'.repeat(64),
+    });
+
+    await assert.rejects(
+      importCustomerWorkbook(originalBuffer, {
+        actorUserId: 42,
+        fileName: '6月客户.xlsx',
+        previewToken,
+        connectionFactory: async () => connection,
+      }),
+      (error) => error.code === 'CUSTOMER_IMPORT_PREVIEW_STALE' && error.statusCode === 409,
+    );
+    assert.equal(hasBusinessMutation(connection), false);
+  });
+});
 
 test('persists matched payment, trial profile, assignment, and independent refund with valid SQL bindings', async () => {
   const connection = mockConnection();
@@ -490,14 +689,19 @@ test('maps a final unique-key race to an explicit customer order conflict', asyn
 
 test('stales revenue authority previews without superseding unrelated webpage corrections', async () => {
   const connection = importConnection();
-  const result = await importCustomerWorkbook(validPaymentWorkbookBuffer(), {
+  const buffer = validPaymentWorkbookBuffer();
+  const previewToken = await previewTokenFor(connection, buffer);
+  const result = await importCustomerWorkbook(buffer, {
     actorUserId: 42,
     fileName: '6月客户.xlsx',
+    previewToken,
     connectionFactory: async () => connection,
   });
 
   assert.equal(result.ok, true);
   assert.deepEqual(connection.events, ['lock', 'begin', 'write', 'audit', 'supersede', 'supersede', 'commit', 'unlock', 'end']);
+  const auditInsert = connection.calls.find((call) => call.sql.startsWith('INSERT INTO admin_audit_log'));
+  assert.equal(auditInsert.params[1], createHash('sha256').update(buffer).digest('hex'));
   assert.equal(connection.calls.some((call) => call.sql.startsWith('UPDATE business_daily_change_set')), false);
   const datasetStates = connection.calls.filter((call) => call.sql.startsWith('INSERT INTO business_daily_dataset_state'));
   assert.deepEqual(datasetStates.map((call) => call.params), [
@@ -520,15 +724,18 @@ test('existing customer-payment count includes null-batch rows but ignores same-
         import_batch_id: item.import_batch_id,
       }],
     });
-    const result = await importCustomerWorkbook(validRefundWorkbookBuffer(), {
+    const buffer = validRefundWorkbookBuffer();
+    const previewToken = await previewTokenFor(connection, buffer, { fileName });
+    const result = await importCustomerWorkbook(buffer, {
       actorUserId: 42,
       fileName,
+      previewToken,
       connectionFactory: async () => connection,
     });
 
     assert.equal(result.rowCounts.payments, 0);
-    const countRead = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_revenue_order'));
-    assert.match(countRead.sql, /source_sheet = '销售回款表明细' AND import_batch_id IS NULL/);
+    const stateRead = connection.calls.find((call) => call.sql.startsWith('SELECT * FROM fact_revenue_order'));
+    assert.match(stateRead.sql, /source_sheet = '销售回款表明细' AND import_batch_id IS NULL/);
     assert.equal(
       connection.calls.filter((call) => call.sql.startsWith('INSERT INTO business_daily_dataset_state')).length,
       item.expectedInvalidations,
@@ -538,11 +745,14 @@ test('existing customer-payment count includes null-batch rows but ignores same-
 
 test('rolls back customer workbook writes and audit when correction invalidation fails', async () => {
   const connection = importConnection({ failSupersede: true });
+  const buffer = validPaymentWorkbookBuffer();
+  const previewToken = await previewTokenFor(connection, buffer);
 
   await assert.rejects(
-    importCustomerWorkbook(validPaymentWorkbookBuffer(), {
+    importCustomerWorkbook(buffer, {
       actorUserId: 42,
       fileName: '6月客户.xlsx',
+      previewToken,
       connectionFactory: async () => connection,
     }),
     /dataset state unavailable/,
@@ -555,11 +765,14 @@ test('rolls back the current workbook deletion when an order number belongs to a
   const connection = importConnection({
     orderConflicts: [{ order_no: 'CW-1', source_workbook: '自营收入.xlsx', source_sheet: '6月' }],
   });
+  const buffer = validPaymentWorkbookBuffer();
+  const previewToken = await previewTokenFor(connection, buffer);
 
   await assert.rejects(
-    importCustomerWorkbook(validPaymentWorkbookBuffer(), {
+    importCustomerWorkbook(buffer, {
       actorUserId: 42,
       fileName: '6月客户.xlsx',
+      previewToken,
       connectionFactory: async () => connection,
     }),
     (error) => error.code === 'CUSTOMER_ORDER_NO_CONFLICT',

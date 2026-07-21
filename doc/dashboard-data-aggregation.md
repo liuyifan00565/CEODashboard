@@ -1,5 +1,6 @@
 <!-- Update time: 2026-07-20 CST | Update content: Clarify that future targets are explicit business plans and are never inferred from operational stock-data imports. -->
 <!-- Update time: 2026-07-20 22:00 CST | Update content: 目标维护完成金额新增渠道销售人员回款下限，页内保存与 Excel 导入统一校验。 -->
+<!-- Update time: 2026-07-21 CST | Update content: Separate formal delivery from presale/trial, drop the retired staff monthly fact, preserve historical fact attribution, and include delivery labor in company cost. -->
 <!-- Update time: 2026-07-20 20:05 CST | Update content: 5 月订单导入明确为非删除式增量导入，只能更新自身历史批次，保护客户工作簿和其他来源，并与日数据修正失效处理同事务提交。 -->
 <!-- Update time: 2026-07-20 18:40 CST | Update content: 6 月订单专项导入采用批次所有权、全局订单号冲突保护和跨年日数据修正失效，空正式订单不得替换旧数据。 -->
 <!-- Update time: 2026-07-20 17:20 CST | Update content: 订单级回款启用时，首页版本情况和版本二级趋势改由 fact_revenue_order 聚合，并把导入产生的原始版本 key 归一到启航/卓越/至尊/定制四个主版本。 -->
@@ -43,11 +44,11 @@
 
 响应 `meta` 除 `monthLabel`、`annualTarget` 外，还返回 `businessMonth`、`businessAsOfDate`、`latestAvailableMonth`、`previousAvailableMonth` 和 `isHistorical`。驾驶舱前端固定调用不带 `month` 的接口加载最新业务月，侧边栏只显示 `businessAsOfDate` 对应的数据截止日期，不再提供常驻的“最新月 / 上月”切换。`latestAvailableMonth`、`previousAvailableMonth` 和显式历史月份查询继续保留，供接口调用方和后续低频历史回看入口使用。
 
-`/api/dashboard-data.deliveryRows` 继续返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的旧交付订单 / 交付目标聚合，以保持接口兼容。新的售前试用交付看板当前通过 `src/data/presaleTrialDelivery.js` 的异步加载器读取集中演示月快照，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户。
+`/api/dashboard-data.deliveryRows` 返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的正式交付订单 / 工程师目标聚合。独立的“售前与试用”看板通过 `/api/presale-trials` 读取售前生命周期，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户，两类事实也分别在数据维护中维护。
 
 `/api/dashboard-data` 不实时调用外部算力接口，避免首页等待 token 服务。dashboard 经营快照就绪后，`App` 会在后台调用 `/api/compute-data`，并通过独立的 `applyComputeDashboardSnapshot` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。`/api/compute-data` 只接受平台汇总、客户汇总、日趋势（有客户时还包括客户快照）齐全、最新窗口一致且不早于北京时间 D-2 的终态快照；否则返回 503，算力页显示同步错误并停止渲染内置示例指标。前端经营驾驶舱始终加载最新业务月，不重置算力同步状态、不重复拉取算力接口，也不会用 dashboard 中的兼容算力字段覆盖已经同步的外部算力数据。接口层的历史快照仍与算力最新同步口径隔离；算力响应中的开户数只允许覆盖最新经营月。
 
-业务月份 `latestMonth` 默认取 `v_revenue_gross_canonical` 中 `stat_date < 北京今日` 的最新事实月份，并只接受不晚于 D-1 所在报告月的月度退款事实；无有效事实时回退到 D-1 所在月，因此每月 1 日自然回退到上月。`fact_sales_member_monthly` 不再参与实际回款来源选择。显式历史回看只接受 HTTP `month` 参数，不再依赖运行时月份覆盖变量，也不会把非法未来月份静默钳制成当前月。
+业务月份 `latestMonth` 默认取 `v_revenue_gross_canonical` 中 `stat_date < 北京今日` 的最新事实月份，并只接受不晚于 D-1 所在报告月的月度退款事实；无有效事实时回退到 D-1 所在月，因此每月 1 日自然回退到上月。废弃的 `fact_sales_member_monthly` 已从数据库、运行时查询和清除链路删除。显式历史回看只接受 HTTP `month` 参数，不再依赖运行时月份覆盖变量，也不会把非法未来月份静默钳制成当前月。
 
 数据库快照中的业务实际事实统一采用半开区间：所选月上界为 `min(所选月自然期末, 北京今日)`，年度累计上界与所选月上界一致。选择历史月份时，回款及订单人员、版本销售、续费、开户、详情和兼容交付全部收口到该月月末；历史月“昨日”类指标表示该月截止日，前日比较表示截止日前一日。目标和计划仍保留所选自然年的全年值，年度实际只累计到所选月。只有 `year_month`、没有业务日字段的公司月度事实和退款事实只能限制到所选月，导入侧必须保证月度汇总只含已闭合数据。算力不属于经营回退范围，始终保留外部接口最新同步 / 真实 D-1 窗口。
 
@@ -62,7 +63,8 @@
 - 本月回款、年度累计回款、月趋势实际值：统一先读取 `v_revenue_gross_canonical` 的毛回款，再减 `v_revenue_refund_canonical`。来源按自然年依次选择公司月度、真实订单、日报/维护覆盖；公司月度启用时只统计具备完整渠道拆分的月份，不用只有线上范围的订单补齐公司总额。
 - `/api/dashboard-data` 同时返回 `kpi.monthRefund` 和 `kpi.yearRefund`，月度和年度主卡在回款大数字右侧分别显示本月退款金额、年度累计退款金额。
 - `v_revenue_refund_canonical` 以成本维护的非 `NULL` 月渠道退款为优先值；`0` 表示人工明确覆盖为零，`NULL` 表示未维护并回退公司月度或订单来源退款。收入导入只写事实表退款，不再改写人工退款。所有来源都只在统一聚合阶段扣减一次；退款允许超过毛回款，并按月渠道补齐分摊尾差，无毛回款渠道生成负向调整。
-- `fact_sales_member_monthly.recovered_amount_yuan` 不再作为实际回款覆盖源。当订单级真实表启用时，即使同时存在公司月度事实，`salesMemberRows` 仍按订单 `staff_id` 汇总本月/年度实际回款；人员目标不再导入、查询或展示。没有人员订单时人员下钻显示空状态。
+- 人员业绩不再读取废弃的人员月汇总表。当订单级真实表启用时，即使同时存在公司月度事实，`salesMemberRows` 仍按订单 `staff_id` 汇总本月/年度实际回款；人员目标不再导入、查询或展示。没有人员订单时人员下钻显示空状态。
+- 历史订单的组织归属优先使用事实行保存的渠道，事实渠道缺失时才回退人员当前渠道/部门。因此人员调岗只改变后续事实默认归属，不会把历史业绩移动到新部门。
 - 本月目标、年度目标和月趋势目标使用 `biz_target_monthly.target_amount_yuan`，仅取 `staff_id IS NULL` 的部门级目标；本次公司业绩工作簿不导入目标。
 - 未来回款、开户和订单目标属于业务管理员明确维护的经营计划。客户工作簿和售前存量/专项导入只写不晚于北京时间今天且已经发生的事实，明天及未来事实在任何数据库写入前整批拒绝；未来到期计划可以保留，但不得提前派生终态。它们不得根据历史趋势、客户存量或导入月份自动新增或修改 `biz_target_monthly`。系统级完整工作簿是唯一可以恢复明确计划快照的入口：数据库已有组织目标、渠道成本或人力成本时，必须先确认现有与工作簿传入行数及未来月份影响；不完整 Sheet 会删除遗漏计划，空 Sheet 会清空对应计划。
 - 系统级完整工作簿也执行北京时间 D-1 截止校验：组织实际、公司月回款和日级/订单事实不能以“恢复”名义写入 D0 或未来实际；未来目标、成本和具有计划语义的售前到期字段不受该事实截止限制。
@@ -87,8 +89,8 @@
 ## 其他模块
 
 - 渠道费用：`biz_channel_cost_monthly.operations_amount_yuan` 兼容存储 all-inclusive `费用`；`server/importAllInclusiveFees.js` 读取 `福客2026费用（5-6月）.xlsx` 中每月 `费用` 行，`线上自营` 映射线上，`南棠 + 云栖代理 + 犀牛代理 + 其他代理` 合并代理，`线下-华南` 映射华南线下，`线下-杭州` 映射华东线下。该工作簿的 `费用` 已包含运营和人工，因此导入时把同月同渠道 `labor_amount_yuan` 写为 `0`，避免费比分母重复叠加。
-- 旧人力字段仍保留兼容：`biz_channel_cost_monthly.labor_amount_yuan` 非 `NULL` 时继续进入 `totalCost = operationsCost + laborCost`；未使用 all-inclusive 工作簿的月份仍可按旧维护逻辑由渠道人力或 `biz_labor_cost_monthly` 兜底。5-6 月费用导入后，前端费比展示统一显示“费用”，不再拆成“运营 + 人力”。
-- 成本趋势返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }` 以兼容旧前端字段；费比和 ROI 统一使用 `totalCost`，即 all-inclusive 费用或旧结构的运营+人力总和。所有标为 ROI 的指标统一使用“净回款 / 总成本”，总成本为 0 时记为 0。
+- `biz_channel_cost_monthly.labor_amount_yuan` 保存销售渠道人力；当月全部启用渠道都完成配置后按渠道求和，否则回退历史 `cost_type=sales`。市场部 `marketing` 与交付部 `delivery` 人力始终独立读取并计入公司人力和总成本，不分摊到销售渠道 ROI。
+- 成本趋势返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }` 以兼容旧前端字段；费比和 ROI 统一使用 `totalCost = 渠道运营 + 销售人力 + 市场人力 + 交付人力`。所有标为 ROI 的指标统一使用“净回款 / 总成本”，总成本为 0 时记为 0。
 - 开户数：首页“本月开户数”和“昨日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
   的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部算力数据后，
   服务端读取 `getCustomerBoardList.new_customer_num`：北京时间 D-1 所在月首日至 D-1 23:59:59 窗口作为
@@ -104,11 +106,11 @@
 - 算力页客户表数量与总客户数可能不一致：顶部总客户数来自外部 `getCustomerBoardList.customer_num`/接口汇总，客户表来自 `/api/compute-customers` 分页明细并按手机号增量合并去重。外部接口按实时算力用量排序做偏移分页时，同一客户可能跨页重复，也可能因为排序漂移漏出部分客户；表格因此展示“已同步去重 N 条 · 接口总客户 M”，以区分可查看明细数和接口汇总总数。
 - 续费：`fact_renewal_daily` 按渠道×版本先聚合当月到期/已续/续费金额，再 LEFT JOIN 上一月同口径聚合得到 `prev_due_count`/`prev_renewed_count`；当上一月无数据时回退 0。
 - 经营节奏：月时间进度与数据口径一致，只计算北京时间 D-1 及之前已完整结束的自然日（已过完整月=100%、未到月=0%、当月完整天数/30）；年度时间进度仍按 `latestMonth` 月序 / 12。
-- 旧交付聚合：`fact_delivery_order` 聚合交付单数和金额，`biz_delivery_target_monthly` 提供实施工程师月目标；结果继续保留在 `deliveryRows` 供兼容消费者使用，但售前试用交付看板不再展示客户均价、目标完成率或“目标未配置”。
+- 正式交付聚合：`fact_delivery_order` 聚合交付单数和金额，`biz_delivery_target_monthly` 提供实施工程师月目标；结果保留在 `deliveryRows`。售前与试用看板不展示正式交付客户均价、目标完成率或“目标未配置”。
 
-## 售前试用交付看板
+## 售前与试用看板
 
-- 最新经营月份由 `App` 统一驱动经营总览、AI 和售前试用交付看板；侧边栏和交付页均不提供月份切换，避免与页面内环比、趋势重复。接口调用方显式加载其他月份时，交付页受控月份变化仍会重置渠道、人员弹窗和延期筛选等局部状态，但不影响算力页。
+- 最新经营月份由 `App` 统一驱动经营总览、AI 和售前与试用看板；侧边栏和售前页均不提供月份切换，避免与页面内环比、趋势重复。接口调用方显式加载其他月份时，售前页受控月份变化仍会重置渠道、人员弹窗和延期筛选等局部状态，但不影响算力页。
 - 同一月份快照同时驱动核心指标、渠道环图、阶段风险、月度比较、渠道 / 团队转化与人员负载；月切换不得出现不同模块使用不同时间范围。
 - 核心试用转化率使用同一批进入试用并到达观察点的客户，2026-07 为 `12 / 26 = 46.2%`。渠道 / 团队表使用上期启动且已完成观察窗的成熟队列，2026-07 合计为 `15 / 36 = 41.7%`；表内当前试用数和环图总数不是该转化率分母。
 - 风险分层展示：阶段“已超期”记录全部超期客户；核心卡记录临近到期加重点超期；未配置负责人、预计金额未填写属于可能重叠的数据治理提醒，不与核心卡简单相加。

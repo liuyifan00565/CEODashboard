@@ -6,6 +6,7 @@ import {
   buildCostSnapshot,
   buildOrgSnapshot,
   buildChannelSnapshot,
+  buildDeliverySnapshot,
 } from './maintenanceMappers.js';
 
 const DEPARTMENTS = [
@@ -117,6 +118,28 @@ test('buildTargetSnapshot keeps disabled staff revenue in its historical departm
   assert.equal(rows.find((row) => row.id === 'summary-all').periods.m01.actual, 100);
 });
 
+test('buildTargetSnapshot keeps an active employee fact in its historical department after a transfer', () => {
+  const departments = [
+    { department_id: 1001, department_name: '总部', parent_id: null, is_enabled: 1 },
+    { department_id: 1002, department_name: '当前部门', parent_id: 1001, is_enabled: 1 },
+    { department_id: 1003, department_name: '历史部门', parent_id: 1001, is_enabled: 1 },
+  ];
+  const staff = [{ staff_id: 2001, staff_name: '已调岗人员', department_id: 1002, is_sales: 1, is_enabled: 1 }];
+  const revenue = [{
+    ym: '2026-01',
+    source_kind: 'order_fact',
+    department_id: 1003,
+    staff_id: 2001,
+    amt: 1000000,
+    deals: 1,
+  }];
+
+  const { rows } = buildTargetSnapshot({ departments, staff, revenue });
+  assert.equal(rows.find((row) => row.id === 'summary-1002').periods.m01.actual, 0);
+  assert.equal(rows.find((row) => row.id === 'summary-1003').periods.m01.actual, 100);
+  assert.equal(rows.find((row) => row.id === 'summary-1003').periods.m01.actualOrders, 1);
+});
+
 test('buildTargetSnapshot: target 0 means unset', () => {
   const { rows } = buildTargetSnapshot({ departments: DEPARTMENTS, staff: STAFF, targets: [], revenue: [] });
   const dept = rows.find((r) => r.id === 'summary-1002');
@@ -161,6 +184,7 @@ test('buildCostSnapshot builds channel costs plus derived sales and independent 
   const labor = [
     { year_month: '2026-01', cost_type: 'sales', amount_yuan: 540000 },
     { year_month: '2026-01', cost_type: 'marketing', amount_yuan: 270000 },
+    { year_month: '2026-01', cost_type: 'delivery', amount_yuan: 310000 },
   ];
   const { channels: nav, rows, laborRows } = buildCostSnapshot({ channels, costs, revenue, labor });
 
@@ -198,12 +222,16 @@ test('buildCostSnapshot builds channel costs plus derived sales and independent 
 
   const sales = laborRows.find((row) => row.costType === 'sales');
   const marketing = laborRows.find((row) => row.costType === 'marketing');
+  const delivery = laborRows.find((row) => row.costType === 'delivery');
   assert.equal(sales.name, '销售部人力成本');
   assert.equal(sales.editable, false);
   assert.equal(sales.periods.m01.cost, 40);
   assert.equal(marketing.name, '市场部人力成本');
   assert.equal(marketing.editable, true);
   assert.equal(marketing.periods.m01.cost, 27);
+  assert.equal(delivery.name, '交付部人力成本');
+  assert.equal(delivery.editable, true);
+  assert.equal(delivery.periods.m01.cost, 31);
 });
 
 test('buildCostSnapshot gives every channel an editable zero labor cost for an empty year', () => {
@@ -291,16 +319,65 @@ test('buildCostSnapshot keeps disabled channel facts in the all-channel total on
 });
 
 test('buildOrgSnapshot maps departments and staff source names', () => {
-  const { departments, users } = buildOrgSnapshot({ departments: DEPARTMENTS, staff: STAFF });
+  const { departments, users, performanceYear } = buildOrgSnapshot({
+    departments: [{ ...DEPARTMENTS[0], department_code: 'headquarters' }, ...DEPARTMENTS.slice(1)],
+    staff: [{ ...STAFF[0], staff_code: 'S-2001', is_delivery: 1, is_success: 1 }, ...STAFF.slice(1)],
+    salesPerformance: [{ staff_id: 2001, sales_order_count: 8, sales_recovered_yuan: 1234500 }],
+    deliveryPerformance: [{ staff_id: 2001, delivery_order_count: 3, delivery_value_yuan: 880000 }],
+    performanceYear: 2026,
+  });
   assert.equal(departments[0].id, '1001');
+  assert.equal(departments[0].code, 'headquarters');
   assert.equal(departments[0].parentId, '');
   assert.equal(departments[1].parentId, '1001');
 
   const u = users.find((x) => x.id === '2001');
   assert.equal(u.name, '王丽英');
+  assert.equal(u.staffCode, 'S-2001');
   assert.equal(u.isSales, true);
+  assert.equal(u.isDelivery, true);
+  assert.equal(u.isSuccess, true);
   assert.equal(u.sourceName, 'BI 销售');
+  assert.equal(u.performanceYear, 2026);
+  assert.equal(u.salesOrderCount, 8);
+  assert.equal(u.salesRecoveredWan, 123.45);
+  assert.equal(u.deliveryOrderCount, 3);
+  assert.equal(u.deliveryValueWan, 88);
+  assert.equal(performanceYear, 2026);
   assert.equal(users.find((x) => x.id === '2099').sourceName, '历史人员');
+  assert.equal(users.find((x) => x.id === '2099').salesOrderCount, 0);
+});
+
+test('buildDeliverySnapshot maps formal delivery facts and targets to the maintenance contract', () => {
+  const result = buildDeliverySnapshot({
+    orders: [{
+      delivery_order_id: 910001,
+      delivery_order_code: 'DEL-001',
+      delivery_date: '2026-07-09',
+      engineer_id: 2101,
+      engineer_name: '陈晨',
+      customer_name: '甲客户',
+      order_price_yuan: '125000.00',
+      knowledge_base_configured: 1,
+    }],
+    targets: [{ delivery_target_id: 7001, year_month: '2026-07', engineer_id: 2101, engineer_name: '陈晨', target_count: 16 }],
+    engineers: [{ staff_id: 2101, staff_name: '陈晨' }],
+  });
+
+  assert.deepEqual(result.summary, {
+    orders: [{
+      deliveryId: '910001',
+      deliveryCode: 'DEL-001',
+      deliveryDate: '2026-07-09',
+      engineerId: '2101',
+      engineerName: '陈晨',
+      customerName: '甲客户',
+      orderValueWan: 12.5,
+      knowledgebaseConfig: true,
+    }],
+    targets: [{ deliveryTargetId: '7001', yearMonth: '2026-07', engineerId: '2101', engineerName: '陈晨', targetOrders: 16 }],
+    engineers: [{ staffId: '2101', staffName: '陈晨' }],
+  });
 });
 
 test('buildChannelSnapshot maps groups and source enabled state', () => {

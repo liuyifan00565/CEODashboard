@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-21 CST | Update content: Add an explicit one-to-one account/staff link, stable customer identity and two-stage customer workbook impact confirmation; remove the retired staff monthly fact from clear semantics. -->
 <!-- Update time: 2026-07-21 CST | Update content: Make organization/channel references read-only, confirm all replaced sheets, and exclude compute from every clear path. -->
 <!-- Update time: 2026-07-21 | Update content: Note that the historical sys_account permission stack has been dropped by migration 20260721_drop_dead_tables. -->
 <!-- Update time: 2026-07-20 16:20 CST | Update content: Document the super-admin date-range clear contract, nine business groups, preserved data, confirmation, transaction, and audit behavior. -->
@@ -28,6 +29,8 @@
 - 所有用户可以使用当前密码修改本人密码。角色、状态或管理员设置的密码变化后，目标账号的已有会话立即失效。
 - 当前超级管理员不能修改自己的角色或停用自己；系统禁止停用或降级最后一个启用的超级管理员。
 - 密码仍使用随机盐的 `scrypt` 哈希，审计和日志不得记录明文密码。
+- 账号可以显式关联一个启用的 `dim_staff` 人员，`dim_user.staff_id` 是可空唯一外键：一个账号最多关联一个人员，一个人员最多关联一个账号，也允许解除关联。
+- 系统不按用户名、显示名称或人员姓名自动猜测关联。人员停用后已有身份关系仍保留以便审计，但新建或改绑只能选择启用人员；重复关联在事务内和数据库唯一键两层拒绝。
 
 ## 完整业务工作簿
 
@@ -53,7 +56,9 @@
 
 ## 客户业务工作簿
 
-客户业务工作簿与上述超级管理员完整导入相互独立。它只读取 `销售回款表明细`、`试用转正式表` 和 `退款明细`，分别以 `福客系统负责人`、`客户名（与后台负责人字段一致）`、`退款客户` 作为客户名，并在格式归一后进行精确匹配。`汇总表` 不导入，算力数据仍只走外部接口。
+客户业务工作簿与上述超级管理员完整导入相互独立。它只读取 `销售回款表明细`、`试用转正式表` 和 `退款明细`，分别以 `福客系统负责人`、`客户名（与后台负责人字段一致）`、`退款客户` 作为客户名，并在格式归一后映射唯一稳定 `customer_id`。`汇总表` 不导入，算力数据仍只走外部接口。同一归一名称对应多个身份时整包阻断，不允许猜测。
+
+客户工作簿正式写入前必须先调用只读预检，展示新增客户/相关主数据以及回款、试用、退款的准确替换行数。预检令牌绑定操作者、原始文件哈希、文件名和数据库影响状态；正式请求必须携带显式数据影响确认与同一令牌。预检不能写表，正式写入仍在业务锁和单事务内复核账号、权限及影响状态，任一绑定项变化都拒绝旧令牌并要求重新预检。
 
 客户工作簿及售前专项/存量业务导入只写来源文件中已经发生且不晚于北京时间今天的事实；明天及未来事实在连接数据库和获取业务锁之前整批拒绝。未来试用到期等计划字段可以保留，但不能据此提前生成完成、取消或流失终态。此类导入不新增、预测或补齐未来目标；未来回款、开户和订单预期由业务管理员在“数据维护 → 目标与预期”明确维护。
 
@@ -69,7 +74,7 @@
 
 八类业务类别及其范围语义如下：
 
-- **经营回款**：日级回款、订单和退款按各自业务日期处理；月度回款、覆盖值和销售人员月表按所选范围涉及的月份整月处理。
+- **经营回款**：日级回款、订单和退款按各自业务日期处理；月度回款和部门月度覆盖值按所选范围涉及的月份整月处理。废弃的销售人员月表已由迁移删除，不再属于运行时或清除范围。
 - **业务目标（不含算力）**：交付和经营月目标按所选范围涉及的月份整月处理。
 - **渠道/人力成本**：渠道成本和人力成本按所选范围涉及的月份整月处理。
 - **开户**：按开户日级业务日期处理。

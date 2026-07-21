@@ -6,6 +6,7 @@ import {
   buildCostSaveRows,
   buildOrgSaveRows,
   buildDepartmentSaveRows,
+  buildDeliverySaveData,
   buildChannelSaveRows,
   buildChannelGroupSaveRows,
 } from './maintenanceSaveBuilders.js';
@@ -83,6 +84,7 @@ const COST_SNAPSHOT = {
   laborRows: [
     { id: 'labor-sales', costType: 'sales', editable: false, periods: { m03: { cost: 32 } } },
     { id: 'labor-marketing', costType: 'marketing', editable: true, periods: { m03: { cost: 27 } } },
+    { id: 'labor-delivery', costType: 'delivery', editable: true, periods: { m03: { cost: 18 } } },
   ],
 };
 
@@ -103,14 +105,18 @@ test('buildCostSaveRows: draft 空时无渠道成本行', () => {
   assert.deepEqual(laborRows, []);
 });
 
-test('buildCostSaveRows: only independently maintained marketing labor is persisted', () => {
+test('buildCostSaveRows: independently maintained marketing and delivery labor are persisted while sales stays readonly', () => {
   const draft = {
     'labor-sales|m03|cost': 99,
     'labor-marketing|m03|cost': 30,
+    'labor-delivery|m03|cost': 22,
   };
   const { rows, laborRows } = buildCostSaveRows(COST_SNAPSHOT, draft, 2026);
   assert.deepEqual(rows, []);
-  assert.deepEqual(laborRows, [{ cost_type: 'marketing', year_month: '2026-03', amount_wan: 30 }]);
+  assert.deepEqual(laborRows, [
+    { cost_type: 'marketing', year_month: '2026-03', amount_wan: 30 },
+    { cost_type: 'delivery', year_month: '2026-03', amount_wan: 22 },
+  ]);
 });
 
 test('buildCostSaveRows: 新增渠道成本保留临时 channel_id 交给后端映射', () => {
@@ -166,8 +172,8 @@ test('buildCostSaveRows: refund draft merges with existing operations amount', (
 });
 
 const ORG_USERS = [
-  { id: '2001', name: '王丽英', deptId: '1002', isSales: true, enabled: true },
-  { id: '2002', name: '李思雨', deptId: '1003', isSales: false, enabled: true },
+  { id: '2001', staffCode: 'S-2001', name: '王丽英', deptId: '1002', isSales: true, isDelivery: false, isSuccess: false, enabled: true },
+  { id: '2002', staffCode: 'S-2002', name: '李思雨', deptId: '1003', isSales: false, isDelivery: true, isSuccess: true, enabled: true },
 ];
 
 test('buildOrgSaveRows: 只发有编辑的人员，合并 draft 覆盖', () => {
@@ -175,13 +181,41 @@ test('buildOrgSaveRows: 只发有编辑的人员，合并 draft 覆盖', () => {
   const out = buildOrgSaveRows(ORG_USERS, draft);
   out.sort((a, b) => a.staff_id.localeCompare(b.staff_id));
   assert.equal(out.length, 2);
-  assert.equal(out[0].staff_id, '2001');
-  assert.equal(out[0].department_id, '1002'); // 未改 deptId -> 保留原值
-  assert.equal(out[0].is_sales, 0); // draft 改为 false
-  assert.equal(out[0].is_enabled, 1); // 未改 -> 保留原值
-  assert.equal(out[1].staff_id, '2002');
-  assert.equal(out[1].department_id, '1004'); // draft 改
-  assert.equal(out[1].is_sales, 0); // 保留原 false
+  assert.deepEqual(out[0], { staff_id: '2001', is_sales: 0 });
+  assert.deepEqual(out[1], { staff_id: '2002', department_id: '1004' });
+});
+
+test('buildOrgSaveRows: 已有人员只发送实际编辑的姓名、编码和角色', () => {
+  const out = buildOrgSaveRows(ORG_USERS, {
+    '2001|name': '王丽英（新）',
+    '2001|staffCode': 'S-NEW',
+    '2001|isDelivery': true,
+    '2001|isSuccess': true,
+  });
+  assert.deepEqual(out, [{
+    staff_id: '2001',
+    staff_code: 'S-NEW',
+    staff_name: '王丽英（新）',
+    is_delivery: 1,
+    is_success: 1,
+  }]);
+});
+
+test('buildOrgSaveRows: 新增人员即使只有姓名 draft 也发送完整必填主数据', () => {
+  const users = [{
+    id: 'new-staff-1', staffCode: 'N-1', name: '新增人员', deptId: '1002',
+    isSales: false, isDelivery: true, isSuccess: false, enabled: true,
+  }];
+  assert.deepEqual(buildOrgSaveRows(users, { 'new-staff-1|name': '新增人员' }), [{
+    staff_id: 'new-staff-1',
+    staff_code: 'N-1',
+    staff_name: '新增人员',
+    department_id: '1002',
+    is_sales: 0,
+    is_delivery: 1,
+    is_success: 0,
+    is_enabled: 1,
+  }]);
 });
 
 test('buildOrgSaveRows: 空部门 id 转 null', () => {
@@ -205,6 +239,59 @@ test('buildDepartmentSaveRows: 只发送新增组织并保留临时父子关系'
   assert.equal(out[0].parent_id, '1001');
   assert.equal(out[1].parent_id, 'new-dept-1');
   assert.equal(out[1].is_enabled, 0);
+});
+
+test('buildDepartmentSaveRows: existing department edits are explicitly included', () => {
+  assert.deepEqual(buildDepartmentSaveRows([
+    { id: '1001', code: 'HQ', name: '总部（新）', parentId: '', enabled: true },
+    { id: '1002', code: 'SALE', name: '销售部', parentId: '1001', enabled: true },
+  ], ['1001']), [{
+    department_id: '1001',
+    department_code: 'HQ',
+    department_name: '总部（新）',
+    parent_id: null,
+    is_enabled: 1,
+  }]);
+});
+
+test('buildDeliverySaveData: strips client-only fields and emits only real delivery table fields', () => {
+  assert.deepEqual(buildDeliverySaveData([{
+    deliveryId: 81,
+    deliveryCode: ' DEL-81 ',
+    deliveryDate: '2026-07-21',
+    engineerId: 9,
+    engineerName: '工程师甲',
+    customerName: '客户甲',
+    orderValueWan: '12.5',
+    knowledgebaseConfig: 1,
+    _clientId: 'local-order',
+    deliveryStatus: '不存在于数据库的字段',
+  }], [{
+    deliveryTargetId: 701,
+    yearMonth: '2026-07',
+    engineerId: 9,
+    engineerName: '工程师甲',
+    targetOrders: '4.8',
+    _clientId: 'local-target',
+  }]), {
+    orders: [{
+      deliveryId: 81,
+      deliveryCode: 'DEL-81',
+      deliveryDate: '2026-07-21',
+      engineerId: 9,
+      engineerName: '工程师甲',
+      customerName: '客户甲',
+      orderValueWan: 12.5,
+      knowledgebaseConfig: true,
+    }],
+    targets: [{
+      deliveryTargetId: 701,
+      yearMonth: '2026-07',
+      engineerId: 9,
+      engineerName: '工程师甲',
+      targetOrders: 4,
+    }],
+  });
 });
 
 const SOURCES = [

@@ -1,3 +1,6 @@
+更新时间: 2026-07-21 CST
+更新内容: 新增数据维护完整性、稳定客户身份、账号人员关联和历史事实归属迁移；删除废弃人员月表，修复正式交付目标唯一键，并同步 fresh init 与 manifest。
+
 更新时间: 2026-07-21
 更新内容: 迁移 `20260721_drop_dead_tables` 与 `20260721_drop_legacy_compute_tables` 删除 16 张无引用死表/旧算力表；新增 `scripts/check_init_drift.sh` 漂移检查——初始化 dump 装载后重放全部 manifest 迁移必须零结构变化，改动任一侧后本地执行 `bash scripts/check_init_drift.sh` 验证两者同步。
 
@@ -81,13 +84,13 @@
 - `v_revenue_gross_canonical`：按自然年选择唯一毛回款源。该年存在有效公司月度分摊时，整年只使用公司月度源；否则该年存在 `stat_date` 非空的真实订单时，整年只使用订单 `sales_amount_yuan`；否则使用日报与有效部门月度覆盖。
 - `v_revenue_refund_canonical`：按“月 + 渠道”优先读取成本表中非 `NULL` 的人工退款；成本行存在但退款为 `NULL` 仍回退当前自然年已选收入源。公司月度源使用分摊退款，订单源按月渠道聚合退款，日报源没有导入退款兜底。
 
-目标维护、成本维护和经营总览只能从 `v_revenue_gross_canonical` 读取毛回款，并从 `v_revenue_refund_canonical` 读取退款；维护页和看板的目标聚合只读取 `v_target_monthly_effective`。目标维护的金额、开户数、订单数均按组织树汇总并可独立保存；但公司月度或真实订单一旦成为该自然年权威源，实际完成覆盖在页面、保存接口和 Excel 导入三层均禁止写入，避免“保存成功但看板不变”。实际完成的保存和导入还必须满足 `year_month <= D-1 所属报告月`，未来月份只允许维护目标计划。人员级目标不再导入、查询或展示；迁移会删除历史人员目标行；`fact_sales_member_monthly` 不再覆盖实际回款，也不再决定经营总览业务月份。
+目标维护、成本维护和经营总览只能从 `v_revenue_gross_canonical` 读取毛回款，并从 `v_revenue_refund_canonical` 读取退款；维护页和看板的目标聚合只读取 `v_target_monthly_effective`。目标维护的金额、开户数、订单数均按组织树汇总并可独立保存；但公司月度或真实订单一旦成为该自然年权威源，实际完成覆盖在页面、保存接口和 Excel 导入三层均禁止写入，避免“保存成功但看板不变”。实际完成的保存和导入还必须满足 `year_month <= D-1 所属报告月`，未来月份只允许维护目标计划。人员级目标不再导入、查询或展示；迁移会删除历史人员目标行，并从数据库删除废弃的 `fact_sales_member_monthly`，运行时、初始化和清除链路均不再引用它。
 
 公司月度和真实订单事实表都保留自身退款用于导入审计与未维护月份兜底；两类收入导入不再写入 `biz_channel_cost_monthly`，因此不会覆盖人工退款。成本维护即使填写为 `0` 也表示明确覆盖，不能回退到导入退款。首次迁移会把旧结构中无法区分语义的默认零值转成 `NULL`；迁移版本登记后重复执行不会清除新录入的明确零值。
 
 `fact_revenue_order.channel_source_id` 外键使用 `ON DELETE RESTRICT`。成本页和渠道页在停用渠道、解绑渠道来源或删除来源前，还会检查日报、月度、订单、开户、续费和版本等事实引用；存在引用时拒绝操作并返回错误，避免历史渠道/来源归因被置空。
 
-公司月度与订单行的组织归属优先使用人员所属部门；没有人员部门时按渠道键映射：`online → online-sales`、`south → south-sales`、`east → east-sales`、`agent → agent-sales`。同时兼容历史/外部组织编码 `south-region` 与 `east-region`，但不修改现有组织种子。
+公司月度行按渠道键映射组织。订单行的历史组织归属优先使用事实行已经保存的 `channel_key`；事实渠道缺失时才回退人员当前 `channel_key` 或所属部门映射：`online → online-sales`、`south → south-sales`、`east → east-sales`、`agent → agent-sales`。这样人员调岗不会反向改写旧订单的部门业绩；同时兼容历史/外部组织编码 `south-region` 与 `east-region`，但不修改现有组织种子。
 
 ## 登录角色权限
 
@@ -99,7 +102,15 @@
 
 权限通过 `can_write_business_data`、`can_access_maintenance`、`can_manage_accounts`、`can_bulk_import`、`can_clear_data` 五个字段返回。应用只接受显式真值；角色缺失、未知或权限行无法关联时全部默认拒绝，不再使用 `COALESCE(..., 1)` 兼容放行。
 
-账号继续存放在 `dim_user`，并通过外键关联 `dim_role`。`must_change_password` 标记临时密码或迁移后的首次改密状态，`password_changed_at` 与 `updated_at` 记录密码和账号更新时间。`user_session.user_id` 关联账号并在账号删除时级联清理；应用层不提供物理删除账号，只通过 `is_enabled` 停用和恢复。
+账号继续存放在 `dim_user`，并通过外键关联 `dim_role`。迁移 `20260721_user_staff_identity` 增加可空唯一外键 `staff_id`，支持账号与 `dim_staff` 显式一对一关联或解除关联，不按姓名自动匹配。`must_change_password` 标记临时密码或迁移后的首次改密状态，`password_changed_at` 与 `updated_at` 记录密码和账号更新时间。`user_session.user_id` 关联账号并在账号删除时级联清理；应用层不提供物理删除账号，只通过 `is_enabled` 停用和恢复。
+
+## 稳定客户身份与正式交付约束
+
+迁移 `20260721_customer_master_identity` 创建 `dim_customer` 与 `dim_customer_alias`，并为回款订单、售前试用和客户退款事实增加可空 `customer_id` 外键。客户规范名称可以同名，别名归一键只能唯一映射一个客户；客户编码和归一名称列使用 `utf8mb4_bin` 精确比较，与应用的确定性归一语义一致，不把重音、字符宽度归一后仍不同的键继续模糊折叠。旧事实只在编码或归一名称唯一时回填，歧义数据保留空值，不静默猜测。客户工作簿和售前导入新增事实时写入稳定身份，客户概览优先按 `customer_id` 聚合；空身份的旧事实只有在名称唯一指向该身份时才兼容并入。
+
+迁移 `20260721_data_maintenance_integrity` 把 `biz_delivery_target_monthly.target_id` 统一为 `BIGINT AUTO_INCREMENT`，要求 `engineer_id` 非空并建立 `(year_month, engineer_id)` 唯一键，保证每位工程师每月只有一个正式交付目标。维护接口回传并提交稳定 `delivery_target_id`：已有目标按主键原位更新，即使月份或工程师变化也不会留下旧目标；新目标才按唯一组合创建。迁移发现重复或无工程师的存量目标时明确中止，要求先治理异常数据，不静默丢行。
+
+正式交付维护与超级管理员日级修正共用 `fact_delivery_order.record_uid`。维护页写入订单后，会在同一事务中更新交付数据集世代和受影响记录头，并把此前日级修正标记为已被后续维护覆盖；旧预览与撤销随之失效，后续日级修正从新的哈希和版本继续执行。
 
 迁移 `20260717_account_system` 只把用户名为 `admin` 的账号提升为 `super_admin`，其它原管理员仍为 `admin`；`lyf` 和其它未知旧角色统一迁为 `employee`。所有存量账号首次登录必须修改密码。新建或重置账号由服务端生成只显示一次的临时密码，角色、状态或管理员设置密码后会注销目标账号已有会话。
 
@@ -119,6 +130,9 @@
 - `import_batch.batch_id`
 - `dim_channel.channel_id`
 - `dim_department.department_id`
+- `biz_delivery_target_monthly.target_id`
+- `dim_customer.customer_id`
+- `dim_customer_alias.alias_id`
 
 应用插入时省略这些主键；需要关联新记录时读取 MySQL 返回的 `insertId`。自增 ID 出现空洞属于正常现象，不承载排序、年份或其它业务含义。
 
@@ -140,6 +154,10 @@
 10. 运行 `20260717_revenue_reporting_cutoff`：把回款、版本、续费、交付、开户和算力事实统一限制到北京时间 D-1 报告截止日。
 11. 创建售前生命周期、行为、人员归属与延期流水表，补齐开户日期、实际购买版本和可空实际付款，并写入 `20260716_presale_trial_lifecycle`、`20260717_presale_trial_customer_fields`。
 12. 在 `account` 阶段将登录体系升级为三固定角色，增加显式能力位、首次改密字段、角色/会话外键和 `admin_audit_log`，迁移旧角色并写入 `20260717_account_system`。
+13. 运行 `20260721_data_maintenance_integrity`：删除废弃人员月表、清理人员目标并加固正式交付目标主键与唯一键。
+14. 运行 `20260721_customer_master_identity`：建立客户主档/别名及三张事实表的稳定客户外键，唯一确定时回填旧数据。
+15. 运行 `20260721_user_staff_identity`：建立账号与人员的可空一对一外键，不自动猜测关联。
+16. 运行 `20260721_revenue_fact_attribution`：重建统一回款视图，使订单事实渠道优先、人员当前归属仅作缺失兜底。
 
 完整初始化 SQL 会在创建视图前补齐 `fact_revenue_order` 和 `fact_revenue_channel_monthly`，保证空库仅执行 `docker/db-init/ceo_dashboard_full.sql` 也能得到可迁移的基础结构。现有数据卷必须按 shared manifest 的依赖顺序执行全部 required 迁移，不再依赖文件名排序或把完整性迁移固定到最后。
 

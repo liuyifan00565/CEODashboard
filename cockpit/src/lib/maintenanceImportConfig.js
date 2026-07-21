@@ -85,7 +85,7 @@ export const MAINTENANCE_IMPORT_CONFIG = {
       { field: 'cost_month', header: '成本月份', aliases: ['月份'], required: true, type: 'month', description: 'YYYY-MM，对应 biz_channel_cost_monthly.year_month' },
       { field: 'operations_amount_wan', header: '运营成本(万)', aliases: ['运营成本', '运维成本', '投入成本', '成本', '投放成本', '投入成本(万)'], required: true, type: 'number', min: 0, description: '按渠道以万为单位录入，写库时×10000转元，对应 biz_channel_cost_monthly.operations_amount_yuan' },
       { field: 'labor_amount_wan', header: '人力成本(万)', aliases: ['人力成本', '人工成本', '人员成本'], required: true, type: 'number', min: 0, description: '按渠道以万为单位录入，写库时×10000转元，对应 biz_channel_cost_monthly.labor_amount_yuan' },
-      { field: 'refund_amount_yuan', header: '退款金额(万)', aliases: ['退款金额', '退款', '退款金额(元)'], required: false, type: 'number', min: 0, description: '维护页以万为单位录入，写库时×10000转元，对应 biz_channel_cost_monthly.refund_amount_yuan' },
+      { field: 'refund_amount_yuan', header: '收入调整(万)', aliases: ['收入调整', '退款金额', '退款', '退款金额(元)'], required: false, type: 'number', min: 0, description: '用于维护净收入扣减调整；页面以万为单位录入，写库时×10000转元，对应 biz_channel_cost_monthly.refund_amount_yuan' },
     ],
     uniqueKey: ['channel_name', 'cost_month'],
     notes: '运营成本与人力成本都按渠道和月份导入，对应同一条渠道月成本记录。',

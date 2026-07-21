@@ -382,8 +382,8 @@ export default function CustomerManagementPage({ dataLoader = loadCustomerManage
         <div className="cm-header__main">
           <div className="cm-title-block">
             <span>客户经营数据</span>
-            <h2 id="cm-page-title">全量用户管理</h2>
-            <p>按客户名查看试用转正、销售回款和退款；算力数据继续由独立接口提供。</p>
+            <h2 id="cm-page-title">客户概览</h2>
+            <p>只读查看客户的试用转正、销售回款和退款聚合；事实变更请进入对应业务工作簿。</p>
           </div>
           <div className="cm-header__meta">
             <b>{dataState.total.toLocaleString('zh-CN')}</b>
@@ -412,13 +412,13 @@ export default function CustomerManagementPage({ dataLoader = loadCustomerManage
       {dataState.status === 'error' && (
         <div className="cm-data-state cm-data-state--error" role="alert">
           <span className="cm-error-mark" aria-hidden="true">!</span>
-          <div><b>全量用户加载失败</b><p>{dataState.error}</p></div>
+          <div><b>客户概览加载失败</b><p>{dataState.error}</p></div>
           <button type="button" onClick={() => setReloadKey((key) => key + 1)}>重新加载</button>
         </div>
       )}
 
       {dataState.status === 'ready' && (
-        <section className="cm-table-panel" aria-label="全量用户列表">
+        <section className="cm-table-panel" aria-label="客户概览列表">
           <div className="cm-table-scroll">
             <table className="cm-table" id="cm-customer-table">
               <thead>

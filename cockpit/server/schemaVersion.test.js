@@ -17,8 +17,38 @@ test('requires compute sync, presale lifecycle, customer fields, and account sys
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260716_presale_trial_lifecycle'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_presale_trial_customer_fields'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_account_system'));
+  assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260721_user_staff_identity'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_customer_name_matching'));
+  assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260721_customer_master_identity'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260720_daily_data_correction'));
+  assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260721_revenue_fact_attribution'));
+  assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260721_data_maintenance_integrity'));
+  assert.deepEqual(REQUIRED_COLUMNS.biz_delivery_target_monthly, [
+    'delivery_target_id', 'year_month', 'engineer_id', 'target_count',
+  ]);
+  assert.deepEqual(
+    REQUIRED_INDEXES.biz_delivery_target_monthly.uq_delivery_target_month_engineer.parts,
+    ['column:year_month', 'column:engineer_id'],
+  );
+  assert.deepEqual(REQUIRED_COLUMNS.dim_customer, [
+    'customer_id', 'customer_code', 'canonical_name', 'normalized_name',
+    'is_enabled', 'created_at', 'updated_at',
+  ]);
+  assert.deepEqual(REQUIRED_COLUMNS.dim_customer_alias, [
+    'alias_id', 'customer_id', 'alias_name', 'normalized_name', 'created_at',
+  ]);
+  assert.ok(REQUIRED_COLUMNS.fact_revenue_order.includes('customer_id'));
+  assert.ok(REQUIRED_COLUMNS.fact_presale_trial.includes('customer_id'));
+  assert.ok(REQUIRED_COLUMNS.fact_customer_refund.includes('customer_id'));
+  assert.deepEqual(
+    REQUIRED_INDEXES.dim_customer_alias.uq_dim_customer_alias_normalized_name.parts,
+    ['column:normalized_name'],
+  );
+  assert.ok(REQUIRED_COLUMNS.dim_user.includes('staff_id'));
+  assert.deepEqual(REQUIRED_INDEXES.dim_user.uq_dim_user_staff_id.parts, ['column:staff_id']);
+  assert.ok(REQUIRED_FOREIGN_KEYS.some((foreignKey) => (
+    foreignKey.join('.') === 'dim_user.staff_id.dim_staff.staff_id'
+  )));
 });
 
 function connectionReturning(rows) {
@@ -59,7 +89,7 @@ test('turns a missing migration table into an actionable error', async () => {
 test('structure check rejects a complete migration ledger with a missing runtime column', async () => {
   const requiredColumns = {
     dim_role: ['role_key', 'can_write_business_data', 'can_access_maintenance', 'can_manage_accounts', 'can_bulk_import', 'can_clear_data'],
-    dim_user: ['user_id', 'username', 'password_hash', 'display_name', 'role', 'is_enabled', 'must_change_password', 'password_changed_at', 'created_at', 'updated_at'],
+    dim_user: ['user_id', 'username', 'password_hash', 'display_name', 'staff_id', 'role', 'is_enabled', 'must_change_password', 'password_changed_at', 'created_at', 'updated_at'],
     admin_audit_log: ['audit_id', 'actor_user_id', 'target_user_id', 'action_type', 'status', 'target_type', 'target_id', 'metadata_json', 'error_summary', 'created_at'],
     fact_presale_trial: ['trial_id', 'trial_code', 'account_opened_date', 'purchased_version_id', 'actual_deal_amount_yuan'],
     fact_presale_trial_behavior: ['behavior_id', 'trial_id', 'behavior_type', 'behavior_at'],

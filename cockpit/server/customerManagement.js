@@ -16,18 +16,30 @@ function numericValue(value) {
 }
 
 function customerDisplayName(row) {
-  return String(row?.system_owner_name || row?.customer_name || '').trim();
+  return String(row?.canonical_customer_name || row?.system_owner_name || row?.customer_name || '').trim();
 }
 
-function ensureCustomer(groups, rawName, source) {
+function customerIdentityKey(row, rawName, stableCustomerIdsByName = new Map()) {
+  if (row?.customer_id != null && String(row.customer_id) !== '') return `customer:${row.customer_id}`;
+  const normalizedName = normalizeCustomerName(rawName);
+  const stableIds = stableCustomerIdsByName.get(normalizedName);
+  if (stableIds?.size === 1) return `customer:${[...stableIds][0]}`;
+  return normalizedName ? `name:${normalizedName}` : '';
+}
+
+function ensureCustomer(groups, rawName, source, row = null, stableCustomerIdsByName = new Map()) {
   const customerName = String(rawName || '').trim();
   const key = normalizeCustomerName(customerName);
-  if (!key) return null;
-  if (!groups.has(key)) {
-    groups.set(key, {
-      id: key,
+  const identityKey = customerIdentityKey(row, customerName, stableCustomerIdsByName);
+  if (!key || !identityKey) return null;
+  const stableCustomerId = identityKey.startsWith('customer:') ? identityKey.slice('customer:'.length) : null;
+  if (!groups.has(identityKey)) {
+    groups.set(identityKey, {
+      id: stableCustomerId || key,
+      customerId: stableCustomerId,
       customerName,
       customerNameKey: key,
+      identityKey,
       lifecycleStatus: 'unknown',
       salesOwner: '',
       configOwner: '',
@@ -44,10 +56,40 @@ function ensureCustomer(groups, rawName, source) {
       latestActivityAt: '',
     });
   }
-  const customer = groups.get(key);
-  if (source === 'trial' || !customer.customerName) customer.customerName = customerName;
+  const customer = groups.get(identityKey);
+  if ((row?.customer_id != null && row?.canonical_customer_name) || source === 'trial' || !customer.customerName) {
+    customer.customerName = customerName;
+  }
   if (source && !customer.matchSources.includes(source)) customer.matchSources.push(source);
   return customer;
+}
+
+function addStableCustomerName(index, customerId, name) {
+  if (customerId == null || String(customerId) === '') return;
+  const normalizedName = normalizeCustomerName(name);
+  if (!normalizedName) return;
+  if (!index.has(normalizedName)) index.set(normalizedName, new Set());
+  index.get(normalizedName).add(String(customerId));
+}
+
+function stableCustomerNameIndex({ customerIdentityRows, trialRows, orderRows, refundRows }) {
+  const index = new Map();
+  for (const row of customerIdentityRows) {
+    addStableCustomerName(index, row.customer_id, row.normalized_name);
+  }
+  for (const row of trialRows) {
+    addStableCustomerName(index, row.customer_id, row.canonical_customer_name);
+    addStableCustomerName(index, row.customer_id, row.customer_name);
+  }
+  for (const row of orderRows) {
+    addStableCustomerName(index, row.customer_id, row.canonical_customer_name);
+    addStableCustomerName(index, row.customer_id, row.system_owner_name || row.customer_name);
+  }
+  for (const row of refundRows) {
+    addStableCustomerName(index, row.customer_id, row.canonical_customer_name);
+    addStableCustomerName(index, row.customer_id, row.customer_name);
+  }
+  return index;
 }
 
 function later(left, right) {
@@ -83,17 +125,38 @@ function mapTrial(row) {
   };
 }
 
-export function buildCustomerManagementPayload({ trialRows = [], orderRows = [], refundRows = [] } = {}) {
+export function buildCustomerManagementPayload({
+  customerIdentityRows = [],
+  trialRows = [],
+  orderRows = [],
+  refundRows = [],
+} = {}) {
   const groups = new Map();
+  const stableCustomerIdsByName = stableCustomerNameIndex({
+    customerIdentityRows,
+    trialRows,
+    orderRows,
+    refundRows,
+  });
   const authoritativeRefundCustomerKeys = new Set(
     refundRows
       .filter((row) => numericValue(row.refund_amount_yuan) > 0)
-      .map((row) => normalizeCustomerName(row.customer_name))
+      .map((row) => customerIdentityKey(
+        row,
+        row.canonical_customer_name || row.customer_name,
+        stableCustomerIdsByName,
+      ))
       .filter(Boolean),
   );
 
   for (const row of trialRows) {
-    const customer = ensureCustomer(groups, row.customer_name, 'trial');
+    const customer = ensureCustomer(
+      groups,
+      row.canonical_customer_name || row.customer_name,
+      'trial',
+      row,
+      stableCustomerIdsByName,
+    );
     if (!customer) continue;
     const trial = mapTrial(row);
     customer.trials.push(trial);
@@ -101,7 +164,7 @@ export function buildCustomerManagementPayload({ trialRows = [], orderRows = [],
   }
 
   for (const row of orderRows) {
-    const customer = ensureCustomer(groups, customerDisplayName(row), 'payment');
+    const customer = ensureCustomer(groups, customerDisplayName(row), 'payment', row, stableCustomerIdsByName);
     if (!customer) continue;
     const amountYuan = numericValue(row.sales_amount_yuan);
     const refundAmountYuan = numericValue(row.refund_amount_yuan);
@@ -118,7 +181,7 @@ export function buildCustomerManagementPayload({ trialRows = [], orderRows = [],
       });
       customer.cumulativePaymentYuan += amountYuan;
     }
-    if (refundAmountYuan > 0 && !authoritativeRefundCustomerKeys.has(customer.customerNameKey)) {
+    if (refundAmountYuan > 0 && !authoritativeRefundCustomerKeys.has(customer.identityKey)) {
       customer.refunds.push({
         id: `order-${row.order_id}`,
         date: datePart(row.stat_date),
@@ -141,7 +204,13 @@ export function buildCustomerManagementPayload({ trialRows = [], orderRows = [],
   for (const row of refundRows) {
     const amountYuan = numericValue(row.refund_amount_yuan);
     if (amountYuan <= 0) continue;
-    const customer = ensureCustomer(groups, row.customer_name, 'refund');
+    const customer = ensureCustomer(
+      groups,
+      row.canonical_customer_name || row.customer_name,
+      'refund',
+      row,
+      stableCustomerIdsByName,
+    );
     if (!customer) continue;
     customer.refunds.push({
       id: String(row.refund_id),
@@ -199,9 +268,15 @@ export function buildCustomerManagementPayload({ trialRows = [], orderRows = [],
 }
 
 export async function readCustomerManagementPayload(connection) {
-  const [trialRows, orderRows, refundRows] = await Promise.all([
+  const [customerIdentityRows, trialRows, orderRows, refundRows] = await Promise.all([
     queryRows(connection, `
-      SELECT trial.trial_id, trial.trial_code, trial.customer_name,
+      SELECT customer_id, normalized_name FROM dim_customer
+      UNION ALL
+      SELECT customer_id, normalized_name FROM dim_customer_alias
+    `),
+    queryRows(connection, `
+      SELECT trial.trial_id, trial.trial_code, trial.customer_id, trial.customer_name,
+             customer.canonical_name AS canonical_customer_name,
              trial.account_opened_date, trial.trial_start_date,
              trial.base_expiry_date, trial.current_expiry_date,
              trial.deal_at, trial.actual_deal_amount_yuan, trial.status,
@@ -209,6 +284,7 @@ export async function readCustomerManagementPayload(connection) {
              profile.payload_json AS profile_payload,
              version.version_name AS purchased_version_name
       FROM fact_presale_trial trial
+      LEFT JOIN dim_customer customer ON customer.customer_id = trial.customer_id
       LEFT JOIN dim_staff owner ON owner.staff_id = trial.config_owner_id
       LEFT JOIN fact_presale_trial_behavior profile
         ON profile.trial_id = trial.trial_id AND profile.behavior_type = 'customer_workbook_profile'
@@ -216,24 +292,29 @@ export async function readCustomerManagementPayload(connection) {
       ORDER BY trial.trial_start_date DESC, trial.trial_id DESC
     `),
     queryRows(connection, `
-      SELECT order_id, stat_date, order_no, order_type, version_name_raw,
-             sales_name_raw, sales_amount_yuan, refund_amount_yuan,
-             remark, other_note, customer_name, system_owner_name, updated_at
-      FROM fact_revenue_order
-      WHERE NULLIF(TRIM(customer_name), '') IS NOT NULL
+      SELECT orders.order_id, orders.customer_id, customer.canonical_name AS canonical_customer_name,
+             orders.stat_date, orders.order_no, orders.order_type, orders.version_name_raw,
+             orders.sales_name_raw, orders.sales_amount_yuan, orders.refund_amount_yuan,
+             orders.remark, orders.other_note, orders.customer_name, orders.system_owner_name, orders.updated_at
+      FROM fact_revenue_order orders
+      LEFT JOIN dim_customer customer ON customer.customer_id = orders.customer_id
+      WHERE orders.customer_id IS NOT NULL
+         OR NULLIF(TRIM(customer_name), '') IS NOT NULL
          OR NULLIF(TRIM(system_owner_name), '') IS NOT NULL
-      ORDER BY stat_date DESC, order_id DESC
+      ORDER BY orders.stat_date DESC, orders.order_id DESC
     `),
     queryRows(connection, `
-      SELECT refund_id, customer_name, refund_at, payment_at,
-             refund_amount_yuan, sales_name_raw, manager_name_raw,
-             sales_commission_deduction_yuan, manager_commission_deduction_yuan,
-             updated_at
-      FROM fact_customer_refund
-      ORDER BY refund_at DESC, refund_id DESC
+      SELECT refund.refund_id, refund.customer_id, customer.canonical_name AS canonical_customer_name,
+             refund.customer_name, refund.refund_at, refund.payment_at,
+             refund.refund_amount_yuan, refund.sales_name_raw, refund.manager_name_raw,
+             refund.sales_commission_deduction_yuan, refund.manager_commission_deduction_yuan,
+             refund.updated_at
+      FROM fact_customer_refund refund
+      LEFT JOIN dim_customer customer ON customer.customer_id = refund.customer_id
+      ORDER BY refund.refund_at DESC, refund.refund_id DESC
     `),
   ]);
-  return buildCustomerManagementPayload({ trialRows, orderRows, refundRows });
+  return buildCustomerManagementPayload({ customerIdentityRows, trialRows, orderRows, refundRows });
 }
 
 /** GET /api/customer-management */

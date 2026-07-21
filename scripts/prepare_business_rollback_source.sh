@@ -504,7 +504,6 @@ fact_renewal_daily
 fact_version_sales_daily
 fact_opening_account_daily
 fact_revenue_daily
-fact_sales_member_monthly
 fact_delivery_order
 fact_presale_trial
 biz_delivery_target_monthly

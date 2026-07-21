@@ -79,12 +79,19 @@ export async function changePassword(currentPassword, newPassword) {
   return body.user ?? null;
 }
 
-export async function fetchAccounts() {
+export async function fetchAccountManagement() {
   const body = await requestJson('/api/admin/accounts', {
     headers: { Accept: 'application/json' },
     cache: 'no-store',
   });
-  return Array.isArray(body.accounts) ? body.accounts : [];
+  return {
+    accounts: Array.isArray(body.accounts) ? body.accounts : [],
+    staff: Array.isArray(body.staff) ? body.staff : [],
+  };
+}
+
+export async function fetchAccounts() {
+  return (await fetchAccountManagement()).accounts;
 }
 
 export async function createAccount(account) {

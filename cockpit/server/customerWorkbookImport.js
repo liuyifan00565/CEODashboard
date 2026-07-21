@@ -31,7 +31,37 @@ export class CustomerWorkbookImportError extends Error {
 }
 
 function hashText(value) {
-  return createHash('sha256').update(String(value)).digest('hex');
+  return createHash('sha256').update(Buffer.isBuffer(value) ? value : String(value)).digest('hex');
+}
+
+function stableStateValue(value) {
+  if (value == null) return null;
+  if (Buffer.isBuffer(value)) return value.toString('hex');
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(stableStateValue);
+  if (typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableStateValue(value[key])]));
+  }
+  return String(value);
+}
+
+function stableStateRows(rows) {
+  return (rows || [])
+    .map((row) => JSON.stringify(stableStateValue(row)))
+    .sort();
+}
+
+function buildCustomerWorkbookPreviewToken({ actorUserId, fileName, workbookSha256, impact }) {
+  return hashText(JSON.stringify({
+    actorUserId: String(actorUserId),
+    fileName: String(fileName),
+    workbookSha256,
+    databaseImpactState: impact.stateHash,
+  }));
+}
+
+function validPreviewToken(value) {
+  return /^[0-9a-f]{64}$/i.test(String(value || ''));
 }
 
 function stableCode(prefix, value, length = 20) {
@@ -289,6 +319,68 @@ async function ensureSources(connection, names, channelId) {
   return new Map(refreshed.map((row) => [exactNameKey(row.source_name), row.source_id]));
 }
 
+async function ensureCustomers(connection, parsed) {
+  const currentRows = await queryRows(connection, `
+    SELECT customer_id, customer_code, normalized_name
+    FROM dim_customer
+    UNION ALL
+    SELECT alias.customer_id, customer.customer_code, alias.normalized_name
+    FROM dim_customer_alias alias
+    JOIN dim_customer customer ON customer.customer_id = alias.customer_id
+  `);
+  const identityGroups = new Map();
+  for (const row of currentRows) {
+    if (!identityGroups.has(row.normalized_name)) identityGroups.set(row.normalized_name, new Map());
+    identityGroups.get(row.normalized_name).set(String(row.customer_id), {
+      customerId: row.customer_id,
+      customerCode: row.customer_code,
+    });
+  }
+  const mapping = new Map([...identityGroups]
+    .filter(([, identities]) => identities.size === 1)
+    .map(([normalizedName, identities]) => [normalizedName, [...identities.values()][0]]));
+  const names = uniqueNamedValues([
+    ...parsed.payments.map((row) => row.customerName),
+    ...parsed.trials.map((row) => row.customerName),
+    ...parsed.refunds.map((row) => row.customerName),
+  ]);
+  for (const [normalizedName, canonicalName] of names) {
+    if ((identityGroups.get(normalizedName)?.size || 0) > 1) {
+      throw new CustomerWorkbookImportError(`客户名称对应多个主档，需先在客户档案中确认：${canonicalName}`, {
+        code: 'CUSTOMER_MASTER_AMBIGUOUS',
+        statusCode: 409,
+      });
+    }
+    let identity = mapping.get(normalizedName);
+    if (!identity) {
+      const customerCode = stableCode('customer', normalizedName, 28);
+      const [result] = await connection.execute(`
+        INSERT INTO dim_customer (customer_code, canonical_name, normalized_name, is_enabled)
+        VALUES (?, ?, ?, 1)
+        ON DUPLICATE KEY UPDATE
+          customer_id = LAST_INSERT_ID(customer_id),
+          canonical_name = VALUES(canonical_name),
+          is_enabled = 1
+      `, [customerCode, canonicalName, normalizedName]);
+      const customerId = String(result?.insertId ?? '');
+      if (!/^[1-9]\d*$/.test(customerId)) {
+        throw new CustomerWorkbookImportError(`客户主档未返回有效主键：${canonicalName}`, {
+          code: 'CUSTOMER_MASTER_ID_MISSING',
+          statusCode: 500,
+        });
+      }
+      identity = { customerId, customerCode };
+      mapping.set(normalizedName, identity);
+    }
+    await connection.execute(`
+      INSERT INTO dim_customer_alias (customer_id, alias_name, normalized_name)
+      VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE alias_name = VALUES(alias_name)
+    `, [identity.customerId, canonicalName, normalizedName]);
+  }
+  return mapping;
+}
+
 function collectRoleNames(parsed) {
   const roles = new Map();
   const add = (name, role) => {
@@ -305,6 +397,190 @@ function collectRoleNames(parsed) {
   });
   parsed.refunds.forEach((row) => add(row.salesName, 'sales'));
   return roles;
+}
+
+function uniqueNamedValues(values) {
+  const result = new Map();
+  for (const value of values) {
+    const name = normalizeRoleName(value);
+    const key = exactNameKey(name);
+    if (key && !result.has(key)) result.set(key, name);
+  }
+  return result;
+}
+
+/**
+ * Read-only impact calculation used before a customer workbook can be written.
+ * It deliberately reports both master-data mutations and replacement scope so
+ * an operator never approves a vague "import" without seeing what it changes.
+ */
+export async function previewCustomerWorkbookImpact(connection, parsed, { fileName, lock = false }) {
+  const lockClause = lock ? ' FOR UPDATE' : '';
+  const [
+    channelRows,
+    staffRows,
+    versionRows,
+    sourceRows,
+    customerMasterRows,
+    customerAliasRows,
+    paymentRows,
+    refundRows,
+    trialRows,
+    trialBehaviorRows,
+    trialAssignmentRows,
+    trialExtensionRows,
+    candidateOrderRows,
+  ] = await Promise.all([
+    queryRows(connection, `SELECT channel_id, channel_key, channel_name, is_enabled
+      FROM dim_channel WHERE channel_key = ? LIMIT 1${lockClause}`, [ONLINE_CHANNEL_KEY]),
+    queryRows(connection, `SELECT staff_id, staff_name, is_sales, is_delivery, is_enabled FROM dim_staff${lockClause}`),
+    queryRows(connection, `SELECT version_id, version_name, is_enabled FROM dim_product_version${lockClause}`),
+    queryRows(connection, `SELECT source_id, source_name, channel_id, is_excluded FROM dim_channel_source${lockClause}`),
+    queryRows(connection, `SELECT customer_id, customer_code, canonical_name, normalized_name, is_enabled
+      FROM dim_customer${lockClause}`),
+    queryRows(connection, `SELECT alias_id, customer_id, alias_name, normalized_name
+      FROM dim_customer_alias${lockClause}`),
+    queryRows(connection, `SELECT * FROM fact_revenue_order
+      WHERE source_workbook = ? AND source_sheet = '销售回款表明细' AND import_batch_id IS NULL${lockClause}`, [fileName]),
+    queryRows(connection, `SELECT * FROM fact_customer_refund
+      WHERE data_origin = ? AND source_workbook = ?${lockClause}`, [DATA_ORIGIN, fileName]),
+    parsed.trials.length > 0
+      ? queryRows(connection, `SELECT * FROM fact_presale_trial WHERE data_origin = ?${lockClause}`, [DATA_ORIGIN])
+      : Promise.resolve([]),
+    parsed.trials.length > 0
+      ? queryRows(connection, `SELECT behavior.*
+          FROM fact_presale_trial_behavior behavior
+          JOIN fact_presale_trial trial ON trial.trial_id = behavior.trial_id
+         WHERE trial.data_origin = ?${lockClause}`, [DATA_ORIGIN])
+      : Promise.resolve([]),
+    parsed.trials.length > 0
+      ? queryRows(connection, `SELECT assignment.*
+          FROM fact_presale_trial_assignment assignment
+          JOIN fact_presale_trial trial ON trial.trial_id = assignment.trial_id
+         WHERE trial.data_origin = ?${lockClause}`, [DATA_ORIGIN])
+      : Promise.resolve([]),
+    parsed.trials.length > 0
+      ? queryRows(connection, `SELECT extension.*
+          FROM fact_presale_trial_extension extension
+          JOIN fact_presale_trial trial ON trial.trial_id = extension.trial_id
+         WHERE trial.data_origin = ?${lockClause}`, [DATA_ORIGIN])
+      : Promise.resolve([]),
+    parsed.payments.length > 0
+      ? queryRows(connection, `SELECT existing.*
+          FROM fact_revenue_order existing
+          JOIN JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
+            ON candidate.order_no COLLATE utf8mb4_0900_ai_ci = existing.order_no
+         WHERE NOT (
+           existing.source_workbook = ?
+           AND existing.source_sheet = '销售回款表明细'
+           AND existing.import_batch_id IS NULL
+         )${lockClause}`, [
+        JSON.stringify(parsed.payments.map((row) => paymentOrderNo(row, fileName))),
+        fileName,
+      ])
+      : Promise.resolve([]),
+  ]);
+  const customerRows = [...customerMasterRows, ...customerAliasRows];
+
+  const staffByName = new Map(staffRows.map((row) => [exactNameKey(row.staff_name), row]));
+  const staffChanges = [];
+  for (const [name, roles] of collectRoleNames(parsed)) {
+    const current = staffByName.get(exactNameKey(name));
+    if (!current) {
+      staffChanges.push({
+        name,
+        action: 'create',
+        roles: [roles.sales && '销售', roles.delivery && '交付'].filter(Boolean),
+      });
+      continue;
+    }
+    const addedRoles = [
+      roles.sales && Number(current.is_sales) !== 1 && '销售',
+      roles.delivery && Number(current.is_delivery) !== 1 && '交付',
+    ].filter(Boolean);
+    if (addedRoles.length || Number(current.is_enabled) !== 1) {
+      staffChanges.push({
+        name,
+        action: 'update',
+        roles: addedRoles,
+        enable: Number(current.is_enabled) !== 1,
+      });
+    }
+  }
+
+  const versionByName = new Set(versionRows.map((row) => exactNameKey(row.version_name)));
+  const versions = uniqueNamedValues([
+    ...parsed.payments.map((row) => row.versionName),
+    ...parsed.trials.map((row) => row.purchasedVersion),
+  ]);
+  const newVersions = [...versions].filter(([key]) => !versionByName.has(key)).map(([, name]) => name);
+
+  const sourceByName = new Set(sourceRows.map((row) => exactNameKey(row.source_name)));
+  const sources = uniqueNamedValues(parsed.payments.map((row) => row.leadSource));
+  const newSources = [...sources].filter(([key]) => !sourceByName.has(key)).map(([, name]) => name);
+
+  const customerIdentityGroups = new Map();
+  for (const row of customerRows) {
+    if (!customerIdentityGroups.has(row.normalized_name)) customerIdentityGroups.set(row.normalized_name, new Set());
+    customerIdentityGroups.get(row.normalized_name).add(String(row.customer_id));
+  }
+  const customers = uniqueNamedValues([
+    ...parsed.payments.map((row) => row.customerName),
+    ...parsed.trials.map((row) => row.customerName),
+    ...parsed.refunds.map((row) => row.customerName),
+  ]);
+  const newCustomers = [...customers]
+    .filter(([key]) => !customerIdentityGroups.has(key))
+    .map(([, name]) => name);
+  const ambiguousCustomers = [...customers]
+    .filter(([key]) => (customerIdentityGroups.get(key)?.size || 0) > 1)
+    .map(([, name]) => name);
+
+  const replacements = {
+    payments: paymentRows.length,
+    refunds: refundRows.length,
+    trials: trialRows.length,
+    trialScope: parsed.trials.length > 0 ? 'all_customer_workbooks' : 'preserved',
+  };
+  const impact = {
+    masterData: {
+      createOnlineChannel: channelRows.length === 0,
+      staff: staffChanges,
+      versions: newVersions,
+      channelSources: newSources,
+      customers: newCustomers,
+      ambiguousCustomers,
+    },
+    replacements,
+  };
+  impact.requiresConfirmation = impact.masterData.createOnlineChannel
+    || staffChanges.length > 0
+    || newVersions.length > 0
+    || newSources.length > 0
+    || newCustomers.length > 0
+    || replacements.payments > 0
+    || replacements.refunds > 0
+    || replacements.trials > 0;
+  impact.canImport = ambiguousCustomers.length === 0;
+  Object.defineProperty(impact, 'stateHash', {
+    value: hashText(JSON.stringify({
+      channel: stableStateRows(channelRows),
+      staff: stableStateRows(staffRows),
+      versions: stableStateRows(versionRows),
+      sources: stableStateRows(sourceRows),
+      customers: stableStateRows(customerMasterRows),
+      aliases: stableStateRows(customerAliasRows),
+      payments: stableStateRows(paymentRows),
+      refunds: stableStateRows(refundRows),
+      trials: stableStateRows(trialRows),
+      trialBehaviors: stableStateRows(trialBehaviorRows),
+      trialAssignments: stableStateRows(trialAssignmentRows),
+      trialExtensions: stableStateRows(trialExtensionRows),
+      candidateOrders: stableStateRows(candidateOrderRows),
+    })),
+    enumerable: false,
+  });
+  return impact;
 }
 
 async function replaceWorkbookRows(connection, fileName, { replaceTrials }) {
@@ -376,10 +652,10 @@ async function insertPayments(connection, rows, refs, fileName, orderNos) {
       await connection.execute(`
         INSERT INTO fact_revenue_order (
           stat_date, staff_id, sales_name_raw, channel_id, channel_source_id, channel_name_raw,
-          version_id, version_name_raw, order_no, customer_name, wechat_group_name, system_owner_name,
+          version_id, version_name_raw, order_no, customer_id, customer_name, wechat_group_name, system_owner_name,
           sales_amount_yuan, price_amount_yuan, refund_amount_yuan, order_type, remark, other_note,
           source_workbook, source_sheet, source_row_no, source_row_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, '销售回款表明细', ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, '销售回款表明细', ?, ?)
       `, [
         row.statDate,
         refs.staff.get(exactNameKey(row.salesName)) ?? null,
@@ -390,6 +666,7 @@ async function insertPayments(connection, rows, refs, fileName, orderNos) {
         refs.versions.get(exactNameKey(row.versionName)) ?? null,
         row.versionName,
         orderNos[index],
+        refs.customers.get(row.customerNameKey)?.customerId ?? null,
         row.customerName,
         row.wechatGroupName,
         row.systemOwnerName || row.customerName,
@@ -419,18 +696,19 @@ async function insertTrials(connection, rows, refs) {
     const trialStartDate = row.accountOpenedDate || row.assignedDate || row.paymentDate || row.upgradeDate;
     const codeSeed = `${row.customerNameKey}|${trialStartDate}|${row.trialExpiryDate}`;
     const trialCode = stableCode('cw-trial', codeSeed, 32);
-    const customerCode = stableCode('cw-customer', row.customerNameKey, 32);
+    const customerIdentity = refs.customers.get(row.customerNameKey);
+    const customerCode = customerIdentity?.customerCode || stableCode('cw-customer', row.customerNameKey, 32);
     const status = trialStatus(row);
     trialCodes.push({ row, trialCode, trialStartDate, status });
     await connection.execute(`
       INSERT INTO fact_presale_trial (
-        trial_code, customer_code, customer_name, channel_id, config_owner_id,
+        trial_code, customer_code, customer_name, customer_id, channel_id, config_owner_id,
         account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
         trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
         trial_completed_at, deal_at, cancelled_at, lost_at, actual_deal_amount_yuan, status, data_origin
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
-        customer_code = VALUES(customer_code), customer_name = VALUES(customer_name),
+        customer_code = VALUES(customer_code), customer_name = VALUES(customer_name), customer_id = VALUES(customer_id),
         channel_id = VALUES(channel_id), config_owner_id = VALUES(config_owner_id),
         account_opened_date = VALUES(account_opened_date), expected_version_id = VALUES(expected_version_id),
         purchased_version_id = VALUES(purchased_version_id), expected_price_yuan = VALUES(expected_price_yuan),
@@ -442,6 +720,7 @@ async function insertTrials(connection, rows, refs) {
       trialCode,
       customerCode,
       row.customerName,
+      customerIdentity?.customerId ?? null,
       refs.channelId,
       refs.staff.get(exactNameKey(row.currentOwnerName)) ?? null,
       row.accountOpenedDate,
@@ -498,13 +777,13 @@ async function insertRefunds(connection, rows, refs, fileName) {
   for (const row of rows) {
     await connection.execute(`
       INSERT INTO fact_customer_refund (
-        customer_name, customer_name_normalized, refund_at, payment_at, refund_amount_yuan,
+        customer_id, customer_name, customer_name_normalized, refund_at, payment_at, refund_amount_yuan,
         sales_staff_id, sales_name_raw, manager_name_raw,
         sales_commission_deduction_yuan, manager_commission_deduction_yuan,
         data_origin, source_workbook, source_sheet, source_row_no, source_row_hash
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '退款明细', ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '退款明细', ?, ?)
       ON DUPLICATE KEY UPDATE
-        customer_name = VALUES(customer_name), customer_name_normalized = VALUES(customer_name_normalized),
+        customer_id = VALUES(customer_id), customer_name = VALUES(customer_name), customer_name_normalized = VALUES(customer_name_normalized),
         refund_at = VALUES(refund_at), payment_at = VALUES(payment_at), refund_amount_yuan = VALUES(refund_amount_yuan),
         sales_staff_id = VALUES(sales_staff_id), sales_name_raw = VALUES(sales_name_raw),
         manager_name_raw = VALUES(manager_name_raw),
@@ -512,6 +791,7 @@ async function insertRefunds(connection, rows, refs, fileName) {
         manager_commission_deduction_yuan = VALUES(manager_commission_deduction_yuan),
         source_row_no = VALUES(source_row_no)
     `, [
+      refs.customers.get(row.customerNameKey)?.customerId ?? null,
       row.customerName,
       row.customerNameKey,
       dateTime(row.refundDate),
@@ -539,7 +819,8 @@ export async function persistCustomerWorkbook(connection, parsed, { fileName }) 
     ...parsed.trials.map((row) => row.purchasedVersion),
   ].filter(Boolean)));
   const sources = await ensureSources(connection, new Set(parsed.payments.map((row) => row.leadSource).filter(Boolean)), channelId);
-  const refs = { channelId, staff, versions, sources };
+  const customers = await ensureCustomers(connection, parsed);
+  const refs = { channelId, staff, versions, sources, customers };
   await replaceWorkbookRows(connection, fileName, { replaceTrials: parsed.trials.length > 0 });
   const orderNos = await assertPaymentOrderNosAvailable(connection, parsed.payments, fileName);
   await insertPayments(connection, parsed.payments, refs, fileName, orderNos);
@@ -547,15 +828,56 @@ export async function persistCustomerWorkbook(connection, parsed, { fileName }) 
   await insertRefunds(connection, parsed.refunds, refs, fileName);
 }
 
-export async function importCustomerWorkbook(buffer, {
+export async function previewCustomerWorkbook(buffer, {
   actorUserId,
   fileName = 'customer-workbook.xlsx',
   connectionFactory = createDbConnection,
   now = Date.now(),
 } = {}) {
   const binary = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  const workbookSha256 = hashText(binary);
+  const parsed = parseCustomerWorkbookBuffer(binary, { operationalCutoff: chinaToday(now) });
+  const connection = await connectionFactory();
+  try {
+    await requireWritePermission(connection, actorUserId);
+    const impact = await previewCustomerWorkbookImpact(connection, parsed, { fileName });
+    return {
+      ok: true,
+      preview: true,
+      fileName,
+      rowCounts: parsed.rowCounts,
+      warnings: parsed.warnings,
+      totalRows: parsed.payments.length + parsed.trials.length + parsed.refunds.length,
+      impact,
+      previewToken: buildCustomerWorkbookPreviewToken({
+        actorUserId,
+        fileName,
+        workbookSha256,
+        impact,
+      }),
+    };
+  } finally {
+    await connection.end();
+  }
+}
+
+export async function importCustomerWorkbook(buffer, {
+  actorUserId,
+  fileName = 'customer-workbook.xlsx',
+  previewToken = '',
+  connectionFactory = createDbConnection,
+  now = Date.now(),
+} = {}) {
+  const binary = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  const workbookSha256 = hashText(binary);
   const operationalCutoff = chinaToday(now);
   const parsed = parseCustomerWorkbookBuffer(binary, { operationalCutoff });
+  if (!validPreviewToken(previewToken)) {
+    throw new CustomerWorkbookImportError('请先预检并携带本次客户工作簿的确认令牌', {
+      code: 'CUSTOMER_IMPORT_CONFIRMATION_REQUIRED',
+      statusCode: 428,
+    });
+  }
   const connection = await connectionFactory();
   let locked = false;
   let began = false;
@@ -565,14 +887,27 @@ export async function importCustomerWorkbook(buffer, {
     await connection.beginTransaction();
     began = true;
     await requireWritePermission(connection, actorUserId);
-    const existingPaymentRows = await queryRows(connection,
-      `SELECT COUNT(*) AS row_count
-         FROM fact_revenue_order
-        WHERE source_workbook = ? AND source_sheet = '销售回款表明细'
-          AND import_batch_id IS NULL`,
-      [fileName]);
+    const impact = await previewCustomerWorkbookImpact(connection, parsed, { fileName, lock: true });
+    if (!impact.canImport) {
+      throw new CustomerWorkbookImportError('同一规范化名称对应多个客户主档，请先确认客户档案', {
+        code: 'CUSTOMER_MASTER_AMBIGUOUS',
+        statusCode: 409,
+      });
+    }
+    const expectedPreviewToken = buildCustomerWorkbookPreviewToken({
+      actorUserId,
+      fileName,
+      workbookSha256,
+      impact,
+    });
+    if (String(previewToken).toLowerCase() !== expectedPreviewToken) {
+      throw new CustomerWorkbookImportError('工作簿、操作账号或数据库影响范围已变化，请重新预检后再导入', {
+        code: 'CUSTOMER_IMPORT_PREVIEW_STALE',
+        statusCode: 409,
+      });
+    }
     const changesProtectedRevenueOrders = parsed.payments.length > 0
-      || Number(existingPaymentRows[0]?.row_count || 0) > 0;
+      || impact.replacements.payments > 0;
     await persistCustomerWorkbook(connection, parsed, { fileName });
     const [auditResult] = await connection.execute(`
       INSERT INTO admin_audit_log
@@ -580,8 +915,13 @@ export async function importCustomerWorkbook(buffer, {
       VALUES (?, 'customer_workbook_import', 'success', 'customer_workbook', ?, ?)
     `, [
       actorUserId,
-      hashText(binary),
-      JSON.stringify({ fileName, rowCounts: parsed.rowCounts, warningCount: parsed.warnings.length }),
+      workbookSha256,
+      JSON.stringify({
+        fileName,
+        rowCounts: parsed.rowCounts,
+        warningCount: parsed.warnings.length,
+        previewConfirmed: true,
+      }),
     ]);
     const auditId = String(auditResult?.insertId ?? '');
     if (!/^[1-9]\d*$/.test(auditId)) {
@@ -618,14 +958,26 @@ export async function importCustomerWorkbook(buffer, {
   }
 }
 
-/** POST /api/admin/customer-workbook/import */
+/** POST /api/admin/customer-workbook/import[?preview=1] */
 export async function handleCustomerWorkbookImportRequest(req, res) {
   try {
     const buffer = await readBinaryRequest(req, CUSTOMER_WORKBOOK_MAX_BYTES);
-    const result = await importCustomerWorkbook(buffer, {
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const previewOnly = url.searchParams.get('preview') === '1';
+    if (!previewOnly && String(req.headers['x-confirm-data-impact'] || '').toLowerCase() !== 'true') {
+      throw new CustomerWorkbookImportError('请先预检并明确确认本次导入影响', {
+        code: 'CUSTOMER_IMPORT_CONFIRMATION_REQUIRED',
+        statusCode: 428,
+      });
+    }
+    const options = {
       actorUserId: req.user?.id,
       fileName: requestWorkbookFileName(req),
-    });
+      previewToken: req.headers['x-customer-import-preview-token'],
+    };
+    const result = previewOnly
+      ? await previewCustomerWorkbook(buffer, options)
+      : await importCustomerWorkbook(buffer, options);
     sendJson(res, 200, result);
   } catch (error) {
     sendJson(res, error.statusCode || 500, {

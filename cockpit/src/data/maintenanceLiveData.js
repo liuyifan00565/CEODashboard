@@ -2,9 +2,9 @@ import { notifyAuthResponse } from '../lib/auth.js';
 
 /**
  * 拉取某维护页的真实数据库快照。
- * @param {string} page pageKey（update-monitor-maintenance / target-maintenance / cost-maintenance / org-maintenance / channel-maintenance / presale-trial-maintenance）
+ * @param {string} page pageKey（update-monitor-maintenance / target-maintenance / cost-maintenance / org-maintenance / channel-maintenance / presale-trial-maintenance / delivery-maintenance）
  * @param {number} year 年份
- * @returns {Promise<object>} 形如 { orgTree, rows } / { channels, rows, laborRows } / { departments, users } / { groups, sources }
+ * @returns {Promise<object>} 形如 { orgTree, rows } / { channels, rows, laborRows } / { departments, users } / { groups, sources } / { summary: { orders, targets, engineers } }
  */
 export async function fetchMaintenanceData(page, year, { fetchImpl = globalThis.fetch } = {}) {
   if (typeof fetchImpl !== 'function') {

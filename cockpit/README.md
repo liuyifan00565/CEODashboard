@@ -1,3 +1,6 @@
+更新时间: 2026-07-21 CST
+更新内容: 数据维护重组为数据状态、主数据、计划/成本、业务事实和系统治理；恢复组织人员与客户概览，新增人员业绩只读、正式交付、交付人力、客户导入影响预检、稳定客户身份及账号人员关联。
+
 更新时间: 2026-07-20 CST
 更新内容: 全量数据管理同时保留“按日期/类别清除”和高级区“永久清空全部业务数据”。两者使用独立接口、确认短语与审计；范围清除可显式处理外部算力/算力目标，永久清空则固定保留外部算力事实与目标，并以状态令牌阻止过期确认。
 
@@ -5,7 +8,7 @@
 更新内容: 超级管理员业务数据清除改为连续日期范围和九类业务类别的预览后执行流程；月度数据按触及月份整月处理，售前试用按开始日整条处理，算力周期按范围相交处理，保留基础资料并记录范围审计。完整契约见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。
 
 更新时间: 2026-07-20 16:56 CST
-更新内容: 经营总览左侧菜单隐藏全量用户管理入口，页面、接口和客户数据导入能力继续保留。
+更新内容: 经营总览左侧菜单隐藏全量用户管理入口，页面、接口和客户业务工作簿能力继续保留。
 
 更新时间: 2026-07-20 22:00 CST
 更新内容: 数据维护侧栏隐藏组织维护入口，页面元数据与后端能力继续保留。
@@ -269,9 +272,9 @@ AUTH_DEV_AUTO_LOGIN=false
 
 数据库没有可用账号时，可运行 `npm run seed:user -- <用户名> <至少8位密码> <显示名称> super_admin true` 创建首个超级管理员。存量账号和临时密码账号登录后必须先改密。详细权限、20 Sheet 模板、范围清除和操作约束见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。
 
-当前首页回款文案保持“回款”，实际值优先来自 `fact_revenue_daily.recovered_amount_yuan`，按月份和渠道扣减 `biz_channel_cost_monthly.refund_amount_yuan` 后聚合；当日级回款表没有数据时，才回退到 `fact_sales_member_monthly.recovered_amount_yuan`。`/api/dashboard-data` 会返回 `kpi.monthRefund` 和 `kpi.yearRefund`，用于展示本月和年度累计退款额。月目标、年度目标和渠道目标统一来自 `biz_target_monthly.target_amount_yuan`，且只统计 `staff_id IS NULL` 的部门级目标；渠道目标直接按 `biz_target_monthly.channel_id` 关联 `dim_channel` 汇总。部门级目标继续参与渠道和公司汇总，但渠道人员下钻只使用 `fact_revenue_order` 中带 `staff_id` 的真实人员业绩并只展示人员回款；无人员事实时显示空状态，不把“线上销售部”等部门名称当作人员，也不展示人员目标。导入完整数据库后，年度累计实际会按当年 1 月到当前月的日级净回款累计，不再只等于单月销售人员月表回款，也不会显示旧 mock。
+当前首页回款文案保持“回款”，实际值统一来自 `v_revenue_gross_canonical`，再按月份和渠道扣减 `v_revenue_refund_canonical`；自然年按公司月度、真实订单、日报/部门覆盖的优先级选择唯一权威来源。废弃的 `fact_sales_member_monthly` 已从数据库和运行时删除。`/api/dashboard-data` 返回 `kpi.monthRefund` 和 `kpi.yearRefund`，用于展示本月和年度累计收入调整。月目标、年度目标和渠道目标统一来自部门级 `biz_target_monthly`；渠道人员下钻只使用 `fact_revenue_order` 中带 `staff_id` 的真实人员业绩，不展示人员目标。历史订单优先使用事实行渠道归属，人员调岗不会反向移动旧业绩。
 
-渠道完成的实际回款优先来自 `dim_channel` + `fact_revenue_daily`，渠道投入来自 `biz_channel_cost_monthly`，人力成本来自 `biz_labor_cost_monthly`。`/api/dashboard-data` 同时返回 `costTrend`，按月输出 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`；总投入费比二级下钻中，全渠道视角展示 `totalCost`，单渠道视角只展示该渠道投放成本，并在底部补充全渠道总投入与广告/人力构成，人力成本不分摊到单渠道。版本销售先按 `fact_version_sales_daily` 聚合版本套数和回款，续费数据先按 `fact_renewal_daily.version_id` 聚合后再关联版本销售，避免一对多 JOIN 放大销售金额。开户和算力模块分别读取 `fact_opening_account_daily` 与算力事实表；外部算力 API 定时落库可执行 `npm run sync:compute -- --page-size=500`，重复执行依赖唯一键 upsert 去重。`/api/dashboard-data.deliveryRows` 继续保留 `fact_delivery_order` / `biz_delivery_target_monthly` 的旧聚合以兼容既有消费者，但新的售前试用交付看板不混用该数据。
+渠道完成的实际回款来自统一回款视图，渠道投入来自 `biz_channel_cost_monthly`；销售渠道人力、市场部人力和交付部人力共同进入公司总成本。`/api/dashboard-data` 同时返回 `costTrend`，按月输出 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`；单渠道 ROI 只使用该渠道成本，市场/交付人力不强行分摊。版本销售先按 `fact_version_sales_daily` 聚合版本套数和回款，续费数据先按 `fact_renewal_daily.version_id` 聚合后再关联版本销售，避免一对多 JOIN 放大销售金额。开户和算力模块分别读取 `fact_opening_account_daily` 与算力事实表；外部算力 API 定时落库可执行 `npm run sync:compute -- --page-size=500`，重复执行依赖唯一键 upsert 去重。`/api/dashboard-data.deliveryRows` 是正式交付订单/工程师目标聚合；“售前与试用”看板不混用该数据。
 
 数据维护页内保存支持新增组织和渠道大类：前端临时 ID 会在后端先落 `dim_department` / `dim_channel`，再映射给人员或来源；组织保存与目标导入新增销售时会按组织编码自动维护 `dim_staff.channel_key`，渠道来源的“启用”按 `is_excluded` 的反向视图保存。
 
@@ -293,17 +296,17 @@ AUTH_DEV_AUTO_LOGIN=false
 
 左侧菜单当前包含 `经营总览`、`算力用量分析`、`交付`，以及系统区的 `数据维护` 入口；`全量用户管理` 页面能力继续保留，但不再展示侧栏入口。全局搜索以紧凑玻璃行放在导航下方，主内容不再保留独占顶栏。进入维护模式后可通过侧边导航里的 `经营总览` 返回主界面。
 
-全量用户管理通过 `GET /api/customer-management` 按规范化客户名精确合并试用、回款与退款，显示累计回款、累计退款和净回款及全部流水详情。客户工作簿通过 `POST /api/admin/customer-workbook/import` 导入 `销售回款表明细`、`试用转正式表`、`退款明细`；`汇总表` 和算力数据不进入该流程。完整映射见 [`../doc/customer-management-name-matching.md`](../doc/customer-management-name-matching.md)。
+客户概览通过 `GET /api/customer-management` 优先按稳定 `customer_id` 合并试用、回款与退款，旧事实才回退规范化名称，显示累计回款、累计退款和净回款及全部流水详情。客户业务工作簿先通过 `POST /api/admin/customer-workbook/import?preview=1` 展示新增主数据和事实替换影响，显式确认后再调用正式导入；同名歧义阻断，不猜测身份。工作簿只导入 `销售回款表明细`、`试用转正式表`、`退款明细`，`汇总表` 和算力数据不进入该流程。完整映射见 [`../doc/customer-management-name-matching.md`](../doc/customer-management-name-matching.md)。
 
 渠道完成情况按数据库 `dim_channel.channel_key` 汇总，当前支持 `线上`、`线下华南`、`代理`、`线下华东`，点击后在屏幕正中间弹出部门明细卡片；部门明细跟随本月/年度切换，按对应周期目标完成率降序排列。目标维护与首页目标口径均为部门级（`biz_target_monthly` 取 `staff_id IS NULL`）。
 
-KPI 二级弹窗、月度经营趋势和版本情况继续在经营总览下方展示；交付看板保留原侧边栏入口并独立展示售前试用转化与配置负载。
+KPI 二级弹窗、月度经营趋势和版本情况继续在经营总览下方展示；“售前与试用”保留原侧边栏入口并独立展示试用转化与配置负载，正式交付订单和目标在数据维护中单独维护。
 
-## 保留面板与售前试用交付口径
+## 保留面板与售前、试用口径
 
 版本、开户数、月度趋势和 KPI 二级弹窗组件保留在经营总览首页下方，供用户在看完顶部经营结论后继续下钻业务原因。
 
-交付看板通过 `GET /api/presale-trials?month=YYYY-MM` 读取 MySQL 客户级试用记录，统一计算 5 张核心指标、六项月度比较、当前试用分布、意向版本、四个试用阶段和按渠道转化。输入延期天数后通过 `POST /api/presale-trial-extensions` 写入延期流水，并按新的到期日重算风险、阶段和预计金额。当前试用分布的环图与图例只控制相邻的意向版本展开区，不联动到期延期或渠道转化；配置人员区使用独立渠道选择器。页面不再读取前端演示快照或回退旧 `deliveryRows`。
+“售前与试用”看板通过 `GET /api/presale-trials?month=YYYY-MM` 读取 MySQL 客户级试用记录，统一计算核心指标、月度比较、当前试用分布、意向版本、试用阶段和按渠道转化。输入延期天数后通过 `POST /api/presale-trial-extensions` 写入延期流水，并按新的到期日重算风险、阶段和预计金额。页面不再读取前端演示快照或回退正式交付 `deliveryRows`。
 
 当前试用不限制开始月份，只要统计日前已开始、统计日仍在办且有效到期日不早于统计日即可纳入；已超期但未关闭的用户继续进入风险管理，但不进入当前试用 KPI。试用转化率以所选月月初至统计日有试用行为的去重用户为分母，以完成试用并成功成交的用户为分子，渠道表使用同一口径拆分。预计金额按本月到期、距离到期至少 5 天、未超期且仍在试用的用户意向版本锁定价格汇总，锁定价格为空时回退版本标准价，未选择可计价版本时记 0。配置人员负载以 14 单为建议上限：低于 80% 为正常、80% 至 100% 为偏高、超过 100% 为超负荷。完整字段映射、计算和接口约定见 [`../doc/presale-trial-delivery-dashboard.md`](../doc/presale-trial-delivery-dashboard.md)。
 

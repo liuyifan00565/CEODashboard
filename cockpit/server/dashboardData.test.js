@@ -204,6 +204,30 @@ test('falls back to legacy sales plus marketing labor until every enabled channe
   assert.equal(snapshot.costTrend[0].laborCost, 81);
 });
 
+test('includes delivery labor in company cost after channel sales labor becomes authoritative', () => {
+  const snapshot = mapDashboardRowsToSnapshot({
+    latestMonth: '2026-06',
+    channels: [
+      { channel_key: 'online', channel_name: '线上' },
+      { channel_key: 'east', channel_name: '华东线下' },
+    ],
+    channelCosts: [
+      { channel_key: 'online', operations_wan: 30, labor_wan: 20 },
+      { channel_key: 'east', operations_wan: 18, labor_wan: 10 },
+    ],
+    laborCosts: [
+      { cost_type: 'sales', amount_wan: 99 },
+      { cost_type: 'marketing', amount_wan: 7 },
+      { cost_type: 'delivery', amount_wan: 5 },
+    ],
+  });
+
+  assert.equal(snapshot.kpi.operationsCost, 48);
+  assert.equal(snapshot.kpi.laborCost, 42);
+  assert.equal(snapshot.kpi.totalCost, 90);
+  assert.equal(snapshot.costTrend[0].laborCost, 42);
+});
+
 test('chinaTodayYMD 在任意进程时区下都返回北京时间当地的今天', () => {
   // 容器默认跑 UTC，但业务在中国（UTC+8）。构造一个「北京时间月初凌晨」的时间戳：
   // 2026-09-01 00:30 北京时间 == 2026-08-31 16:30 UTC。直接 new Date() 在 UTC 进程里会算成 8 月 31，
@@ -872,6 +896,19 @@ test('queries self-operated order revenue when the real Excel detail table is av
   assert.match(source, /salesAmount/);
   assert.match(source, /otherNote/);
   assert.match(source, /sourceRowNo/);
+});
+
+test('keeps persisted fact channel ahead of the staff current assignment', () => {
+  const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
+
+  assert.match(
+    source,
+    /const STAFF_OR_FACT_CHANNEL_KEY_SQL = `COALESCE\(NULLIF\(c\.channel_key, ''\), NULLIF\(s\.channel_key, ''\), CASE/,
+  );
+  assert.doesNotMatch(
+    source,
+    /const STAFF_OR_FACT_CHANNEL_KEY_SQL = `COALESCE\(NULLIF\(s\.channel_key, ''\)/,
+  );
 });
 
 test('keeps daily revenue trend on true daily facts only', () => {

@@ -759,7 +759,6 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
   assert.ok(connection.calls.some((call) => call.sql === 'DELETE FROM `fact_delivery_order`'));
   assert.ok(connection.calls.some((call) => call.sql.startsWith('INSERT INTO fact_delivery_order')));
   for (const tableWithoutSheet of [
-    'fact_sales_member_monthly',
     'biz_delivery_target_monthly',
     'biz_compute_target_monthly',
   ]) {
@@ -1896,7 +1895,7 @@ test('permanent clear preview reports its explicit impact, future plans, preserv
   assert.equal(result.ok, true);
   assert.equal(result.reportingMonth, '2026-07');
   assert.equal(result.totalRows, 58);
-  assert.equal(result.tableCounts.length, 18);
+  assert.equal(result.tableCounts.length, 17);
   assert.equal(result.tableCounts.find((item) => item.table === 'fact_revenue_daily')?.rows, 21);
   assert.equal(result.tableCounts.find((item) => item.table === 'fact_customer_refund')?.rows, 0);
   assert.equal(result.futurePlans.totalRows, 11);

@@ -59,7 +59,6 @@ function assertSelfOperatedRevenueCutoff(parsed, now) {
 const DEMO_DATA_RULES = [
   { table: 'fact_revenue_monthly_override' },
   { table: 'fact_revenue_daily', dailyDataset: 'revenue_daily' },
-  { table: 'fact_sales_member_monthly' },
   { table: 'fact_version_sales_daily', dailyDataset: 'version_sales_daily' },
   { table: 'fact_renewal_daily', dailyDataset: 'renewal_daily' },
   {

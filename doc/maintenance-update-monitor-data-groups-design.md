@@ -1,21 +1,21 @@
+<!-- Update time: 2026-07-21 CST | Update content: Align the monitor with 16 live groups and 18 tables, including four presale lifecycle freshness groups; clarify that formal delivery remains separately monitored. -->
 <!-- Update time: 2026-07-21 | Update content: computeSync group narrowed to 2 tables after legacy compute tables were dropped; removed dropped dead tables (sys_*, operation_log, import_error, AI config/interaction) from the exclusion notes. -->
-<!-- Update time: 2026-07-17 11:24 CST | Update content: Define the live-schema-aligned 12-group update monitor and its read-only freshness rules. -->
 
 # 数据更新看板数据组设计
 
-更新时间: 2026-07-17 11:24:02 CST
+更新时间: 2026-07-21 CST
 
-更新内容: 按当前运行库的事实表与业务表重新整理数据更新看板，将 17 张需要检查更新时效的业务表归并为 12 个业务数据组，排除旧版兼容表和人工纠正表的独立告警。
+更新内容: 按当前运行库的事实表与业务表整理数据更新看板，将 18 张需要检查更新时效的业务表归并为 16 个业务数据组，正式交付与售前生命周期分组监控，排除人工纠正表的独立告警。
 
 ## 目标
 
 数据更新看板用于判断预期按日或按月更新的业务数据是否到数，不承担数据库全部对象的结构盘点。数据组名称面向业务人员，副标题同时说明数据库结构类型和更新粒度。
 
-本次只调整只读监控查询和展示，不修改数据库表结构、维护页保存、Excel 导入、权限或经营看板取数口径。
+更新看板始终只读，不修改数据库表结构、维护页保存、Excel 导入、权限或经营看板取数口径。
 
 ## 当前数据库结构
 
-当前运行库包含 41 张基础表和 6 个视图。基础表主要按前缀分为：
+运行库对象会随迁移演进，更新看板不依赖数据库对象总数。基础表主要按前缀分为：
 
 - `fact_*`：业务事实或业务事件数据。
 - `biz_*`：目标、成本等业务配置数据。
@@ -40,11 +40,15 @@
 | 算力同步数据 | 2 张事实表 · 日级数据 | `fact_compute_usage_daily.stat_date`、`fact_compute_customer_snapshot.snapshot_date` |
 | 交付订单 | 事实表 · 日级数据 | `fact_delivery_order.delivery_date` |
 | 交付目标 | 业务表 · 月度数据 | `biz_delivery_target_monthly.year_month` |
+| 售前试用主记录 | 事实表 · 生命周期数据 | `fact_presale_trial.updated_at` |
+| 售前试用行为 | 事实表 · 生命周期数据 | `fact_presale_trial_behavior.created_at` |
+| 售前人员归属 | 事实表 · 生命周期数据 | `fact_presale_trial_assignment.created_at` |
+| 售前延期流水 | 事实表 · 生命周期数据 | `fact_presale_trial_extension.created_at` |
 
 不单独监控：
 
 - `fact_revenue_monthly_override`：目标维护产生的部门月度实际回款人工纠正记录，没有固定自动更新频率。
-- `fact_sales_member_monthly`：旧版销售人员月汇总兼容表，不再作为实际回款来源，也不决定看板业务月份。
+- 废弃的 `fact_sales_member_monthly` 已由迁移删除，不存在独立数据组，也不再被运行时、清除或导入链路访问。
 - 维度、导入日志、审计日志、会话、迁移台账和数据库视图。
 
 ## 后端数据模型
@@ -52,7 +56,7 @@
 每个数据组显式配置：
 
 - `key`、业务名称、数据库结构说明。
-- `type`：`daily` 或 `monthly`。
+- `type`：`daily`、`monthly` 或售前生命周期使用的 `freshness`。
 - 一个或多个数据源，每个数据源包含表名和日期/月字段。
 
 单表数据组沿用现有查询。多表数据组分别执行只读聚合查询，再合并为一行：
@@ -76,7 +80,7 @@
 
 ## 测试与验证
 
-- 后端测试先覆盖 12 个数据组的名称、结构说明和表映射，并确认旧版兼容表未成为独立数据组。
+- 后端测试覆盖 16 个数据组的名称、结构说明和 18 张表映射，并确认已删除的旧版兼容表未成为独立数据组。
 - 新增多表数据组测试，覆盖记录数求和、最早最新值、任一表为空、延迟和异常的最差状态合并规则。
 - 保留按年份查询、日级、月度、空数据和异常状态测试。
 - 前端回归测试确认数据组副标题读取后端结构说明，且“数据表”列仍然隐藏。

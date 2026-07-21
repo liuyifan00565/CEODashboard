@@ -50,6 +50,7 @@ function mapAccountRow(row) {
     id: Number(row.user_id),
     username: row.username,
     displayName: row.display_name,
+    staffId: row.staff_id == null ? null : String(row.staff_id),
     role: row.role,
     isEnabled: Number(row.is_enabled) === 1,
     mustChangePassword: Number(row.must_change_password) === 1,
@@ -72,11 +73,21 @@ export function validateNewAccountInput(body) {
     username,
     displayName: validateDisplayName(body?.displayName),
     role: validateRole(body?.role),
+    staffId: validateStaffId(body?.staffId),
   };
 }
 
+function validateStaffId(value) {
+  if (value == null || value === '') return null;
+  const normalized = String(value).trim();
+  if (!/^[1-9]\d*$/.test(normalized) || BigInt(normalized) > 9223372036854775807n) {
+    throw accountError('关联人员主键不合法', 400, 'INVALID_STAFF_ID');
+  }
+  return normalized;
+}
+
 function selectAccountSql(whereClause = '') {
-  return `SELECT user_id, username, display_name, role, is_enabled,
+  return `SELECT user_id, username, display_name, staff_id, role, is_enabled,
                  must_change_password, password_changed_at, created_at, updated_at
           FROM dim_user
           ${whereClause}`;
@@ -161,6 +172,42 @@ export async function listAccounts(connection) {
   return rows.map(mapAccountRow);
 }
 
+export async function listAccountStaff(connection) {
+  const rows = await queryRows(connection, `
+    SELECT staff.staff_id, staff.staff_code, staff.staff_name, staff.is_enabled,
+           user.user_id AS linked_user_id, user.username AS linked_username
+    FROM dim_staff staff
+    LEFT JOIN dim_user user ON user.staff_id = staff.staff_id
+    ORDER BY staff.is_enabled DESC, staff.staff_name, staff.staff_id
+  `);
+  return rows.map((row) => ({
+    id: String(row.staff_id),
+    code: row.staff_code,
+    name: row.staff_name,
+    isEnabled: Number(row.is_enabled) === 1,
+    linkedAccountId: row.linked_user_id == null ? null : String(row.linked_user_id),
+    linkedUsername: row.linked_username || null,
+  }));
+}
+
+async function lockAndValidateStaffLink(connection, staffId, targetUserId = null) {
+  if (staffId == null) return;
+  const rows = await queryRows(connection, `
+    SELECT staff.staff_id, staff.is_enabled, user.user_id AS linked_user_id
+    FROM dim_staff staff
+    LEFT JOIN dim_user user ON user.staff_id = staff.staff_id
+    WHERE staff.staff_id = ?
+    FOR UPDATE
+  `, [staffId]);
+  const staff = rows[0];
+  if (!staff || Number(staff.is_enabled) !== 1) {
+    throw accountError('关联人员不存在或已停用', 400, 'STAFF_NOT_AVAILABLE');
+  }
+  if (staff.linked_user_id != null && String(staff.linked_user_id) !== String(targetUserId ?? '')) {
+    throw accountError('该人员已关联其他登录账号', 409, 'STAFF_ACCOUNT_EXISTS');
+  }
+}
+
 export async function createAccount(connection, actorUserId, body, options = {}) {
   const input = validateNewAccountInput(body);
   const temporaryPassword = options.temporaryPassword || generateTemporaryPassword();
@@ -170,19 +217,20 @@ export async function createAccount(connection, actorUserId, body, options = {})
   await connection.beginTransaction();
   try {
     await lockAndVerifyAccountManager(connection, actorUserId);
+    await lockAndValidateStaffLink(connection, input.staffId);
     const [result] = await connection.execute(
       `INSERT INTO dim_user (
-         username, password_hash, display_name, role, is_enabled,
+         username, password_hash, display_name, staff_id, role, is_enabled,
          must_change_password, password_changed_at
-       ) VALUES (?, ?, ?, ?, 1, 1, NULL)`,
-      [input.username, passwordHash, input.displayName, input.role],
+       ) VALUES (?, ?, ?, ?, ?, 1, 1, NULL)`,
+      [input.username, passwordHash, input.displayName, input.staffId, input.role],
     );
     const accountId = Number(result.insertId);
     await writeAudit(connection, {
       actorUserId,
       targetUserId: accountId,
       action: 'account_created',
-      details: { username: input.username, role: input.role, temporaryPasswordIssued: true },
+      details: { username: input.username, role: input.role, staffId: input.staffId, temporaryPasswordIssued: true },
     });
     const created = await findAccountById(connection, accountId);
     await connection.commit();
@@ -190,7 +238,9 @@ export async function createAccount(connection, actorUserId, body, options = {})
   } catch (error) {
     await connection.rollback();
     if (error?.code === 'ER_DUP_ENTRY') {
-      throw accountError('用户名已存在', 409, 'USERNAME_EXISTS');
+      throw input.staffId == null
+        ? accountError('用户名已存在', 409, 'USERNAME_EXISTS')
+        : accountError('用户名已存在或人员已关联其他账号', 409, 'ACCOUNT_IDENTITY_EXISTS');
     }
     throw mapAccountWriteError(error);
   }
@@ -203,6 +253,7 @@ function parseAccountPatch(body) {
   const patch = {};
   if (Object.hasOwn(body || {}, 'displayName')) patch.displayName = validateDisplayName(body.displayName);
   if (Object.hasOwn(body || {}, 'role')) patch.role = validateRole(body.role);
+  if (Object.hasOwn(body || {}, 'staffId')) patch.staffId = validateStaffId(body.staffId);
   if (Object.hasOwn(body || {}, 'isEnabled')) {
     if (typeof body.isEnabled !== 'boolean') {
       throw accountError('启用状态必须为布尔值', 400, 'INVALID_ENABLED_STATE');
@@ -253,6 +304,7 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
       }
     }
     await protectLastEnabledSuperAdmin(connection, current, patch);
+    if (Object.hasOwn(patch, 'staffId')) await lockAndValidateStaffLink(connection, patch.staffId, accountId);
 
     const assignments = [];
     const params = [];
@@ -263,6 +315,10 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
     if (patch.role != null) {
       assignments.push('role = ?');
       params.push(patch.role);
+    }
+    if (Object.hasOwn(patch, 'staffId')) {
+      assignments.push('staff_id = ?');
+      params.push(patch.staffId);
     }
     if (patch.isEnabled != null) {
       assignments.push('is_enabled = ?');
@@ -295,6 +351,9 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
     return mapAccountRow(updated);
   } catch (error) {
     await connection.rollback();
+    if (error?.code === 'ER_DUP_ENTRY') {
+      throw accountError('该人员已关联其他登录账号', 409, 'STAFF_ACCOUNT_EXISTS');
+    }
     throw mapAccountWriteError(error);
   }
 }
@@ -377,7 +436,11 @@ export async function handleAdminAccountsRequest(req, res) {
   if (!hasAccountManagementPermission(req, res)) return;
   if (req.method === 'GET') {
     await withAccountConnection(res, async (connection) => {
-      sendJson(res, 200, { accounts: await listAccounts(connection) });
+      const [accounts, staff] = await Promise.all([
+        listAccounts(connection),
+        listAccountStaff(connection),
+      ]);
+      sendJson(res, 200, { accounts, staff });
     });
     return;
   }

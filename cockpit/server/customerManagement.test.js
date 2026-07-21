@@ -67,6 +67,109 @@ test('matches trial, payment, and refund rows by normalized customer name', () =
   assert.equal(payload.rows[0].trials.length, 1);
 });
 
+test('uses stable customer ids to merge approved aliases across business facts', () => {
+  const payload = buildCustomerManagementPayload({
+    trialRows: [{
+      trial_id: 1,
+      customer_id: '9007199254740993',
+      canonical_customer_name: '星河商贸有限公司',
+      customer_name: '星河商贸',
+      status: 'won',
+    }],
+    orderRows: [{
+      order_id: 2,
+      customer_id: '9007199254740993',
+      canonical_customer_name: '星河商贸有限公司',
+      customer_name: '星河贸易',
+      sales_amount_yuan: 8000,
+      refund_amount_yuan: 500,
+      order_type: 'new',
+    }],
+    refundRows: [{
+      refund_id: 3,
+      customer_id: '9007199254740993',
+      canonical_customer_name: '星河商贸有限公司',
+      customer_name: '星河客户',
+      refund_amount_yuan: 500,
+    }],
+  });
+
+  assert.equal(payload.total, 1);
+  assert.equal(payload.rows[0].id, '9007199254740993');
+  assert.equal(payload.rows[0].customerName, '星河商贸有限公司');
+  assert.equal(payload.rows[0].cumulativePaymentYuan, 8000);
+  assert.equal(payload.rows[0].cumulativeRefundYuan, 500);
+});
+
+test('merges legacy null-id facts into one uniquely matched stable customer name', () => {
+  const payload = buildCustomerManagementPayload({
+    customerIdentityRows: [{ customer_id: '9007199254740993', normalized_name: '星河商贸' }],
+    trialRows: [{
+      trial_id: 1,
+      customer_id: '9007199254740993',
+      canonical_customer_name: '星河商贸',
+      customer_name: '星河商贸',
+      status: 'won',
+    }],
+    orderRows: [{
+      order_id: 2,
+      customer_id: null,
+      system_owner_name: '星河 商贸',
+      sales_amount_yuan: 8000,
+      refund_amount_yuan: 0,
+      order_type: 'new',
+    }],
+    refundRows: [{
+      refund_id: 3,
+      customer_id: null,
+      customer_name: '星河商贸',
+      refund_amount_yuan: 500,
+    }],
+  });
+
+  assert.equal(payload.total, 1);
+  assert.equal(payload.rows[0].customerId, '9007199254740993');
+  assert.equal(payload.rows[0].cumulativePaymentYuan, 8000);
+  assert.equal(payload.rows[0].cumulativeRefundYuan, 500);
+});
+
+test('does not guess a stable customer for an ambiguous exact normalized name', () => {
+  const payload = buildCustomerManagementPayload({
+    customerIdentityRows: [
+      { customer_id: '101', normalized_name: '同名客户' },
+      { customer_id: '102', normalized_name: '同名客户' },
+    ],
+    trialRows: [
+      { trial_id: 1, customer_id: '101', customer_name: '同名客户', status: 'active' },
+      { trial_id: 2, customer_id: '102', customer_name: '同名客户', status: 'active' },
+    ],
+    orderRows: [{
+      order_id: 3,
+      customer_id: null,
+      customer_name: '同名客户',
+      sales_amount_yuan: 1000,
+      refund_amount_yuan: 0,
+      order_type: 'new',
+    }],
+  });
+
+  assert.equal(payload.total, 3);
+  const unmatched = payload.rows.find((row) => row.customerId === null);
+  assert.ok(unmatched);
+  assert.equal(unmatched.cumulativePaymentYuan, 1000);
+});
+
+test('keeps accent-distinct normalized customer names separate', () => {
+  const payload = buildCustomerManagementPayload({
+    orderRows: [
+      { order_id: 1, customer_name: 'Cafe', sales_amount_yuan: 1000, refund_amount_yuan: 0, order_type: 'new' },
+      { order_id: 2, customer_name: 'Café', sales_amount_yuan: 2000, refund_amount_yuan: 0, order_type: 'new' },
+    ],
+  });
+
+  assert.equal(payload.total, 2);
+});
+
 test('keeps different exact normalized names as separate customers and includes order refunds once', () => {
   const payload = buildCustomerManagementPayload({
     orderRows: [

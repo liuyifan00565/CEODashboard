@@ -7,6 +7,7 @@ import {
   saveLabor,
   saveOrg,
   saveChannel,
+  saveDelivery,
   maintenanceWriteStatus,
 } from './maintenanceSave.js';
 
@@ -29,6 +30,7 @@ function makeConn(selectFn) {
       if (/^DELETE/i.test(normalized)) return [{ affectedRows: 1 }];
       if (/^INSERT INTO dim_channel\b/i.test(normalized)) return [{ insertId: 3100 }];
       if (/^INSERT INTO dim_department\b/i.test(normalized)) return [{ insertId: 1100 }];
+      if (/^INSERT INTO dim_staff\b/i.test(normalized)) return [{ insertId: 2100 }];
       return [{}];
     },
   };
@@ -388,6 +390,21 @@ test('saveLabor: 销售部人力由四个渠道汇总，不允许单独落库', 
   assert.equal(execs.some((e) => e.sql.startsWith('INSERT INTO biz_labor_cost_monthly')), false);
 });
 
+test('saveLabor: 交付部人力成本可独立维护，销售汇总仍保持只读', async () => {
+  const { conn, execs } = makeConn(() => []);
+  const result = await saveLabor(conn, [
+    { cost_type: 'delivery', year_month: '2026-07', amount_wan: 31.5 },
+    { cost_type: 'sales', year_month: '2026-07', amount_wan: 99 },
+  ]);
+
+  assert.equal(result.written, 1);
+  assert.equal(result.skipped, 1);
+  const writes = execs.filter((entry) => entry.sql.startsWith('INSERT INTO biz_labor_cost_monthly'));
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].params, ['2026-07', 'delivery', 315000]);
+  assert.match(result.errors[0].message, /销售汇总只读/);
+});
+
 test('saveLabor: INSERT 依赖自增 labor_cost_id', async () => {
   const { conn, execs } = makeConn(() => []);
   await saveLabor(conn, [{ cost_type: 'marketing', year_month: '2026-04', amount_wan: 27 }]);
@@ -396,10 +413,16 @@ test('saveLabor: INSERT 依赖自增 labor_cost_id', async () => {
   assert.match(ins.sql, /INSERT INTO biz_labor_cost_monthly \(`year_month`, cost_type, amount_yuan\)/);
 });
 
-test('saveOrg: UPDATE 只写 department_id/channel_key/is_sales/is_enabled，不碰 external_bi_user_id；跳过合成部门', async () => {
-  const { conn, execs } = makeConn(() => [
-    { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
-  ]);
+test('saveOrg: 未改变部门与销售角色时不重算 channel_key，且不碰 external_bi_user_id', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [{ department_id: 1002, department_code: 'online-sales', parent_id: 1001 }];
+    }
+    if (sql.startsWith('SELECT staff_id, staff_code')) {
+      return [{ staff_id: 2001, department_id: 1002, channel_key: 'online', is_sales: 1, is_delivery: 0, is_success: 0, is_enabled: 1 }];
+    }
+    return [];
+  });
   const r = await saveOrg(conn, [
     { staff_id: 2001, department_id: '1002', is_sales: true, is_enabled: false },
     { staff_id: 2002, department_id: 'new-dept-1', is_sales: false, is_enabled: true },
@@ -408,15 +431,56 @@ test('saveOrg: UPDATE 只写 department_id/channel_key/is_sales/is_enabled，不
   assert.equal(r.skipped, 1);
   const update = execs.find((e) => e.sql.startsWith('UPDATE'));
   assert.ok(update);
-  assert.match(update.sql, /SET department_id = \?, channel_key = \?, is_sales = \?, is_enabled = \? WHERE staff_id = \?/);
+  assert.match(update.sql, /SET department_id = \?, is_sales = \?, is_enabled = \? WHERE staff_id = \?/);
+  assert.doesNotMatch(update.sql, /channel_key/);
   assert.doesNotMatch(update.sql, /external_bi_user_id/);
-  assert.deepEqual(update.params, ['1002', 'online', 1, 0, 2001]);
+  assert.deepEqual(update.params, ['1002', 1, 0, 2001]);
+});
+
+test('saveOrg: 只改姓名时保留无法由当前部门映射出的既有 channel_key', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [{ department_id: 1009, department_code: 'custom-sales', parent_id: null }];
+    }
+    if (sql.startsWith('SELECT staff_id, staff_code')) {
+      return [{
+        staff_id: 2009,
+        staff_code: 'S-2009',
+        staff_name: '旧姓名',
+        department_id: 1009,
+        channel_key: 'partner-custom',
+        is_sales: 1,
+        is_delivery: 0,
+        is_success: 0,
+        is_enabled: 1,
+      }];
+    }
+    return [];
+  });
+
+  const result = await saveOrg(conn, [{
+    staff_id: 2009,
+    staff_name: '新姓名',
+    department_id: 1009,
+    is_sales: 1,
+    is_delivery: 0,
+    is_success: 0,
+    is_enabled: 1,
+  }]);
+
+  assert.equal(result.written, 1);
+  const update = execs.find((entry) => entry.sql.startsWith('UPDATE dim_staff'));
+  assert.doesNotMatch(update.sql, /channel_key/);
+  assert.equal(update.params.includes('partner-custom'), false);
 });
 
 test('saveOrg: 新增组织后映射临时 department_id 给人员', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
       return [{ department_id: 1001, department_code: 'online-sales', parent_id: null }];
+    }
+    if (sql.startsWith('SELECT staff_id, staff_code')) {
+      return [{ staff_id: 2001, department_id: 1001, is_sales: 1, is_delivery: 0, is_success: 0, is_enabled: 1 }];
     }
     return [];
   });
@@ -435,9 +499,15 @@ test('saveOrg: 新增组织后映射临时 department_id 给人员', async () =>
 });
 
 test('saveOrg: 转非销售或清空组织时清空 channel_key', async () => {
-  const { conn, execs } = makeConn(() => [
-    { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
-  ]);
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [{ department_id: 1002, department_code: 'online-sales', parent_id: 1001 }];
+    }
+    if (sql.startsWith('SELECT staff_id, staff_code')) {
+      return [{ staff_id: 2001, department_id: 1002, is_sales: 1, is_delivery: 0, is_success: 0, is_enabled: 1 }];
+    }
+    return [];
+  });
   const r = await saveOrg(conn, [
     { staff_id: 2001, department_id: '1002', is_sales: false, is_enabled: true },
   ]);
@@ -445,6 +515,401 @@ test('saveOrg: 转非销售或清空组织时清空 channel_key', async () => {
   assert.equal(r.written, 1);
   const update = execs.find((e) => e.sql.startsWith('UPDATE dim_staff'));
   assert.deepEqual(update.params, ['1002', null, 0, 1, 2001]);
+});
+
+test('saveOrg: 新增组织使用 UI 提交的合法唯一 department_code', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [{ department_id: 1001, department_code: 'headquarters', parent_id: null }];
+    }
+    if (sql.startsWith('SELECT staff_id, staff_code')) return [];
+    return [];
+  });
+
+  const result = await saveOrg(conn, [], [{
+    department_id: 'new-dept-1',
+    department_code: 'delivery-success',
+    department_name: '交付成功部',
+    parent_id: 1001,
+    is_enabled: 1,
+  }]);
+
+  assert.equal(result.written, 1);
+  const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO dim_department'));
+  assert.deepEqual(insert.params, ['delivery-success', '交付成功部', '1001', 1]);
+  assert.equal(execs.some((entry) => entry.sql === 'UPDATE dim_department SET department_code = ? WHERE department_id = ?'), false);
+});
+
+test('saveOrg: 新增组织拒绝非法或重复 department_code', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [{ department_id: 1001, department_code: 'headquarters', parent_id: null }];
+    }
+    if (sql.startsWith('SELECT staff_id, staff_code')) return [];
+    return [];
+  });
+
+  const result = await saveOrg(conn, [], [
+    { department_id: 'new-dept-1', department_code: '总部 销售', department_name: '非法编码', parent_id: 1001 },
+    { department_id: 'new-dept-2', department_code: 'HEADQUARTERS', department_name: '重复编码', parent_id: 1001 },
+  ]);
+
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 2);
+  assert.match(result.errors[0].message, /只能包含/);
+  assert.match(result.errors[1].message, /已存在/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO dim_department')), false);
+});
+
+test('saveOrg: 可编辑部门及人员完整主数据，绩效字段保持只读且不改历史事实', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [
+        { department_id: 1001, department_code: 'headquarters', parent_id: null },
+        { department_id: 1002, department_code: 'online-sales', parent_id: 1001 },
+      ];
+    }
+    if (sql.startsWith('SELECT staff_id, staff_code')) {
+      return [{
+        staff_id: 2001,
+        staff_code: 'S-OLD',
+        staff_name: '旧姓名',
+        department_id: 1002,
+        channel_key: 'online',
+        is_sales: 1,
+        is_delivery: 0,
+        is_success: 0,
+        is_enabled: 1,
+      }];
+    }
+    return [];
+  });
+
+  const result = await saveOrg(conn, [{
+    staff_id: 2001,
+    staff_code: 'S-NEW',
+    staff_name: '新姓名',
+    department_id: 1002,
+    is_sales: 1,
+    is_delivery: 1,
+    is_success: 1,
+    is_enabled: 1,
+    salesOrderCount: 999,
+    salesRecoveredWan: 999,
+    deliveryOrderCount: 999,
+    deliveryValueWan: 999,
+  }], [{
+    department_id: 1002,
+    department_name: '线上业务部',
+    parent_id: 1001,
+    is_enabled: 1,
+  }]);
+
+  assert.equal(result.written, 2);
+  const departmentUpdate = execs.find((entry) => entry.sql.startsWith('UPDATE dim_department SET department_name'));
+  assert.deepEqual(departmentUpdate.params, ['线上业务部', '1001', 1, 1002]);
+  const staffUpdate = execs.find((entry) => entry.sql.startsWith('UPDATE dim_staff'));
+  assert.match(staffUpdate.sql, /is_delivery = \?/);
+  assert.match(staffUpdate.sql, /is_success = \?/);
+  assert.match(staffUpdate.sql, /staff_code = \?/);
+  assert.match(staffUpdate.sql, /staff_name = \?/);
+  assert.doesNotMatch(staffUpdate.sql, /salesOrderCount|salesRecoveredWan|deliveryOrderCount|deliveryValueWan/);
+  assert.equal(execs.some((entry) => /UPDATE fact_|INSERT INTO fact_/.test(entry.sql)), false);
+});
+
+test('saveOrg: 可新增带完整角色的人员并复用新增部门临时 ID', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [{ department_id: 1001, department_code: 'headquarters', parent_id: null }];
+    }
+    if (sql.startsWith('SELECT staff_id, staff_code')) return [];
+    return [];
+  });
+
+  const result = await saveOrg(conn, [{
+    staff_id: 'new-staff-1',
+    staff_code: 'DEL-CS-01',
+    staff_name: '新增同事',
+    department_id: 'new-dept-1',
+    is_sales: 0,
+    is_delivery: 1,
+    is_success: 1,
+    is_enabled: 1,
+  }], [{ department_id: 'new-dept-1', department_name: '交付与成功部', parent_id: 1001, is_enabled: 1 }]);
+
+  assert.equal(result.written, 2);
+  const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO dim_staff'));
+  assert.deepEqual(insert.params, ['DEL-CS-01', '新增同事', '1100', null, 0, 1, 1, 1]);
+  assert.doesNotMatch(insert.sql, /staff_id/);
+});
+
+test('saveOrg: 不存在的稳定人员主键不会被误报为已写入', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [{ department_id: 1001, department_code: 'headquarters', parent_id: null }];
+    }
+    return [];
+  });
+
+  const result = await saveOrg(conn, [{
+    staff_id: 9999,
+    staff_name: '不存在人员',
+    department_id: 1001,
+    is_enabled: 1,
+  }]);
+
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /人员不存在/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('UPDATE dim_staff')), false);
+});
+
+test('saveDelivery: 更新/新增订单并新增工程师月目标', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT staff_id, staff_name FROM dim_staff WHERE is_delivery = 1 AND is_enabled = 1') {
+      return [{ staff_id: 2101, staff_name: '陈晨' }];
+    }
+    if (sql.includes('WHERE delivery_order_id = ?')) {
+      return [{ delivery_order_id: 910001, record_uid: '00000000-0000-4000-8000-000000009101', delivery_order_code: 'DEL-001', delivery_date: '2026-07-01', knowledge_base_configured: 0 }];
+    }
+    if (sql.startsWith('SELECT delivery_order_id FROM fact_delivery_order WHERE delivery_order_code')) return [];
+    if (sql.startsWith('SELECT record_uid FROM fact_delivery_order WHERE delivery_order_code')) {
+      return [{ record_uid: '00000000-0000-4000-8000-000000009102' }];
+    }
+    return [];
+  });
+
+  const result = await saveDelivery(conn, {
+    orders: [{
+      deliveryId: '910001',
+      deliveryCode: 'DEL-001',
+      deliveryDate: '2026-07-08',
+      engineerId: '2101',
+      customerName: '甲客户',
+      orderValueWan: 12.34,
+      knowledgebaseConfig: true,
+    }, {
+      deliveryId: 'new-delivery-1',
+      deliveryCode: 'DEL-002',
+      deliveryDate: '2026-07-09',
+      engineerId: '2101',
+      customerName: '乙客户',
+      orderValueWan: 8,
+      knowledgebaseConfig: false,
+    }],
+    targets: [{ yearMonth: '2026-07', engineerId: '2101', targetOrders: 18 }],
+  }, { year: 2026 });
+
+  assert.equal(result.written, 3);
+  assert.equal(result.skipped, 0);
+  const update = execs.find((entry) => entry.sql.startsWith('UPDATE fact_delivery_order'));
+  assert.deepEqual(update.params, ['2026-07-08', '2101', '甲客户', 123400, 1, '910001']);
+  const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO fact_delivery_order'));
+  assert.deepEqual(insert.params, ['DEL-002', '2026-07-09', '2101', '乙客户', 80000, 0]);
+  const target = execs.find((entry) => entry.sql.startsWith('INSERT INTO biz_delivery_target_monthly'));
+  assert.doesNotMatch(target.sql, /ON DUPLICATE KEY UPDATE/);
+  assert.deepEqual(target.params, ['2026-07', '2101', 18]);
+  const headReset = execs.find((entry) => entry.sql.startsWith('UPDATE business_daily_record_head h'));
+  assert.match(headReset.sql, /h\.current_hash = NULL/);
+  assert.deepEqual(headReset.params, [
+    'delivery_order',
+    'business',
+    '00000000-0000-4000-8000-000000009101',
+    '00000000-0000-4000-8000-000000009102',
+  ]);
+  assert.ok(execs.some((entry) => entry.sql.startsWith('INSERT INTO business_daily_dataset_state')));
+});
+
+test('saveDelivery: 正式维护写单后原子 supersede 待同步修正并重置旧 head 哈希', async () => {
+  const recordUid = '00000000-0000-4000-8000-000000009111';
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT staff_id, staff_name FROM dim_staff WHERE is_delivery = 1 AND is_enabled = 1') {
+      return [{ staff_id: 2101, staff_name: '陈晨' }];
+    }
+    if (sql.includes('WHERE delivery_order_id = ?')) {
+      return [{ delivery_order_id: 910001, record_uid: recordUid, delivery_order_code: 'DEL-001', delivery_date: '2026-07-01', knowledge_base_configured: 1 }];
+    }
+    if (sql.startsWith('SELECT CAST(item.item_id AS CHAR)')) {
+      return [{ item_id: 7001, change_set_id: 701, dataset_key: 'delivery_order', record_uid: recordUid }];
+    }
+    return [];
+  });
+
+  const result = await saveDelivery(conn, { orders: [{
+    deliveryId: 910001,
+    deliveryCode: 'DEL-001',
+    deliveryDate: '2026-07-08',
+    engineerId: 2101,
+    customerName: '维护覆盖客户',
+    orderValueWan: 2,
+    knowledgebaseConfig: true,
+  }] }, { year: 2026, actorUserId: '501' });
+
+  assert.equal(result.written, 1);
+  const factIndex = execs.findIndex((entry) => entry.sql.startsWith('UPDATE fact_delivery_order'));
+  const itemIndex = execs.findIndex((entry) => entry.sql.startsWith('UPDATE business_daily_change_item'));
+  const headIndex = execs.findIndex((entry) => entry.sql.startsWith('UPDATE business_daily_record_head h'));
+  assert.ok(factIndex >= 0 && factIndex < itemIndex && itemIndex < headIndex);
+  assert.deepEqual(execs[itemIndex].params, ['maintenance-delivery', '501', null, '7001']);
+  assert.match(execs[headIndex].sql, /h\.version = h\.version \+ 1/);
+  assert.match(execs[headIndex].sql, /h\.current_hash = NULL/);
+  assert.match(execs[headIndex].sql, /h\.last_change_set_id = NULL/);
+});
+
+test('saveDelivery: 已有月目标按 delivery_target_id 原位 UPDATE 月份与工程师', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT staff_id, staff_name FROM dim_staff WHERE is_delivery = 1 AND is_enabled = 1') {
+      return [
+        { staff_id: 2101, staff_name: '陈晨' },
+        { staff_id: 2102, staff_name: '赵晴' },
+      ];
+    }
+    if (sql.includes('FROM biz_delivery_target_monthly') && sql.includes('WHERE delivery_target_id = ?')) {
+      return [{ delivery_target_id: 7001, year_month: '2026-06', engineer_id: 2101 }];
+    }
+    return [];
+  });
+
+  const result = await saveDelivery(conn, { targets: [{
+    deliveryTargetId: 7001,
+    yearMonth: '2026-07',
+    engineerId: 2102,
+    targetOrders: 20,
+  }] }, { year: 2026 });
+
+  assert.equal(result.written, 1);
+  const update = execs.find((entry) => entry.sql.startsWith('UPDATE biz_delivery_target_monthly'));
+  assert.deepEqual(update.params, ['2026-07', '2102', 20, 7001]);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO biz_delivery_target_monthly')), false);
+});
+
+test('saveDelivery: 月目标改键与其他稳定 ID 冲突时拒绝且不遗留旧/新双行', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT staff_id, staff_name FROM dim_staff WHERE is_delivery = 1 AND is_enabled = 1') {
+      return [{ staff_id: 2101, staff_name: '陈晨' }];
+    }
+    if (sql.includes('FROM biz_delivery_target_monthly') && sql.includes('WHERE delivery_target_id = ?')) {
+      return [{ delivery_target_id: 7001, year_month: '2026-06', engineer_id: 2101 }];
+    }
+    if (sql.includes('WHERE `year_month` = ? AND engineer_id = ?')) {
+      return [{ delivery_target_id: 7002 }];
+    }
+    return [];
+  });
+
+  const result = await saveDelivery(conn, { targets: [{
+    deliveryTargetId: 7001,
+    yearMonth: '2026-07',
+    engineerId: 2101,
+    targetOrders: 20,
+  }] }, { year: 2026 });
+
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /已有交付目标/);
+  assert.equal(execs.some((entry) => /^(UPDATE|INSERT INTO) biz_delivery_target_monthly/.test(entry.sql)), false);
+});
+
+test('saveDelivery: 缺失或非法维护年份在任何查询和写入前拒绝', async () => {
+  const { conn, execs } = makeConn(() => []);
+  await assert.rejects(
+    () => saveDelivery(conn, { targets: [] }, { year: '' }),
+    (error) => error?.code === 'DELIVERY_MAINTENANCE_YEAR_INVALID' && error?.statusCode === 400,
+  );
+  assert.deepEqual(execs, []);
+});
+
+test('saveDelivery: 稳定订单/目标 ID 不得从其他年份越权迁入所选年份', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT staff_id, staff_name FROM dim_staff WHERE is_delivery = 1 AND is_enabled = 1') {
+      return [{ staff_id: 2101, staff_name: '陈晨' }];
+    }
+    if (sql.includes('WHERE delivery_order_id = ?')) {
+      return [{ delivery_order_id: 910001, delivery_date: '2025-12-31', delivery_order_code: 'DEL-001' }];
+    }
+    if (sql.includes('FROM biz_delivery_target_monthly') && sql.includes('WHERE delivery_target_id = ?')) {
+      return [{ delivery_target_id: 7001, year_month: '2025-12', engineer_id: 2101 }];
+    }
+    return [];
+  });
+
+  const result = await saveDelivery(conn, {
+    orders: [{
+      deliveryId: 910001,
+      deliveryCode: 'DEL-001',
+      deliveryDate: '2026-01-01',
+      engineerId: 2101,
+      orderValueWan: 1,
+    }],
+    targets: [{ deliveryTargetId: 7001, yearMonth: '2026-01', engineerId: 2101, targetOrders: 1 }],
+  }, { year: 2026 });
+
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 2);
+  assert.equal(result.errors.every((error) => /拒绝跨年编辑/.test(error.message)), true);
+  assert.equal(execs.some((entry) => /fact_delivery_order|biz_delivery_target_monthly/.test(entry.sql)), false);
+});
+
+test('saveDelivery: 稳定编码、维护年份、交付角色和目标整数均受校验', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT staff_id, staff_name FROM dim_staff WHERE is_delivery = 1 AND is_enabled = 1') {
+      return [{ staff_id: 2101, staff_name: '陈晨' }];
+    }
+    if (sql.includes('WHERE delivery_order_id = ?')) {
+      return [{ delivery_order_id: 910001, delivery_order_code: 'DEL-001', delivery_date: '2026-07-01', knowledge_base_configured: 1 }];
+    }
+    return [];
+  });
+
+  const result = await saveDelivery(conn, {
+    orders: [{
+      deliveryId: 910001,
+      deliveryCode: 'CHANGED',
+      deliveryDate: '2026-07-08',
+      engineerId: 2101,
+      orderValueWan: 1,
+    }, {
+      deliveryId: 'new-delivery-2',
+      deliveryCode: 'DEL-003',
+      deliveryDate: '2027-01-01',
+      engineerId: 9999,
+      orderValueWan: 1,
+    }],
+    targets: [{ yearMonth: '2026-07', engineerId: 2101, targetOrders: 1.5 }],
+  }, { year: 2026 });
+
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 3);
+  assert.match(result.errors[0].message, /稳定业务键/);
+  assert.equal(execs.some((entry) => /^(UPDATE|INSERT INTO) fact_delivery_order/.test(entry.sql)), false);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO biz_delivery_target_monthly')), false);
+});
+
+test('saveDelivery: 未来交付实绩禁止写入，但未来月份目标仍可维护', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT staff_id, staff_name FROM dim_staff WHERE is_delivery = 1 AND is_enabled = 1') {
+      return [{ staff_id: 2101, staff_name: '陈晨' }];
+    }
+    return [];
+  });
+
+  const result = await saveDelivery(conn, {
+    orders: [{
+      deliveryId: 'new-delivery-future',
+      deliveryCode: 'DEL-FUTURE',
+      deliveryDate: '2026-07-11',
+      engineerId: 2101,
+      customerName: '未来客户',
+      orderValueWan: 1,
+    }],
+    targets: [{ yearMonth: '2026-08', engineerId: 2101, targetOrders: 8 }],
+  }, { year: 2026, now: Date.parse('2026-07-10T08:00:00+08:00') });
+
+  assert.equal(result.written, 1);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /未来日期不能录入交付实绩/);
+  assert.equal(execs.some((entry) => /^(UPDATE|INSERT INTO) fact_delivery_order/.test(entry.sql)), false);
+  assert.ok(execs.some((entry) => entry.sql.startsWith('INSERT INTO biz_delivery_target_monthly')));
 });
 
 test('saveChannel: 来源按 source_code 原子 upsert', async () => {

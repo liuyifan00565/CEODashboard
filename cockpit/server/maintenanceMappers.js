@@ -236,15 +236,16 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
   revenue.forEach((r) => {
     const mk = monthKeyFromYM(r.ym);
     if (!ALL_MONTH_KEYS.includes(mk)) return;
-    if (r.staff_id != null && activeSalesIds.has(r.staff_id)) {
-      if (!actualByStaff.has(r.staff_id)) actualByStaff.set(r.staff_id, {});
-      const bucket = actualByStaff.get(r.staff_id);
-      addActual(bucket, mk, r);
-      return;
-    }
+    // 事实发生时已带组织归属的，优先保留该历史归属；仅老数据缺组织时回退当前人员组织。
     if (r.department_id != null) {
       if (!actualDetailByDept.has(r.department_id)) actualDetailByDept.set(r.department_id, {});
       const bucket = actualDetailByDept.get(r.department_id);
+      addActual(bucket, mk, r);
+      return;
+    }
+    if (r.staff_id != null && activeSalesIds.has(r.staff_id)) {
+      if (!actualByStaff.has(r.staff_id)) actualByStaff.set(r.staff_id, {});
+      const bucket = actualByStaff.get(r.staff_id);
       addActual(bucket, mk, r);
       return;
     }
@@ -395,6 +396,7 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
 
   const legacySalesByMonth = new Map();
   const marketingByMonth = new Map();
+  const deliveryByMonth = new Map();
   labor.forEach((row) => {
     const monthKey = monthKeyFromYM(row.year_month);
     if (!ALL_MONTH_KEYS.includes(monthKey)) return;
@@ -403,6 +405,9 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
     }
     if (String(row.cost_type) === 'marketing') {
       marketingByMonth.set(monthKey, (marketingByMonth.get(monthKey) || 0) + roundWan(row.amount_yuan));
+    }
+    if (String(row.cost_type) === 'delivery') {
+      deliveryByMonth.set(monthKey, (deliveryByMonth.get(monthKey) || 0) + roundWan(row.amount_yuan));
     }
   });
   const effectiveSalesLabor = ALL_MONTH_KEYS.map((mk, index) => (
@@ -495,6 +500,14 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
       editable: true,
       periods: buildLaborPeriods(ALL_MONTH_KEYS.map((key) => marketingByMonth.get(key) || 0)),
     },
+    {
+      id: 'labor-delivery',
+      costType: 'delivery',
+      name: '交付部人力成本',
+      source: '独立维护',
+      editable: true,
+      periods: buildLaborPeriods(ALL_MONTH_KEYS.map((key) => deliveryByMonth.get(key) || 0)),
+    },
   ];
 
   return { channels: navChannels, rows, laborRows };
@@ -508,23 +521,72 @@ function deriveSourceName(s) {
   return '人员';
 }
 
-export function buildOrgSnapshot({ departments = [], staff = [] } = {}) {
+export function buildOrgSnapshot({
+  departments = [],
+  staff = [],
+  salesPerformance = [],
+  deliveryPerformance = [],
+  performanceYear = null,
+} = {}) {
+  const salesByStaffId = new Map(salesPerformance.map((row) => [String(row.staff_id), row]));
+  const deliveryByStaffId = new Map(deliveryPerformance.map((row) => [String(row.staff_id), row]));
   const departs = departments.map((d) => ({
     id: String(d.department_id),
+    code: d.department_code || '',
     name: d.department_name,
     parentId: d.parent_id != null ? String(d.parent_id) : '',
     enabled: Number(d.is_enabled) === 1,
   }));
-  const users = staff.map((s) => ({
-    id: String(s.staff_id),
-    name: s.staff_name,
-    sourceName: deriveSourceName(s),
-    deptId: s.department_id != null ? String(s.department_id) : '',
-    isSales: Number(s.is_sales) === 1,
-    enabled: Number(s.is_enabled) === 1,
-    sourceUserId: s.external_bi_user_id || '',
-  }));
-  return { departments: departs, users };
+  const users = staff.map((s) => {
+    const sales = salesByStaffId.get(String(s.staff_id));
+    const delivery = deliveryByStaffId.get(String(s.staff_id));
+    return {
+      id: String(s.staff_id),
+      staffCode: s.staff_code || '',
+      name: s.staff_name,
+      sourceName: deriveSourceName(s),
+      deptId: s.department_id != null ? String(s.department_id) : '',
+      isSales: Number(s.is_sales) === 1,
+      isDelivery: Number(s.is_delivery) === 1,
+      isSuccess: Number(s.is_success) === 1,
+      enabled: Number(s.is_enabled) === 1,
+      sourceUserId: s.external_bi_user_id || '',
+      performanceYear: performanceYear == null ? null : Number(performanceYear),
+      salesOrderCount: Number(sales?.sales_order_count || 0),
+      salesRecoveredWan: roundWan(sales?.sales_recovered_yuan),
+      deliveryOrderCount: Number(delivery?.delivery_order_count || 0),
+      deliveryValueWan: roundWan(delivery?.delivery_value_yuan),
+    };
+  });
+  return { departments: departs, users, performanceYear: performanceYear == null ? null : Number(performanceYear) };
+}
+
+export function buildDeliverySnapshot({ orders = [], targets = [], engineers = [] } = {}) {
+  return {
+    summary: {
+      orders: orders.map((row) => ({
+        deliveryId: String(row.delivery_order_id),
+        deliveryCode: String(row.delivery_order_code || ''),
+        deliveryDate: String(row.delivery_date || '').slice(0, 10),
+        engineerId: String(row.engineer_id),
+        engineerName: row.engineer_name || '',
+        customerName: row.customer_name || '',
+        orderValueWan: roundWan(row.order_price_yuan),
+        knowledgebaseConfig: Number(row.knowledge_base_configured) === 1,
+      })),
+      targets: targets.map((row) => ({
+        deliveryTargetId: String(row.delivery_target_id),
+        yearMonth: String(row.year_month || ''),
+        engineerId: String(row.engineer_id),
+        engineerName: row.engineer_name || '',
+        targetOrders: Math.round(Number(row.target_count || 0)),
+      })),
+      engineers: engineers.map((row) => ({
+        staffId: String(row.staff_id),
+        staffName: row.staff_name || '',
+      })),
+    },
+  };
 }
 
 export function buildChannelSnapshot({ channels = [], sources = [] } = {}) {

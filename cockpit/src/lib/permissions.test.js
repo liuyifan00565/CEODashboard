@@ -17,7 +17,7 @@ const dashboardMenu = [
   { key: 'delivery', name: '交付' },
 ];
 const maintenanceMenu = [
-  { key: 'target-maintenance', name: '目标维护' },
+  { key: 'target-maintenance', name: '目标维护', section: '计划/成本' },
 ];
 
 function user(role, permissions) {
@@ -60,7 +60,7 @@ test('超管主看板侧栏只多一个系统管理入口，不直接展开系�
   assert.equal(canUseSystemManagement(superAdmin), true);
 });
 
-test('维护侧栏不再重复展示已收进系统管理入口的页面', () => {
+test('维护侧栏统一展示维护分组与已授权的系统治理页面', () => {
   const superAdmin = user('super_admin', {
     canAccessMaintenance: true,
     canWriteBusinessData: true,
@@ -70,7 +70,11 @@ test('维护侧栏不再重复展示已收进系统管理入口的页面', () =>
   });
   const keys = buildMaintenanceMenu(maintenanceMenu, superAdmin).map((item) => item.key);
 
-  assert.deepEqual(keys, ['dashboard-home', 'target-maintenance']);
+  assert.deepEqual(keys, ['dashboard-home', 'target-maintenance', 'admin-data', 'daily-data-correction', 'admin-accounts']);
+  assert.deepEqual(
+    buildMaintenanceMenu(maintenanceMenu, superAdmin).map((item) => item.section),
+    ['导航', '计划/成本', '系统治理', '系统治理', '系统治理'],
+  );
   assert.equal(canOpenMaintenancePage(superAdmin, 'admin-data'), true);
   assert.equal(canOpenMaintenancePage(superAdmin, 'admin-accounts'), true);
 });

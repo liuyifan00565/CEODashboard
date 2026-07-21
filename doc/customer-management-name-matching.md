@@ -1,9 +1,10 @@
+<!-- Update time: 2026-07-21 CST | Update content: Introduce stable customer identity and aliases, reject ambiguous normalized names, and require a database-impact preview before customer workbook replacement. -->
 <!-- Update time: 2026-07-20 16:49 CST | Update content: Align customer-workbook fact clearing with the scoped super-admin preview and preserved-data contract. -->
 <!-- Update time: 2026-07-20 20:25 CST | Update content: Customer workbook replacement owns only null-batch payment rows, so same-file/same-sheet June batch orders remain isolated. -->
 <!-- Update time: 2026-07-20 16:35 CST | Update content: Clarify that the June commission workbook import uses a channel-aware dedicated script instead of the online-only full customer workbook importer. -->
 <!-- Update time: 2026-07-20 15:50 CST | Update content: Keep customer facts in full import boundaries and clarify that only the separate permanent business clear removes them. -->
 
-# 全量用户管理与客户名匹配口径
+# 客户业务工作簿与稳定客户身份口径
 
 ## 结论与数据边界
 
@@ -25,9 +26,19 @@
 | `试用转正式表` | `客户名（与后台负责人字段一致）` |
 | `退款明细` | `退款客户` |
 
-匹配前只做确定性格式归一：Unicode NFKC、移除 BOM/零宽字符、移除全部空白、将 ASCII 大写字母转为小写。随后必须完全相等才算同一客户，不做模糊匹配、简称推断、编辑距离匹配或标点删除。
+匹配前只做确定性格式归一：Unicode NFKC、移除 BOM/零宽字符、移除全部空白、将 ASCII 大写字母转为小写。随后先用归一名称查找稳定客户身份或别名，只有唯一命中才算同一客户；不做模糊匹配、简称推断、编辑距离匹配或标点删除。数据库中的客户编码和归一名称列使用 `utf8mb4_bin` 二进制精确比较，避免数据库默认的不区分重音排序规则把 `Cafe` 与 `Café` 等不同键误判为同一客户。
 
-例如 `深圳 A 客户` 与 `深圳A客户` 会匹配；`深圳A客户` 与 `深圳A客户有限公司` 不会自动合并。空客户名以及 `N/A`、`null`、`-` 等占位值会拒绝导入。相同匹配键可以有多笔回款、试用或退款流水；归一前名称写法不一致时会生成告警，供导入人复核。
+例如 `深圳 A 客户` 与 `深圳A客户` 会匹配；`深圳A客户` 与 `深圳A客户有限公司` 不会自动合并。空客户名以及 `N/A`、`null`、`-` 等占位值会拒绝导入。相同稳定客户可以有多笔回款、试用或退款流水；归一前名称写法不一致时会生成告警，供导入人复核。如果同一归一名称对应多个客户身份，只有客户名而没有稳定编码的导入整包返回 `CUSTOMER_MASTER_AMBIGUOUS`，不得按最早记录、最新记录或自增 ID 猜测。
+
+## 稳定客户主数据
+
+迁移 `20260721_customer_master_identity` 新增以下主数据并把稳定身份写入客户事实：
+
+- `dim_customer`：保存稳定 `customer_id`、客户编码、规范名称、归一名称和启停状态；归一名称不是主键，允许现实中确有同名客户。
+- `dim_customer_alias`：把历史名称或别名映射到一个 `customer_id`；同一归一别名全局只能指向一个客户。
+- `fact_revenue_order.customer_id`、`fact_presale_trial.customer_id`、`fact_customer_refund.customer_id`：可空外键，新增客户工作簿与售前导入写入稳定身份；迁移只对唯一、确定的旧名称回填，歧义旧数据保持空值等待治理。
+
+名称是导入查找条件，`customer_id` 才是跨回款、试用和退款聚合的稳定键。旧事实尚未回填身份时，查询继续以确定性归一名称兼容聚合：只有该名称在主档和别名中唯一指向一个稳定身份时，空 `customer_id` 的旧事实才并入该客户；歧义名称继续独立保留，不得猜测或静默合并。
 
 ## 字段评估与落库
 
@@ -66,7 +77,9 @@
 
 ## 导入与替换语义
 
-导入入口位于数据维护的 `客户数据导入`，接口为 `POST /api/admin/customer-workbook/import`，只接受 XLSX，最大 25 MiB。前端先完成表头、必填金额、合法日历日期和客户匹配预检，服务端会再次完整校验；空工作簿在连接数据库前直接拒绝。事务开始后还会重新检查账号状态和业务写权限。管理员或超级管理员可导入，员工不可导入。
+导入入口位于数据维护的“客户业务工作簿（回款/试用转正/退款）”，只接受 XLSX，最大 25 MiB。前端先完成表头、必填金额、合法日历日期和客户匹配预检，随后调用 `POST /api/admin/customer-workbook/import?preview=1` 做只读数据库影响预检。预检返回将新增的客户、人员、产品版本、渠道来源/渠道影响、歧义客户，以及本文件将替换的回款、试用和退款行数；歧义存在时 `canImport=false`。
+
+预检同时返回状态绑定的影响确认令牌。令牌绑定当前操作者、原始 XLSX 哈希、文件名和所有会影响本次替换结果的数据库行状态。正式写入仍调用 `POST /api/admin/customer-workbook/import`，并同时携带 `X-Confirm-Data-Impact: true` 与 `X-Customer-Import-Preview-Token`；缺少令牌返回 HTTP 428 `CUSTOMER_IMPORT_CONFIRMATION_REQUIRED`。服务端取得业务写锁并开始事务后会重新计算影响状态；工作簿、账号、文件名或数据库影响范围任一变化，旧令牌返回 HTTP 409 `CUSTOMER_IMPORT_PREVIEW_STALE`，前端清除确认状态并要求重新预检。空工作簿在连接数据库前直接拒绝，事务开始后再次检查账号状态和业务写权限。管理员或超级管理员可导入，员工不可导入。
 
 导入在统一业务写锁和单个数据库事务中执行。相同文件名再次导入时，会先替换该文件写入的回款与退款流水；其中回款订单必须同时满足 `source_sheet = 销售回款表明细` 且 `import_batch_id IS NULL` 才归客户工作簿入口管理。即使文件名和 Sheet 相同，June 等专用订单导入产生的非空批次行也不会被此入口删除或计入客户回款覆盖判断。当 `试用转正式表` 至少有一行有效数据时，它被视为当前完整快照，会替换此前所有 `customer_workbook` 来源的试用档案。如果该表没有有效行，本次导入保留已有试用快照，确认框会明确提示。不同文件名可用于保留不同月份的回款和退款流水，因此重复文件不要随意改名后再次上传。
 
@@ -76,6 +89,6 @@
 
 ## 页面反馈范围
 
-全量用户管理页面读取 `GET /api/customer-management`，按客户匹配键合并试用、回款和退款。列表展示客户状态、销售、配置负责人、开户/到期时间、购买版本、累计回款、累计退款和净回款；详情展示全部试用、回款与退款流水。试用详情分别读取销售、当前/前配置员、接手、升级、付款和转接售中日期，付款日期不使用升级日期代替。
+客户概览页面读取 `GET /api/customer-management`，有 `customer_id` 时按稳定客户身份合并试用、回款和退款，旧事实才回退归一名称。列表展示客户状态、销售、配置负责人、开户/到期时间、购买版本、累计回款、累计退款和净回款；详情展示全部试用、回款与退款流水。试用详情分别读取销售、当前/前配置员、接手、升级、付款和转接售中日期，付款日期不使用升级日期代替。
 
 只有退款或只有回款、尚未出现在试用转正式表中的客户也会单独显示，不会丢弃；导入预检会提示“未在试用转正式表精确匹配”。页面固定每页 20 条并支持客户名、销售、配置人员和版本搜索。
