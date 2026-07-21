@@ -38,14 +38,17 @@ test('wires permanent clear-all preview and execution through the super-admin cl
   }
 });
 
-test('keeps safer scoped clear separate and explains target versus external compute scope', () => {
+test('keeps safer scoped clear separate and excludes all external compute data', () => {
   assert.match(pageSource, /<AdminDataClearPanel onDataChanged=\{onDataChanged\} \/>[\s\S]*?<details className="adm-danger-operations">/);
   assert.match(scopedPanelSource, /\/api\/admin\/data\/clear\/preview/);
   assert.match(scopedPanelSource, /authAwareFetch\('\/api\/admin\/data\/clear'/);
   assert.match(scopedPanelSource, /按范围清空业务数据/);
-  assert.match(clearSchemaSource, /目标（含算力目标）/);
-  assert.match(clearSchemaSource, /算力（外部同步事实）/);
-  assert.match(scopedPanelSource, /只处理同步事实，不包含算力目标/);
+  assert.match(clearSchemaSource, /业务目标（不含算力）/);
+  assert.doesNotMatch(clearSchemaSource, /key: 'compute'/);
+  assert.match(scopedPanelSource, /外部同步算力事实及算力目标始终保留/);
+  assert.match(scopedPanelSource, /previewToken: currentPreview\.previewToken/);
+  assert.match(scopedPanelSource, /CLEAR_PREVIEW_STALE[\s\S]*?setPassword\(''\)[\s\S]*?setPhrase\(''\)/);
+  assert.match(adminDataSource, /withScopedClearPreviewToken/);
   assert.doesNotMatch(pageSource, /一键清空/);
   assert.doesNotMatch(scopedPanelSource, /一键清空/);
 });

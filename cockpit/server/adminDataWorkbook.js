@@ -34,7 +34,7 @@ function templateRows(sheetName, headers, generatedAt) {
     headers,
     ['template_version', WORKBOOK_TEMPLATE_VERSION],
     ['generated_at', generatedAt],
-    ['usage', `所有 ${ADMIN_DATA_WORKBOOK_SCHEMA.length} 个工作表均为必需；无数据的工作表也必须保留完整表头。金额统一使用元。`],
+    ['usage', `所有 ${ADMIN_DATA_WORKBOOK_SCHEMA.length} 个工作表均为必需；无数据的工作表也必须保留完整表头。01_组织、03_渠道、04_渠道来源仅用于引用系统已有编码，不能新增、修改或停用基础资料；02_人员、05_产品版本按稳定编码维护，工作簿缺失项会停用。金额统一使用元。`],
   ];
 }
 

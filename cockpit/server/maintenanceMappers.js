@@ -315,15 +315,6 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
 
   departments.forEach((d) => {
     const rollup = departmentRollup(d.department_id);
-    const hasData = rollup.target.some((v) => v)
-      || rollup.actual.some((v) => v)
-      || rollup.targetOpenings.some((v) => v)
-      || rollup.actualOpenings.some((v) => v)
-      || rollup.targetOrders.some((v) => v)
-      || rollup.actualOrders.some((v) => v)
-      || (salesByDept.get(d.department_id)?.length || 0) > 0
-      || (childDeptIds.get(d.department_id)?.length || 0) > 0;
-    if (!hasData) return;
     rows.push({
       id: `summary-${d.department_id}`,
       type: 'department',

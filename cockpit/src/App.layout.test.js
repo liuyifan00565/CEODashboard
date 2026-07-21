@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-21 CST
+// 更新内容: 锁定全量导入、范围清除的受保护数据边界和空组织展示契约。
 // 更新时间: 2026-07-17 19:20:00 CST
 // 更新内容: 侧边栏新增经营月份控件，交付看板改为受控月份，并保持无全局顶部栏布局。
 // 更新时间: 2026-07-17 CST
@@ -466,9 +468,10 @@ test('admin data clear panel previews and submits an explicit scope', () => {
   assert.match(panel, /previewIsCurrent && currentPreview\.totalRows === 0/);
   assert.match(panel, /所选范围暂无数据/);
   assert.match(panel, /按范围清空业务数据/);
-  assert.match(panel, /只处理同步事实，不包含算力目标/);
-  assert.match(schema, /目标（含算力目标）/);
-  assert.match(schema, /算力（外部同步事实）/);
+  assert.match(panel, /外部同步算力事实及算力目标始终保留/);
+  assert.match(panel, /previewToken: currentPreview\.previewToken/);
+  assert.match(schema, /业务目标（不含算力）/);
+  assert.doesNotMatch(schema, /key: 'compute'/);
   assert.match(page, /<AdminDataClearPanel onDataChanged=\{onDataChanged\}/);
   assert.match(page, /const canClear = user\?\.role === 'super_admin'\s*&& hasPermission\(user, PERMISSIONS\.CLEAR_DATA\);/);
   assert.match(page, /id="admin-clear-all-title"/);

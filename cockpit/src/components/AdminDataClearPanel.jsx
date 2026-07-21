@@ -59,6 +59,7 @@ export default function AdminDataClearPanel({ onDataChanged }) {
         endDate,
         groupKeys: selectedKeys,
       }),
+      cache: 'no-store',
       signal: controller.signal,
     }).then(async (response) => {
       const body = await responseJson(response);
@@ -92,6 +93,7 @@ export default function AdminDataClearPanel({ onDataChanged }) {
   const canOpenDialog = previewIsCurrent && Number(currentPreview?.totalRows || 0) > 0;
   const canSubmit = canOpenDialog
     && submitStatus !== 'submitting'
+    && Boolean(currentPreview?.previewToken)
     && Boolean(password)
     && phrase === ADMIN_DATA_CLEAR_CONFIRMATION;
 
@@ -116,11 +118,18 @@ export default function AdminDataClearPanel({ onDataChanged }) {
           groupKeys: selectedKeys,
           password,
           confirmation: ADMIN_DATA_CLEAR_CONFIRMATION,
+          previewToken: currentPreview.previewToken,
         }),
       });
       const body = await responseJson(response);
       if (!response.ok) {
         if (body?.code === 'INVALID_CURRENT_PASSWORD') setPassword('');
+        if (body?.code === 'CLEAR_PREVIEW_STALE') {
+          setPassword('');
+          setPhrase('');
+          setDialogOpen(false);
+          setPreviewRevision((revision) => revision + 1);
+        }
         throw new Error(body?.error || `清除失败（${response.status}）`);
       }
       setSubmitStatus('success');
@@ -173,7 +182,7 @@ export default function AdminDataClearPanel({ onDataChanged }) {
               })}
             </div>
             <p className="adm-clear-groups__scope" role="note">
-              “目标（含算力目标）”会按所跨月份整月处理；“算力（外部同步事实）”只处理同步事实，不包含算力目标。
+              业务目标会按所跨月份整月处理；外部同步算力事实及算力目标始终保留，不进入任何范围清除。
             </p>
           </article>
         </div>

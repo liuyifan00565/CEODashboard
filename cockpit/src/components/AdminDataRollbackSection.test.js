@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-21 CST
+// 更新内容: 锁定完整工作簿逐项覆盖确认、人员与产品版本停用影响及受保护引用边界。
 // 更新时间: 2026-07-20 CST
 // 更新内容: 锁定日数据修正与上月月末灾备恢复的入口、文案和风险隔离。
 import assert from 'node:assert/strict';
@@ -7,7 +9,7 @@ import test from 'node:test';
 import {
   EMPTY_FULL_IMPORT_WORKBOOK_CODE,
   EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE,
-  countAdminDataBusinessRows,
+  countAdminDataWritableRows,
 } from '../lib/adminDataWorkbookSchema.js';
 
 const rollbackSource = readFileSync(new URL('./AdminDataRollbackSection.jsx', import.meta.url), 'utf8');
@@ -74,23 +76,25 @@ test('requires a second confirmation before Excel can overwrite pending daily co
   assert.match(adminDataSource, /30 天撤销立即失效/);
 });
 
-test('requires an independent state-bound confirmation whenever Excel replaces stored plans', () => {
-  assert.match(adminDataSource, /PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED/);
-  assert.match(adminDataSource, /X-Confirm-Plan-Data-Clear/);
-  assert.match(adminDataSource, /X-Plan-Data-Clear-Token/);
-  assert.match(adminDataSource, /计划数据覆盖确认/);
-  assert.match(adminDataSource, /10_组织目标/);
-  assert.match(adminDataSource, /12_渠道成本/);
-  assert.match(adminDataSource, /13_人力成本/);
-  assert.match(adminDataSource, /现有计划行/);
-  assert.match(adminDataSource, /工作簿计划行/);
-  assert.match(adminDataSource, /现有未来月份/);
-  assert.match(adminDataSource, /工作簿未来月份/);
-  assert.match(adminDataSource, /现有 → 工作簿行数/);
-  assert.match(adminDataSource, /空 Sheet 会清空该类计划/);
+test('requires an independent state-bound confirmation for every replaced Excel dataset', () => {
+  assert.match(adminDataSource, /IMPORT_REPLACE_CONFIRMATION_REQUIRED/);
+  assert.match(adminDataSource, /X-Confirm-Replace-Data/);
+  assert.match(adminDataSource, /X-Replace-Data-Token/);
+  assert.match(adminDataSource, /完整快照覆盖确认/);
+  assert.match(adminDataSource, /15 类业务数据的覆盖快照/);
+  assert.match(adminDataSource, /组织、渠道和渠道来源 Sheet 仅校验已有编码/);
+  assert.match(adminDataSource, /数据库现有业务行/);
+  assert.match(adminDataSource, /工作簿业务数据行/);
+  assert.match(adminDataSource, /现有未来目标与成本/);
+  assert.match(adminDataSource, /工作簿未来目标与成本/);
+  assert.match(adminDataSource, /逐项展示数据库现有 → 工作簿传入及将停用行数/);
+  assert.match(adminDataSource, /现有人员\/产品版本/);
+  assert.match(adminDataSource, /将停用人员\/产品版本/);
+  assert.match(adminDataSource, /人员或产品版本未出现在工作簿中时会被停用/);
+  assert.match(adminDataSource, /managedItems/);
   assert.match(adminDataSource, /依次完成两次确认/);
-  assert.match(adminDataSource, /confirmPlanDataClear: true/);
-  assert.match(adminDataSource, /planDataImpact\?\.confirmed === true/);
+  assert.match(adminDataSource, /confirmReplaceData: true/);
+  assert.match(adminDataSource, /replaceDataImpact\?\.confirmed === true/);
   assert.match(adminDataSource, /overwriteImpact\?\.confirmed === true/);
 });
 
@@ -98,7 +102,7 @@ test('explains how full import, permanent clear, daily correction and future tar
   assert.match(adminDataSource, /完整工作簿会覆盖模板承载的数据/);
   assert.match(adminDataSource, /“10_组织目标”中明确填写的未来目标/);
   assert.match(adminDataSource, /不会从回款、客户或订单事实推导目标/);
-  assert.match(adminDataSource, /“10_组织目标”“12_渠道成本”和“13_人力成本”会完整替换数据库对应计划/);
+  assert.match(adminDataSource, /组织、渠道和渠道来源 Sheet 仅校验已有编码/);
   assert.match(adminDataSource, /日常原始事实错误请使用“日数据修正”/);
   assert.match(adminDataSource, /未来目标请在“目标与预期”维护/);
   assert.match(adminDataSource, /永久清空都可能造成大范围数据丢失/);
@@ -108,11 +112,13 @@ test('explains how full import, permanent clear, daily correction and future tar
 test('blocks an empty full-import workbook and directs deletion to the scoped clear panel', () => {
   assert.equal(EMPTY_FULL_IMPORT_WORKBOOK_CODE, 'EMPTY_FULL_IMPORT_WORKBOOK');
   assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /空模板等价为清空/);
-  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /清空业务数据/);
-  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /日期范围和业务类别/);
-  assert.equal(countAdminDataBusinessRows({ '00_说明': 3 }), 0);
-  assert.equal(countAdminDataBusinessRows({ '00_说明': 3, '01_组织': 1 }), 1);
-  assert.match(adminDataSource, /emptyFullImport = result\.valid && countAdminDataBusinessRows\(result\.rowCounts\) === 0/);
+  assert.match(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, /独立清除入口/);
+  assert.equal(countAdminDataWritableRows({ '00_说明': 3 }), 0);
+  assert.equal(countAdminDataWritableRows({ '00_说明': 3, '01_组织': 1 }), 0);
+  assert.equal(countAdminDataWritableRows({ '01_组织': 1, '02_人员': 1 }), 1);
+  assert.equal(countAdminDataWritableRows({ '03_渠道': 1, '05_产品版本': 1 }), 1);
+  assert.equal(countAdminDataWritableRows({ '01_组织': 1, '22_回款日报': 1 }), 1);
+  assert.match(adminDataSource, /emptyFullImport = result\.valid && countAdminDataWritableRows\(result\.rowCounts\) === 0/);
   assert.match(adminDataSource, /setMessage\(checkedResult\.valid[\s\S]*?emptyFullImport[\s\S]*?EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE/);
   assert.match(adminDataSource, /body\?\.code === EMPTY_FULL_IMPORT_WORKBOOK_CODE/);
 });

@@ -16,14 +16,6 @@ function monthly(table) {
   });
 }
 
-function period(table) {
-  return Object.freeze({
-    table,
-    where: '`start_time` < ? AND `end_time` >= ?',
-    params: (scope) => [scope.endExclusiveEpoch, scope.startEpoch],
-  });
-}
-
 function presaleChild(table) {
   return Object.freeze({
     table,
@@ -44,7 +36,6 @@ const GROUP_SPECS = Object.freeze({
   target: [
     monthly('biz_delivery_target_monthly'),
     monthly('biz_target_monthly'),
-    monthly('biz_compute_target_monthly'),
   ],
   cost: [monthly('biz_channel_cost_monthly'), monthly('biz_labor_cost_monthly')],
   opening: [daily('fact_opening_account_daily', 'stat_date', {
@@ -53,18 +44,6 @@ const GROUP_SPECS = Object.freeze({
   })],
   versionSales: [daily('fact_version_sales_daily', 'stat_date')],
   renewal: [daily('fact_renewal_daily', 'stat_date')],
-  compute: [
-    daily('fact_opening_account_daily', 'stat_date', {
-      extraWhere: '`opening_metric_type` = ?',
-      extraParams: [EXTERNAL_COMPUTE_OPENING],
-    }),
-    daily('fact_compute_customer_snapshot', 'snapshot_date'),
-    period('fact_compute_customer_summary_period'),
-    period('fact_compute_level_deduct_period'),
-    period('fact_compute_platform_period'),
-    period('fact_compute_usage_range_period'),
-    daily('fact_compute_usage_daily', 'stat_date'),
-  ],
   delivery: [daily('fact_delivery_order', 'delivery_date')],
   presaleTrial: [
     presaleChild('fact_presale_trial_extension'),

@@ -5,7 +5,7 @@ import {
   EMPTY_FULL_IMPORT_WORKBOOK_CODE,
   EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE,
   WORKBOOK_TEMPLATE_VERSION,
-  countAdminDataBusinessRows,
+  countAdminDataWritableRows,
   validateAdminDataWorkbookMatrices,
 } from '../lib/adminDataWorkbookSchema';
 import { authAwareFetch } from '../lib/auth';
@@ -75,8 +75,8 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
   const [status, setStatus] = useState('idle');
   const [message, setMessage] = useState('');
   const [importConfirmOpen, setImportConfirmOpen] = useState(false);
-  const [planDataConfirmOpen, setPlanDataConfirmOpen] = useState(false);
-  const [planDataImpact, setPlanDataImpact] = useState(null);
+  const [replaceDataConfirmOpen, setReplaceDataConfirmOpen] = useState(false);
+  const [replaceDataImpact, setReplaceDataImpact] = useState(null);
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
   const [overwriteImpact, setOverwriteImpact] = useState(null);
   const [clearAllOpen, setClearAllOpen] = useState(false);
@@ -90,7 +90,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
   const [syncMessage, setSyncMessage] = useState('');
 
   const totalRows = useMemo(() => (
-    countAdminDataBusinessRows(preview?.rowCounts)
+    countAdminDataWritableRows(preview?.rowCounts)
   ), [preview]);
 
   async function handleDownloadTemplate() {
@@ -133,8 +133,8 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
     const file = event.target.files?.[0] ?? null;
     setSelectedFile(file);
     setPreview(null);
-    setPlanDataImpact(null);
-    setPlanDataConfirmOpen(false);
+    setReplaceDataImpact(null);
+    setReplaceDataConfirmOpen(false);
     setOverwriteImpact(null);
     setOverwriteConfirmOpen(false);
     setMessage('');
@@ -163,7 +163,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
         }),
       ]));
       const result = validateAdminDataWorkbookMatrices(workbook.SheetNames, matrices);
-      const emptyFullImport = result.valid && countAdminDataBusinessRows(result.rowCounts) === 0;
+      const emptyFullImport = result.valid && countAdminDataWritableRows(result.rowCounts) === 0;
       const checkedResult = emptyFullImport ? {
         ...result,
         valid: false,
@@ -193,19 +193,19 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
 
   async function handleImport({
     confirmOverwriteCorrections = false,
-    confirmPlanDataClear = false,
+    confirmReplaceData = false,
   } = {}) {
     if (!selectedFile || !preview?.valid) return;
-    const planDataClearConfirmed = confirmPlanDataClear || planDataImpact?.confirmed === true;
+    const replaceDataConfirmed = confirmReplaceData || replaceDataImpact?.confirmed === true;
     const dailyCorrectionsOverwriteConfirmed = confirmOverwriteCorrections || overwriteImpact?.confirmed === true;
-    if (confirmPlanDataClear) {
-      setPlanDataImpact((current) => (current ? { ...current, confirmed: true } : current));
+    if (confirmReplaceData) {
+      setReplaceDataImpact((current) => (current ? { ...current, confirmed: true } : current));
     }
     if (confirmOverwriteCorrections) {
       setOverwriteImpact((current) => (current ? { ...current, confirmed: true } : current));
     }
     setImportConfirmOpen(false);
-    setPlanDataConfirmOpen(false);
+    setReplaceDataConfirmOpen(false);
     setOverwriteConfirmOpen(false);
     setStatus('importing');
     setMessage('');
@@ -215,9 +215,9 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
         headers: {
           'Content-Type': XLSX_CONTENT_TYPE,
           'X-File-Name': encodeURIComponent(selectedFile.name),
-          ...(planDataClearConfirmed ? {
-            'X-Confirm-Plan-Data-Clear': 'true',
-            'X-Plan-Data-Clear-Token': planDataImpact?.confirmationToken || '',
+          ...(replaceDataConfirmed ? {
+            'X-Confirm-Replace-Data': 'true',
+            'X-Replace-Data-Token': replaceDataImpact?.confirmationToken || '',
           } : {}),
           ...(dailyCorrectionsOverwriteConfirmed ? {
             'X-Confirm-Daily-Correction-Overwrite': 'true',
@@ -243,15 +243,15 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
           }));
           throw new Error(body?.error || EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE);
         }
-        if (response.status === 409 && body?.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED') {
-          setPlanDataImpact({
-            ...(body?.planDataImpact ?? {}),
-            confirmationToken: body?.planDataClearConfirmationToken || '',
+        if (response.status === 409 && body?.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED') {
+          setReplaceDataImpact({
+            ...(body?.replaceDataImpact ?? {}),
+            confirmationToken: body?.replaceDataConfirmationToken || '',
             confirmed: false,
           });
           setStatus('ready');
-          setMessage('检测到完整工作簿将替换数据库现有计划。请单独核对现有数据与工作簿数据的行数变化后再次确认。');
-          setPlanDataConfirmOpen(true);
+          setMessage('检测到完整工作簿将替换数据库现有数据。请逐表核对现有数据与工作簿数据的行数变化后再次确认。');
+          setReplaceDataConfirmOpen(true);
           return;
         }
         if (response.status === 409 && body?.code === 'DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED') {
@@ -276,9 +276,9 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
         throw new Error(body?.error || `全量导入失败（${response.status}）`);
       }
       setStatus('success');
-      setPlanDataImpact(null);
+      setReplaceDataImpact(null);
       setOverwriteImpact(null);
-      setMessage(`已原子替换 ${Number(body?.totalRows ?? totalRows).toLocaleString('zh-CN')} 行数据。`);
+      setMessage(`已原子导入 ${Number(body?.totalRows ?? totalRows).toLocaleString('zh-CN')} 行可写数据；业务数据已按快照替换，人员和产品版本已按编码维护。`);
       onDataChanged?.();
     } catch (error) {
       setStatus('error');
@@ -411,7 +411,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
           <div className="adm-section-head">
             <div>
               <h3 id="admin-import-title">完整工作簿覆盖导入</h3>
-              <p>这是模板范围内的覆盖快照，不是追加导入；“10_组织目标”“12_渠道成本”和“13_人力成本”会完整替换数据库对应计划。只要当前已有计划，服务端都会展示现有 → 工作簿行数并独立确认；空 Sheet 表示替换为 0 行。</p>
+              <p>这是 15 类业务数据的覆盖快照，并会同步维护人员和产品版本；执行前会逐项展示数据库现有 → 工作簿传入及将停用行数。组织、渠道和渠道来源 Sheet 仅校验已有编码，不能新增、修改或停用这些基础资料。</p>
             </div>
             <div className="adm-section-actions">
               <input ref={fileInputRef} className="adm-file-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={handleFileChange} tabIndex={-1} aria-hidden="true" />
@@ -496,7 +496,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
       <AccessibleDialog
         open={importConfirmOpen}
         title="确认覆盖模板范围数据"
-        description={`将以 ${selectedFile?.name || '当前工作簿'} 原子替换模板覆盖的数据，共 ${totalRows.toLocaleString('zh-CN')} 行；组织目标、渠道成本和人力成本也分别以工作簿对应 Sheet 为准。`}
+        description={`将以 ${selectedFile?.name || '当前工作簿'} 原子替换 15 类业务数据并维护人员、产品版本，共 ${totalRows.toLocaleString('zh-CN')} 行；组织、渠道和渠道来源 Sheet 只校验已有编码，不会新增、修改或停用基础资料。`}
         onClose={() => setImportConfirmOpen(false)}
       >
         <footer className="adm-dialog__actions">
@@ -506,29 +506,38 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
       </AccessibleDialog>
 
       <AccessibleDialog
-        open={planDataConfirmOpen}
-        title="计划数据覆盖确认"
-        description="完整工作簿会用下列计划类 Sheet 全量替换数据库现有计划。请核对现有 → 工作簿行数；工作簿不完整会删除未包含的计划，空 Sheet 会清空该类计划。"
-        onClose={() => setPlanDataConfirmOpen(false)}
+        open={replaceDataConfirmOpen}
+        title="完整快照覆盖确认"
+        description="完整工作簿会替换下列 15 类业务数据，并按人员、产品版本 Sheet 新增、更新或停用对应资料。请逐项核对实际影响。"
+        onClose={() => setReplaceDataConfirmOpen(false)}
         lockClose={status === 'importing'}
       >
-        <dl className="adm-import-impact" aria-label="Excel 计划数据覆盖影响">
-          <div><dt>现有计划行</dt><dd>{Number(planDataImpact?.existingRows ?? 0).toLocaleString('zh-CN')}</dd></div>
-          <div><dt>工作簿计划行</dt><dd>{Number(planDataImpact?.incomingRows ?? 0).toLocaleString('zh-CN')}</dd></div>
-          <div><dt>现有未来月份</dt><dd>{Number(planDataImpact?.futureRows ?? 0).toLocaleString('zh-CN')}</dd></div>
-          <div><dt>工作簿未来月份</dt><dd>{Number(planDataImpact?.incomingFutureRows ?? 0).toLocaleString('zh-CN')}</dd></div>
-          <div><dt>未来分界</dt><dd>{planDataImpact?.reportingMonth ? `${planDataImpact.reportingMonth} 之后` : '—'}</dd></div>
-          {(planDataImpact?.items ?? []).map((item) => (
+        <dl className="adm-import-impact" aria-label="Excel 完整快照覆盖影响">
+          <div><dt>数据库现有业务行</dt><dd>{Number(replaceDataImpact?.existingRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>工作簿业务数据行</dt><dd>{Number(replaceDataImpact?.incomingRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>现有未来目标与成本</dt><dd>{Number(replaceDataImpact?.futureRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>工作簿未来目标与成本</dt><dd>{Number(replaceDataImpact?.incomingFutureRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>未来分界</dt><dd>{replaceDataImpact?.reportingMonth ? `${replaceDataImpact.reportingMonth} 之后` : '—'}</dd></div>
+          <div><dt>现有人员/产品版本</dt><dd>{Number(replaceDataImpact?.managedExistingRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>工作簿人员/产品版本</dt><dd>{Number(replaceDataImpact?.managedIncomingRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>将停用人员/产品版本</dt><dd>{Number(replaceDataImpact?.managedDeactivateRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          {(replaceDataImpact?.items ?? []).map((item) => (
             <div key={item.key}>
               <dt>{item.sheet} · {item.label}</dt>
-              <dd>现有 {Number(item.existingRows ?? 0).toLocaleString('zh-CN')} 行（未来 {Number(item.futureRows ?? 0).toLocaleString('zh-CN')}） → 工作簿 {Number(item.incomingRows ?? 0).toLocaleString('zh-CN')} 行（未来 {Number(item.incomingFutureRows ?? 0).toLocaleString('zh-CN')}）{Number(item.incomingRows ?? 0) === 0 ? ' · 空 Sheet，将清空' : ''}</dd>
+              <dd>现有 {Number(item.existingRows ?? 0).toLocaleString('zh-CN')} 行 → 工作簿 {Number(item.incomingRows ?? 0).toLocaleString('zh-CN')} 行{item.plan ? `（未来 ${Number(item.futureRows ?? 0).toLocaleString('zh-CN')} → ${Number(item.incomingFutureRows ?? 0).toLocaleString('zh-CN')}）` : ''}{Number(item.incomingRows ?? 0) === 0 ? ' · 空 Sheet，将清空该类可替换数据' : ''}</dd>
+            </div>
+          ))}
+          {(replaceDataImpact?.managedItems ?? []).map((item) => (
+            <div key={item.key}>
+              <dt>{item.sheet} · {item.label}</dt>
+              <dd>现有 {Number(item.existingRows ?? 0).toLocaleString('zh-CN')} 行（启用 {Number(item.existingEnabledRows ?? 0).toLocaleString('zh-CN')}） → 工作簿 {Number(item.incomingRows ?? 0).toLocaleString('zh-CN')} 行（启用 {Number(item.incomingEnabledRows ?? 0).toLocaleString('zh-CN')}）；新增 {Number(item.createRows ?? 0).toLocaleString('zh-CN')}，匹配更新 {Number(item.updateRows ?? 0).toLocaleString('zh-CN')}，将停用 {Number(item.deactivateRows ?? 0).toLocaleString('zh-CN')}</dd>
             </div>
           ))}
         </dl>
-        <p className="adm-rollback-warning" role="note">未来目标与成本不是存量事实导入能够自动恢复的数据。确认后还会继续检查待覆盖的日数据修正；若两类风险同时存在，必须依次完成两次确认，最终请求会同时携带两枚状态令牌。</p>
+        <p className="adm-rollback-warning" role="note">人员或产品版本未出现在工作簿中时会被停用；未来目标与成本也不能由存量事实自动恢复。确认后还会继续检查待覆盖的日数据修正；若两类风险同时存在，必须依次完成两次确认，最终请求会同时携带两枚状态令牌。</p>
         <footer className="adm-dialog__actions">
-          <button className="adm-btn" type="button" onClick={() => setPlanDataConfirmOpen(false)} disabled={status === 'importing'}>取消</button>
-          <button className="adm-btn adm-btn--danger" type="button" onClick={() => handleImport({ confirmPlanDataClear: true })} disabled={status === 'importing'} data-autofocus>{status === 'importing' ? '导入中…' : '确认覆盖计划并继续'}</button>
+          <button className="adm-btn" type="button" onClick={() => setReplaceDataConfirmOpen(false)} disabled={status === 'importing'}>取消</button>
+          <button className="adm-btn adm-btn--danger" type="button" onClick={() => handleImport({ confirmReplaceData: true })} disabled={status === 'importing'} data-autofocus>{status === 'importing' ? '导入中…' : '确认逐表覆盖并继续'}</button>
         </footer>
       </AccessibleDialog>
 

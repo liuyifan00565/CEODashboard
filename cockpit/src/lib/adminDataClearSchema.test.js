@@ -34,6 +34,7 @@ test('rejects missing, impossible, reversed, duplicate, and unknown scope values
     { startDate: '2026-07-01', endDate: '2026-07-02', groupKeys: [] },
     { startDate: '2026-07-01', endDate: '2026-07-02', groupKeys: ['revenue', 'revenue'] },
     { startDate: '2026-07-01', endDate: '2026-07-02', groupKeys: ['unknown'] },
+    { startDate: '2026-07-01', endDate: '2026-07-02', groupKeys: ['compute'] },
   ]) assert.throws(() => normalizeAdminDataClearScope(input));
 });
 
@@ -47,14 +48,14 @@ test('rejects sparse business group arrays', () => {
   }), (error) => error instanceof AdminDataClearScopeError && error.code === 'INVALID_CLEAR_GROUPS');
 });
 
-test('publishes the confirmed nine groups and confirmation phrase', () => {
+test('publishes only the eight business-owned groups and confirmation phrase', () => {
   assert.equal(ADMIN_DATA_CLEAR_CONFIRMATION, '清除所选业务数据');
   assert.deepEqual(ADMIN_DATA_CLEAR_GROUPS.map((group) => group.key), [
     'revenue', 'target', 'cost', 'opening', 'versionSales',
-    'renewal', 'compute', 'delivery', 'presaleTrial',
+    'renewal', 'delivery', 'presaleTrial',
   ]);
-  assert.equal(ADMIN_DATA_CLEAR_GROUPS.find((group) => group.key === 'target')?.label, '目标（含算力目标）');
-  assert.equal(ADMIN_DATA_CLEAR_GROUPS.find((group) => group.key === 'compute')?.label, '算力（外部同步事实）');
+  assert.equal(ADMIN_DATA_CLEAR_GROUPS.find((group) => group.key === 'target')?.label, '业务目标（不含算力）');
+  assert.equal(ADMIN_DATA_CLEAR_GROUPS.some((group) => group.key === 'compute'), false);
 });
 
 test('calendar helpers create a 42-day grid and select a continuous range', () => {
@@ -93,6 +94,7 @@ test('accepts only a complete self-consistent clear preview for the current scop
       { key: 'target', rows: 9 },
     ],
     totalRows: 13,
+    previewToken: 'a'.repeat(64),
   };
 
   assert.equal(clearSchema.isAdminDataClearPreviewComplete?.(preview, range, selectedKeys), true);
@@ -109,6 +111,7 @@ test('rejects missing, duplicated, invalid, or inconsistent clear preview statis
       { key: 'target', rows: 9 },
     ],
     totalRows: 13,
+    previewToken: 'a'.repeat(64),
   };
   const malformed = [
     { ...complete, scope: { ...complete.scope, endDate: '2026-07-03' } },
@@ -118,6 +121,8 @@ test('rejects missing, duplicated, invalid, or inconsistent clear preview statis
     { ...complete, groups: [{ key: 'revenue', rows: -1 }, { key: 'target', rows: 9 }] },
     { ...complete, groups: [{ key: 'revenue', rows: 4.5 }, { key: 'target', rows: 9 }] },
     { ...complete, totalRows: 12 },
+    { ...complete, previewToken: '' },
+    { ...complete, previewToken: 'invalid' },
   ];
 
   for (const preview of malformed) {
