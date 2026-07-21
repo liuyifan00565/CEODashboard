@@ -22,6 +22,8 @@
 ### Worktrees — one per task
 
 - Start each task in its own sibling worktree (`git worktree add ../<name> -b <branch>`); this repo has concurrent agent sessions (Claude Code, Codex), and worktrees isolate each session's edits and branches.
+- Branch preview: once a branch has visible changes, run its own dev server so the user can compare against the primary preview on 5174 — copy `cockpit/.env.local` from the primary checkout into the worktree, `npm install` in `<worktree>/cockpit`, then `npm run dev -- --port 5175 --strictPort` (next free port if 5175 is taken). The host-run server reaches the Docker MySQL at `127.0.0.1:3306` and serves the API as Vite middleware — no extra containers.
+- Stop the branch's preview server when the user decides to merge or abandon the branch, before removing the worktree.
 - After merge and push: remove the worktree and delete the merged branch locally and remotely.
 - If a task is abandoned or superseded, remove its clean worktree immediately; delete its branch only after confirming no needed work remains.
 - For long-idle worktrees, summarize the branch purpose and status, then ask whether to keep working from it or delete it.

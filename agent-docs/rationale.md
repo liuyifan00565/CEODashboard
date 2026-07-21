@@ -123,3 +123,11 @@ Four changes from a review of `instructions.md`:
 Note: the earlier "Gitignored, not tracked in git" section is historical — commit `08569f9` later re-tracked `AGENTS.md`, `CLAUDE.md`, and `agent-docs/` as shared canonical instructions.
 
 *Prompt:* "ok, can you fix it up? Add a clear how to run, fix the pathing (~/Projects/CEODashboard). Clean up Git, organize worktree instructions, remove duplicates, update ui rules to be according to our current project setup."
+
+## Branch preview server per worktree
+
+The user wants to see a feature branch's changes running before approving a merge, without disturbing the primary preview on 5174. Mechanism verified end-to-end before writing the rule: the Express API runs as Vite middleware (all handlers imported in `cockpit/vite.config.js`), and compose maps MySQL to host `3306` — so a host-run `npm run dev -- --port 5175 --strictPort` from a worktree serves frontend + API against the same Docker database (`/api/health` returned `dbConfigured: true` on 5175 while Docker kept 5174). The worktree needs `cockpit/.env.local` copied from the primary checkout (gitignored, so absent in fresh worktrees) and its own `npm install`. `--strictPort` makes a port collision fail loudly instead of silently hopping; concurrent sessions take the next free port. The server is stopped at merge/abandon time, before worktree removal.
+
+Kept "Project & How to Run" always-read rather than splitting it into a conditional file: it's ~7 lines, the verify commands apply to any code change, and with this rule every feature branch runs a preview — so the section is relevant to nearly every task, unlike the Docker-packaging/UI detail files.
+
+*Prompt:* "can you also add a section that when changes are made in a branch to run a vite server on a different port so that I can see the changes and then get rid of the vite server when I choose to merge? Also should the how to run section really be read every time or just when i'm trying to run the project?"
