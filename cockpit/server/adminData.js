@@ -969,8 +969,65 @@ async function insertPresaleFacts(connection, sheets, refs) {
   }
 }
 
+async function deleteComputeUsageDailyRows(connection, dates) {
+  if (!dates.length) return;
+  await connection.execute(
+    `DELETE FROM \`fact_compute_usage_daily\` WHERE stat_date IN (${dates.map(() => '?').join(', ')})`,
+    dates,
+  );
+}
+
+async function insertComputeUsageDaily(connection, rows) {
+  if (!rows.length) return;
+  await deleteComputeUsageDailyRows(connection, rows.map((row) => row.stat_date));
+  for (const row of rows) {
+    await connection.execute(
+      `INSERT INTO fact_compute_usage_daily
+         (stat_date, usage_points, added_points, capacity_points, deduct_points, incr_points, pool_points,
+          ocr_deduct_points, voc_deduct_points, video_deduct_points, reply_intercept_deduct_points, dialogue_test_deduct_points)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        row.stat_date,
+        row.usage_points ?? 0,
+        row.added_points ?? 0,
+        row.capacity_points ?? 0,
+        row.deduct_points ?? 0,
+        row.incr_points ?? 0,
+        row.pool_points ?? 0,
+        row.ocr_deduct_points ?? 0,
+        row.voc_deduct_points ?? 0,
+        row.video_deduct_points ?? 0,
+        row.reply_intercept_deduct_points ?? 0,
+        row.dialogue_test_deduct_points ?? 0,
+      ],
+    );
+  }
+}
+
+// Backfill-by-date, not a whole-table replace: the daily sync writes this same table for its own
+// covered dates, so an Excel import that omits a date (including everything the sync already
+// covers) must leave it untouched rather than clearing the whole table.
+async function insertComputeOpeningBackfill(connection, rows) {
+  if (!rows.length) return;
+  const dates = rows.map((row) => row.stat_date);
+  await connection.execute(
+    `DELETE FROM \`fact_opening_account_daily\`
+     WHERE opening_metric_type = 'external_compute_new_customer' AND stat_date IN (${dates.map(() => '?').join(', ')})`,
+    dates,
+  );
+  for (const row of rows) {
+    await connection.execute(
+      `INSERT INTO fact_opening_account_daily
+         (stat_date, channel_id, staff_id, opening_count, opening_metric_type)
+       VALUES (?, NULL, NULL, ?, 'external_compute_new_customer')`,
+      [row.stat_date, row.opening_count],
+    );
+  }
+}
+
 export async function persistValidatedAdminData(connection, parsed, { fileName, protectedRefs } = {}) {
-  const refs = await upsertImportManagedData(connection, parsed.sheets, protectedRefs);
+  const { sheets } = parsed;
+  const refs = await upsertImportManagedData(connection, sheets, protectedRefs);
   for (const table of IMPORT_REPLACE_TABLES) {
     const filter = importReplaceFilter(table);
     await connection.execute(
@@ -978,9 +1035,15 @@ export async function persistValidatedAdminData(connection, parsed, { fileName, 
       filter.params,
     );
   }
-  await insertTargetsAndCosts(connection, parsed.sheets, refs);
-  await insertRevenueFacts(connection, parsed.sheets, refs, fileName);
-  await insertPresaleFacts(connection, parsed.sheets, refs);
+  await insertTargetsAndCosts(connection, sheets, refs);
+  await insertRevenueFacts(connection, sheets, refs, fileName);
+  await insertPresaleFacts(connection, sheets, refs);
+  // Date-scoped backfill, not a whole-table replace: unlike the sheets above (which fully
+  // clear-and-replace their category, disclosed via the replace-impact confirmation), these
+  // two only ever touch the specific stat_dates present in the sheet -- see the functions'
+  // own comments. A blank sheet here genuinely means "don't touch anything."
+  await insertComputeUsageDaily(connection, sheets['14_算力用量日报']);
+  await insertComputeOpeningBackfill(connection, sheets['15_算力开户回补']);
 }
 
 function validationAuditMetadata(error, details) {
@@ -1041,12 +1104,16 @@ export async function importAdminDataWorkbook(buffer, {
     throw error;
   }
 
+  // Only the two compute backfill sheets are skip-if-blank -- every other sheet still fully
+  // replaces its category when blank, disclosed via the replace-impact confirmation dialog.
+  const skippedSheets = ['14_算力用量日报', '15_算力开户回补'].filter((name) => !Number(parsed.rowCounts?.[name] ?? 0));
   const metadata = {
     fileName,
     sha256,
     templateVersion: parsed.templateVersion,
     rowCounts: parsed.rowCounts,
     totalRows: countAdminDataWritableRows(parsed.rowCounts),
+    skippedSheets,
   };
   const connection = await connectionFactory();
   let locked = false;

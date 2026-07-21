@@ -18,6 +18,10 @@ import './AdminSystem.css';
 const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const CLEAR_ALL_CONFIRMATION = '清空全部业务数据';
+// Unlike every other sheet (which fully replaces its category, disclosed via the
+// replace-impact confirmation dialog even when blank), these two only ever touch the
+// specific dates they list -- a blank sheet here genuinely means "left untouched."
+const SKIP_IF_BLANK_SHEET_NAMES = ['14_算力用量日报', '15_算力开户回补'];
 const DAILY_DATASET_LABELS = {
   revenue_daily: '回款日报',
   revenue_order: '回款订单',
@@ -278,7 +282,8 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
       setStatus('success');
       setReplaceDataImpact(null);
       setOverwriteImpact(null);
-      setMessage(`已原子导入 ${Number(body?.totalRows ?? totalRows).toLocaleString('zh-CN')} 行可写数据；业务数据已按快照替换，人员和产品版本已按编码维护。`);
+      const skippedSheets = Array.isArray(body?.skippedSheets) ? body.skippedSheets : [];
+      setMessage(`已原子导入 ${Number(body?.totalRows ?? totalRows).toLocaleString('zh-CN')} 行可写数据；业务数据已按快照替换，人员和产品版本已按编码维护。${skippedSheets.length ? `以下 Sheet 无数据，未变更：${skippedSheets.join('、')}。` : ''}`);
       onDataChanged?.();
     } catch (error) {
       setStatus('error');
@@ -434,11 +439,15 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
                 <tbody>
                   {ADMIN_DATA_SHEET_NAMES.map((name) => {
                     const issueCount = preview.errors.filter((error) => error.sheet === name).length;
+                    const rowCount = Number(preview.rowCounts?.[name] ?? 0);
+                    const willSkip = !issueCount && !rowCount && SKIP_IF_BLANK_SHEET_NAMES.includes(name);
+                    const statusLabel = issueCount ? `${issueCount} 个问题` : willSkip ? '无数据，未变更' : '通过';
+                    const statusModifier = issueCount ? 'risk' : willSkip ? 'skip' : 'ok';
                     return (
                       <tr key={name}>
                         <td><strong>{name}</strong></td>
-                        <td>{Number(preview.rowCounts?.[name] ?? 0).toLocaleString('zh-CN')}</td>
-                        <td><span className={`adm-status${issueCount ? ' adm-status--risk' : ' adm-status--ok'}`}>{issueCount ? `${issueCount} 个问题` : '通过'}</span></td>
+                        <td>{rowCount.toLocaleString('zh-CN')}</td>
+                        <td><span className={`adm-status adm-status--${statusModifier}`}>{statusLabel}</span></td>
                       </tr>
                     );
                   })}
