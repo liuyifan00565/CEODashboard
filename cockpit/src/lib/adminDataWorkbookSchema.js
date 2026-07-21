@@ -5,6 +5,8 @@ export const WORKBOOK_TEMPLATE_VERSION = '2026.07.21-v4';
 
 const column = (field, header, type = 'string', options = {}) => ({ field, header, type, ...options });
 const INT_MAX = 2147483647;
+// fact_compute_usage_daily point columns are BIGINT; live capacity/pool values exceed INT_MAX.
+const POINT_MAX = Number.MAX_SAFE_INTEGER;
 const CHINA_TIME_ZONE = 'Asia/Shanghai';
 // MySQL DECIMAL(18, 2) upper bound. Keep the source as text so static analysis
 // does not imply JavaScript can represent every 18-digit decimal exactly.
@@ -130,17 +132,17 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
     naturalKey: ['stat_date'],
     columns: [
       column('stat_date', '统计日期', 'date', { required: true }),
-      column('usage_points', '算力用量', 'integer', { min: 0, max: INT_MAX }),
-      column('added_points', '新增算力', 'integer', { min: 0, max: INT_MAX }),
-      column('capacity_points', '容量池', 'integer', { min: 0, max: INT_MAX }),
-      column('deduct_points', '总消耗', 'integer', { min: 0, max: INT_MAX }),
-      column('incr_points', '新增', 'integer', { min: 0, max: INT_MAX }),
-      column('pool_points', '容量池/余额', 'integer', { min: 0, max: INT_MAX }),
-      column('ocr_deduct_points', 'OCR消耗', 'integer', { min: 0, max: INT_MAX }),
-      column('voc_deduct_points', 'VOC消耗', 'integer', { min: 0, max: INT_MAX }),
-      column('video_deduct_points', '视频识别消耗', 'integer', { min: 0, max: INT_MAX }),
-      column('reply_intercept_deduct_points', '回复拦截消耗', 'integer', { min: 0, max: INT_MAX }),
-      column('dialogue_test_deduct_points', '对话测试消耗', 'integer', { min: 0, max: INT_MAX }),
+      column('usage_points', '算力用量', 'integer', { min: 0, max: POINT_MAX }),
+      column('added_points', '新增算力', 'integer', { min: 0, max: POINT_MAX }),
+      column('capacity_points', '容量池', 'integer', { min: 0, max: POINT_MAX }),
+      column('deduct_points', '总消耗', 'integer', { min: 0, max: POINT_MAX }),
+      column('incr_points', '新增', 'integer', { min: 0, max: POINT_MAX }),
+      column('pool_points', '容量池/余额', 'integer', { min: 0, max: POINT_MAX }),
+      column('ocr_deduct_points', 'OCR消耗', 'integer', { min: 0, max: POINT_MAX }),
+      column('voc_deduct_points', 'VOC消耗', 'integer', { min: 0, max: POINT_MAX }),
+      column('video_deduct_points', '视频识别消耗', 'integer', { min: 0, max: POINT_MAX }),
+      column('reply_intercept_deduct_points', '回复拦截消耗', 'integer', { min: 0, max: POINT_MAX }),
+      column('dialogue_test_deduct_points', '对话测试消耗', 'integer', { min: 0, max: POINT_MAX }),
     ],
   },
   {
