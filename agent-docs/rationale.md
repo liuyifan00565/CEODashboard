@@ -110,3 +110,16 @@ This section was a downloaded generic template (not project-specific), originall
 "Think Before Coding" already had "push back if a simpler approach exists," which is narrower than what was asked for: pushing back on a *better* remembered approach isn't only about simplicity (could be about robustness, avoiding a known pitfall, or a more idiomatic tool), so the line was broadened rather than left as a near-duplicate addition.
 
 *Prompt:* "can you add the line that I want you to push back if there's a better method from your memory into the docs (unless it already has that meaning built in)."
+
+## 2026-07-21 revision: how-to-run, path fix, git regroup, color semantics
+
+Four changes from a review of `instructions.md`:
+
+- **Project & How to Run section added.** The rules demanded verification ("rerun relevant verification") but never said how — every session had to rediscover the stack, run commands, and `npm run verify` from scratch. Commands verified against `cockpit/package.json`, `ONBOARDING.md`, and `docker-compose.yml`.
+- **Primary checkout path corrected to `~/Projects/CEODashboard`.** The old `C:/David/CEODashboard` was a Windows path inherited from the original machine's docs; this checkout is macOS, so the rule was unactionable as written.
+- **Git section regrouped by lifecycle** (checkout/remote → worktrees → commits → PR/merge) with duplicates merged: "Record every file change" + "single purpose" + "one commit per feature" collapsed into one bullet; "check `git status` before and after" dropped as subsumed by the diff-against-HEAD-before-staging rule; the two PR/local-merge bullets merged into one. No rule *meanings* changed.
+- **ui-rules.md gained color-semantics rules.** Verified against `cockpit/src/lib/format.js` (`COLOR`) and the `RiskColorSemantics`/`HighFruitPalette` tests, which already enforce them: green = healthy only, rose = risk only, champagne gold = goal reached, flat violet progress fill, categorical palettes never green/red. The glass-system bullets were re-verified as current (GlassSurface + tokens present in both themes) and kept unchanged.
+
+Note: the earlier "Gitignored, not tracked in git" section is historical — commit `08569f9` later re-tracked `AGENTS.md`, `CLAUDE.md`, and `agent-docs/` as shared canonical instructions.
+
+*Prompt:* "ok, can you fix it up? Add a clear how to run, fix the pathing (~/Projects/CEODashboard). Clean up Git, organize worktree instructions, remove duplicates, update ui rules to be according to our current project setup."
