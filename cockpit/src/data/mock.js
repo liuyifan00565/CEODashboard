@@ -125,8 +125,8 @@ export const CHANNEL_ROI = CHANNELS.map((channel) => {
     investment,
     roi,
     costRatio: +(investment / channel.recovered * 100).toFixed(1),
-    warn: roi < 2.5,
-    strong: roi >= 4,
+    warn: roi < 2,
+    strong: roi >= 3,
   };
 }).sort((a, b) => b.roi - a.roi);
 
@@ -152,8 +152,8 @@ export const CHANNEL_EXPENSE_RATIO = CHANNELS.map((channel) => {
     costRatio: channel.recovered ? +(cost / channel.recovered * 100).toFixed(1) : 0,
     roi,
     basis: 'fee',
-    warn: roi > 0 && roi < 2.5,
-    strong: roi >= 4,
+    warn: roi > 0 && roi < 2,
+    strong: roi >= 3,
   };
 });
 

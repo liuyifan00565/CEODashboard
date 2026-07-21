@@ -4,6 +4,7 @@
 <!-- Update time: 2026-07-20 18:40 CST | Update content: 6 月订单专项导入采用批次所有权、全局订单号冲突保护和跨年日数据修正失效，空正式订单不得替换旧数据。 -->
 <!-- Update time: 2026-07-20 17:20 CST | Update content: 订单级回款启用时，首页版本情况和版本二级趋势改由 fact_revenue_order 聚合，并把导入产生的原始版本 key 归一到启航/卓越/至尊/定制四个主版本。 -->
 <!-- Update time: 2026-07-20 17:03 CST | Update content: 侧边栏移除最新月/上月切换，前端固定加载最新业务月并显示数据截止日期；历史月份查询继续保留在接口层。 -->
+<!-- Update time: 2026-07-21 13:55 CST | Update content: 渠道 ROI/费比卡告警阈值改为 roi<2 标红（费比>50%）、roi≥3 标优（费比≤33%），对齐 LTV/CAC≥3 行业基准；原 2.5/4 为演示期遗留值。 -->
 <!-- Update time: 2026-07-20 16:35 CST | Update content: 新增 6 月订单级导入边界：Book3 作为代理订单源，6 月提成工作簿只导入线上/华南/华东订单，试用版行单独进试用链路。 -->
 <!-- Update time: 2026-07-20 15:24 CST | Update content: 部门月度实际覆盖首次部分写入时，从事务内权威日报聚合补齐未提交指标；无可靠基线则拒绝，禁止默认 0 清空同月口径。 -->
 <!-- Update time: 2026-07-20 13:50 CST | Update content: 5-6 月费用工作簿的“费用”按渠道作为 all-inclusive 费比分母导入，前端费比展示合并为单一费用口径。 -->
@@ -89,6 +90,7 @@
 - 渠道费用：`biz_channel_cost_monthly.operations_amount_yuan` 兼容存储 all-inclusive `费用`；`server/importAllInclusiveFees.js` 读取 `福客2026费用（5-6月）.xlsx` 中每月 `费用` 行，`线上自营` 映射线上，`南棠 + 云栖代理 + 犀牛代理 + 其他代理` 合并代理，`线下-华南` 映射华南线下，`线下-杭州` 映射华东线下。该工作簿的 `费用` 已包含运营和人工，因此导入时把同月同渠道 `labor_amount_yuan` 写为 `0`，避免费比分母重复叠加。
 - 旧人力字段仍保留兼容：`biz_channel_cost_monthly.labor_amount_yuan` 非 `NULL` 时继续进入 `totalCost = operationsCost + laborCost`；未使用 all-inclusive 工作簿的月份仍可按旧维护逻辑由渠道人力或 `biz_labor_cost_monthly` 兜底。5-6 月费用导入后，前端费比展示统一显示“费用”，不再拆成“运营 + 人力”。
 - 成本趋势返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }` 以兼容旧前端字段；费比和 ROI 统一使用 `totalCost`，即 all-inclusive 费用或旧结构的运营+人力总和。所有标为 ROI 的指标统一使用“净回款 / 总成本”，总成本为 0 时记为 0。
+- 渠道 ROI 卡与各渠道费比卡的状态阈值：`roi > 0 && roi < 2` 标红告警（月费比高于 50%），`roi >= 3` 标优（月费比不高于 33%），2 至 3 之间为中性；口径为当月净回款/当月渠道总成本。
 - 开户数：首页“本月开户数”和“昨日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
   的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部算力数据后，
   服务端读取 `getCustomerBoardList.new_customer_num`：北京时间 D-1 所在月首日至 D-1 23:59:59 窗口作为

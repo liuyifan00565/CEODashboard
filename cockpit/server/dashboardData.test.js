@@ -128,6 +128,10 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   );
   assert.equal(snapshot.monthlyTrend.at(-1).recovered, 520);
   assert.equal(snapshot.channelRoi.find((row) => row.key === 'online').investment, 71);
+  assert.deepEqual(
+    snapshot.channelExpenseRatio.map((row) => [row.key, row.roi, row.warn, row.strong]),
+    [['online', 3.44, false, true], ['south', 2.51, false, false], ['east', 2.87, false, false], ['agent', 4.84, false, true]]
+  );
   assert.deepEqual(snapshot.costTrend.map((row) => [row.yearMonth, row.adCost, row.laborCost, row.totalCost]), [
     ['2026-05', 55, 72, 127],
     ['2026-06', 77, 109, 186],
