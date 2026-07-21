@@ -1716,7 +1716,7 @@ export default function DailyDataCorrectionPage({ onDataChanged }) {
       <header className="ddc-toolbar">
         <div className="ddc-title">
           <h2>日数据修正</h2>
-          <span>维护原始日数据；保存后看板会重新计算</span>
+          <span>仅超级管理员 · 修正已发生的原始日数据</span>
         </div>
         <div className="ddc-toolbar__actions">
           <button className="ddc-icon-btn" type="button" aria-label="前一天" onClick={() => requestDateChange(shiftDateKey(selectedDate, -1))} disabled={selectedDate <= minimumDate}>‹</button>
@@ -1762,6 +1762,11 @@ export default function DailyDataCorrectionPage({ onDataChanged }) {
           <button className="ddc-btn ddc-btn--primary" type="button" onClick={() => openPreview()} disabled={!dirtyCount || operationUnresolved}>预览并保存{dirtyCount ? `（${dirtyCount}）` : ''}</button>
         </div>
       </header>
+
+      <div className="ddc-responsibility-note" role="note">
+        <strong>事实修正边界</strong>
+        <span>这里只修正六类已发生日级事实，不维护未来目标。完整工作簿覆盖导入会以 Excel 内容覆盖相关修正；永久清空会删除这些事实并使对应撤销失效。</span>
+      </div>
 
       {operationUnresolved && (
         <p className="ddc-message ddc-message--error" role="alert">上次写入结果待确认，已暂停新的保存与撤销。请刷新页面并核对变更记录。</p>

@@ -18,7 +18,9 @@ test('keeps the target maintenance name column outside the horizontal period scr
   const targetScrollPaneBlock = cssRuleBody(maintenancePageCss, '.mnt-target-scroll-pane');
   const targetPeriodTableBlock = cssRuleBody(maintenancePageCss, '.mnt-matrix--target');
 
-  assert.match(maintenancePageSource, /const TARGET_PERIOD_COLUMNS = buildTargetPeriodColumns\(MAINTENANCE_PERIOD_COLUMNS, META\.monthLabel\);/);
+  assert.match(maintenancePageSource, /const targetPeriodColumns = useMemo\(\(\) => buildTargetPlanningColumns\(/);
+  assert.match(maintenancePageSource, /\{ selectedYear: year, reportingDate: effectiveReportingDate \}/);
+  assert.match(maintenancePageSource, /reportingDate: d\.reportingDate/);
   assert.doesNotMatch(maintenancePageSource, /TARGET_FIXED_PERIOD_COLUMNS|TARGET_SCROLL_PERIOD_COLUMNS|targetPinned/);
   assert.match(maintenancePageSource, /<div className="mnt-target-name-pane">[\s\S]*?<table className="mnt-matrix mnt-matrix--target-name">[\s\S]*?<th>部门<\/th>/);
   assert.match(maintenancePageSource, /<div className="mnt-target-scroll-pane" ref=\{targetScrollPaneRef\}>[\s\S]*?<table className="mnt-matrix mnt-matrix--target">/);

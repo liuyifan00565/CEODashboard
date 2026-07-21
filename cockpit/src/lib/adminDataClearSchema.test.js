@@ -53,6 +53,8 @@ test('publishes the confirmed nine groups and confirmation phrase', () => {
     'revenue', 'target', 'cost', 'opening', 'versionSales',
     'renewal', 'compute', 'delivery', 'presaleTrial',
   ]);
+  assert.equal(ADMIN_DATA_CLEAR_GROUPS.find((group) => group.key === 'target')?.label, '目标（含算力目标）');
+  assert.equal(ADMIN_DATA_CLEAR_GROUPS.find((group) => group.key === 'compute')?.label, '算力（外部同步事实）');
 });
 
 test('calendar helpers create a 42-day grid and select a continuous range', () => {

@@ -17,6 +17,7 @@ import './AdminSystem.css';
 
 const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const CLEAR_ALL_CONFIRMATION = '清空全部业务数据';
 const DAILY_DATASET_LABELS = {
   revenue_daily: '回款日报',
   revenue_order: '回款订单',
@@ -25,11 +26,23 @@ const DAILY_DATASET_LABELS = {
   renewal_daily: '续费日报',
   delivery_order: '交付订单',
 };
+const CLEAR_ALL_FUTURE_PLAN_LABELS = {
+  organizationTargets: '未来组织目标',
+  deliveryTargets: '未来交付目标',
+  channelCosts: '未来渠道成本',
+  laborCosts: '未来人力成本',
+};
 
 function formatFileSize(bytes) {
   if (!Number.isFinite(bytes)) return '—';
   if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function formatChinaTimestamp(value) {
+  const timestamp = new Date(value);
+  if (Number.isNaN(timestamp.getTime())) return '—';
+  return timestamp.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
 }
 
 async function responseJson(response) {
@@ -62,8 +75,17 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
   const [status, setStatus] = useState('idle');
   const [message, setMessage] = useState('');
   const [importConfirmOpen, setImportConfirmOpen] = useState(false);
+  const [planDataConfirmOpen, setPlanDataConfirmOpen] = useState(false);
+  const [planDataImpact, setPlanDataImpact] = useState(null);
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
   const [overwriteImpact, setOverwriteImpact] = useState(null);
+  const [clearAllOpen, setClearAllOpen] = useState(false);
+  const [clearAllPassword, setClearAllPassword] = useState('');
+  const [clearAllPhrase, setClearAllPhrase] = useState('');
+  const [clearAllStatus, setClearAllStatus] = useState('idle');
+  const [clearAllMessage, setClearAllMessage] = useState('');
+  const [clearAllPreview, setClearAllPreview] = useState(null);
+  const [clearAllPreviewStatus, setClearAllPreviewStatus] = useState('idle');
   const [syncStatus, setSyncStatus] = useState('idle');
   const [syncMessage, setSyncMessage] = useState('');
 
@@ -111,6 +133,8 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
     const file = event.target.files?.[0] ?? null;
     setSelectedFile(file);
     setPreview(null);
+    setPlanDataImpact(null);
+    setPlanDataConfirmOpen(false);
     setOverwriteImpact(null);
     setOverwriteConfirmOpen(false);
     setMessage('');
@@ -167,9 +191,21 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
     }
   }
 
-  async function handleImport({ confirmOverwriteCorrections = false } = {}) {
+  async function handleImport({
+    confirmOverwriteCorrections = false,
+    confirmPlanDataClear = false,
+  } = {}) {
     if (!selectedFile || !preview?.valid) return;
+    const planDataClearConfirmed = confirmPlanDataClear || planDataImpact?.confirmed === true;
+    const dailyCorrectionsOverwriteConfirmed = confirmOverwriteCorrections || overwriteImpact?.confirmed === true;
+    if (confirmPlanDataClear) {
+      setPlanDataImpact((current) => (current ? { ...current, confirmed: true } : current));
+    }
+    if (confirmOverwriteCorrections) {
+      setOverwriteImpact((current) => (current ? { ...current, confirmed: true } : current));
+    }
     setImportConfirmOpen(false);
+    setPlanDataConfirmOpen(false);
     setOverwriteConfirmOpen(false);
     setStatus('importing');
     setMessage('');
@@ -179,7 +215,11 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
         headers: {
           'Content-Type': XLSX_CONTENT_TYPE,
           'X-File-Name': encodeURIComponent(selectedFile.name),
-          ...(confirmOverwriteCorrections ? {
+          ...(planDataClearConfirmed ? {
+            'X-Confirm-Plan-Data-Clear': 'true',
+            'X-Plan-Data-Clear-Token': planDataImpact?.confirmationToken || '',
+          } : {}),
+          ...(dailyCorrectionsOverwriteConfirmed ? {
             'X-Confirm-Daily-Correction-Overwrite': 'true',
             'X-Daily-Correction-Overwrite-Token': overwriteImpact?.confirmationToken || '',
           } : {}),
@@ -203,10 +243,22 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
           }));
           throw new Error(body?.error || EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE);
         }
+        if (response.status === 409 && body?.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED') {
+          setPlanDataImpact({
+            ...(body?.planDataImpact ?? {}),
+            confirmationToken: body?.planDataClearConfirmationToken || '',
+            confirmed: false,
+          });
+          setStatus('ready');
+          setMessage('检测到完整工作簿将替换数据库现有计划。请单独核对现有数据与工作簿数据的行数变化后再次确认。');
+          setPlanDataConfirmOpen(true);
+          return;
+        }
         if (response.status === 409 && body?.code === 'DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED') {
           setOverwriteImpact({
             ...(body?.dailyCorrectionImpact ?? {}),
             confirmationToken: body?.overwriteConfirmationToken || '',
+            confirmed: false,
           });
           setStatus('ready');
           setMessage('检测到尚未同步回 Excel 的页面修正。请核对影响并再次确认，导入后这些修正的撤销会立即失效。');
@@ -224,6 +276,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
         throw new Error(body?.error || `全量导入失败（${response.status}）`);
       }
       setStatus('success');
+      setPlanDataImpact(null);
       setOverwriteImpact(null);
       setMessage(`已原子替换 ${Number(body?.totalRows ?? totalRows).toLocaleString('zh-CN')} 行数据。`);
       onDataChanged?.();
@@ -233,15 +286,110 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
     }
   }
 
+  async function loadClearAllPreview({ refreshed = false } = {}) {
+    setClearAllPreview(null);
+    setClearAllPreviewStatus('loading');
+    setClearAllMessage('');
+    try {
+      const response = await authAwareFetch('/api/admin/data/clear-all/preview', {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      const body = await responseJson(response);
+      if (!response.ok || !body?.previewToken) {
+        throw new Error(body?.error || `永久清空影响预览加载失败（${response.status}）`);
+      }
+      setClearAllPreview(body);
+      setClearAllPreviewStatus('ready');
+      if (refreshed) setClearAllMessage('数据状态已变化，影响预览已重新加载。请重新核对后再确认。');
+      return true;
+    } catch (error) {
+      setClearAllPreviewStatus('error');
+      setClearAllMessage(`${error.message || '永久清空影响预览加载失败'}；为避免误删，已禁止执行。`);
+      return false;
+    }
+  }
+
+  function openClearAllDialog() {
+    setClearAllPassword('');
+    setClearAllPhrase('');
+    setClearAllStatus('idle');
+    setClearAllMessage('');
+    setClearAllPreview(null);
+    setClearAllPreviewStatus('loading');
+    setClearAllOpen(true);
+    void loadClearAllPreview();
+  }
+
+  function closeClearAllDialog() {
+    setClearAllPassword('');
+    setClearAllPhrase('');
+    setClearAllPreview(null);
+    setClearAllPreviewStatus('idle');
+    setClearAllOpen(false);
+  }
+
+  async function handleClearAll(event) {
+    event.preventDefault();
+    if (clearAllPreviewStatus !== 'ready' || !clearAllPreview?.previewToken) {
+      setClearAllStatus('error');
+      setClearAllMessage('必须先成功加载并核对永久清空影响预览。');
+      return;
+    }
+    if (clearAllPhrase !== CLEAR_ALL_CONFIRMATION) {
+      setClearAllStatus('error');
+      setClearAllMessage(`请完整输入“${CLEAR_ALL_CONFIRMATION}”`);
+      return;
+    }
+    setClearAllStatus('submitting');
+    setClearAllMessage('');
+    try {
+      const response = await authAwareFetch('/api/admin/data/clear-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: clearAllPassword,
+          confirmation: CLEAR_ALL_CONFIRMATION,
+          previewToken: clearAllPreview.previewToken,
+        }),
+      });
+      const body = await responseJson(response);
+      if (response.status === 409 && ['CLEAR_ALL_PREVIEW_STALE', 'CLEAR_PREVIEW_STALE'].includes(body?.code)) {
+        setClearAllStatus('idle');
+        setClearAllPassword('');
+        setClearAllPhrase('');
+        await loadClearAllPreview({ refreshed: true });
+        return;
+      }
+      if (!response.ok) {
+        if (body?.code === 'INVALID_CURRENT_PASSWORD') setClearAllPassword('');
+        throw new Error(body?.error || `永久清空失败（${response.status}）`);
+      }
+      setClearAllStatus('success');
+      setClearAllPassword('');
+      setClearAllPhrase('');
+      setClearAllMessage(`已永久清空 ${Number(body?.totalRows ?? 0).toLocaleString('zh-CN')} 行经营事实、业务目标与成本；外部同步算力事实及算力目标、基础资料、账号与审计记录已保留。`);
+      onDataChanged?.();
+    } catch (error) {
+      setClearAllStatus('error');
+      setClearAllMessage(error.message || '永久清空失败');
+    }
+  }
+
   return (
     <div className="adm-page">
       <header className="adm-toolbar">
         <div>
-          <h2>全量数据管理</h2>
-          <span>模板 {WORKBOOK_TEMPLATE_VERSION} · {ADMIN_DATA_SHEET_NAMES.length} 个必需 Sheet</span>
+          <h2>全量数据管理 · 系统恢复</h2>
+          <span>仅超级管理员 · 模板 {WORKBOOK_TEMPLATE_VERSION} · {ADMIN_DATA_SHEET_NAMES.length} 个必需 Sheet</span>
         </div>
         {canImport && <button className="adm-btn" type="button" onClick={handleDownloadTemplate} disabled={status === 'downloading'}>{status === 'downloading' ? '下载中…' : '下载完整模板'}</button>}
       </header>
+
+      <div className="adm-responsibility-note adm-responsibility-note--super" role="note">
+        <strong>系统级恢复边界</strong>
+        <span>完整工作簿会覆盖模板承载的数据，也会恢复“10_组织目标”中明确填写的未来目标，但不会从回款、客户或订单事实推导目标。零散日级事实错误请用“日数据修正”；未来计划由业务管理员在“目标与预期”维护。</span>
+      </div>
 
       {canSyncCompute && (
         <section className="adm-surface" aria-labelledby="admin-compute-sync-title">
@@ -262,8 +410,8 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
         <section className="adm-surface" aria-labelledby="admin-import-title">
           <div className="adm-section-head">
             <div>
-              <h3 id="admin-import-title">完整工作簿导入</h3>
-              <p>本地先校验结构、列、类型、自然键与引用；提交后服务端会再次完整校验。</p>
+              <h3 id="admin-import-title">完整工作簿覆盖导入</h3>
+              <p>这是模板范围内的覆盖快照，不是追加导入；“10_组织目标”“12_渠道成本”和“13_人力成本”会完整替换数据库对应计划。只要当前已有计划，服务端都会展示现有 → 工作簿行数并独立确认；空 Sheet 表示替换为 0 行。</p>
             </div>
             <div className="adm-section-actions">
               <input ref={fileInputRef} className="adm-file-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={handleFileChange} tabIndex={-1} aria-hidden="true" />
@@ -328,9 +476,18 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
             </summary>
             <div className="adm-danger-operations__body">
               <p className="adm-danger-operations__warning">
-                日常录入错误请使用“日数据修正”。灾备恢复可能造成大范围数据变化，请先核对预览。
+                日常原始事实错误请使用“日数据修正”，未来目标请在“目标与预期”维护。灾备恢复和永久清空都可能造成大范围数据丢失，请先核对实时影响。
               </p>
               <AdminDataRollbackSection onDataChanged={onDataChanged} />
+              <section className="adm-surface adm-danger-zone" aria-labelledby="admin-clear-all-title">
+                <div className="adm-section-head">
+                  <div>
+                    <h3 id="admin-clear-all-title">永久清空经营事实、业务目标与成本</h3>
+                    <p>删除经营、售前和交付事实，组织与交付目标，以及渠道与人力成本；外部同步算力事实及算力目标、账号、基础资料和审计记录保留。</p>
+                  </div>
+                  <button className="adm-btn adm-btn--danger" type="button" onClick={openClearAllDialog}>预览影响并永久清空</button>
+                </div>
+              </section>
             </div>
           </details>
         </>
@@ -338,13 +495,40 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
 
       <AccessibleDialog
         open={importConfirmOpen}
-        title="确认替换全部业务数据"
-        description={`将以 ${selectedFile?.name || '当前工作簿'} 原子替换现有数据，共 ${totalRows.toLocaleString('zh-CN')} 行。`}
+        title="确认覆盖模板范围数据"
+        description={`将以 ${selectedFile?.name || '当前工作簿'} 原子替换模板覆盖的数据，共 ${totalRows.toLocaleString('zh-CN')} 行；组织目标、渠道成本和人力成本也分别以工作簿对应 Sheet 为准。`}
         onClose={() => setImportConfirmOpen(false)}
       >
         <footer className="adm-dialog__actions">
           <button className="adm-btn" type="button" onClick={() => setImportConfirmOpen(false)}>取消</button>
           <button className="adm-btn adm-btn--primary" type="button" onClick={() => handleImport()} data-autofocus>执行全量导入</button>
+        </footer>
+      </AccessibleDialog>
+
+      <AccessibleDialog
+        open={planDataConfirmOpen}
+        title="计划数据覆盖确认"
+        description="完整工作簿会用下列计划类 Sheet 全量替换数据库现有计划。请核对现有 → 工作簿行数；工作簿不完整会删除未包含的计划，空 Sheet 会清空该类计划。"
+        onClose={() => setPlanDataConfirmOpen(false)}
+        lockClose={status === 'importing'}
+      >
+        <dl className="adm-import-impact" aria-label="Excel 计划数据覆盖影响">
+          <div><dt>现有计划行</dt><dd>{Number(planDataImpact?.existingRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>工作簿计划行</dt><dd>{Number(planDataImpact?.incomingRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>现有未来月份</dt><dd>{Number(planDataImpact?.futureRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>工作簿未来月份</dt><dd>{Number(planDataImpact?.incomingFutureRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+          <div><dt>未来分界</dt><dd>{planDataImpact?.reportingMonth ? `${planDataImpact.reportingMonth} 之后` : '—'}</dd></div>
+          {(planDataImpact?.items ?? []).map((item) => (
+            <div key={item.key}>
+              <dt>{item.sheet} · {item.label}</dt>
+              <dd>现有 {Number(item.existingRows ?? 0).toLocaleString('zh-CN')} 行（未来 {Number(item.futureRows ?? 0).toLocaleString('zh-CN')}） → 工作簿 {Number(item.incomingRows ?? 0).toLocaleString('zh-CN')} 行（未来 {Number(item.incomingFutureRows ?? 0).toLocaleString('zh-CN')}）{Number(item.incomingRows ?? 0) === 0 ? ' · 空 Sheet，将清空' : ''}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="adm-rollback-warning" role="note">未来目标与成本不是存量事实导入能够自动恢复的数据。确认后还会继续检查待覆盖的日数据修正；若两类风险同时存在，必须依次完成两次确认，最终请求会同时携带两枚状态令牌。</p>
+        <footer className="adm-dialog__actions">
+          <button className="adm-btn" type="button" onClick={() => setPlanDataConfirmOpen(false)} disabled={status === 'importing'}>取消</button>
+          <button className="adm-btn adm-btn--danger" type="button" onClick={() => handleImport({ confirmPlanDataClear: true })} disabled={status === 'importing'} data-autofocus>{status === 'importing' ? '导入中…' : '确认覆盖计划并继续'}</button>
         </footer>
       </AccessibleDialog>
 
@@ -366,6 +550,91 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
           <button className="adm-btn" type="button" onClick={() => setOverwriteConfirmOpen(false)} disabled={status === 'importing'}>取消</button>
           <button className="adm-btn adm-btn--danger" type="button" onClick={() => handleImport({ confirmOverwriteCorrections: true })} disabled={status === 'importing'} data-autofocus>{status === 'importing' ? '导入中…' : '确认覆盖并导入'}</button>
         </footer>
+      </AccessibleDialog>
+
+      <AccessibleDialog
+        open={clearAllOpen}
+        title="永久清空经营事实、业务目标与成本"
+        description="先核对实时影响，再输入当前超管密码与固定确认短语。提交时服务端会在事务内重新复核状态令牌；数据有变化就会阻止清空。"
+        onClose={closeClearAllDialog}
+        lockClose={clearAllStatus === 'submitting'}
+        className="adm-dialog__panel--clear-preview"
+      >
+        <form className="adm-form" onSubmit={handleClearAll}>
+          {clearAllPreviewStatus === 'loading' && <p className="adm-message" role="status">正在读取各业务表、未来计划与待失效日修正的实时影响…</p>}
+          {clearAllPreviewStatus === 'error' && (
+            <div className="adm-clear-preview__blocked" role="alert">
+              <strong>影响预览不可用，已禁止执行永久清空</strong>
+              <button className="adm-btn" type="button" onClick={() => loadClearAllPreview()}>重新加载预览</button>
+            </div>
+          )}
+          {clearAllPreviewStatus === 'ready' && clearAllPreview && (
+            <div className="adm-clear-preview">
+              <p className="adm-clear-preview__sampled">预览时间（北京时间）：{formatChinaTimestamp(clearAllPreview.sampledAt)} · “未来”指 {clearAllPreview.reportingMonth} 之后月份</p>
+              <dl className="adm-clear-preview__summary" aria-label="永久清空影响汇总">
+                <div><dt>将删除总行数</dt><dd>{Number(clearAllPreview.totalRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+                <div><dt>未来目标与成本</dt><dd>{Number(clearAllPreview.futurePlans?.totalRows ?? 0).toLocaleString('zh-CN')}</dd></div>
+                <div><dt>待失效修正批次</dt><dd>{Number(clearAllPreview.dailyCorrections?.batchCount ?? 0).toLocaleString('zh-CN')}</dd></div>
+                <div><dt>待失效修正行数</dt><dd>{Number(clearAllPreview.dailyCorrections?.changeCount ?? 0).toLocaleString('zh-CN')}</dd></div>
+              </dl>
+
+              <section className="adm-clear-preview__section" aria-labelledby="clear-all-future-impact-title">
+                <h3 id="clear-all-future-impact-title">未来计划与成本也会永久删除</h3>
+                <dl className="adm-clear-preview__future">
+                  {(clearAllPreview.futurePlans?.items ?? []).map((item) => (
+                    <div key={item.key}>
+                      <dt>{CLEAR_ALL_FUTURE_PLAN_LABELS[item.key] || item.label || item.key}</dt>
+                      <dd>{Number(item.rows ?? 0).toLocaleString('zh-CN')} 行</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+
+              <section className="adm-clear-preview__section" aria-labelledby="clear-all-correction-impact-title">
+                <h3 id="clear-all-correction-impact-title">日数据修正撤销影响</h3>
+                <p>{clearAllPreview.dailyCorrections?.datasets?.length
+                  ? clearAllPreview.dailyCorrections.datasets.map((key) => DAILY_DATASET_LABELS[key] || key).join('、')
+                  : '当前没有待失效的日数据修正'}{clearAllPreview.dailyCorrections?.dates?.length ? ` · 日期：${clearAllPreview.dailyCorrections.dates.join('、')}` : ''}</p>
+              </section>
+
+              <details className="adm-clear-preview__tables">
+                <summary>查看各表将删除行数（{clearAllPreview.tableCounts?.length ?? 0} 张表）</summary>
+                <div className="adm-table-shell">
+                  <table className="adm-table">
+                    <thead><tr><th>业务表</th><th>数据库表</th><th>将删除</th></tr></thead>
+                    <tbody>
+                      {(clearAllPreview.tableCounts ?? []).map((item) => (
+                        <tr key={item.table}><td>{item.label}</td><td><code>{item.table}</code></td><td>{Number(item.rows ?? 0).toLocaleString('zh-CN')} 行</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+
+              <section className="adm-clear-preview__preserved" aria-labelledby="clear-all-preserved-title">
+                <h3 id="clear-all-preserved-title">明确保留</h3>
+                <ul>{(clearAllPreview.preservedItems ?? []).map((item) => <li key={item.key}><strong>{item.label}</strong>：{item.description}</li>)}</ul>
+              </section>
+            </div>
+          )}
+          <label className="adm-field">
+            <span>当前密码</span>
+            <input data-autofocus className="adm-input" type="password" autoComplete="current-password" value={clearAllPassword} onChange={(event) => setClearAllPassword(event.target.value)} disabled={clearAllStatus === 'submitting'} required />
+          </label>
+          <label className="adm-field">
+            <span>输入确认短语“{CLEAR_ALL_CONFIRMATION}”</span>
+            <input className="adm-input" value={clearAllPhrase} onChange={(event) => setClearAllPhrase(event.target.value)} disabled={clearAllStatus === 'submitting'} autoComplete="off" required />
+          </label>
+          {clearAllMessage && <p className={`adm-message adm-message--${clearAllStatus}`} role={clearAllStatus === 'error' ? 'alert' : 'status'}>{clearAllMessage}</p>}
+          <footer className="adm-dialog__actions">
+            {clearAllStatus !== 'success' && <button className="adm-btn" type="button" onClick={closeClearAllDialog} disabled={clearAllStatus === 'submitting'}>取消</button>}
+            {clearAllStatus === 'success' ? (
+              <button className="adm-btn" type="button" onClick={closeClearAllDialog}>关闭</button>
+            ) : (
+              <button className="adm-btn adm-btn--danger" type="submit" disabled={clearAllStatus === 'submitting' || clearAllPreviewStatus !== 'ready' || !clearAllPreview?.previewToken || !clearAllPassword || clearAllPhrase !== CLEAR_ALL_CONFIRMATION}>{clearAllStatus === 'submitting' ? '清空中…' : '确认永久清空'}</button>
+            )}
+          </footer>
+        </form>
       </AccessibleDialog>
 
     </div>

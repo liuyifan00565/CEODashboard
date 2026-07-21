@@ -1,4 +1,5 @@
 import { queryRows } from './db.js';
+import { chinaToday } from './reportingCutoff.js';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DATETIME_PATTERN = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
@@ -38,6 +39,67 @@ function moneyWanToYuan(value, field) {
 
 function rowError(errors, index, field, message) {
   errors.push({ row: index + 2, field, message });
+}
+
+const OPERATIONAL_FACT_CUTOFF_CODE = 'FACT_DATE_AFTER_OPERATIONAL_CUTOFF';
+const OPERATIONAL_FACT_FIELDS = Object.freeze({
+  'presale-trial-maintenance': Object.freeze([
+    ['account_opened_date', '开户日期'],
+    ['trial_start_date', '试用开始日期'],
+    ['first_login_at', '首次登录时间'],
+    ['initialization_completed_at', '初始化完成时间'],
+    ['product_sync_completed_at', '商品同步完成时间'],
+    ['script_supplement_completed_at', '话术补充完成时间'],
+    ['trial_completed_at', '试用完成时间'],
+    ['deal_at', '成交时间'],
+    ['cancelled_at', '取消时间'],
+    ['lost_at', '流失时间'],
+  ]),
+  'presale-trial-behavior-import': Object.freeze([
+    ['behavior_at', '行为时间'],
+  ]),
+  'presale-trial-assignment-import': Object.freeze([
+    ['assigned_at', '接手时间'],
+    ['ended_at', '结束时间'],
+  ]),
+});
+
+function validDateKey(value) {
+  const textValue = String(value || '');
+  if (!DATE_PATTERN.test(textValue)) return false;
+  const date = new Date(`${textValue}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === textValue;
+}
+
+export function validatePresaleOperationalCutoff(
+  pageKey,
+  rows,
+  operationalCutoff = chinaToday(),
+) {
+  if (!validDateKey(operationalCutoff)) throw new TypeError('operationalCutoff 必须是有效的 YYYY-MM-DD 日期');
+  const fields = OPERATIONAL_FACT_FIELDS[pageKey];
+  if (!fields) return [];
+  const errors = [];
+  for (let index = 0; index < rows.length; index += 1) {
+    for (const [field, label] of fields) {
+      const value = rows[index]?.[field];
+      const factDate = value == null || value === '' ? '' : String(value).slice(0, 10);
+      if (factDate && validDateKey(factDate) && factDate > operationalCutoff) {
+        errors.push({
+          code: OPERATIONAL_FACT_CUTOFF_CODE,
+          row: index + 2,
+          field,
+          message: `已发生事实「${label}」为 ${value}，晚于北京时间今天 ${operationalCutoff}；日常存量导入不能写入明天及未来事实。`,
+        });
+      }
+    }
+  }
+  return errors;
+}
+
+function operationalCutoffFailure(pageKey, rows, operationalCutoff) {
+  const errors = validatePresaleOperationalCutoff(pageKey, rows, operationalCutoff);
+  return errors.length ? { written: 0, skipped: rows.length, errors } : null;
 }
 
 function rethrowDatabaseError(error) {
@@ -129,7 +191,9 @@ function validateLifecycle(row) {
   };
 }
 
-export async function persistPresaleTrials(connection, rows) {
+export async function persistPresaleTrials(connection, rows, { operationalCutoff = chinaToday() } = {}) {
+  const cutoffFailure = operationalCutoffFailure('presale-trial-maintenance', rows, operationalCutoff);
+  if (cutoffFailure) return cutoffFailure;
   const dimensions = await loadDimensionMaps(connection);
   let written = 0;
   let skipped = 0;
@@ -191,7 +255,9 @@ export async function persistPresaleTrials(connection, rows) {
   return { written, skipped, errors };
 }
 
-export async function persistPresaleBehaviors(connection, rows) {
+export async function persistPresaleBehaviors(connection, rows, { operationalCutoff = chinaToday() } = {}) {
+  const cutoffFailure = operationalCutoffFailure('presale-trial-behavior-import', rows, operationalCutoff);
+  if (cutoffFailure) return cutoffFailure;
   let written = 0;
   let skipped = 0;
   const errors = [];
@@ -222,7 +288,12 @@ export async function persistPresaleBehaviors(connection, rows) {
   return { written, skipped, errors };
 }
 
-export async function persistPresaleAssignments(connection, rows, { actor } = {}) {
+export async function persistPresaleAssignments(connection, rows, {
+  actor,
+  operationalCutoff = chinaToday(),
+} = {}) {
+  const cutoffFailure = operationalCutoffFailure('presale-trial-assignment-import', rows, operationalCutoff);
+  if (cutoffFailure) return cutoffFailure;
   const dimensions = await loadDimensionMaps(connection);
   const authenticatedActor = text(actor, 100);
   if (!authenticatedActor) throw new Error('人员归属导入缺少认证操作人');

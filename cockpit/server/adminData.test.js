@@ -13,13 +13,18 @@ import {
 } from '../src/lib/adminDataWorkbookSchema.js';
 import {
   ADMIN_DATA_IMPORT_DAILY_DATASETS,
+  CLEAR_ALL_CONFIRMATION_TEXT,
   CLEAR_CONFIRMATION_TEXT,
   IMPORT_REPLACE_SHEET_TABLES,
   IMPORT_REPLACE_TABLES,
+  clearAllAdminData,
   clearAdminData,
+  handleAdminDataClearAllPreviewRequest,
+  handleAdminDataClearAllRequest,
   handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
   importAdminDataWorkbook,
+  previewClearAllAdminData,
   previewAdminDataClear,
 } from './adminData.js';
 import {
@@ -29,11 +34,14 @@ import {
   readBinaryRequest,
 } from './adminDataWorkbook.js';
 
-test('removes the unreachable whole-database clear plan', () => {
+test('keeps scoped and permanent clear operations as distinct contracts', () => {
   const source = readFileSync(new URL('./adminData.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /buildClearTableOrder/);
-  assert.doesNotMatch(source, /CLEAR_BEFORE_COMPUTE|CLEAR_AFTER_COMPUTE|CLEAR_COMPUTE_TABLES/);
-  assert.doesNotMatch(source, /fact_ai_interaction/);
+  assert.equal(CLEAR_CONFIRMATION_TEXT, '清除所选业务数据');
+  assert.equal(CLEAR_ALL_CONFIRMATION_TEXT, '清空全部业务数据');
+  assert.match(source, /export async function clearAdminData\(/);
+  assert.match(source, /export async function clearAllAdminData\(/);
+  assert.match(source, /actionType: 'clear_all_business_data'/);
+  assert.match(source, /source: 'admin_clear_all'/);
 });
 
 function emptyMatrices() {
@@ -95,8 +103,33 @@ function nonEmptyImportWorkbook() {
   return workbookFromMatrices(matrices);
 }
 
+function partialPlanImportWorkbook() {
+  const matrices = validMatrices();
+  matrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'root', department_name: '总部', sort_order: 1, is_enabled: 1,
+  }));
+  matrices['03_渠道'].push(rowFor('03_渠道', {
+    channel_key: 'online', channel_name: '线上', is_enabled: 1,
+  }));
+  matrices['10_组织目标'].push(rowFor('10_组织目标', {
+    year_month: '2026-08', department_code: 'root', target_amount_yuan: 100,
+    target_opening_count: 1, target_order_count: 2,
+  }));
+  matrices['12_渠道成本'].push(rowFor('12_渠道成本', {
+    year_month: '2026-08', channel_key: 'online', operations_amount_yuan: 30,
+    refund_amount_yuan: 0,
+  }));
+  matrices['13_人力成本'].push(rowFor('13_人力成本', {
+    year_month: '2026-08', cost_type: 'sales', department_code: 'root', amount_yuan: 40,
+  }));
+  return workbookFromMatrices(matrices);
+}
+
 function mockConnection({
   existingTables = [],
+  tableRowCounts = {},
+  futureRowCounts = {},
+  planRowsByTable = {},
   failOn = null,
   lockAcquired = 1,
   actor = {
@@ -120,6 +153,15 @@ function mockConnection({
       if (sql.includes('RELEASE_LOCK')) return [[{ released: 1 }], []];
       if (sql.includes('INFORMATION_SCHEMA.TABLES')) {
         return [existingTables.map((name) => ({ TABLE_NAME: name })), []];
+      }
+      const planStateTable = sql.match(/SELECT[\s\S]+FROM `((?:biz_target|biz_channel_cost|biz_labor_cost)_monthly)`[\s\S]+FOR UPDATE/i)?.[1];
+      if (planStateTable) return [planRowsByTable[planStateTable] ?? [], []];
+      const countedTable = sql.match(/SELECT COUNT\(\*\) AS row_count FROM `([^`]+)`/i)?.[1];
+      if (countedTable) {
+        const rows = sql.includes('`year_month` > ?')
+          ? futureRowCounts[countedTable]
+          : tableRowCounts[countedTable];
+        return [[{ row_count: Number(rows || 0) }], []];
       }
       if (sql.includes('FROM dim_user AS u')) return [actor ? [actor] : [], []];
       if (sql.includes('SELECT password_hash FROM dim_user')) return [[{ password_hash: 'stored' }], []];
@@ -170,8 +212,12 @@ function mockDailyCorrectionGateway({
 function mockJsonResponse() {
   return {
     headersSent: false,
+    headers: {},
     statusCode: null,
     payload: null,
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
     writeHead(statusCode) {
       this.headersSent = true;
       this.statusCode = statusCode;
@@ -396,6 +442,165 @@ test('date and month strings reject trailing text and incomplete dates', () => {
   assert.ok(result.errors.some((error) => error.sheet === '23_开户日报' && error.code === 'INVALID_VALUE'));
 });
 
+test('full workbook cutoff allows future targets and costs but rejects future monthly actuals', () => {
+  const matrices = validMatrices();
+  matrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'sales', department_name: '销售部', sort_order: 1, is_enabled: 1,
+  }));
+  matrices['03_渠道'].push(rowFor('03_渠道', {
+    channel_key: 'online', channel_name: '线上', is_enabled: 1,
+  }));
+  matrices['10_组织目标'].push(rowFor('10_组织目标', {
+    year_month: '2026-12', department_code: 'sales', target_amount_yuan: 100,
+    target_opening_count: 10, target_order_count: 5,
+  }));
+  matrices['12_渠道成本'].push(rowFor('12_渠道成本', {
+    year_month: '2026-12', channel_key: 'online', operations_amount_yuan: 30,
+    refund_amount_yuan: 0,
+  }));
+  matrices['13_人力成本'].push(rowFor('13_人力成本', {
+    year_month: '2026-12', cost_type: 'sales', department_code: 'sales', amount_yuan: 20,
+  }));
+  matrices['11_组织实际'].push(rowFor('11_组织实际', {
+    year_month: '2026-08', department_code: 'sales', channel_key: 'online',
+    recovered_amount_yuan: 100, actual_opening_count: 10, order_count: 5,
+  }));
+  matrices['20_公司月回款'].push(rowFor('20_公司月回款', {
+    year_month: '2026-08', record_level: 'total', gross_amount_yuan: 100,
+    refund_amount_yuan: 0,
+  }));
+
+  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices, {
+    reportingDate: '2026-07-19',
+  });
+
+  assert.equal(result.errors.some((error) => ['10_组织目标', '12_渠道成本', '13_人力成本'].includes(error.sheet)
+    && error.code === 'ACTUAL_MONTH_AFTER_REPORTING_CUTOFF'), false);
+  assert.deepEqual(
+    result.errors
+      .filter((error) => error.code === 'ACTUAL_MONTH_AFTER_REPORTING_CUTOFF')
+      .map((error) => error.sheet),
+    ['11_组织实际', '20_公司月回款'],
+  );
+  assert.ok(result.errors.every((error) => !['10_组织目标', '12_渠道成本', '13_人力成本'].includes(error.sheet)));
+  assert.match(
+    result.errors.find((error) => error.sheet === '11_组织实际').message,
+    /北京时间报告截止日 2026-07-19（D-1）.*实际月份最多为 2026-07/,
+  );
+});
+
+test('full workbook cutoff rejects D0 and future dates in sheets 21 through 26', () => {
+  const matrices = validMatrices();
+  matrices['02_人员'].push(rowFor('02_人员', {
+    staff_code: 'engineer-1', staff_name: '实施一', is_sales: 0, is_delivery: 1,
+    is_success: 0, is_enabled: 1,
+  }));
+  matrices['05_产品版本'].push(rowFor('05_产品版本', {
+    version_key: 'standard', version_name: '标准版', standard_price_yuan: 100,
+    sort_order: 1, is_trial: 0, is_enabled: 1,
+  }));
+  matrices['21_自营订单'].push(rowFor('21_自营订单', {
+    stat_date: '2026-07-20', order_no: 'ORDER-1', sales_amount_yuan: 100,
+    price_amount_yuan: 100, refund_amount_yuan: 0, order_type: 'new',
+  }));
+  matrices['22_回款日报'].push(rowFor('22_回款日报', {
+    stat_date: '2026-07-20', order_type: 'new', recovered_amount_yuan: 100,
+    actual_opening_count: 1, order_count: 1,
+  }));
+  matrices['23_开户日报'].push(rowFor('23_开户日报', {
+    stat_date: '2026-07-20', opening_count: 1, opening_metric_type: 'manual',
+  }));
+  matrices['24_版本销售'].push(rowFor('24_版本销售', {
+    stat_date: '2026-07-20', version_key: 'standard', units: 1, recovered_amount_yuan: 100,
+  }));
+  matrices['25_续费日报'].push(rowFor('25_续费日报', {
+    stat_date: '2026-07-20', due_count: 1, renewed_count: 1, renewal_amount_yuan: 100,
+  }));
+  matrices['26_交付订单'].push(rowFor('26_交付订单', {
+    delivery_order_code: 'DELIVERY-1', delivery_date: '2026-07-20',
+    engineer_staff_code: 'engineer-1', order_price_yuan: 100, knowledge_base_configured: 1,
+  }));
+
+  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices, {
+    reportingDate: '2026-07-19',
+  });
+  const futureFactErrors = result.errors.filter((error) => error.code === 'FACT_DATE_AFTER_REPORTING_CUTOFF');
+
+  assert.deepEqual(futureFactErrors.map((error) => error.sheet), [
+    '21_自营订单',
+    '22_回款日报',
+    '23_开户日报',
+    '24_版本销售',
+    '25_续费日报',
+    '26_交付订单',
+  ]);
+  assert.ok(futureFactErrors.every((error) => /晚于北京时间报告截止日 2026-07-19（D-1）/.test(error.message)));
+});
+
+test('presale cutoff allows future expiry plans but rejects future occurred events', () => {
+  const matrices = validMatrices();
+  matrices['02_人员'].push(rowFor('02_人员', {
+    staff_code: 'owner-1', staff_name: '负责人一', is_sales: 1, is_delivery: 0,
+    is_success: 0, is_enabled: 1,
+  }));
+  addTrial(matrices, {
+    account_opened_date: '2026-07-20',
+    trial_start_date: '2026-07-20',
+    base_expiry_date: '2026-08-01',
+    current_expiry_date: '2026-08-05',
+    total_extension_days: 4,
+    first_login_at: '2026-07-20 09:00:00',
+  });
+  matrices['31_试用行为'].push(rowFor('31_试用行为', {
+    trial_code: 'trial-1', behavior_type: 'trial_usage', behavior_at: '2026-07-20 09:30:00',
+  }));
+  matrices['32_试用归属'].push(rowFor('32_试用归属', {
+    trial_code: 'trial-1', channel_key: 'online', staff_code: 'owner-1',
+    assigned_at: '2026-07-20 08:00:00',
+  }));
+  addExtension(matrices, {
+    additional_days: 4,
+    previous_expiry_date: '2026-08-01',
+    new_expiry_date: '2026-08-05',
+    approved_at: '2026-07-20 10:00:00',
+  });
+
+  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices, {
+    reportingDate: '2026-07-19',
+  });
+  const dateErrors = result.errors.filter((error) => error.code === 'FACT_DATE_AFTER_REPORTING_CUTOFF');
+  const eventErrors = result.errors.filter((error) => error.code === 'FACT_EVENT_AFTER_REPORTING_CUTOFF');
+
+  assert.deepEqual(dateErrors.map((error) => [error.sheet, error.column]), [
+    ['30_售前试用', '开户日期'],
+    ['30_售前试用', '试用开始日期'],
+  ]);
+  assert.deepEqual(eventErrors.map((error) => [error.sheet, error.column]), [
+    ['30_售前试用', '首次登录时间'],
+    ['31_试用行为', '行为时间'],
+    ['32_试用归属', '接手时间'],
+    ['33_试用延期', '批准时间'],
+  ]);
+  assert.equal(result.errors.some((error) => ['原始到期日期', '当前到期日期', '延期前到期日', '延期后到期日'].includes(error.column)), false);
+});
+
+test('presale cutoff accepts occurred events on the reporting date and future expiry dates', () => {
+  const matrices = validMatrices();
+  addTrial(matrices, {
+    account_opened_date: '2026-07-19',
+    trial_start_date: '2026-07-19',
+    base_expiry_date: '2026-08-01',
+    current_expiry_date: '2026-08-01',
+    first_login_at: '2026-07-19 23:59:59',
+  });
+
+  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices, {
+    reportingDate: '2026-07-19',
+  });
+
+  assert.equal(result.valid, true, JSON.stringify(result.errors));
+});
+
 test('extension validator rejects a non-zero trial summary without history rows', () => {
   const matrices = validMatrices();
   addTrial(matrices, { current_expiry_date: '2026-07-08', total_extension_days: 1 });
@@ -583,6 +788,243 @@ test('bulk import blocks before replacement when unsynchronized daily correction
   assert.equal(connection.state.rolledBack, 1);
   assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
   assert.deepEqual(gateway.calls.map((call) => call.method), ['getPendingCorrectionImpact']);
+});
+
+test('empty plan sheets require an independent state-bound confirmation before daily-correction confirmation', async () => {
+  const connection = mockConnection({
+    planRowsByTable: {
+      biz_target_monthly: [
+        { target_id: 1, year_month: '2026-07', department_id: 10, target_amount_yuan: '100.00', target_opening_count: 1, target_order_count: 2 },
+        { target_id: 2, year_month: '2026-08', department_id: 10, target_amount_yuan: '200.00', target_opening_count: 2, target_order_count: 3 },
+      ],
+      biz_channel_cost_monthly: [
+        { cost_id: 3, year_month: '2026-09', channel_id: 20, operations_amount_yuan: '30.00', labor_amount_yuan: null, refund_amount_yuan: null },
+      ],
+      biz_labor_cost_monthly: [
+        { labor_cost_id: 4, year_month: '2026-06', cost_type: 'sales', department_id: null, amount_yuan: '40.00' },
+      ],
+    },
+  });
+  const gateway = mockDailyCorrectionGateway({
+    impact: {
+      batchCount: 1,
+      changeCount: 2,
+      dates: ['2026-07-19'],
+      datasets: ['revenue_daily'],
+      confirmationToken: 'd'.repeat(64),
+    },
+  });
+  const workbook = nonEmptyImportWorkbook();
+  let planDataClearConfirmationToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => {
+      planDataClearConfirmationToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED'
+        && error.statusCode === 409
+        && error.details?.requiresPlanDataClearConfirmation === true
+        && error.details?.planDataImpact?.existingRows === 4
+        && error.details?.planDataImpact?.futureRows === 2
+        && error.details?.planDataImpact?.incomingRows === 0
+        && error.details?.planDataImpact?.incomingFutureRows === 0
+        && error.details?.planDataImpact?.items?.length === 3;
+    },
+  );
+  assert.match(planDataClearConfirmationToken, /^[0-9a-f]{64}$/);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+  assert.deepEqual(gateway.calls, []);
+
+  let overwriteConfirmationToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      confirmPlanDataClear: true,
+      planDataClearConfirmationToken,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => {
+      overwriteConfirmationToken = error.details?.overwriteConfirmationToken || '';
+      return error.code === 'DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED';
+    },
+  );
+  assert.match(overwriteConfirmationToken, /^[0-9a-f]{64}$/);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+
+  const result = await importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    confirmPlanDataClear: true,
+    planDataClearConfirmationToken,
+    confirmOverwriteCorrections: true,
+    overwriteConfirmationToken,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: gateway,
+    now: Date.parse('2026-07-20T04:00:00.000Z'),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.planDataImpact.existingRows, 4);
+  assert.equal(result.planDataImpact.futureRows, 2);
+  assert.equal(result.planDataClearConfirmed, true);
+  assert.equal(result.correctionOverwriteConfirmed, true);
+  assert.deepEqual(gateway.calls.map((call) => call.method), [
+    'getPendingCorrectionImpact',
+    'getPendingCorrectionImpact',
+    'supersedeCorrectionsForDatasets',
+  ]);
+});
+
+test('non-empty partial plan sheets still require confirmation before replacing all stored plans', async () => {
+  const connection = mockConnection({
+    planRowsByTable: {
+      biz_target_monthly: [
+        { target_id: 1, year_month: '2026-07', department_id: 10, target_amount_yuan: '100.00', target_opening_count: 1, target_order_count: 2 },
+        { target_id: 2, year_month: '2026-08', department_id: 10, target_amount_yuan: '200.00', target_opening_count: 2, target_order_count: 3 },
+        { target_id: 3, year_month: '2026-09', department_id: 10, target_amount_yuan: '300.00', target_opening_count: 3, target_order_count: 4 },
+      ],
+      biz_channel_cost_monthly: [
+        { cost_id: 4, year_month: '2026-09', channel_id: 20, operations_amount_yuan: '30.00', labor_amount_yuan: null, refund_amount_yuan: null },
+      ],
+      biz_labor_cost_monthly: [
+        { labor_cost_id: 5, year_month: '2026-06', cost_type: 'sales', department_id: null, amount_yuan: '40.00' },
+      ],
+    },
+  });
+  const workbook = partialPlanImportWorkbook();
+  const gateway = mockDailyCorrectionGateway();
+  let confirmationToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: gateway,
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => {
+      confirmationToken = error.details?.planDataClearConfirmationToken || '';
+      const targetImpact = error.details?.planDataImpact?.items?.find((item) => item.key === 'organizationTargets');
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED'
+        && error.details?.planDataImpact?.existingRows === 5
+        && error.details?.planDataImpact?.futureRows === 3
+        && error.details?.planDataImpact?.incomingRows === 3
+        && error.details?.planDataImpact?.incomingFutureRows === 3
+        && targetImpact?.existingRows === 3
+        && targetImpact?.incomingRows === 1;
+    },
+  );
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+  const result = await importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    confirmPlanDataClear: true,
+    planDataClearConfirmationToken: confirmationToken,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: gateway,
+    now: Date.parse('2026-07-20T04:00:00.000Z'),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.planDataClearConfirmed, true);
+  assert.equal(result.planDataImpact.incomingRows, 3);
+  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM `biz_target_monthly`'), true);
+});
+
+test('plan-data clear confirmation token expires when a same-sized plan changes', async () => {
+  const targetRows = [
+    { target_id: 1, year_month: '2026-08', department_id: 10, target_amount_yuan: '100.00', target_opening_count: 1, target_order_count: 2 },
+  ];
+  const connection = mockConnection({ planRowsByTable: { biz_target_monthly: targetRows } });
+  const workbook = partialPlanImportWorkbook();
+  let staleToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => {
+      staleToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+    },
+  );
+  targetRows[0] = { ...targetRows[0], target_amount_yuan: '101.00' };
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      confirmPlanDataClear: true,
+      planDataClearConfirmationToken: staleToken,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED'
+      && error.details?.planDataImpact?.existingRows === 1
+      && error.details?.planDataClearConfirmationToken !== staleToken,
+  );
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('plan-data clear confirmation token is bound to the actor and workbook hash', async () => {
+  const connection = mockConnection({
+    planRowsByTable: {
+      biz_target_monthly: [
+        { target_id: 1, year_month: '2026-08', department_id: 10, target_amount_yuan: '100.00', target_opening_count: 1, target_order_count: 2 },
+      ],
+    },
+  });
+  const workbook = nonEmptyImportWorkbook();
+  let originalToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+    }),
+    (error) => {
+      originalToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+    },
+  );
+  let actorToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 8,
+      confirmPlanDataClear: true,
+      planDataClearConfirmationToken: originalToken,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+    }),
+    (error) => {
+      actorToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+    },
+  );
+  assert.notEqual(actorToken, originalToken);
+
+  const differentMatrices = validMatrices();
+  differentMatrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'branch', department_name: '分部', sort_order: 1, is_enabled: 1,
+  }));
+  let workbookToken = '';
+  await assert.rejects(
+    importAdminDataWorkbook(workbookFromMatrices(differentMatrices), {
+      actorUserId: 7,
+      confirmPlanDataClear: true,
+      planDataClearConfirmationToken: originalToken,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+    }),
+    (error) => {
+      workbookToken = error.details?.planDataClearConfirmationToken || '';
+      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+    },
+  );
+  assert.notEqual(workbookToken, originalToken);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
 });
 
 test('confirmed full import atomically supersedes daily corrections after the success audit', async () => {
@@ -963,7 +1405,12 @@ test('preview always closes its connection when the shared preview engine fails'
 });
 
 test('clear preview and delete handlers reject non-super-admin users even if permission data is misconfigured', async () => {
-  for (const handler of [handleAdminDataClearPreviewRequest, handleAdminDataClearRequest]) {
+  for (const handler of [
+    handleAdminDataClearPreviewRequest,
+    handleAdminDataClearRequest,
+    handleAdminDataClearAllPreviewRequest,
+    handleAdminDataClearAllRequest,
+  ]) {
     const request = new EventEmitter();
     request.headers = {};
     request.user = { role: 'admin', permissions: { canClearData: true } };
@@ -1075,5 +1522,301 @@ test('registers scoped clear preview behind the clear-data guard in production a
   assert.match(
     viteSource,
     /\/api\/admin\/data\/clear\/preview'[\s\S]*?handler = handleAdminDataClearPreviewRequest[\s\S]*?guard = requireClearDataAccess/,
+  );
+});
+
+test('permanent clear preview reports its explicit impact, future plans, preserved data, and state token', async () => {
+  const connection = mockConnection({
+    existingTables: [
+      'fact_opening_account_daily',
+      'fact_revenue_daily',
+      'biz_delivery_target_monthly',
+      'biz_target_monthly',
+      'biz_channel_cost_monthly',
+      'biz_labor_cost_monthly',
+    ],
+    tableRowCounts: {
+      fact_opening_account_daily: 8,
+      fact_revenue_daily: 21,
+      biz_delivery_target_monthly: 7,
+      biz_target_monthly: 12,
+      biz_channel_cost_monthly: 6,
+      biz_labor_cost_monthly: 4,
+    },
+    futureRowCounts: {
+      biz_delivery_target_monthly: 3,
+      biz_target_monthly: 5,
+      biz_channel_cost_monthly: 2,
+      biz_labor_cost_monthly: 1,
+    },
+  });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway({
+    impact: {
+      batchCount: 2,
+      changeCount: 9,
+      dates: ['2026-07-18'],
+      datasets: ['revenue_daily', 'delivery_order'],
+      confirmationToken: 'a'.repeat(64),
+    },
+  });
+
+  const result = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway,
+    now: Date.parse('2026-07-20T04:00:00.000Z'),
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.reportingMonth, '2026-07');
+  assert.equal(result.totalRows, 58);
+  assert.equal(result.tableCounts.length, 18);
+  assert.equal(result.tableCounts.find((item) => item.table === 'fact_revenue_daily')?.rows, 21);
+  assert.equal(result.tableCounts.find((item) => item.table === 'fact_customer_refund')?.rows, 0);
+  assert.equal(result.futurePlans.totalRows, 11);
+  assert.deepEqual(result.futurePlans.items.map((item) => [item.key, item.rows]), [
+    ['organizationTargets', 5],
+    ['deliveryTargets', 3],
+    ['channelCosts', 2],
+    ['laborCosts', 1],
+  ]);
+  assert.equal(result.dailyCorrections.batchCount, 2);
+  assert.equal(result.dailyCorrections.changeCount, 9);
+  assert.ok(result.preservedItems.some((item) => /外部算力/.test(item.label)));
+  assert.ok(result.preservedItems.some((item) => /账号/.test(item.label)));
+  assert.ok(result.preservedTableNames.includes('biz_compute_target_monthly'));
+  assert.ok(result.preservedTableNames.includes('dim_department'));
+  assert.ok(result.preservedTableNames.includes('admin_audit_log'));
+  assert.match(result.previewToken, /^[0-9a-f]{64}$/);
+  const openingCount = connection.calls.find((call) => /COUNT\(\*\).*fact_opening_account_daily/.test(call.sql));
+  assert.match(openingCount.sql, /opening_metric_type <> \?/);
+  assert.deepEqual(openingCount.params, ['external_compute_new_customer']);
+  assert.deepEqual(dailyCorrectionGateway.calls[0].options.datasets, ADMIN_DATA_IMPORT_DAILY_DATASETS);
+});
+
+test('permanent clear deletes only the whitelist and invalidates all daily corrections atomically', async () => {
+  const existingTables = [
+    'fact_presale_trial_extension',
+    'fact_presale_trial',
+    'fact_compute_usage_daily',
+    'fact_opening_account_daily',
+    'fact_revenue_daily',
+    'biz_compute_target_monthly',
+    'dim_staff',
+    'dim_department',
+    'dim_user',
+    'admin_audit_log',
+    'customer_private_table',
+  ];
+  const previewConnection = mockConnection({ existingTables });
+  const connection = mockConnection({ existingTables });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway();
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => previewConnection,
+    dailyCorrectionGateway,
+  });
+  let verifiedInput = null;
+
+  const result = await clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async (password, stored) => {
+      verifiedInput = { password, stored };
+      return true;
+    },
+    dailyCorrectionGateway,
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(verifiedInput, { password: 'Secret-123', stored: 'stored' });
+  assert.equal(connection.state.began, 1);
+  assert.equal(connection.state.committed, 1);
+  assert.equal(connection.state.rolledBack, 0);
+  const deletes = connection.calls.filter((call) => call.sql.startsWith('DELETE FROM'));
+  assert.deepEqual(deletes.map((call) => call.sql.match(/`([^`]+)`/)?.[1]), [
+    'fact_presale_trial_extension',
+    'fact_presale_trial',
+    'fact_opening_account_daily',
+    'fact_revenue_daily',
+  ]);
+  assert.equal(deletes.some((call) => call.sql.includes('fact_compute_usage_daily')), false);
+  assert.equal(deletes.some((call) => call.sql.includes('biz_compute_target_monthly')), false);
+  assert.equal(deletes.some((call) => call.sql.includes('dim_staff')), false);
+  assert.equal(deletes.some((call) => call.sql.includes('admin_audit_log')), false);
+  assert.equal(deletes.some((call) => call.sql.includes('customer_private_table')), false);
+  const openingDelete = deletes.find((call) => call.sql.includes('fact_opening_account_daily'));
+  assert.match(openingDelete.sql, /opening_metric_type <> \?/);
+  assert.deepEqual(openingDelete.params, ['external_compute_new_customer']);
+  assert.equal(JSON.stringify(connection.calls).includes('Secret-123'), false);
+  assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
+  const successAudit = connection.calls.find((call) => (
+    call.sql.includes('INSERT INTO admin_audit_log') && call.params[2] === 'success'
+  ));
+  assert.equal(successAudit.params[1], 'clear_all_business_data');
+  const supersession = dailyCorrectionGateway.calls.at(-1);
+  assert.equal(supersession.method, 'supersedeCorrectionsForDatasets');
+  assert.deepEqual(supersession.options.datasets, ADMIN_DATA_IMPORT_DAILY_DATASETS);
+  assert.equal(supersession.options.source, 'admin_clear_all');
+  assert.equal(supersession.options.actorUserId, 9);
+  assert.equal(supersession.options.auditId, 99);
+});
+
+test('permanent clear rejects a stale preview token before deleting any table', async () => {
+  const previewConnection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    tableRowCounts: { fact_revenue_daily: 4 },
+  });
+  const connection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    tableRowCounts: { fact_revenue_daily: 5 },
+  });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway();
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => previewConnection,
+    dailyCorrectionGateway,
+  });
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+    dailyCorrectionGateway,
+  }), (error) => error.code === 'CLEAR_ALL_PREVIEW_STALE' && error.statusCode === 409);
+  assert.equal(connection.state.began, 1);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('permanent clear preview token is bound to the super-admin actor', async () => {
+  const previewConnection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    tableRowCounts: { fact_revenue_daily: 4 },
+  });
+  const connection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    tableRowCounts: { fact_revenue_daily: 4 },
+  });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway();
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => previewConnection,
+    dailyCorrectionGateway,
+  });
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 10,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+    dailyCorrectionGateway,
+  }), (error) => error.code === 'CLEAR_ALL_PREVIEW_STALE' && error.statusCode === 409);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('permanent clear rolls back all deletes when daily correction invalidation fails', async () => {
+  const previewConnection = mockConnection({ existingTables: ['fact_revenue_daily'] });
+  const connection = mockConnection({ existingTables: ['fact_revenue_daily'] });
+  const dailyCorrectionGateway = mockDailyCorrectionGateway({ failSupersede: true });
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => previewConnection,
+    dailyCorrectionGateway,
+  });
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+    dailyCorrectionGateway,
+  }), /forced correction supersession failure/);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM `fact_revenue_daily`')), true);
+  const failureAudit = connection.calls.find((call) => (
+    call.sql.includes('INSERT INTO admin_audit_log') && call.params[2] === 'failed'
+  ));
+  assert.equal(failureAudit.params[1], 'clear_all_business_data');
+});
+
+test('permanent clear rolls back earlier deletes when a later allowlisted delete fails', async () => {
+  const existingTables = ['fact_revenue_daily', 'biz_target_monthly'];
+  const preview = await previewClearAllAdminData({
+    actorUserId: 9,
+    connectionFactory: async () => mockConnection({ existingTables }),
+  });
+  const connection = mockConnection({
+    existingTables,
+    failOn: 'DELETE FROM `biz_target_monthly`',
+  });
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+  }), /forced write failure/);
+  assert.equal(connection.state.began, 1);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM `fact_revenue_daily`')), true);
+});
+
+test('permanent clear transaction rechecks super-admin clear privilege before password or enumeration', async () => {
+  const connection = mockConnection({
+    existingTables: ['fact_revenue_daily'],
+    actor: {
+      password_hash: 'stored',
+      is_enabled: 1,
+      must_change_password: 0,
+      role_key: 'admin',
+      can_bulk_import: 1,
+      can_clear_data: 1,
+    },
+  });
+  let passwordVerified = false;
+
+  await assert.rejects(clearAllAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_ALL_CONFIRMATION_TEXT,
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => {
+      passwordVerified = true;
+      return true;
+    },
+  }), (error) => error.code === 'ADMIN_PERMISSION_REVOKED' && error.statusCode === 403);
+  assert.equal(passwordVerified, false);
+  assert.equal(connection.state.began, 1);
+  assert.equal(connection.state.committed, 0);
+  assert.equal(connection.state.rolledBack, 1);
+  assert.equal(connection.calls.some((call) => call.sql.includes('INFORMATION_SCHEMA.TABLES')), false);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('permanent clear preview handler is no-store and both endpoints use the strict clear guard', () => {
+  const source = readFileSync(new URL('./adminData.js', import.meta.url), 'utf8');
+  assert.match(
+    source,
+    /handleAdminDataClearAllPreviewRequest[\s\S]*?requireClearPermission\(req, res\)[\s\S]*?setHeader\('Cache-Control', 'no-store'\)/,
+  );
+  assert.match(
+    source,
+    /handleAdminDataClearAllRequest[\s\S]*?requireClearPermission\(req, res\)/,
   );
 });

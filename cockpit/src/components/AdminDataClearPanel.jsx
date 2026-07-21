@@ -140,8 +140,8 @@ export default function AdminDataClearPanel({ onDataChanged }) {
       <section className="adm-surface adm-danger-zone" aria-labelledby="admin-clear-title">
         <div className="adm-section-head">
           <div>
-            <h3 id="admin-clear-title">清空业务数据</h3>
-            <p>按日期范围清除所选业务数据；账号、基础资料与审计记录保留。</p>
+            <h3 id="admin-clear-title">按范围清空业务数据</h3>
+            <p>只清除所选日期和类别，未选择的数据保留；适合处理边界明确的误导入或错误数据。</p>
           </div>
         </div>
         <div className="adm-clear-workspace">
@@ -172,6 +172,9 @@ export default function AdminDataClearPanel({ onDataChanged }) {
                 );
               })}
             </div>
+            <p className="adm-clear-groups__scope" role="note">
+              “目标（含算力目标）”会按所跨月份整月处理；“算力（外部同步事实）”只处理同步事实，不包含算力目标。
+            </p>
           </article>
         </div>
         <footer className="adm-clear-summary">

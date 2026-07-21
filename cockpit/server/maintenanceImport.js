@@ -7,9 +7,10 @@ import {
   persistPresaleAssignments,
   persistPresaleBehaviors,
   persistPresaleTrials,
+  validatePresaleOperationalCutoff,
 } from './presaleTrialImport.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
-import { chinaReportingMonth, isActualMonthDue } from './reportingCutoff.js';
+import { chinaReportingMonth, chinaToday, isActualMonthDue } from './reportingCutoff.js';
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 
 export function readJsonBody(req, limitBytes = 5 * 1024 * 1024) {
@@ -426,6 +427,27 @@ const IMPORT_ORDER = new Map([
   ['presale-trial-assignment-import', 2],
 ]);
 
+function operationalCutoffOptions(options = {}) {
+  return {
+    ...options,
+    operationalCutoff: options.operationalCutoff ?? chinaToday(),
+  };
+}
+
+function cutoffFailureResult(pageKey, rows, errors, note = '导入包含明天或未来的已发生事实，未写入任何数据。') {
+  return {
+    failed: true,
+    statusCode: 400,
+    dryRun: false,
+    written: 0,
+    skipped: rows.length,
+    createdStaff: 0,
+    pendingNewStaff: [],
+    errors,
+    note: `${pageKey}：${note}`,
+  };
+}
+
 function validateImportRows(config, payload) {
   const { rows: incomingRows = [], rawHeaders, rawRows } = payload || {};
   let rows = [];
@@ -517,12 +539,15 @@ export async function persistImport(pageKey, rows, options = {}, { createConnect
   if (!persister) {
     return { failed: true, statusCode: 400, dryRun: false, written: 0, skipped: rows.length, createdStaff: 0, pendingNewStaff: [], errors: [{ row: null, field: '', message: `未配置的导入页：${pageKey}` }], note: `未配置的导入页：${pageKey}` };
   }
+  const requestOptions = operationalCutoffOptions(options);
+  const cutoffErrors = validatePresaleOperationalCutoff(pageKey, rows, requestOptions.operationalCutoff);
+  if (cutoffErrors.length) return cutoffFailureResult(pageKey, rows, cutoffErrors);
   const connection = await createConnection();
   try {
     return await withBusinessWriteLock(connection, async () => {
       try {
         await connection.beginTransaction();
-        const result = await persister(connection, rows, options);
+        const result = await persister(connection, rows, requestOptions);
         await connection.commit();
         return {
           failed: false,
@@ -583,6 +608,33 @@ export async function persistImportBatch(imports, options = {}, { createConnecti
     const rightRank = IMPORT_ORDER.get(right.pageKey) ?? 100;
     return leftRank - rightRank || left.index - right.index;
   });
+  const requestOptions = operationalCutoffOptions(options);
+  const cutoffErrorsByIndex = new Map(ordered.map((item) => [
+    item.index,
+    validatePresaleOperationalCutoff(
+      item.pageKey,
+      item.validated.acceptedRows,
+      requestOptions.operationalCutoff,
+    ),
+  ]));
+  if ([...cutoffErrorsByIndex.values()].some((errors) => errors.length)) {
+    return ordered.map((item) => ({
+      index: item.index,
+      persist: cutoffFailureResult(
+        item.pageKey,
+        item.validated.acceptedRows,
+        cutoffErrorsByIndex.get(item.index).length
+          ? cutoffErrorsByIndex.get(item.index)
+          : [{
+              code: 'FACT_DATE_AFTER_OPERATIONAL_CUTOFF',
+              row: null,
+              field: '',
+              message: '整批未写入：同一工作簿包含明天或未来的已发生事实。',
+            }],
+        '整批导入包含明天或未来的已发生事实，未写入任何数据。',
+      ),
+    }));
+  }
   const connection = await createConnection();
   try {
     return await withBusinessWriteLock(connection, async () => {
@@ -592,7 +644,7 @@ export async function persistImportBatch(imports, options = {}, { createConnecti
         for (const item of ordered) {
           const persister = PERSISTERS[item.pageKey];
           if (!persister) throw new Error(`未配置的导入页：${item.pageKey}`);
-          const result = await persister(connection, item.validated.acceptedRows, options);
+          const result = await persister(connection, item.validated.acceptedRows, requestOptions);
           results.push({
             index: item.index,
             persist: {
@@ -646,6 +698,7 @@ export async function handleMaintenanceImportRequest(req, res) {
   const options = {
     ...(body?.options || {}),
     actor: resolveMaintenanceActor(req.user),
+    operationalCutoff: chinaToday(),
   };
   if (Array.isArray(body?.imports)) {
     let results;

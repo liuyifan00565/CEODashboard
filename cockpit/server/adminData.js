@@ -32,8 +32,10 @@ import {
 import { dailyCorrectionGateway as defaultDailyCorrectionGateway } from './dailyDataCorrection.js';
 import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
+import { chinaReportingMonth } from './reportingCutoff.js';
 
 export const CLEAR_CONFIRMATION_TEXT = ADMIN_DATA_CLEAR_CONFIRMATION;
+export const CLEAR_ALL_CONFIRMATION_TEXT = '清空全部业务数据';
 
 export const IMPORT_REPLACE_SHEET_TABLES = Object.freeze([
   ['33_试用延期', 'fact_presale_trial_extension'],
@@ -66,6 +68,33 @@ export const ADMIN_DATA_IMPORT_DAILY_DATASETS = Object.freeze([
 
 const DEFAULT_DAILY_CORRECTION_GATEWAY = defaultDailyCorrectionGateway;
 
+const IMPORT_PLAN_CLEAR_SPECS = Object.freeze([
+  Object.freeze({
+    key: 'organizationTargets',
+    sheet: '10_组织目标',
+    table: 'biz_target_monthly',
+    label: '组织目标',
+    columns: 'target_id, `year_month`, department_id, staff_id, channel_id, version_id, target_amount_yuan, target_opening_count, target_order_count',
+    orderBy: 'target_id',
+  }),
+  Object.freeze({
+    key: 'channelCosts',
+    sheet: '12_渠道成本',
+    table: 'biz_channel_cost_monthly',
+    label: '渠道成本',
+    columns: 'cost_id, `year_month`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan',
+    orderBy: 'cost_id',
+  }),
+  Object.freeze({
+    key: 'laborCosts',
+    sheet: '13_人力成本',
+    table: 'biz_labor_cost_monthly',
+    label: '人力成本',
+    columns: 'labor_cost_id, `year_month`, cost_type, department_id, amount_yuan',
+    orderBy: 'labor_cost_id',
+  }),
+]);
+
 const CUSTOMER_WORKBOOK_DATA_ORIGIN = 'customer_workbook';
 const PRESALE_CHILD_TABLES = new Set([
   'fact_presale_trial_extension',
@@ -80,6 +109,91 @@ const CLEAR_GROUP_DAILY_DATASETS = Object.freeze({
   renewal: Object.freeze(['renewal_daily']),
   delivery: Object.freeze(['delivery_order']),
 });
+
+const CLEAR_ALL_FACT_TABLES = Object.freeze([
+  'fact_customer_refund',
+  'fact_presale_trial_extension',
+  'fact_presale_trial_assignment',
+  'fact_presale_trial_behavior',
+  'fact_presale_trial',
+  'fact_revenue_order',
+  'fact_revenue_channel_monthly',
+  'fact_revenue_monthly_override',
+  'fact_renewal_daily',
+  'fact_version_sales_daily',
+  'fact_opening_account_daily',
+  'fact_revenue_daily',
+  'fact_sales_member_monthly',
+  'fact_delivery_order',
+]);
+
+const CLEAR_ALL_BUSINESS_TABLES = Object.freeze([
+  'biz_delivery_target_monthly',
+  'biz_target_monthly',
+  'biz_channel_cost_monthly',
+  'biz_labor_cost_monthly',
+]);
+
+const CLEAR_ALL_TABLE_LABELS = Object.freeze({
+  fact_customer_refund: '客户独立退款',
+  fact_presale_trial_extension: '售前试用延期',
+  fact_presale_trial_assignment: '售前试用归属',
+  fact_presale_trial_behavior: '售前试用行为',
+  fact_presale_trial: '售前试用',
+  fact_revenue_order: '自营回款订单',
+  fact_revenue_channel_monthly: '公司月度回款',
+  fact_revenue_monthly_override: '组织月度实际覆盖',
+  fact_renewal_daily: '续费日报',
+  fact_version_sales_daily: '版本销售日报',
+  fact_opening_account_daily: '开户日报（不含外部算力开户）',
+  fact_revenue_daily: '回款日报',
+  fact_sales_member_monthly: '销售人员月度事实',
+  fact_delivery_order: '交付订单',
+  biz_delivery_target_monthly: '交付目标',
+  biz_target_monthly: '组织目标',
+  biz_channel_cost_monthly: '渠道成本',
+  biz_labor_cost_monthly: '人力成本',
+});
+
+const CLEAR_ALL_FUTURE_PLAN_SPECS = Object.freeze([
+  Object.freeze({ key: 'organizationTargets', table: 'biz_target_monthly', label: '未来组织目标' }),
+  Object.freeze({ key: 'deliveryTargets', table: 'biz_delivery_target_monthly', label: '未来交付目标' }),
+  Object.freeze({ key: 'channelCosts', table: 'biz_channel_cost_monthly', label: '未来渠道成本' }),
+  Object.freeze({ key: 'laborCosts', table: 'biz_labor_cost_monthly', label: '未来人力成本' }),
+]);
+
+const CLEAR_ALL_PRESERVED_ITEMS = Object.freeze([
+  Object.freeze({ key: 'externalCompute', label: '外部算力数据与目标', description: '算力同步事实、快照、分布、资源健康及算力月度目标均保留。' }),
+  Object.freeze({ key: 'accounts', label: '账号、角色与会话', description: '登录账号、权限角色、有效会话与强制改密状态均保留。' }),
+  Object.freeze({ key: 'masterData', label: '组织与基础资料', description: '组织、人员、渠道、渠道来源、产品版本及有效算力等级维表均保留。' }),
+  Object.freeze({ key: 'systemRecords', label: '导入、审计与系统记录', description: '导入批次、管理员审计及迁移记录均保留。' }),
+]);
+
+const CLEAR_ALL_EXTERNAL_COMPUTE_TABLES = Object.freeze([
+  'fact_compute_customer_snapshot',
+  'fact_compute_customer_summary_period',
+  'fact_compute_level_deduct_period',
+  'fact_compute_platform_period',
+  'fact_compute_usage_range_period',
+  'fact_compute_usage_daily',
+  'biz_compute_target_monthly',
+]);
+
+const CLEAR_ALL_PRESERVED_TABLES = Object.freeze([
+  'dim_user',
+  'dim_role',
+  'user_session',
+  'schema_migrations',
+  'dim_compute_level',
+  'import_batch',
+  'admin_audit_log',
+  'dim_channel_source',
+  'dim_staff',
+  'dim_product_version',
+  'dim_channel',
+  'dim_department',
+  ...CLEAR_ALL_EXTERNAL_COMPUTE_TABLES,
+]);
 
 class AdminDataOperationError extends Error {
   constructor(message, code, statusCode = 400, details = null) {
@@ -151,6 +265,60 @@ function buildCorrectionOverwriteToken({ actorUserId, workbookSha256, impact }) 
     actorUserId: String(actorUserId),
     workbookSha256,
     pendingState: impact.confirmationToken,
+  })).digest('hex');
+}
+
+function stableDatabaseRow(row) {
+  return Object.fromEntries(Object.entries(row).map(([key, value]) => [
+    key,
+    value == null ? null : String(value),
+  ]));
+}
+
+async function readImportPlanClearImpact(connection, sheets, reportingMonth) {
+  const items = [];
+  const planState = [];
+  for (const spec of IMPORT_PLAN_CLEAR_SPECS) {
+    const rows = await queryRows(
+      connection,
+      `SELECT ${spec.columns}
+         FROM \`${spec.table}\`
+        ORDER BY ${spec.orderBy}
+        FOR UPDATE`,
+    );
+    const stableRows = rows.map(stableDatabaseRow);
+    const existingRows = stableRows.length;
+    const futureRows = stableRows.filter((row) => row.year_month > reportingMonth).length;
+    const incomingRows = sheets[spec.sheet]?.length ?? 0;
+    const incomingFutureRows = (sheets[spec.sheet] ?? [])
+      .filter((row) => row.year_month > reportingMonth).length;
+    items.push({
+      key: spec.key,
+      sheet: spec.sheet,
+      label: spec.label,
+      existingRows,
+      futureRows,
+      incomingRows,
+      incomingFutureRows,
+    });
+    planState.push({ table: spec.table, rows: stableRows });
+  }
+  return {
+    reportingMonth,
+    existingRows: items.reduce((sum, item) => sum + item.existingRows, 0),
+    futureRows: items.reduce((sum, item) => sum + item.futureRows, 0),
+    incomingRows: items.reduce((sum, item) => sum + item.incomingRows, 0),
+    incomingFutureRows: items.reduce((sum, item) => sum + item.incomingFutureRows, 0),
+    items,
+    stateHash: createHash('sha256').update(JSON.stringify(planState)).digest('hex'),
+  };
+}
+
+function buildPlanDataClearToken({ actorUserId, workbookSha256, impact }) {
+  return createHash('sha256').update(JSON.stringify({
+    actorUserId: String(actorUserId),
+    workbookSha256,
+    planState: impact.stateHash,
   })).digest('hex');
 }
 
@@ -718,7 +886,10 @@ export async function importAdminDataWorkbook(buffer, {
   connectionFactory = createDbConnection,
   confirmOverwriteCorrections = false,
   overwriteConfirmationToken = '',
+  confirmPlanDataClear = false,
+  planDataClearConfirmationToken = '',
   dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
+  now = Date.now(),
 } = {}) {
   const binary = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   const sha256 = hashBuffer(binary);
@@ -770,6 +941,42 @@ export async function importAdminDataWorkbook(buffer, {
     await connection.beginTransaction();
     transactionStarted = true;
     await lockAndRequireActorPermission(connection, actorUserId, 'can_bulk_import');
+    const planClearImpact = await readImportPlanClearImpact(
+      connection,
+      parsed.sheets,
+      chinaReportingMonth(now),
+    );
+    const expectedPlanClearToken = buildPlanDataClearToken({
+      actorUserId,
+      workbookSha256: sha256,
+      impact: planClearImpact,
+    });
+    const publicPlanClearImpact = {
+      reportingMonth: planClearImpact.reportingMonth,
+      existingRows: planClearImpact.existingRows,
+      futureRows: planClearImpact.futureRows,
+      incomingRows: planClearImpact.incomingRows,
+      incomingFutureRows: planClearImpact.incomingFutureRows,
+      items: planClearImpact.items,
+    };
+    const planClearConfirmed = planClearImpact.existingRows === 0 || (
+      confirmPlanDataClear === true
+      && String(planDataClearConfirmationToken || '') === expectedPlanClearToken
+    );
+    metadata.planDataImpact = publicPlanClearImpact;
+    metadata.planDataClearConfirmed = planClearConfirmed;
+    if (planClearImpact.existingRows > 0 && !planClearConfirmed) {
+      throw new AdminDataOperationError(
+        `完整工作簿将以 ${planClearImpact.incomingRows} 行计划替换数据库现有 ${planClearImpact.existingRows} 行计划（未来月份 ${planClearImpact.futureRows} 行 → ${planClearImpact.incomingFutureRows} 行），请核对后再次确认`,
+        'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED',
+        409,
+        {
+          planDataImpact: publicPlanClearImpact,
+          planDataClearConfirmationToken: expectedPlanClearToken,
+          requiresPlanDataClearConfirmation: true,
+        },
+      );
+    }
     const correctionGateway = requireDailyCorrectionGateway(dailyCorrectionGateway);
     const correctionImpact = normalizePendingCorrectionImpact(
       await correctionGateway.getPendingCorrectionImpact(connection, {
@@ -934,6 +1141,231 @@ export async function clearAdminData({
   }
 }
 
+function clearAllTableNames() {
+  return [...CLEAR_ALL_FACT_TABLES, ...CLEAR_ALL_BUSINESS_TABLES];
+}
+
+function buildClearAllTableOrder(existingTableNames) {
+  const existing = new Set(existingTableNames || []);
+  const ordered = clearAllTableNames();
+  return ordered.filter((name, index) => existing.has(name) && ordered.indexOf(name) === index);
+}
+
+async function listClearAllDatabaseTables(connection) {
+  const rows = await queryRows(
+    connection,
+    'SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = ?',
+    ['BASE TABLE'],
+  );
+  return rows.map((row) => row.TABLE_NAME || row.table_name).filter(Boolean);
+}
+
+function clearAllCountFilter(table) {
+  return table === 'fact_opening_account_daily'
+    ? { sql: ' WHERE opening_metric_type IS NULL OR opening_metric_type <> ?', params: ['external_compute_new_customer'] }
+    : { sql: '', params: [] };
+}
+
+function normalizedClearAllRowCount(value) {
+  const count = Number(value || 0);
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new AdminDataOperationError('清空影响预览返回无效计数', 'CLEAR_PREVIEW_INVALID_RESPONSE', 503);
+  }
+  return count;
+}
+
+function clearAllPreviewToken({ actorUserId, reportingMonth, tableCounts, futurePlans, dailyCorrections }) {
+  return createHash('sha256').update(JSON.stringify({
+    actorUserId: String(actorUserId),
+    reportingMonth,
+    tables: tableCounts.map(({ table, rows }) => [table, rows]),
+    future: futurePlans.items.map(({ key, rows }) => [key, rows]),
+    dailyCorrections: dailyCorrections.confirmationToken,
+  })).digest('hex');
+}
+
+async function buildClearAllPreview(connection, {
+  actorUserId,
+  dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
+  now = Date.now(),
+} = {}) {
+  const existingTables = new Set(await listClearAllDatabaseTables(connection));
+  const tableCounts = [];
+  for (const table of clearAllTableNames()) {
+    let rows = 0;
+    if (existingTables.has(table)) {
+      const filter = clearAllCountFilter(table);
+      const countRows = await queryRows(
+        connection,
+        `SELECT COUNT(*) AS row_count FROM \`${table}\`${filter.sql}`,
+        filter.params,
+      );
+      rows = normalizedClearAllRowCount(countRows[0]?.row_count);
+    }
+    tableCounts.push({
+      table,
+      label: CLEAR_ALL_TABLE_LABELS[table] || table,
+      exists: existingTables.has(table),
+      rows,
+    });
+  }
+
+  const reportingMonth = chinaReportingMonth(now);
+  const futureItems = [];
+  for (const spec of CLEAR_ALL_FUTURE_PLAN_SPECS) {
+    let rows = 0;
+    if (existingTables.has(spec.table)) {
+      const countRows = await queryRows(
+        connection,
+        `SELECT COUNT(*) AS row_count FROM \`${spec.table}\` WHERE \`year_month\` > ?`,
+        [reportingMonth],
+      );
+      rows = normalizedClearAllRowCount(countRows[0]?.row_count);
+    }
+    futureItems.push({ ...spec, rows });
+  }
+  const futurePlans = {
+    reportingMonth,
+    totalRows: futureItems.reduce((sum, item) => sum + item.rows, 0),
+    items: futureItems,
+  };
+  const correctionGateway = requireDailyCorrectionGateway(dailyCorrectionGateway);
+  const dailyCorrections = normalizePendingCorrectionImpact(
+    await correctionGateway.getPendingCorrectionImpact(connection, {
+      datasets: [...ADMIN_DATA_IMPORT_DAILY_DATASETS],
+    }),
+  );
+  const preview = {
+    ok: true,
+    sampledAt: new Date(now).toISOString(),
+    reportingMonth,
+    totalRows: tableCounts.reduce((sum, item) => sum + item.rows, 0),
+    tableCounts,
+    futurePlans,
+    dailyCorrections,
+    preservedItems: CLEAR_ALL_PRESERVED_ITEMS.map((item) => ({ ...item })),
+    preservedTableNames: [...CLEAR_ALL_PRESERVED_TABLES],
+  };
+  return { ...preview, previewToken: clearAllPreviewToken({ actorUserId, ...preview }) };
+}
+
+export async function previewClearAllAdminData({
+  actorUserId,
+  connectionFactory = createDbConnection,
+  dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
+  now = Date.now(),
+} = {}) {
+  const connection = await connectionFactory();
+  try {
+    return await buildClearAllPreview(connection, { actorUserId, dailyCorrectionGateway, now });
+  } finally {
+    await safeEnd(connection);
+  }
+}
+
+export async function clearAllAdminData({
+  actorUserId,
+  password,
+  confirmation,
+  previewToken,
+  connectionFactory = createDbConnection,
+  passwordVerifier = verifyPassword,
+  dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
+  now = Date.now(),
+} = {}) {
+  const connection = await connectionFactory();
+  const baseMetadata = {
+    confirmationMatched: confirmation === CLEAR_ALL_CONFIRMATION_TEXT,
+    previewTokenProvided: /^[0-9a-f]{64}$/i.test(String(previewToken || '')),
+  };
+  let locked = false;
+  let transactionStarted = false;
+  try {
+    if (confirmation !== CLEAR_ALL_CONFIRMATION_TEXT) {
+      throw new AdminDataOperationError(
+        `确认短语必须完整输入“${CLEAR_ALL_CONFIRMATION_TEXT}”`,
+        'CLEAR_CONFIRMATION_MISMATCH',
+      );
+    }
+    locked = await acquireBusinessWriteLock(connection, 0);
+    if (!locked) throw new BusinessWriteLockError();
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const actor = await lockAndRequireActorPermission(connection, actorUserId, 'can_clear_data');
+    if (!await passwordVerifier(String(password || ''), actor.password_hash)) {
+      throw new AdminDataOperationError('当前密码不正确', 'INVALID_CURRENT_PASSWORD');
+    }
+    const correctionGateway = requireDailyCorrectionGateway(dailyCorrectionGateway);
+    const currentPreview = await buildClearAllPreview(connection, {
+      actorUserId,
+      dailyCorrectionGateway: correctionGateway,
+      now,
+    });
+    if (String(previewToken || '').toLowerCase() !== currentPreview.previewToken) {
+      throw new AdminDataOperationError(
+        '业务数据或待失效修正已变化，请重新加载清空影响预览后再确认',
+        'CLEAR_ALL_PREVIEW_STALE',
+        409,
+        { clearPreview: currentPreview },
+      );
+    }
+    const tableOrder = buildClearAllTableOrder(currentPreview.tableCounts
+      .filter((item) => item.exists)
+      .map((item) => item.table));
+    const cleared = [];
+    for (const table of tableOrder) {
+      const sql = table === 'fact_opening_account_daily'
+        ? `DELETE FROM \`${table}\` WHERE opening_metric_type IS NULL OR opening_metric_type <> ?`
+        : `DELETE FROM \`${table}\``;
+      const params = table === 'fact_opening_account_daily' ? ['external_compute_new_customer'] : [];
+      const [result] = await connection.execute(sql, params);
+      cleared.push({ table, rows: Number(result?.affectedRows || 0) });
+    }
+    const totalRows = cleared.reduce((sum, item) => sum + item.rows, 0);
+    const metadata = {
+      ...baseMetadata,
+      previewTokenMatched: true,
+      previewSampledAt: currentPreview.sampledAt,
+      cleared,
+      totalRows,
+    };
+    const auditId = await recordAdminAudit(connection, {
+      actorUserId,
+      actionType: 'clear_all_business_data',
+      status: 'success',
+      metadata,
+    });
+    const dailyCorrectionSupersession = await correctionGateway.supersedeCorrectionsForDatasets(connection, {
+      datasets: [...ADMIN_DATA_IMPORT_DAILY_DATASETS],
+      source: 'admin_clear_all',
+      actorUserId,
+      auditId,
+    });
+    await connection.commit();
+    transactionStarted = false;
+    return {
+      ok: true,
+      auditId,
+      cleared,
+      totalRows,
+      dailyCorrectionSupersession: dailyCorrectionSupersession ?? null,
+    };
+  } catch (error) {
+    if (transactionStarted) await safeRollback(connection);
+    await safeRecordAudit(connection, {
+      actorUserId,
+      actionType: 'clear_all_business_data',
+      status: 'failed',
+      metadata: baseMetadata,
+      errorSummary: error.message,
+    });
+    throw error;
+  } finally {
+    if (locked) await safeReleaseLock(connection);
+    await safeEnd(connection);
+  }
+}
+
 function requirePermission(req, res, permission) {
   if (req.user?.permissions?.[permission] === true) return true;
   sendJson(res, 403, { error: '当前账号无此操作权限', code: 'FORBIDDEN' });
@@ -982,6 +1414,8 @@ export async function handleAdminDataImportRequest(req, res) {
       fileName: requestWorkbookFileName(req),
       confirmOverwriteCorrections: String(req.headers?.['x-confirm-daily-correction-overwrite'] || '').trim().toLowerCase() === 'true',
       overwriteConfirmationToken: String(req.headers?.['x-daily-correction-overwrite-token'] || '').trim(),
+      confirmPlanDataClear: String(req.headers?.['x-confirm-plan-data-clear'] || '').trim().toLowerCase() === 'true',
+      planDataClearConfirmationToken: String(req.headers?.['x-plan-data-clear-token'] || '').trim(),
     });
     sendJson(res, 200, result);
   } catch (error) {
@@ -1020,6 +1454,32 @@ export async function handleAdminDataClearPreviewRequest(req, res) {
       groupKeys: body?.groupKeys,
     };
     const result = await previewAdminDataClear(scopeInput);
+    sendJson(res, 200, result);
+  } catch (error) {
+    if (!res.headersSent) sendOperationError(res, error);
+  }
+}
+
+export async function handleAdminDataClearAllPreviewRequest(req, res) {
+  if (!requireClearPermission(req, res)) return;
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    sendJson(res, 200, await previewClearAllAdminData({ actorUserId: req.user.id }));
+  } catch (error) {
+    if (!res.headersSent) sendOperationError(res, error);
+  }
+}
+
+export async function handleAdminDataClearAllRequest(req, res) {
+  if (!requireClearPermission(req, res)) return;
+  try {
+    const body = await readJsonBody(req, 64 * 1024);
+    const result = await clearAllAdminData({
+      actorUserId: req.user.id,
+      password: body?.password,
+      confirmation: body?.confirmation,
+      previewToken: body?.previewToken,
+    });
     sendJson(res, 200, result);
   } catch (error) {
     if (!res.headersSent) sendOperationError(res, error);

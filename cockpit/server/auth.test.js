@@ -24,7 +24,11 @@ import {
   validatePassword,
   verifyPassword,
   requireAuth,
+  requireAccountManagement,
+  requireBulkImportAccess,
+  requireClearDataAccess,
   requireMaintenanceAccess,
+  requireSuperAdminMaintenanceWriteAccess,
 } from './auth.js';
 
 import { resolveSeedRole } from './seedAuthUser.js';
@@ -356,4 +360,73 @@ test('requireMaintenanceAccess returns 403 for a logged-in readonly user', async
   assert.equal(response.statusCode, 403);
   assert.deepEqual(response.payload, { error: '当前账号无数据维护权限' });
   assert.equal(called, false);
+});
+
+test('system-management guards reject an ordinary admin even when role permissions are misconfigured', async () => {
+  const userRow = {
+    user_id: 8,
+    username: 'business-admin',
+    display_name: 'Business Admin',
+    is_enabled: 1,
+    must_change_password: 0,
+    ...permissionRow('admin', true),
+  };
+  const guards = [
+    requireAccountManagement,
+    requireBulkImportAccess,
+    requireClearDataAccess,
+    requireSuperAdminMaintenanceWriteAccess,
+  ];
+
+  for (const guard of guards) {
+    const { conn } = makeConn({ userRow });
+    const response = makeResponse();
+    let called = false;
+    const protectedHandler = guard(() => { called = true; }, {
+      createConnection: async () => conn,
+    });
+
+    await protectedHandler({ headers: { cookie: 'ceo_session=admin-token' } }, response);
+
+    assert.equal(response.statusCode, 403);
+    assert.match(response.payload.error, /超级管理员/);
+    assert.equal(called, false);
+  }
+});
+
+test('daily correction requires a super admin with both maintenance and business-write permissions', async () => {
+  const run = async (permissionOverrides) => {
+    const { conn } = makeConn({
+      userRow: {
+        user_id: 1,
+        username: 'root',
+        display_name: 'Root',
+        is_enabled: 1,
+        must_change_password: 0,
+        ...permissionRow('super_admin', true),
+        ...permissionOverrides,
+      },
+    });
+    const response = makeResponse();
+    let called = false;
+    const protectedHandler = requireSuperAdminMaintenanceWriteAccess(() => { called = true; }, {
+      createConnection: async () => conn,
+    });
+    await protectedHandler({ headers: { cookie: 'ceo_session=super-token' } }, response);
+    return { called, response };
+  };
+
+  const noMaintenance = await run({ can_access_maintenance: 0 });
+  assert.equal(noMaintenance.response.statusCode, 403);
+  assert.deepEqual(noMaintenance.response.payload, { error: '当前账号无数据维护权限' });
+  assert.equal(noMaintenance.called, false);
+
+  const noWrite = await run({ can_write_business_data: 0 });
+  assert.equal(noWrite.response.statusCode, 403);
+  assert.deepEqual(noWrite.response.payload, { error: '当前账号无业务数据写入权限' });
+  assert.equal(noWrite.called, false);
+
+  const allowed = await run({});
+  assert.equal(allowed.response.statusCode, null);
+  assert.equal(allowed.called, true);
 });

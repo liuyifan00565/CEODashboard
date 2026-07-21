@@ -3,7 +3,34 @@ import test from 'node:test';
 import * as XLSX from 'xlsx';
 
 import { CUSTOMER_WORKBOOK_SCHEMA } from '../src/lib/customerWorkbookSchema.js';
-import { importCustomerWorkbook, persistCustomerWorkbook } from './customerWorkbookImport.js';
+import {
+  importCustomerWorkbook,
+  parseCustomerWorkbookBuffer,
+  persistCustomerWorkbook,
+} from './customerWorkbookImport.js';
+
+function customerWorkbookBuffer(rowsByKey = {}) {
+  const workbook = XLSX.utils.book_new();
+  for (const [key, schema] of Object.entries(CUSTOMER_WORKBOOK_SCHEMA)) {
+    const rows = [
+      schema.headers,
+      ...(rowsByKey[key] || []).map((values) => (
+        schema.headers.map((header) => values[header] ?? null)
+      )),
+    ];
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), schema.sheetName);
+  }
+  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+}
+
+function trialWorkbookValues(overrides = {}) {
+  return {
+    '客户名（与后台负责人字段一致）': '客户 A',
+    开户日期: '2026-07-20',
+    试用到期日期: '2026-07-31',
+    ...overrides,
+  };
+}
 
 function mockConnection({
   duplicateOrderNos = [],
@@ -128,35 +155,25 @@ function parsedWorkbook() {
 }
 
 function validPaymentWorkbookBuffer() {
-  const workbook = XLSX.utils.book_new();
-  const paymentValues = {
-    发放日期: '2026-06-10',
-    福客系统负责人: '客户 A',
-    订单号: 'CW-1',
-    需计算回款: 10000,
-  };
-  for (const [key, schema] of Object.entries(CUSTOMER_WORKBOOK_SCHEMA)) {
-    const rows = [schema.headers];
-    if (key === 'payments') rows.push(schema.headers.map((header) => paymentValues[header] ?? null));
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), schema.sheetName);
-  }
-  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+  return customerWorkbookBuffer({
+    payments: [{
+      发放日期: '2026-06-10',
+      福客系统负责人: '客户 A',
+      订单号: 'CW-1',
+      需计算回款: 10000,
+    }],
+  });
 }
 
 function validRefundWorkbookBuffer() {
-  const workbook = XLSX.utils.book_new();
-  const refundValues = {
-    退款客户: '客户 A',
-    退款时间: '2026-06-20',
-    回款时间: '2026-06-10',
-    退款金额: 2000,
-  };
-  for (const [key, schema] of Object.entries(CUSTOMER_WORKBOOK_SCHEMA)) {
-    const rows = [schema.headers];
-    if (key === 'refunds') rows.push(schema.headers.map((header) => refundValues[header] ?? null));
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), schema.sheetName);
-  }
-  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+  return customerWorkbookBuffer({
+    refunds: [{
+      退款客户: '客户 A',
+      退款时间: '2026-06-20',
+      回款时间: '2026-06-10',
+      退款金额: 2000,
+    }],
+  });
 }
 
 function importConnection({ failSupersede = false, orderConflicts = [], existingRevenueOrders = [] } = {}) {
@@ -304,6 +321,132 @@ test('rejects an empty customer workbook before opening a database connection', 
       && error.errors.some((item) => item.code === 'EMPTY_CUSTOMER_WORKBOOK'),
   );
   assert.equal(connectionRequested, false);
+});
+
+test('fails closed on invalid injected customer-workbook cutoffs', () => {
+  const buffer = validPaymentWorkbookBuffer();
+  for (const operationalCutoff of ['', '2026-02-30', '07/20/2026', null]) {
+    assert.throws(
+      () => parseCustomerWorkbookBuffer(buffer, { operationalCutoff }),
+      (error) => error.code === 'INVALID_OPERATIONAL_CUTOFF'
+        && error.errors[0]?.field === 'operationalCutoff',
+    );
+  }
+});
+
+test('rejects customer-workbook future actual facts before requesting a database connection', async (t) => {
+  const cutoff = '2026-07-20';
+  const tomorrow = '2026-07-21';
+  const cases = [
+    {
+      name: 'payment date',
+      field: '发放日期',
+      rows: { payments: [{ 发放日期: tomorrow, 福客系统负责人: '客户 A', 需计算回款: 10000 }] },
+    },
+    {
+      name: 'trial account-opened date',
+      field: '开户日期',
+      rows: { trials: [trialWorkbookValues({ 开户日期: tomorrow })] },
+    },
+    {
+      name: 'trial assignment date',
+      field: '这个客户从几号开始接入你手上的',
+      rows: { trials: [trialWorkbookValues({ 这个客户从几号开始接入你手上的: tomorrow })] },
+    },
+    {
+      name: 'trial payment date',
+      field: '付款日期',
+      rows: { trials: [trialWorkbookValues({ 付款日期: tomorrow })] },
+    },
+    {
+      name: 'trial upgrade date',
+      field: '升级日期',
+      rows: { trials: [trialWorkbookValues({ 升级日期: tomorrow })] },
+    },
+    {
+      name: 'trial handoff date',
+      field: '实际转接售中日期（落实到有售中具体人员接手的日期，进群）',
+      rows: { trials: [trialWorkbookValues({ '实际转接售中日期（落实到有售中具体人员接手的日期，进群）': tomorrow })] },
+    },
+    {
+      name: 'refund date',
+      field: '退款时间',
+      rows: { refunds: [{ 退款客户: '客户 A', 退款时间: tomorrow, 回款时间: cutoff, 退款金额: 2000 }] },
+    },
+    {
+      name: 'refunded payment date',
+      field: '回款时间',
+      rows: { refunds: [{ 退款客户: '客户 A', 退款时间: cutoff, 回款时间: tomorrow, 退款金额: 2000 }] },
+    },
+  ];
+
+  for (const item of cases) {
+    await t.test(item.name, async () => {
+      let connectionRequested = false;
+      await assert.rejects(
+        importCustomerWorkbook(customerWorkbookBuffer(item.rows), {
+          actorUserId: 1,
+          now: Date.parse('2026-07-20T04:00:00.000Z'),
+          connectionFactory: async () => {
+            connectionRequested = true;
+            return mockConnection();
+          },
+        }),
+        (error) => error.code === 'CUSTOMER_WORKBOOK_INVALID'
+          && error.errors.some((entry) => (
+            entry.code === 'FACT_DATE_AFTER_OPERATIONAL_CUTOFF'
+            && entry.field === item.field
+          )),
+      );
+      assert.equal(connectionRequested, false);
+    });
+  }
+});
+
+test('accepts customer-workbook D0 facts and keeps a future expiry as an active plan', () => {
+  const parsed = parseCustomerWorkbookBuffer(customerWorkbookBuffer({
+    payments: [{ 发放日期: '2026-07-20', 福客系统负责人: '客户 A', 需计算回款: 10000 }],
+    trials: [trialWorkbookValues({
+      这个客户从几号开始接入你手上的: '2026-07-20',
+      付款日期: '2026-07-20',
+      升级日期: '2026-07-20',
+      '实际转接售中日期（落实到有售中具体人员接手的日期，进群）': '2026-07-20',
+    })],
+    refunds: [{ 退款客户: '客户 A', 退款时间: '2026-07-20', 回款时间: '2026-07-20', 退款金额: 2000 }],
+  }), { operationalCutoff: '2026-07-20' });
+
+  assert.deepEqual(parsed.rowCounts, {
+    payments: 1,
+    trials: 1,
+    refunds: 1,
+    customers: 1,
+    rejected: 0,
+  });
+  assert.equal(parsed.trials[0].trialExpiryDate, '2026-07-31');
+});
+
+test('rejects future expiry plans that would derive an already-completed terminal status', async (t) => {
+  const cases = [
+    { status: 'completed', values: { 是否过期: '是' } },
+    { status: 'cancelled', values: { 是否停止服务: '是' } },
+    { status: 'lost', values: { 未转化原因: '未成交' } },
+  ];
+
+  for (const item of cases) {
+    await t.test(item.status, () => {
+      assert.throws(
+        () => parseCustomerWorkbookBuffer(customerWorkbookBuffer({
+          trials: [trialWorkbookValues({ 试用到期日期: '2026-07-21', ...item.values })],
+        }), { operationalCutoff: '2026-07-20' }),
+        (error) => error.code === 'CUSTOMER_WORKBOOK_INVALID'
+          && error.errors.some((entry) => (
+            entry.code === 'FACT_DATE_AFTER_OPERATIONAL_CUTOFF'
+            && entry.field === '试用到期日期'
+            && entry.message.includes(`「${item.status}」`)
+          )),
+      );
+    });
+  }
 });
 
 test('rejects duplicate payment order numbers after deleting only the current workbook rows', async () => {

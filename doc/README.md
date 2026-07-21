@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-20 CST | Update content: Added the data-maintenance and system-governance responsibility boundary reference. -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Added the authoritative documentation index and archive boundary. -->
 
 # Project Documentation
@@ -8,6 +9,9 @@ Documents directly under this directory describe the current application, data c
 
 - `dashboard-data-aggregation.md`: dashboard source selection, aggregation, and API payload behavior.
 - `database-integrity-schema.md`: canonical revenue schema and integrity rules.
+- `data-maintenance-responsibility-boundaries.md`: role, authority, and risk boundaries among future planning, operational imports, daily correction, full snapshots, scoped clear, and permanent clear-all.
+- `account-system-data-governance.md`: account roles and super-administrator data-governance operations.
+- `daily-data-correction.md`: precise daily-fact correction, undo, and Excel authority rules.
 - `cost-maintenance-channel-cost-schema.md`: cost maintenance storage and calculations.
 - `compute-token-usage-schema.md`: compute usage data model.
 - `compute-api-integration.md`: external compute API integration.

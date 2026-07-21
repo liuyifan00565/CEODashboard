@@ -1,7 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
-  META,
   MAINTENANCE_PERIOD_COLUMNS,
   getMaintenancePageMeta,
 } from '../data/mock';
@@ -11,6 +10,7 @@ import './MaintenancePage.css';
 import { getImportConfig } from '../lib/maintenanceImportConfig.js';
 import { downloadTemplate } from '../lib/excelImport.js';
 import { chinaReportingDateKey } from '../lib/reportingDate.js';
+import { buildTargetPlanningColumns, describeFuturePlanningWindow } from '../lib/targetPlanningPeriod.js';
 import {
   buildTargetSaveRows,
   buildCostSaveRows,
@@ -58,7 +58,7 @@ function makeSelectOptions(items, emptyLabel = '') {
 
 const MAINTENANCE_TITLE_TEXT = {
   'update-monitor-maintenance': '数据更新看板',
-  'target-maintenance': '目标维护',
+  'target-maintenance': '目标与预期',
   'cost-maintenance': '成本维护',
   'org-maintenance': '组织维护',
   'channel-maintenance': '渠道维护',
@@ -66,25 +66,9 @@ const MAINTENANCE_TITLE_TEXT = {
 };
 const READONLY_MAINTENANCE_PAGES = new Set(['update-monitor-maintenance']);
 const UPDATE_MONITOR_REFRESH_MS = 60 * 60 * 1000;
+const TARGET_REPORTING_DATE_REFRESH_MS = 60 * 1000;
 
 // PAGE_RENDERERS 在文件底部（四个 forwardRef 子页定义之后）声明，避免 const 的 TDZ。
-
-const TARGET_PERIOD_COLUMNS = buildTargetPeriodColumns(MAINTENANCE_PERIOD_COLUMNS, META.monthLabel);
-
-function getMaintenanceCurrentMonth(monthLabel = '') {
-  const match = String(monthLabel).match(/(\d{1,2})\s*月/);
-  const parsedMonth = match ? Number(match[1]) : 0;
-  if (parsedMonth >= 1 && parsedMonth <= 12) return parsedMonth;
-  return new Date().getMonth() + 1;
-}
-
-function buildTargetPeriodColumns(periodColumns, monthLabel = '') {
-  const currentMonth = getMaintenanceCurrentMonth(monthLabel);
-  return periodColumns.map((column) => ({
-    ...column,
-    targetCurrentMonth: column.month === currentMonth,
-  }));
-}
 
 function formatWan(value) {
   return `${Number(value || 0).toLocaleString('zh-CN')} 万`;
@@ -250,7 +234,7 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
         <GlassSelect className="mnt-control mnt-year-control" value={year} onChange={handleYearChange} aria-label="目标年份" disabled={saving} options={YEAR_OPTIONS} />
         <button className="mnt-btn" type="button" onClick={onOpenTemplateDialog} disabled={saving}>下载模板</button>
         <button className="mnt-btn" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
-        <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存目标'}</button>
+        <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存目标与预期'}</button>
       </>
     ),
     'cost-maintenance': (
@@ -552,7 +536,7 @@ const PresaleTrialMaintenancePage = forwardRef(function PresaleTrialMaintenanceP
         meta={`真实主记录 ${Number(summary?.businessTrials || 0).toLocaleString('zh-CN')} 条 · 本地种子 ${Number(summary?.seedTrials || 0).toLocaleString('zh-CN')} 条`}
         className="mnt-main-panel"
       >
-        <p className="mnt-readonly-note">按稳定业务编码导入主记录、试用行为和人员归属；系统校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
+        <p className="mnt-readonly-note">按稳定业务编码导入已经发生的主记录、试用行为和人员归属；不会创建未来目标或经营预期。系统校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
         <MatrixShell className="mnt-update-table-wrap">
           <table className="mnt-user-table mnt-update-table">
             <thead><tr><th>数据组</th><th>真实记录数</th><th>最近写入</th><th>数据表</th></tr></thead>
@@ -641,7 +625,7 @@ function ProgressLine({ period }) {
   );
 }
 
-function useTargetCurrentMonthAlignment() {
+function useTargetCurrentMonthAlignment(alignmentKey) {
   const scrollPaneRef = useRef(null);
 
   useLayoutEffect(() => {
@@ -656,7 +640,7 @@ function useTargetCurrentMonthAlignment() {
     const targetScrollLeft = currentMonthHeader.offsetLeft + currentMonthHeader.offsetWidth - scrollPane.clientWidth;
     const snappedScrollLeft = Math.ceil(targetScrollLeft / periodWidth) * periodWidth;
     scrollPane.scrollLeft = Math.max(0, Math.min(snappedScrollLeft, maxScrollLeft));
-  }, []);
+  }, [alignmentKey]);
 
   return scrollPaneRef;
 }
@@ -695,9 +679,19 @@ function TargetRowScrollButton({ direction, scrollPaneRef }) {
 }
 
 function TargetPeriodHeader({ column }) {
+  const phaseLabel = column.targetPhase === 'future'
+    ? '预期'
+    : column.targetPhase === 'current'
+      ? '当前'
+      : '';
   return (
-    <th data-target-current-month={column.targetCurrentMonth ? 'true' : undefined}>
-      {column.label}
+    <th
+      className={`mnt-target-period-head mnt-target-period-head--${column.targetPhase || 'summary'}`}
+      data-target-current-month={column.targetCurrentMonth ? 'true' : undefined}
+      data-target-phase={column.targetPhase || undefined}
+    >
+      <span>{column.label}</span>
+      {phaseLabel && <small>{phaseLabel}</small>}
     </th>
   );
 }
@@ -743,6 +737,7 @@ function TargetCountPair({ label, targetValue, actualValue, onTargetChange, onAc
 
 function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithChildren }) {
   const period = row.periods[column.key];
+  const future = column.targetPhase === 'future';
   const deptId = typeof row.id === 'string' && row.id.startsWith('summary-') ? row.id.slice('summary-'.length) : null;
   // 有下级部门/战区的部门（如"成都福客人工智能"、"线下销售部"）目标/完成改为自动汇总
   // 子部门数据，不再是可手工填写的独立行——避免手填覆盖后按 v_target_monthly_effective
@@ -755,73 +750,101 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
 
   return (
     <td
-      className={`mnt-period-cell ${editable ? 'mnt-period-cell--editable' : 'mnt-period-cell--readonly'}`}
+      className={`mnt-period-cell ${editable ? 'mnt-period-cell--editable' : 'mnt-period-cell--readonly'}${future ? ' mnt-period-cell--future' : ''}`}
       data-target-editable={editable ? 'true' : 'false'}
-      title={editable ? '可填写目标和实际完成' : '汇总数据，不可直接填写'}
+      data-target-phase={column.targetPhase || undefined}
+      title={future
+        ? (editable ? '未来月份只维护目标预期；实际数据在业务发生后由事实数据形成' : '未来目标汇总，不可直接填写')
+        : (editable ? '可填写目标和实际完成' : '汇总数据，不可直接填写')}
     >
       <div className="mnt-target-cell-main">
         {editable ? (
-          <div className="mnt-target-edit-stack">
-            <TargetAmountInput
-              label="目标"
-              value={period.target}
-              onChange={(value) => onEdit?.(row.id, column.key, 'target', value)}
-              ariaLabel={`${row.name}${column.label}目标`}
-            />
-            <TargetAmountInput
-              label="完成"
-              value={period.actual}
-              onChange={(value) => onEdit?.(row.id, column.key, 'actual', value)}
-              ariaLabel={`${row.name}${column.label}完成`}
-              disabled={amountPolicy.writable === false}
-              title={amountPolicy.writable === false ? amountPolicy.message : undefined}
-            />
-            <TargetCountPair
-              label="开户"
-              targetValue={period.targetOpenings}
-              actualValue={period.actualOpenings}
-              onTargetChange={(value) => onEdit?.(row.id, column.key, 'targetOpenings', value)}
-              onActualChange={(value) => onEdit?.(row.id, column.key, 'actualOpenings', value)}
-              targetAriaLabel={`${row.name}${column.label}开户目标`}
-              actualAriaLabel={`${row.name}${column.label}实际开户`}
-              unit="户"
-              actualDisabled={openingPolicy.writable === false}
-              actualTitle={openingPolicy.writable === false ? openingPolicy.message : undefined}
-            />
-            <TargetCountPair
-              label="订单"
-              targetValue={period.targetOrders}
-              actualValue={period.actualOrders}
-              onTargetChange={(value) => onEdit?.(row.id, column.key, 'targetOrders', value)}
-              onActualChange={(value) => onEdit?.(row.id, column.key, 'actualOrders', value)}
-              targetAriaLabel={`${row.name}${column.label}订单目标`}
-              actualAriaLabel={`${row.name}${column.label}实际订单`}
-              unit="单"
-              actualDisabled={orderPolicy.writable === false}
-              actualTitle={orderPolicy.writable === false ? orderPolicy.message : undefined}
-            />
-          </div>
+          future ? (
+            <div key="future-targets" className="mnt-target-edit-stack mnt-target-edit-stack--future">
+              <TargetAmountInput label="回款" value={period.target} onChange={(value) => onEdit?.(row.id, column.key, 'target', value)} ariaLabel={`${row.name}${column.label}回款预期`} />
+              <TargetAmountInput label="开户" value={period.targetOpenings} onChange={(value) => onEdit?.(row.id, column.key, 'targetOpenings', value)} ariaLabel={`${row.name}${column.label}开户预期`} unit="户" />
+              <TargetAmountInput label="订单" value={period.targetOrders} onChange={(value) => onEdit?.(row.id, column.key, 'targetOrders', value)} ariaLabel={`${row.name}${column.label}订单预期`} unit="单" />
+            </div>
+          ) : (
+            <div key="occurred-targets" className="mnt-target-edit-stack">
+              <TargetAmountInput
+                label="目标"
+                value={period.target}
+                onChange={(value) => onEdit?.(row.id, column.key, 'target', value)}
+                ariaLabel={`${row.name}${column.label}目标`}
+              />
+              <TargetAmountInput
+                label="完成"
+                value={period.actual}
+                onChange={(value) => onEdit?.(row.id, column.key, 'actual', value)}
+                ariaLabel={`${row.name}${column.label}完成`}
+                disabled={amountPolicy.writable === false}
+                title={amountPolicy.writable === false ? amountPolicy.message : undefined}
+              />
+              <TargetCountPair
+                label="开户"
+                targetValue={period.targetOpenings}
+                actualValue={period.actualOpenings}
+                onTargetChange={(value) => onEdit?.(row.id, column.key, 'targetOpenings', value)}
+                onActualChange={(value) => onEdit?.(row.id, column.key, 'actualOpenings', value)}
+                targetAriaLabel={`${row.name}${column.label}开户目标`}
+                actualAriaLabel={`${row.name}${column.label}实际开户`}
+                unit="户"
+                actualDisabled={openingPolicy.writable === false}
+                actualTitle={openingPolicy.writable === false ? openingPolicy.message : undefined}
+              />
+              <TargetCountPair
+                label="订单"
+                targetValue={period.targetOrders}
+                actualValue={period.actualOrders}
+                onTargetChange={(value) => onEdit?.(row.id, column.key, 'targetOrders', value)}
+                onActualChange={(value) => onEdit?.(row.id, column.key, 'actualOrders', value)}
+                targetAriaLabel={`${row.name}${column.label}订单目标`}
+                actualAriaLabel={`${row.name}${column.label}实际订单`}
+                unit="单"
+                actualDisabled={orderPolicy.writable === false}
+                actualTitle={orderPolicy.writable === false ? orderPolicy.message : undefined}
+              />
+            </div>
+          )
         ) : (
-          <div className="mnt-target-readonly-value">
-            <span>目标 <strong>{formatWanCompact(period.target)}</strong></span>
-            <span>完成 <strong>{formatWanCompact(period.actual)}</strong></span>
-            <span>开户 <strong>{period.actualOpenings || 0}/{period.targetOpenings || 0} 户</strong></span>
-            <span>订单 <strong>{period.actualOrders || 0}/{period.targetOrders || 0} 单</strong></span>
-          </div>
+          future ? (
+            <div className="mnt-target-readonly-value mnt-target-readonly-value--future">
+              <span>回款预期 <strong>{formatWanCompact(period.target)}</strong></span>
+              <span>开户预期 <strong>{period.targetOpenings || 0} 户</strong></span>
+              <span>订单预期 <strong>{period.targetOrders || 0} 单</strong></span>
+            </div>
+          ) : (
+            <div className="mnt-target-readonly-value">
+              <span>目标 <strong>{formatWanCompact(period.target)}</strong></span>
+              <span>完成 <strong>{formatWanCompact(period.actual)}</strong></span>
+              <span>开户 <strong>{period.actualOpenings || 0}/{period.targetOpenings || 0} 户</strong></span>
+              <span>订单 <strong>{period.actualOrders || 0}/{period.targetOrders || 0} 单</strong></span>
+            </div>
+          )
         )}
       </div>
       <div className="mnt-target-progress-slot">
-        <ProgressLine period={period} />
+        {future ? <span className="mnt-future-cell-note">未来预期</span> : <ProgressLine period={period} />}
       </div>
     </td>
   );
 }
 
-const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy }, ref) {
+const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy, reportingDate }, ref) {
   const [selectedOrg, setSelectedOrg] = useState('all');
   const [selectedTargetRow, setSelectedTargetRow] = useState(null);
-  const targetScrollPaneRef = useTargetCurrentMonthAlignment();
+  const effectiveReportingDate = reportingDate || chinaReportingDateKey();
+  const targetScrollPaneRef = useTargetCurrentMonthAlignment(`${year}:${effectiveReportingDate}`);
   const draftRef = useRef({});
+  const targetPeriodColumns = useMemo(() => buildTargetPlanningColumns(
+    MAINTENANCE_PERIOD_COLUMNS,
+    { selectedYear: year, reportingDate: effectiveReportingDate },
+  ), [effectiveReportingDate, year]);
+  const futurePlanningWindow = useMemo(
+    () => describeFuturePlanningWindow(targetPeriodColumns, year),
+    [targetPeriodColumns, year],
+  );
   const rowList = useMemo(() => rows ?? EMPTY_ARRAY, [rows]);
   const deptIdsWithChildren = useMemo(() => collectDeptIdsWithChildren(orgTree, new Set()), [orgTree]);
   const selectedOrgIds = useMemo(
@@ -857,10 +880,17 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
         <MaintenanceSideNav nodes={orgTree ? [orgTree] : []} activeId={selectedOrg} onSelect={setSelectedOrg} />
       </Panel>
       <Panel
-        title="年度目标"
+        title="年度目标与未来预期"
         meta={<><span>{actualSourceSummary}</span> <SaveBadge status={status} /></>}
         className="mnt-main-panel"
       >
+        <div className="mnt-planning-context" role="note">
+          <div className="mnt-planning-context__period">
+            <span>业务管理员规划范围</span>
+            <strong>{futurePlanningWindow}</strong>
+          </div>
+          <p><strong>未来目标不会由存量业务数据导入自动生成。</strong>请在这里维护回款、开户和订单预期；未来月份只维护目标预期；实际数据在业务发生后由事实数据形成。</p>
+        </div>
         <MatrixShell className="mnt-matrix-wrap--target">
           <div className="mnt-target-matrix">
             <div className="mnt-target-name-pane">
@@ -892,13 +922,13 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
               <table className="mnt-matrix mnt-matrix--target">
                 <thead>
                   <tr>
-                    {TARGET_PERIOD_COLUMNS.map((column) => <TargetPeriodHeader key={column.key} column={column} />)}
+                    {targetPeriodColumns.map((column) => <TargetPeriodHeader key={column.key} column={column} />)}
                   </tr>
                 </thead>
                 <tbody>
                   {visibleTargetRows.map((row) => (
                     <tr key={row.id} {...getSelectableRowProps(`target:${row.id}`, selectedTargetRow, setSelectedTargetRow, row.type === 'department' ? 'mnt-row--summary' : '')}>
-                      {TARGET_PERIOD_COLUMNS.map((column) => (
+                      {targetPeriodColumns.map((column) => (
                         <TargetPeriodCell key={column.key} row={row} column={column} onEdit={handleEdit} actualWritePolicy={actualWritePolicy} deptIdsWithChildren={deptIdsWithChildren} />
                       ))}
                     </tr>
@@ -1580,6 +1610,7 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const pageRef = useRef(null);
+  const observedPlanningDateRef = useRef(chinaReportingDateKey());
   const Page = PAGE_RENDERERS[activePage] ?? TargetMaintenancePage;
   const isReadonlyPage = READONLY_MAINTENANCE_PAGES.has(activePage);
   const status = statusByPage[activePage] ?? '未修改';
@@ -1630,6 +1661,23 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
       setDataVersion((v) => v + 1);
     }, UPDATE_MONITOR_REFRESH_MS);
     return () => window.clearInterval(intervalId);
+  }, [activePage]);
+
+  useEffect(() => {
+    if (activePage !== 'target-maintenance') return undefined;
+    function refreshWhenReportingDateChanges() {
+      const nextReportingDate = chinaReportingDateKey();
+      if (nextReportingDate === observedPlanningDateRef.current) return;
+      observedPlanningDateRef.current = nextReportingDate;
+      setDataVersion((value) => value + 1);
+    }
+    refreshWhenReportingDateChanges();
+    window.addEventListener('focus', refreshWhenReportingDateChanges);
+    const intervalId = window.setInterval(refreshWhenReportingDateChanges, TARGET_REPORTING_DATE_REFRESH_MS);
+    return () => {
+      window.removeEventListener('focus', refreshWhenReportingDateChanges);
+      window.clearInterval(intervalId);
+    };
   }, [activePage]);
 
   function markDirty() {
@@ -1713,7 +1761,7 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
     const d = data || {};
     switch (activePage) {
       case 'update-monitor-maintenance': return { monitor: d, lastLoadedAt };
-      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy };
+      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };
       case 'org-maintenance': return { departments: d.departments, users: d.users };
       case 'channel-maintenance': return { groups: d.groups, sources: d.sources };
@@ -1723,7 +1771,7 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
   })();
   const pageRenderKey = activePage === 'update-monitor-maintenance'
     ? `${activePage}-${year}`
-    : `${activePage}-${year}-${dataVersion}`;
+    : `${activePage}-${year}-${dataVersion}-${data?.reportingDate || ''}`;
 
   return (
     <div className={`mnt-page${saving ? ' mnt-page--saving' : ''}`}>

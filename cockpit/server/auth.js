@@ -487,6 +487,20 @@ function requirePermission(permissionKey, message, handler, dependencies) {
   }, dependencies);
 }
 
+function requireSuperAdminPermission(permissionKey, message, handler, dependencies) {
+  return requireAuth((req, res) => {
+    if (req.user?.role !== 'super_admin') {
+      sendJson(res, 403, { error: '当前功能仅限超级管理员使用' });
+      return undefined;
+    }
+    if (!hasPermission(req.user, permissionKey)) {
+      sendJson(res, 403, { error: message });
+      return undefined;
+    }
+    return handler(req, res);
+  }, dependencies);
+}
+
 export function requireWriteBusinessData(handler, dependencies) {
   return requirePermission('canWriteBusinessData', '当前账号无业务数据写入权限', handler, dependencies);
 }
@@ -509,14 +523,32 @@ export function requireMaintenanceWriteAccess(handler, dependencies) {
   }, dependencies);
 }
 
+export function requireSuperAdminMaintenanceWriteAccess(handler, dependencies) {
+  return requireAuth((req, res) => {
+    if (req.user?.role !== 'super_admin') {
+      sendJson(res, 403, { error: '当前账号仅限超级管理员使用日数据修正' });
+      return undefined;
+    }
+    if (!hasPermission(req.user, 'canAccessMaintenance')) {
+      sendJson(res, 403, { error: '当前账号无数据维护权限' });
+      return undefined;
+    }
+    if (!hasPermission(req.user, 'canWriteBusinessData')) {
+      sendJson(res, 403, { error: '当前账号无业务数据写入权限' });
+      return undefined;
+    }
+    return handler(req, res);
+  }, dependencies);
+}
+
 export function requireAccountManagement(handler, dependencies) {
-  return requirePermission('canManageAccounts', '当前账号无账户管理权限', handler, dependencies);
+  return requireSuperAdminPermission('canManageAccounts', '当前账号无账户管理权限', handler, dependencies);
 }
 
 export function requireBulkImportAccess(handler, dependencies) {
-  return requirePermission('canBulkImport', '当前账号无全量导入权限', handler, dependencies);
+  return requireSuperAdminPermission('canBulkImport', '当前账号无全量导入权限', handler, dependencies);
 }
 
 export function requireClearDataAccess(handler, dependencies) {
-  return requirePermission('canClearData', '当前账号无清空数据权限', handler, dependencies);
+  return requireSuperAdminPermission('canClearData', '当前账号无清空数据权限', handler, dependencies);
 }

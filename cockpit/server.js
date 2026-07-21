@@ -21,6 +21,7 @@ import {
   requireClearDataAccess,
   requireMaintenanceAccess,
   requireMaintenanceWriteAccess,
+  requireSuperAdminMaintenanceWriteAccess,
   requireWriteBusinessData,
 } from './server/auth.js';
 import {
@@ -30,6 +31,8 @@ import {
   handleAdminAccountUpdateRequest,
 } from './server/adminAccounts.js';
 import {
+  handleAdminDataClearAllPreviewRequest,
+  handleAdminDataClearAllRequest,
   handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
   handleAdminDataImportRequest,
@@ -383,6 +386,26 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/admin/data/clear-all/preview' && req.method === 'GET') {
+    requireClearDataAccess(handleAdminDataClearAllPreviewRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `全部业务数据清空影响预览接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/clear-all' && req.method === 'POST') {
+    requireClearDataAccess(handleAdminDataClearAllRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `全部业务数据清空接口异常：${err.message}` }));
+    });
+    return;
+  }
+
   if (url.pathname === '/api/admin/data/rollback/status' && req.method === 'GET') {
     requireClearDataAccess(handleAdminDataRollbackStatusRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
@@ -415,7 +438,7 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === '/api/maintenance/daily-data'
     || url.pathname.startsWith('/api/maintenance/daily-data/')) {
-    requireMaintenanceWriteAccess(handleDailyDataCorrectionRequest)(req, res).catch((err) => {
+    requireSuperAdminMaintenanceWriteAccess(handleDailyDataCorrectionRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }

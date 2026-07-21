@@ -453,6 +453,7 @@ test('admin clear calendar exposes an accessible continuous range picker', () =>
 test('admin data clear panel previews and submits an explicit scope', () => {
   const panel = readFileSync(new URL('./components/AdminDataClearPanel.jsx', import.meta.url), 'utf8');
   const page = readFileSync(new URL('./components/AdminDataPage.jsx', import.meta.url), 'utf8');
+  const schema = readFileSync(new URL('./lib/adminDataClearSchema.js', import.meta.url), 'utf8');
   assert.match(panel, /\/api\/admin\/data\/clear\/preview/);
   assert.match(panel, /\/api\/admin\/data\/clear/);
   assert.match(panel, /ADMIN_DATA_CLEAR_GROUPS/);
@@ -464,10 +465,16 @@ test('admin data clear panel previews and submits an explicit scope', () => {
   assert.match(panel, /const canSubmit = canOpenDialog[\s\S]*?phrase === ADMIN_DATA_CLEAR_CONFIRMATION;/);
   assert.match(panel, /previewIsCurrent && currentPreview\.totalRows === 0/);
   assert.match(panel, /所选范围暂无数据/);
+  assert.match(panel, /按范围清空业务数据/);
+  assert.match(panel, /只处理同步事实，不包含算力目标/);
+  assert.match(schema, /目标（含算力目标）/);
+  assert.match(schema, /算力（外部同步事实）/);
   assert.match(page, /<AdminDataClearPanel onDataChanged=\{onDataChanged\}/);
   assert.match(page, /const canClear = user\?\.role === 'super_admin'\s*&& hasPermission\(user, PERMISSIONS\.CLEAR_DATA\);/);
+  assert.match(page, /id="admin-clear-all-title"/);
+  assert.match(page, /\/api\/admin\/data\/clear-all\/preview/);
+  assert.match(page, /authAwareFetch\('\/api\/admin\/data\/clear-all'/);
   assert.doesNotMatch(page, /一键清空/);
-  assert.doesNotMatch(page, /清空全部业务数据/);
 });
 
 test('admin data clear panel rejects obsolete preview writes and centralizes secret cleanup', () => {
@@ -542,7 +549,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageSource, /数据拉取 \$\{formatUpdateMonitorAge\(lastLoadedAt \|\| monitor\?\.checkedAt, relativeNow\)\}/);
   assert.match(maintenancePageSource, /window\.setInterval\(\(\) => \{\s*\n\s*setDataVersion\(\(v\) => v \+ 1\);\s*\n\s*\}, UPDATE_MONITOR_REFRESH_MS\)/);
   assert.match(maintenancePageSource, /setLastLoadedAt\(new Date\(\)\.toISOString\(\)\);/);
-  assert.match(maintenancePageSource, /const pageRenderKey = activePage === 'update-monitor-maintenance'\s*\n\s*\? `\$\{activePage\}-\$\{year\}`\s*\n\s*: `\$\{activePage\}-\$\{year\}-\$\{dataVersion\}`;/);
+  assert.match(maintenancePageSource, /const pageRenderKey = activePage === 'update-monitor-maintenance'\s*\n\s*\? `\$\{activePage\}-\$\{year\}`\s*\n\s*: `\$\{activePage\}-\$\{year\}-\$\{dataVersion\}-\$\{data\?\.reportingDate \|\| ''\}`;/);
   assert.match(maintenancePageSource, /key=\{pageRenderKey\}/);
   assert.match(maintenancePageSource, /visibleGroups\.map/);
   assert.match(
@@ -582,7 +589,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
 test('builds the target and cost maintenance pages from reference matrix content', () => {
   assert.match(maintenancePageSource, /MAINTENANCE_PERIOD_COLUMNS/);
   assert.match(maintenancePageSource, /import \{ fetchMaintenanceData \} from '\.\.\/data\/maintenanceLiveData\.js';/);
-  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy \};/);
+  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy, reportingDate: d\.reportingDate \};/);
   assert.match(maintenancePageSource, /下载模板/);
   assert.match(maintenancePageSource, /Excel导入/);
   assert.match(maintenancePageSource, /保存目标/);
@@ -619,19 +626,17 @@ test('keeps target maintenance completed amount and percent on one line', () => 
 });
 
 test('keeps target maintenance periods in one scrollable table without pinned summary columns', () => {
-  assert.match(maintenancePageSource, /import \{[\s\S]*?META,[\s\S]*?MAINTENANCE_PERIOD_COLUMNS/);
-  assert.match(maintenancePageSource, /const TARGET_PERIOD_COLUMNS = buildTargetPeriodColumns\(MAINTENANCE_PERIOD_COLUMNS, META\.monthLabel\);/);
+  assert.match(maintenancePageSource, /import \{[\s\S]*?MAINTENANCE_PERIOD_COLUMNS/);
+  assert.match(maintenancePageSource, /import \{ buildTargetPlanningColumns, describeFuturePlanningWindow \} from '\.\.\/lib\/targetPlanningPeriod\.js';/);
+  assert.match(maintenancePageSource, /const targetPeriodColumns = useMemo\(\(\) => buildTargetPlanningColumns\(/);
   assert.doesNotMatch(maintenancePageSource, /TARGET_FIXED_PERIOD_COLUMNS/);
   assert.doesNotMatch(maintenancePageSource, /TARGET_SCROLL_PERIOD_COLUMNS/);
   assert.doesNotMatch(maintenancePageSource, /targetPinned/);
-  assert.match(maintenancePageSource, /function getMaintenanceCurrentMonth\(monthLabel = ''\) \{/);
   assert.doesNotMatch(maintenancePageSource, /pinnedQuarterColumns/);
   assert.doesNotMatch(maintenancePageSource, /fixedKeys/);
   assert.doesNotMatch(maintenancePageSource, /quarterKey/);
-  assert.match(maintenancePageSource, /targetCurrentMonth:\s*column\.month === currentMonth/);
   assert.match(maintenancePageSource, /data-target-current-month=\{column\.targetCurrentMonth \? 'true' : undefined\}/);
-  assert.doesNotMatch(maintenancePageSource, /quarterStartMonth/);
-  assert.doesNotMatch(maintenancePageSource, /column\.month >=/);
+  assert.match(maintenancePageSource, /data-target-phase=\{column\.targetPhase \|\| undefined\}/);
 });
 
 test('builds the org and channel maintenance pages from reference tree and table content', () => {

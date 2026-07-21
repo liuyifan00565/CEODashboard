@@ -29,7 +29,7 @@ export function getRoleLabel(role) {
 
 export function canOpenSystemPage(user, pageKey) {
   const required = SYSTEM_PAGE_PERMISSIONS[pageKey];
-  if (!Array.isArray(required)) return false;
+  if (!Array.isArray(required) || user?.role !== 'super_admin') return false;
   if (pageKey === 'daily-data-correction') {
     return required.every((permission) => hasPermission(user, permission));
   }

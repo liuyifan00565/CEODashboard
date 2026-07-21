@@ -1,4 +1,5 @@
 import { EXTERNAL_COMPUTE_OPENING, isProtectedToken } from './businessDataProtection.js';
+import { chinaReportingDateKey } from './reportingDate.js';
 
 export const WORKBOOK_TEMPLATE_VERSION = '2026.07.20-v3';
 
@@ -299,6 +300,37 @@ export const ADMIN_DATA_BUSINESS_SHEET_NAMES = Object.freeze(
 );
 export const EMPTY_FULL_IMPORT_WORKBOOK_CODE = 'EMPTY_FULL_IMPORT_WORKBOOK';
 export const EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE = '完整导入工作簿的所有业务 Sheet 不能均为空。已阻止将空模板等价为清空；如需删除数据，请在“清空业务数据”中选择日期范围和业务类别，预览后执行。';
+
+const ACTUAL_MONTH_CUTOFF_FIELDS = Object.freeze([
+  Object.freeze({ sheet: '11_组织实际', field: 'year_month' }),
+  Object.freeze({ sheet: '20_公司月回款', field: 'year_month' }),
+]);
+
+const FACT_DATE_CUTOFF_FIELDS = Object.freeze([
+  Object.freeze({ sheet: '21_自营订单', field: 'stat_date' }),
+  Object.freeze({ sheet: '22_回款日报', field: 'stat_date' }),
+  Object.freeze({ sheet: '23_开户日报', field: 'stat_date' }),
+  Object.freeze({ sheet: '24_版本销售', field: 'stat_date' }),
+  Object.freeze({ sheet: '25_续费日报', field: 'stat_date' }),
+  Object.freeze({ sheet: '26_交付订单', field: 'delivery_date' }),
+  Object.freeze({ sheet: '30_售前试用', field: 'account_opened_date' }),
+  Object.freeze({ sheet: '30_售前试用', field: 'trial_start_date' }),
+]);
+
+const FACT_EVENT_CUTOFF_FIELDS = Object.freeze([
+  Object.freeze({ sheet: '30_售前试用', field: 'first_login_at' }),
+  Object.freeze({ sheet: '30_售前试用', field: 'initialization_completed_at' }),
+  Object.freeze({ sheet: '30_售前试用', field: 'product_sync_completed_at' }),
+  Object.freeze({ sheet: '30_售前试用', field: 'script_supplement_completed_at' }),
+  Object.freeze({ sheet: '30_售前试用', field: 'trial_completed_at' }),
+  Object.freeze({ sheet: '30_售前试用', field: 'deal_at' }),
+  Object.freeze({ sheet: '30_售前试用', field: 'cancelled_at' }),
+  Object.freeze({ sheet: '30_售前试用', field: 'lost_at' }),
+  Object.freeze({ sheet: '31_试用行为', field: 'behavior_at' }),
+  Object.freeze({ sheet: '32_试用归属', field: 'assigned_at' }),
+  Object.freeze({ sheet: '32_试用归属', field: 'ended_at' }),
+  Object.freeze({ sheet: '33_试用延期', field: 'approved_at' }),
+]);
 
 export function countAdminDataBusinessRows(rowCounts) {
   return ADMIN_DATA_BUSINESS_SHEET_NAMES.reduce((sum, name) => {
@@ -608,7 +640,53 @@ function addExtensionChainErrors(sheets, errors) {
   }
 }
 
-function addBusinessRuleErrors(sheets, errors) {
+function workbookColumnHeader(sheetName, field) {
+  return ADMIN_DATA_WORKBOOK_SCHEMA
+    .find((sheet) => sheet.name === sheetName)
+    ?.columns.find((columnSpec) => columnSpec.field === field)
+    ?.header || field;
+}
+
+function addReportingCutoffErrors(sheets, errors, reportingDate) {
+  const reportingMonth = reportingDate.slice(0, 7);
+  for (const { sheet, field } of ACTUAL_MONTH_CUTOFF_FIELDS) {
+    const header = workbookColumnHeader(sheet, field);
+    for (const row of sheets[sheet] || []) {
+      if (row[field] != null && row[field] > reportingMonth) {
+        errors.push(issue(
+          sheet,
+          row.__rowNumber,
+          header,
+          'ACTUAL_MONTH_AFTER_REPORTING_CUTOFF',
+          `已发生事实「${header}」为 ${row[field]}，晚于北京时间报告截止日 ${reportingDate}（D-1）所在月份；实际月份最多为 ${reportingMonth}，未来月份只能维护目标或成本计划。`,
+        ));
+      }
+    }
+  }
+
+  const addFactErrors = (rules, code) => {
+    for (const { sheet, field } of rules) {
+      const header = workbookColumnHeader(sheet, field);
+      for (const row of sheets[sheet] || []) {
+        const factDate = row[field]?.slice(0, 10);
+        if (factDate && factDate > reportingDate) {
+          errors.push(issue(
+            sheet,
+            row.__rowNumber,
+            header,
+            code,
+            `已发生事实「${header}」为 ${row[field]}，晚于北京时间报告截止日 ${reportingDate}（D-1）；全量恢复只能导入截至该日已发生的事实。`,
+          ));
+        }
+      }
+    }
+  };
+  addFactErrors(FACT_DATE_CUTOFF_FIELDS, 'FACT_DATE_AFTER_REPORTING_CUTOFF');
+  addFactErrors(FACT_EVENT_CUTOFF_FIELDS, 'FACT_EVENT_AFTER_REPORTING_CUTOFF');
+}
+
+function addBusinessRuleErrors(sheets, errors, reportingDate) {
+  addReportingCutoffErrors(sheets, errors, reportingDate);
   addCycleErrors(sheets, errors, '01_组织', 'department_code', 'parent_department_code');
   addCycleErrors(sheets, errors, '03_渠道', 'channel_key', 'parent_channel_key');
 
@@ -700,7 +778,15 @@ function addBusinessRuleErrors(sheets, errors) {
   addExtensionChainErrors(sheets, errors);
 }
 
-export function validateAdminDataWorkbookMatrices(sheetNames, matrices) {
+export function validateAdminDataWorkbookMatrices(
+  sheetNames,
+  matrices,
+  { reportingDate = chinaReportingDateKey() } = {},
+) {
+  const normalizedReportingDate = excelDate(reportingDate);
+  if (!normalizedReportingDate) {
+    throw new TypeError('reportingDate 必须是有效的 YYYY-MM-DD 日期');
+  }
   const errors = [];
   const incomingNames = Array.isArray(sheetNames) ? sheetNames : [];
   const nameCounts = new Map();
@@ -738,6 +824,6 @@ export function validateAdminDataWorkbookMatrices(sheetNames, matrices) {
       `已拒绝旧版模板：完整导入仅支持 ${WORKBOOK_TEMPLATE_VERSION}（含 26_交付订单），当前为 ${templateVersion || '空'}；请下载最新版后迁移数据`,
     ));
   }
-  addBusinessRuleErrors(sheets, errors);
+  addBusinessRuleErrors(sheets, errors, normalizedReportingDate);
   return { valid: errors.length === 0, templateVersion, sheets, rowCounts, errors };
 }

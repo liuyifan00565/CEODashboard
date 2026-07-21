@@ -48,6 +48,12 @@ test('current-year target actuals use Beijing D-1 as the exclusive end boundary'
   });
 });
 
+test('target maintenance returns the server reporting date used for fact windows', () => {
+  assert.match(source, /async function readTarget\(connection, year, now = Date\.now\(\)\)/);
+  assert.match(source, /reportingDate: chinaReportingDate\(now\)/);
+  assert.match(source, /'target-maintenance': \(conn, year, now\) => readTarget\(conn, year, now\)/);
+});
+
 test('maintenance defaults to the D-1 reporting year at New Year', () => {
   assert.equal(reportingYearForNow(Date.parse('2026-12-31T16:00:00.000Z')), 2026);
   assert.equal(reportingYearForNow(Date.parse('2027-01-01T16:00:00.000Z')), 2027);
