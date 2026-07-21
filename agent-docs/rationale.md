@@ -131,3 +131,9 @@ The user wants to see a feature branch's changes running before approving a merg
 Kept "Project & How to Run" always-read rather than splitting it into a conditional file: it's ~7 lines, the verify commands apply to any code change, and with this rule every feature branch runs a preview — so the section is relevant to nearly every task, unlike the Docker-packaging/UI detail files.
 
 *Prompt:* "can you also add a section that when changes are made in a branch to run a vite server on a different port so that I can see the changes and then get rid of the vite server when I choose to merge? Also should the how to run section really be read every time or just when i'm trying to run the project?"
+
+## Project orientation: domain line + doc/README.md pointer, not a written overview
+
+instructions.md had a stack line but nothing about what the product *is* or where its business logic is documented. Fixed with one always-read domain line (pages + data-entry paths) and two conditional pointers: `doc/README.md` (the authoritative, doc-sync-maintained feature-doc index — agents were told to write to `/doc` but never to read it) and root `README.md` for its import/sync commands only. Deliberately did **not** point at root `README.md` for orientation (it's a dated changelog + operational runbook, one sentence of overview) and did not write a fuller overview into instructions.md itself — it would duplicate `doc/` and drift, since the doc-sync rules only keep `/doc` fresh.
+
+*Prompt:* "does the instructions.md reference the readme? Or have any understanding about the overview of the entire project? If not, should it?" → recommendation approved with "yes. Add them."

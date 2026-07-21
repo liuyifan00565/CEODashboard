@@ -1,6 +1,7 @@
 ## Project & How to Run
 
-- CEO 经营驾驶舱: React 19 + Vite + ECharts frontend (`cockpit/src/`), Express API (`cockpit/server/`), MySQL 8.4. Two Docker services: `ceodashboard-cockpit`, `ceodashboard-db`.
+- CEO 经营驾驶舱 — an operating dashboard for the CEO: revenue/KPI overview (经营), compute usage (算力), presale delivery (交付), plus data-maintenance and account-admin modules. Data enters via Excel imports and a nightly external compute-API sync into MySQL.
+- Stack: React 19 + Vite + ECharts frontend (`cockpit/src/`), Express API (`cockpit/server/`), MySQL 8.4. Two Docker services: `ceodashboard-cockpit`, `ceodashboard-db`.
 - Run: `docker compose up -d --build`, then open http://127.0.0.1:5174. First start on an existing data volume: `docker compose exec cockpit npm run db:migrate`. Full setup: `ONBOARDING.md`.
 - Frontend edits hot-reload via Vite; backend (`cockpit/server/`) edits need `docker compose restart cockpit`.
 - Verify: `cd cockpit && npm run verify` (lint + tests + build); `npm test` for tests alone.
@@ -8,6 +9,8 @@
 
 ## Read More When Relevant
 
+- Understanding a feature's business logic, metric definitions, or table schemas → start from `doc/README.md`, the authoritative index of feature docs.
+- Importing business Excel data or syncing external compute data → root `README.md` (import/sync commands).
 - Docker service restarts, deployment, or the Aliyun packaging pipeline → read `agent-docs/docker-rules.md`.
 - Frontend visual styling (colors, cards, buttons, panels, tables, chart tooltips) → read `agent-docs/ui-rules.md`.
 - Unsure why a rule exists, or considering changing one → read `agent-docs/rationale.md`.
