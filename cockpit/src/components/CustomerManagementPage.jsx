@@ -383,7 +383,7 @@ export default function CustomerManagementPage({ dataLoader = loadCustomerManage
           <div className="cm-title-block">
             <span>客户经营数据</span>
             <h2 id="cm-page-title">客户概览</h2>
-            <p>只读查看客户的试用转正、销售回款和退款聚合；事实变更请进入对应业务工作簿。</p>
+            <p>客户的试用转正、销售回款和退款聚合视图；客户、回款、退款导入请到数据维护的"客户业务工作簿"。</p>
           </div>
           <div className="cm-header__meta">
             <b>{dataState.total.toLocaleString('zh-CN')}</b>

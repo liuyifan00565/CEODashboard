@@ -311,7 +311,7 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
             ? (saving
                 ? <span className="mnt-saving-hint">正在写入数据库…</span>
                 : (importOnly
-                    ? <span className="mnt-save-hint">按试用编码幂等写入</span>
+                    ? <span className="mnt-save-hint">按客户名称幂等写入</span>
                     : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织、人员与渠道大类也会在保存后落库">页内可保存</span>))
             : <span className="mnt-save-hint">不写入数据库</span>}
         </div>
@@ -555,7 +555,7 @@ const PresaleTrialMaintenancePage = forwardRef(function PresaleTrialMaintenanceP
         meta={`真实主记录 ${Number(summary?.businessTrials || 0).toLocaleString('zh-CN')} 条 · 本地种子 ${Number(summary?.seedTrials || 0).toLocaleString('zh-CN')} 条`}
         className="mnt-main-panel"
       >
-        <p className="mnt-readonly-note">本页按稳定试用编码导入已经发生的主记录、试用行为和人员归属；按客户名称整理回款、试用转正和退款请使用“客户业务工作簿”。本页不会创建未来目标或经营预期，系统会校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
+        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；按客户名称整理回款、试用转正和退款请使用“客户业务工作簿”。本页不会创建未来目标或经营预期，系统会校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
         <MatrixShell className="mnt-update-table-wrap">
           <table className="mnt-user-table mnt-update-table">
             <thead><tr><th>数据组</th><th>真实记录数</th><th>最近写入</th><th>数据表</th></tr></thead>
@@ -988,7 +988,7 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
   );
 }
 
-const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy, reportingDate, onPendingAssigned }, ref) {
+const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy, reportingDate, financeReconciliation, onPendingAssigned }, ref) {
   const [selectedOrg, setSelectedOrg] = useState('all');
   const [selectedTargetRow, setSelectedTargetRow] = useState(null);
   const [pendingDialogOpen, setPendingDialogOpen] = useState(false);
@@ -1051,6 +1051,33 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
             <strong>{futurePlanningWindow}</strong>
           </div>
           <p><strong>未来目标不会由存量业务数据导入自动生成。</strong>请在这里维护回款目标与未来回款预期；未来月份只维护目标预期；实际数据在业务发生后由事实数据形成。</p>
+        </div>
+        <div className="mnt-finance-reconcile" role="note">
+          <div className="mnt-finance-reconcile__head">
+            <strong>财务对账</strong>
+            <span>财务确认总额 − 已登记回款明细 = 待解释差额；财务月度总额只作对账基准，不覆盖人员明细。</span>
+          </div>
+          {(financeReconciliation ?? []).length ? (
+            <table className="mnt-finance-reconcile__table">
+              <thead>
+                <tr><th>月份</th><th>财务确认总额</th><th>已登记明细</th><th>待解释差额</th></tr>
+              </thead>
+              <tbody>
+                {financeReconciliation.map((row) => (
+                  <tr key={row.yearMonth}>
+                    <td>{row.yearMonth}</td>
+                    <td>{formatWan(row.financeTotalYuan / 10000)}</td>
+                    <td>{formatWan(row.detailTotalYuan / 10000)}</td>
+                    <td className={row.gapYuan ? 'mnt-finance-reconcile__gap' : 'mnt-finance-reconcile__even'}>
+                      {row.gapYuan ? formatWan(row.gapYuan / 10000) : '已对平'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="mnt-finance-reconcile__empty">本年度尚未导入财务确认总额（公司月度业绩），暂无差额可对账。</p>
+          )}
         </div>
         <MatrixShell className="mnt-matrix-wrap--target">
           <div className="mnt-target-matrix">
@@ -1483,14 +1510,7 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
               <span>部门名称</span>
               <input className="mnt-control" value={selectedDepartmentRecord.name ?? ''} onChange={(event) => editDepartmentField(selectedDepartmentRecord.id, 'name', event.target.value)} />
             </label>
-            <label>
-              <span>部门编码{String(selectedDepartmentRecord.id).startsWith('new-dept-') ? '' : '（稳定编码，只读）'}</span>
-              {String(selectedDepartmentRecord.id).startsWith('new-dept-') ? (
-                <input className="mnt-control" value={selectedDepartmentRecord.code ?? ''} onChange={(event) => editDepartmentField(selectedDepartmentRecord.id, 'code', event.target.value)} placeholder="留空由数据库生成" />
-              ) : (
-                <code className="mnt-stable-code">{selectedDepartmentRecord.code || '—'}</code>
-              )}
-            </label>
+            {/* 组织编码由系统自动生成并维护，页面不再展示或要求填写。 */}
             <label>
               <span>上级部门</span>
               <GlassSelect className="mnt-control" value={String(selectedDepartmentRecord.parentId ?? '')} onChange={(value) => editDepartmentField(selectedDepartmentRecord.id, 'parentId', value)} options={parentDepartmentChoices} aria-label={`${selectedDepartmentRecord.name}上级部门`} />
@@ -1510,7 +1530,6 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
             <thead>
               <tr>
                 <th>姓名</th>
-                <th>人员编码</th>
                 <th>所属部门</th>
                 <th>业务角色</th>
                 <th>启用</th>
@@ -1520,13 +1539,10 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
             <tbody>
               {visibleUsers.map((user) => (
                 <tr key={user.id} {...getSelectableRowProps(`org:${user.id}`, selectedOrgRow, setSelectedOrgRow, user.enabled ? '' : 'mnt-row--muted')}>
+                  {/* 编码由系统自动维护（staff_<ID>），页面不再展示或要求填写。 */}
                   <td className="mnt-name-cell">
                     <input className="mnt-control" value={user.name ?? ''} onChange={(event) => editField(user.id, 'name', event.target.value)} aria-label={`${user.name || '人员'}姓名`} />
                     <span>{user.sourceName}</span>
-                  </td>
-                  <td className="mnt-name-cell">
-                    <input className="mnt-control" value={user.staffCode ?? ''} onChange={(event) => editField(user.id, 'staffCode', event.target.value)} aria-label={`${user.name || '人员'}人员编码`} />
-                    {user.sourceUserId && <span>外部 BI：{user.sourceUserId}</span>}
                   </td>
                   <td>
                     <GlassSelect className="mnt-control" value={String(user.deptId ?? '')} onChange={(value) => editField(user.id, 'deptId', value)} aria-label={`${user.name}所属组织`} options={departmentChoices} />
@@ -1956,7 +1972,7 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
     const d = data || {};
     switch (activePage) {
       case 'update-monitor-maintenance': return { monitor: d, lastLoadedAt };
-      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate, onPendingAssigned: handleImported };
+      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate, financeReconciliation: d.financeReconciliation, onPendingAssigned: handleImported };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };
       case 'org-maintenance': return { departments: d.departments, users: d.users, performanceYear: d.performanceYear };
       case 'channel-maintenance': return { groups: d.groups, sources: d.sources };

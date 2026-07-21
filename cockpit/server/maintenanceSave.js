@@ -605,7 +605,9 @@ export async function saveOrg(connection, rows, departments = []) {
       errors.push({ field: 'staff_name', message: `人员姓名为空或超过 100 字，跳过：staff_id=${rawStaffId}` });
       continue;
     }
-    if ((isNewStaff || codeValue !== undefined) && (!staffCode || staffCode.length > 50)) {
+    // 人员编码由系统维护：新增未提供时自动生成（staff_<自增ID>），页面不再要求填写。
+    const autoGenerateCode = isNewStaff && !staffCode;
+    if (!autoGenerateCode && (isNewStaff || codeValue !== undefined) && (!staffCode || staffCode.length > 50)) {
       skipped += 1;
       errors.push({ field: 'staff_code', message: `人员工号为空或超过 50 字，跳过：staff_id=${rawStaffId}` });
       continue;
@@ -662,11 +664,18 @@ export async function saveOrg(connection, rows, departments = []) {
         `INSERT INTO dim_staff
            (staff_code, staff_name, department_id, channel_key, external_bi_user_id,
             is_sales, is_delivery, is_success, is_enabled)
-         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
-        [staffCode, staffName, deptId, channelKey, roleValues.is_sales, roleValues.is_delivery, roleValues.is_success, roleValues.is_enabled],
+         VALUES (${autoGenerateCode ? "CONCAT('pending_', REPLACE(UUID(), '-', ''))" : '?'}, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+        [
+          ...(autoGenerateCode ? [] : [staffCode]),
+          staffName, deptId, channelKey, roleValues.is_sales, roleValues.is_delivery, roleValues.is_success, roleValues.is_enabled,
+        ],
       );
       const staffId = requiredInsertId(insertResult, 'dim_staff');
-      staffCodeOwners.set(staffCode, String(staffId));
+      const finalStaffCode = autoGenerateCode ? `staff_${staffId}` : staffCode;
+      if (autoGenerateCode) {
+        await connection.execute('UPDATE dim_staff SET staff_code = ? WHERE staff_id = ?', [finalStaffCode, staffId]);
+      }
+      staffCodeOwners.set(finalStaffCode, String(staffId));
       written += 1;
       continue;
     }

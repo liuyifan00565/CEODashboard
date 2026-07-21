@@ -50,34 +50,33 @@ function byKey(rows, key) {
   return rows.find((row) => row.key === key);
 }
 
-test('defines overview, compute usage, and the presale/trial dashboard while keeping customer overview in maintenance', () => {
+test('defines overview, compute usage, presale/trial dashboard and customer overview on the main nav', () => {
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '售前与试用']
+    ['经营总览', '算力用量分析', '售前与试用', '客户概览']
   );
   assert.deepEqual(
     MENU.map((item) => getDashboardChannelKey(item.key)),
-    ['all', 'all', 'all']
+    ['all', 'all', 'all', 'all']
   );
-  assert.equal(MENU.some((item) => item.key === 'customers'), false);
+  // 客户概览升级为主看板页面（customers），不再藏在数据维护里。
+  assert.equal(MENU.some((item) => item.key === 'customers'), true);
 });
 
 test('groups the complete data maintenance responsibility map', () => {
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.name),
-    ['数据更新看板', '组织与人员', '渠道维护', '客户概览', '目标与预期', '成本维护', '客户业务工作簿（回款/试用转正/退款）', '售前试用生命周期', '正式交付维护']
+    ['数据更新看板', '组织与人员', '渠道维护', '目标与预期', '成本维护', '客户业务工作簿（回款/试用转正/退款）', '售前试用生命周期', '正式交付维护']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.key),
-    ['update-monitor-maintenance', 'org-maintenance', 'channel-maintenance', 'customer-management', 'target-maintenance', 'cost-maintenance', 'customer-workbook-maintenance', 'presale-trial-maintenance', 'delivery-maintenance']
+    ['update-monitor-maintenance', 'org-maintenance', 'channel-maintenance', 'target-maintenance', 'cost-maintenance', 'customer-workbook-maintenance', 'presale-trial-maintenance', 'delivery-maintenance']
   );
-  assert.deepEqual(
-    [...new Set(MAINTENANCE_MENU.map((item) => item.section))],
-    ['数据状态', '主数据', '计划/成本', '业务事实']
-  );
+  // 扁平化：不再有细碎小组，全部走"数据维护"兜底分组。
+  assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '售前与试用']
+    ['经营总览', '算力用量分析', '售前与试用', '客户概览']
   );
 });
 
@@ -98,7 +97,6 @@ test('keeps metadata for every maintenance screen', () => {
   assert.equal(getMaintenancePageMeta('cost-maintenance').title, '成本维护');
   assert.equal(getMaintenancePageMeta('org-maintenance').title, '组织与人员');
   assert.equal(getMaintenancePageMeta('channel-maintenance').title, '渠道维护');
-  assert.equal(getMaintenancePageMeta('customer-management').title, '客户概览');
   assert.equal(getMaintenancePageMeta('customer-workbook-maintenance').title, '客户业务工作簿（回款/试用转正/退款）');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '售前试用生命周期');
   assert.equal(getMaintenancePageMeta('delivery-maintenance').title, '正式交付维护');
@@ -106,7 +104,7 @@ test('keeps metadata for every maintenance screen', () => {
   assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '渠道投入 / 人力 / 收入调整');
   assert.equal(getMaintenancePageMeta('org-maintenance').scope, '部门 / 人员编码 / 业务角色');
   assert.equal(getMaintenancePageMeta('channel-maintenance').scope, '卫瓴线索来源字典');
-  assert.equal(getMaintenancePageMeta('presale-trial-maintenance').scope, '按试用编码导入生命周期 / 行为 / 人员归属');
+  assert.equal(getMaintenancePageMeta('presale-trial-maintenance').scope, '按客户名称导入生命周期 / 行为 / 人员归属');
   assert.equal(getMaintenancePageMeta('unknown').title, '目标与预期');
 });
 

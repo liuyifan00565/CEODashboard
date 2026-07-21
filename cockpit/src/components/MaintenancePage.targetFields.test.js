@@ -44,6 +44,14 @@ test('the org-actual Excel override entry is removed from target maintenance', (
   assert.doesNotMatch(importConfigSource, /label: '组织实际完成导入'/);
 });
 
+test('finance reconciliation compares finance totals with registered detail and stays read-only', () => {
+  // 财务确认总额 − 已登记回款明细 = 待解释差额；财务总额只作对账基准，不提供任何覆盖入口。
+  assert.match(source, /财务确认总额 − 已登记回款明细 = 待解释差额/);
+  assert.match(source, /financeReconciliation: d\.financeReconciliation/);
+  assert.match(source, /本年度尚未导入财务确认总额（公司月度业绩），暂无差额可对账。/);
+  assert.match(source, /已对平/);
+});
+
 test('future target months are presented as expectations without editable actual facts', () => {
   assert.match(source, /未来目标不会由存量业务数据导入自动生成/);
   assert.match(source, /column\.targetPhase === 'future'/);

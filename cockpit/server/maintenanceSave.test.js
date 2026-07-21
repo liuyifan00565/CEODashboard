@@ -667,6 +667,32 @@ test('saveOrg: 不存在的稳定人员主键不会被误报为已写入', async
   assert.equal(execs.some((entry) => entry.sql.startsWith('UPDATE dim_staff')), false);
 });
 
+test('saveOrg: 新增人员未提供编码时自动生成 staff_<ID> 稳定编码', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
+      return [{ department_id: 1002, department_code: 'online-sales', parent_id: null }];
+    }
+    if (sql.startsWith('SELECT staff_id, staff_code')) return [];
+    return [];
+  });
+
+  const result = await saveOrg(conn, [{
+    staff_id: 'new-staff-1',
+    staff_name: '免编码新增',
+    department_id: 1002,
+    is_sales: 1,
+    is_enabled: 1,
+  }], []);
+
+  assert.equal(result.written, 1);
+  assert.equal(result.skipped, 0);
+  const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO dim_staff'));
+  assert.match(insert.sql, /CONCAT\('pending_', REPLACE\(UUID\(\), '-', ''\)\)/);
+  const codeUpdate = execs.find((entry) => entry.sql === 'UPDATE dim_staff SET staff_code = ? WHERE staff_id = ?');
+  assert.ok(codeUpdate, '自动生成后应回写 staff_<ID> 稳定编码');
+  assert.deepEqual(codeUpdate.params, ['staff_2100', '2100']);
+});
+
 test('saveDelivery: 更新/新增订单并新增工程师月目标', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql === 'SELECT staff_id, staff_name FROM dim_staff WHERE is_delivery = 1 AND is_enabled = 1') {

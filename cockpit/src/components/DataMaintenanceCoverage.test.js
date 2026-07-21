@@ -18,17 +18,15 @@ const deliverySource = maintenanceSource.match(
   /const DeliveryMaintenancePage[\s\S]*?(?=function MaintenanceSideNav)/,
 )?.[0] ?? '';
 
-test('maintenance navigation exposes each data responsibility in the intended group', () => {
-  assert.deepEqual([...new Set(MAINTENANCE_MENU.map((item) => item.section))], [
-    '数据状态',
-    '主数据',
-    '计划/成本',
-    '业务事实',
-  ]);
+test('maintenance navigation stays flat without one-item micro sections', () => {
+  // 维护侧栏扁平化：不再按"数据状态/主数据/计划/业务事实"细分小组，统一走 buildMaintenanceMenu 的"数据维护"兜底。
+  assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
   assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'org-maintenance'));
-  assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'customer-management'));
+  assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'customer-workbook-maintenance'));
   assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'delivery-maintenance'));
-  assert.match(appSource, /activeMaintenanceMenu === 'customer-management'[\s\S]*?<CustomerManagementPage \/>/);
+  // 客户概览已移到主看板导航（MENU 的 customers），维护台不再有该页。
+  assert.ok(!MAINTENANCE_MENU.some((item) => item.key === 'customer-management'));
+  assert.match(appSource, /activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage/);
   assert.match(sidebarCss, /data-transition-key="maintenance"[\s\S]*?-webkit-line-clamp: 3/);
 });
 
@@ -44,7 +42,10 @@ test('cost maintenance owns cost facts but delegates channel master data', () =>
 });
 
 test('organization maintenance edits master data and renders fact performance readonly', () => {
-  assert.match(orgSource, /staffCode/);
+  // 人员/部门编码由系统自动维护：组织页不再展示编码列，也没有编码输入框。
+  assert.doesNotMatch(orgSource, /人员编码/);
+  assert.doesNotMatch(orgSource, /'staffCode', event\.target\.value/);
+  assert.doesNotMatch(orgSource, /部门编码/);
   assert.match(orgSource, /isSales/);
   assert.match(orgSource, /isDelivery/);
   assert.match(orgSource, /isSuccess/);

@@ -10,7 +10,9 @@ test('target and cost maintenance read gross amounts from the canonical revenue 
   assert.equal((source.match(/FROM v_revenue_gross_canonical/g) ?? []).length, 2);
   assert.match(source, /FROM v_revenue_gross_canonical WHERE stat_date >= \? AND stat_date < \?/);
   assert.doesNotMatch(source, /stat_date BETWEEN \? AND \?/);
-  assert.doesNotMatch(source, /FROM fact_revenue_daily/);
+  // 财务对账的"已登记明细"必须绕过视图选源直查逐笔登记原表（订单+日报），这是唯一允许的直查用途。
+  assert.equal((source.match(/FROM fact_revenue_daily/g) ?? []).length, 1);
+  assert.match(source, /已登记回款明细[\s\S]*?FROM fact_revenue_order[\s\S]*?UNION ALL[\s\S]*?FROM fact_revenue_daily[\s\S]*?order_type <> 'manual_department'/);
   assert.doesNotMatch(source, /FROM fact_sales_member_monthly/);
   assert.doesNotMatch(source, /async function tableHasColumn/);
 });

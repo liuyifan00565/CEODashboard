@@ -12,7 +12,7 @@ export default function CustomerWorkbookMaintenancePage({ onDataChanged }) {
       </header>
       <div className="adm-responsibility-note" role="note">
         <strong>客户事实工作簿</strong>
-        <span>这里按客户名称维护已经发生的客户、回款、试用转正与退款；按稳定试用编码维护主记录、行为和人员归属，请使用“售前试用生命周期”。本页不会创建未来目标或经营预期，未来计划请在“目标与预期”维护。</span>
+        <span>这里按客户名称维护已经发生的客户、回款、试用转正与退款；试用主记录、行为和人员归属请使用“售前试用生命周期”（同样按客户名称导入）。本页不会创建未来目标或经营预期，未来计划请在“目标与预期”维护。</span>
       </div>
       <CustomerWorkbookImportSection onDataChanged={onDataChanged} />
     </main>

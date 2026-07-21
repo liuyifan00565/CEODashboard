@@ -1148,20 +1148,22 @@ export const MENU = [
   { key: 'overview', name: '经营总览', channelKey: 'all' },
   { key: 'compute', name: '算力用量分析', channelKey: 'all' },
   { key: 'delivery', name: '售前与试用', channelKey: 'all', icon: 'delivery' },
+  { key: 'customers', name: '客户概览', channelKey: 'all', icon: 'accounts' },
 ];
 
+// 数据维护侧栏扁平化：不再按"数据状态/主数据/计划/业务事实"细分小组（一组一两项太碎），
+// 统一归入"数据维护"分组（见 buildMaintenanceMenu 的 section 兜底）。
 export const MAINTENANCE_MENU = [
-  { key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor', section: '数据状态' },
-  { key: 'org-maintenance', name: '组织与人员', icon: 'accounts', section: '主数据' },
-  { key: 'channel-maintenance', name: '渠道维护', icon: 'target', section: '主数据' },
-  { key: 'customer-management', name: '客户概览', icon: 'accounts', section: '主数据' },
-  { key: 'target-maintenance', name: '目标与预期', icon: 'target', section: '计划/成本' },
-  { key: 'cost-maintenance', name: '成本维护', icon: 'cost', section: '计划/成本' },
-  { key: 'customer-workbook-maintenance', name: '客户业务工作簿（回款/试用转正/退款）', icon: 'accounts', section: '业务事实' },
-  { key: 'presale-trial-maintenance', name: '售前试用生命周期', icon: 'delivery', section: '业务事实' },
+  { key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor' },
+  { key: 'org-maintenance', name: '组织与人员', icon: 'accounts' },
+  { key: 'channel-maintenance', name: '渠道维护', icon: 'target' },
+  { key: 'target-maintenance', name: '目标与预期', icon: 'target' },
+  { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
+  { key: 'customer-workbook-maintenance', name: '客户业务工作簿（回款/试用转正/退款）', icon: 'accounts' },
+  { key: 'presale-trial-maintenance', name: '售前试用生命周期', icon: 'delivery' },
   // 正式交付维护：按改造计划暂时隐藏入口（页面实现、路由与存盘全部保留），
   // 等正式交付看板建设时去掉 hidden 即可恢复显示。
-  { key: 'delivery-maintenance', name: '正式交付维护', icon: 'delivery', section: '业务事实', hidden: true },
+  { key: 'delivery-maintenance', name: '正式交付维护', icon: 'delivery', hidden: true },
 ];
 
 const MAINTENANCE_MONTH_KEYS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'];
@@ -1375,9 +1377,8 @@ export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
     'cost-maintenance': { title: '成本维护', scope: '渠道投入 / 人力 / 收入调整', saveText: '保存成本' },
     'org-maintenance': { title: '组织与人员', scope: '部门 / 人员编码 / 业务角色', saveText: '保存组织' },
     'channel-maintenance': { title: '渠道维护', scope: '卫瓴线索来源字典', saveText: '保存渠道' },
-    'customer-management': { title: '客户概览', scope: '客户聚合只读视图', saveText: '只读' },
     'customer-workbook-maintenance': { title: '客户业务工作簿（回款/试用转正/退款）', scope: '按客户名导入已发生事实', saveText: 'Excel 导入' },
-    'presale-trial-maintenance': { title: '售前试用生命周期', scope: '按试用编码导入生命周期 / 行为 / 人员归属', saveText: 'Excel 导入' },
+    'presale-trial-maintenance': { title: '售前试用生命周期', scope: '按客户名称导入生命周期 / 行为 / 人员归属', saveText: 'Excel 导入' },
     'delivery-maintenance': { title: '正式交付维护', scope: '交付订单 / 工程师月目标', saveText: '保存交付数据' },
   };
   return meta[pageKey] ?? meta['target-maintenance'];

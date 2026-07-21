@@ -663,8 +663,6 @@ export default function App() {
                   <CustomerWorkbookMaintenancePage
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
                   />
-                ) : activeMaintenanceMenu === 'customer-management' ? (
-                  <CustomerManagementPage />
                 ) : activeMaintenanceMenu === 'admin-data' ? (
                   <AdminDataPage
                     user={authState.user}

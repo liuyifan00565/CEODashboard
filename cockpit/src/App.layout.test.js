@@ -430,7 +430,8 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(appSource, /authState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
   assert.doesNotMatch(appSource, /analysisMonthRequest|analysisRequestVersion|analysisSwitchState/);
   assert.doesNotMatch(appSource, /loadComputeData\(\)[\s\S]*?dashboardDataState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
-  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'daily-data-correction'[\s\S]*?<DailyDataCorrectionPage[\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'customer-management'[\s\S]*?<CustomerManagementPage \/>[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCustomerPage \? \([\s\S]*?<CustomerManagementPage \/>[\s\S]*?\) : isComputePage \? \(/);
+  // 客户概览升级为主看板页面（isCustomerPage 分支），维护台恢复独立的客户业务工作簿导入页。
+  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'daily-data-correction'[\s\S]*?<DailyDataCorrectionPage[\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCustomerPage \? \([\s\S]*?<CustomerManagementPage \/>[\s\S]*?\) : isComputePage \? \(/);
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{ activePage = 'target-maintenance', onDataChanged \}\)/);
   assert.match(maintenancePageSource, /function handleImported\(\) \{[\s\S]*?onDataChanged\?\.\(\);/);
   assert.match(maintenancePageSource, /setDataVersion\(\(v\) => v \+ 1\);[\s\S]*?markSaved\(\);[\s\S]*?onDataChanged\?\.\(\);/);
@@ -509,7 +510,7 @@ test('keeps lazy page switches silent without the loading page text', () => {
 });
 
 test('adds a readonly data update monitor page to maintenance mode', () => {
-  assert.match(mockSource, /\{ key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor', section: '数据状态' \}/);
+  assert.match(mockSource, /\{ key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor' \}/);
   assert.match(maintenancePageSource, /const READONLY_MAINTENANCE_PAGES = new Set\(\['update-monitor-maintenance'\]\);/);
   assert.match(maintenancePageSource, /const UpdateMonitorMaintenancePage = forwardRef\(function UpdateMonitorMaintenancePage/);
   assert.match(maintenancePageSource, /'update-monitor-maintenance': UpdateMonitorMaintenancePage/);
@@ -593,7 +594,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
 test('builds the target and cost maintenance pages from reference matrix content', () => {
   assert.match(maintenancePageSource, /MAINTENANCE_PERIOD_COLUMNS/);
   assert.match(maintenancePageSource, /import \{ fetchMaintenanceData \} from '\.\.\/data\/maintenanceLiveData\.js';/);
-  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy, reportingDate: d\.reportingDate, onPendingAssigned: handleImported \};/);
+  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy, reportingDate: d\.reportingDate, financeReconciliation: d\.financeReconciliation, onPendingAssigned: handleImported \};/);
   assert.match(maintenancePageSource, /下载模板/);
   assert.match(maintenancePageSource, /Excel导入/);
   assert.match(maintenancePageSource, /保存目标/);
@@ -653,7 +654,8 @@ test('builds the org and channel maintenance pages from reference tree and table
   assert.doesNotMatch(maintenancePageSource, /更新 BI 销售人员/);
   assert.match(maintenancePageSource, /BI组织架构/);
   assert.match(maintenancePageSource, /人员与业务角色/);
-  assert.match(maintenancePageSource, /人员编码/);
+  // 编码由系统自动维护，组织页不再展示"人员编码"列。
+  assert.doesNotMatch(maintenancePageSource, /人员编码/);
   assert.match(maintenancePageSource, /销售<\/label>/);
   assert.match(maintenancePageSource, /交付<\/label>/);
   assert.match(maintenancePageSource, /客户成功<\/label>/);
@@ -674,7 +676,9 @@ test('keeps cost maintenance sticky first columns opaque while horizontally scro
   const sharedFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix th:first-child,');
   const costFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix--cost th:first-child,');
 
-  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*rgba\(0,0,0,\.14\);/);
+  // sticky 名称列必须真正不透明（var(--bg)），半透明背景会让横向滚动的月份格文字透出叠影。
+  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*var\(--bg\);/);
+  assert.doesNotMatch(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*rgba\(/);
   assert.ok(costFirstColumnIndex > sharedFirstColumnIndex);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost th:first-child,\s*[\s\S]*?\.mnt-matrix--labor td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-bg\);[\s\S]*?backdrop-filter:\s*blur\(14px\);/);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost tbody tr:hover td:first-child,\s*[\s\S]*?\.mnt-matrix--labor tbody tr:hover td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-hover-bg\);/);

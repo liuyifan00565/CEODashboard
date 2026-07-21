@@ -709,9 +709,10 @@
   --mnt-row-selected-overlay: var(--mnt-selected-bg);
   --mnt-row-selected-hover-overlay: var(--glass-cell-hover);
   --mnt-maintenance-period-width: 172px;
-  --mnt-cost-sticky-bg: rgba(0,0,0,.14);
-  --mnt-cost-sticky-hover-bg: var(--glass-cell-hover);
-  --mnt-cost-sticky-selected-bg: var(--mnt-row-selected-overlay);
+  /* sticky 名称列必须不透明：半透明背景会让横向滚动时的月份格文字透出来叠影。 */
+  --mnt-cost-sticky-bg: var(--bg);
+  --mnt-cost-sticky-hover-bg: color-mix(in srgb, var(--txt) 6%, var(--bg));
+  --mnt-cost-sticky-selected-bg: color-mix(in srgb, var(--txt) 10%, var(--bg));
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -2004,4 +2005,65 @@
   margin-right: auto;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* ===== 财务对账（财务确认总额 − 已登记明细 = 待解释差额） ===== */
+
+.mnt-finance-reconcile {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass-cell);
+  font-size: 12px;
+}
+
+.mnt-finance-reconcile__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mnt-finance-reconcile__head strong {
+  color: var(--txt);
+  font-size: 13px;
+}
+
+.mnt-finance-reconcile__head span,
+.mnt-finance-reconcile__empty {
+  color: var(--muted);
+}
+
+.mnt-finance-reconcile__empty {
+  margin: 8px 0 0;
+}
+
+.mnt-finance-reconcile__table {
+  margin-top: 8px;
+  border-collapse: collapse;
+}
+
+.mnt-finance-reconcile__table th,
+.mnt-finance-reconcile__table td {
+  padding: 4px 14px 4px 0;
+  text-align: left;
+  color: var(--txt);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mnt-finance-reconcile__table th {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.mnt-finance-reconcile__gap {
+  color: #d6536e;
+  font-weight: 780;
+}
+
+.mnt-finance-reconcile__even {
+  color: #3f9d63;
+  font-weight: 780;
 }

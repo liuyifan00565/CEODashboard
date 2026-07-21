@@ -28,10 +28,10 @@ function makeConnection({
       calls.push({ kind: 'sql', sql: normalized, params });
       if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
       if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
-      if (normalized.includes('FROM dim_channel')) return [[{ channel_id: 4, channel_key: 'east', is_enabled: dimensionEnabled }]];
-      if (normalized.includes('FROM dim_staff')) return [[{ staff_id: 9, staff_code: 'DEL-9', is_delivery: 1, is_enabled: dimensionEnabled }]];
-      if (normalized.includes('FROM dim_product_version')) return [[{ version_id: 2, version_key: 'qihang', is_enabled: dimensionEnabled }]];
-      if (normalized.includes('FROM dim_customer_alias')) {
+      if (normalized.includes('FROM dim_channel')) return [[{ channel_id: 4, channel_key: 'east', channel_name: '华东线下', is_enabled: dimensionEnabled }]];
+      if (normalized.includes('FROM dim_staff')) return [[{ staff_id: 9, staff_code: 'DEL-9', staff_name: '陈晨', is_delivery: 1, is_enabled: dimensionEnabled }]];
+      if (normalized.includes('FROM dim_product_version')) return [[{ version_id: 2, version_key: 'qihang', version_name: '启航版', is_enabled: dimensionEnabled }]];
+      if (normalized.includes('FROM dim_customer_alias') && !normalized.includes('FROM fact_presale_trial')) {
         return [customerAliasRows.filter((row) => row.normalized_name === params[0])];
       }
       if (normalized.includes('FROM dim_customer') && normalized.includes('WHERE customer_code = ?')) {
@@ -43,7 +43,12 @@ function makeConnection({
       if (normalized.includes('FROM fact_presale_trial_assignment') && normalized.includes('assignment_id')) {
         return [overlap ? [{ assignment_id: 99 }] : []];
       }
-      if (normalized.includes('FROM fact_presale_trial') && normalized.includes('trial_code = ?')) {
+      // 行为/归属：按客户名称 JOIN 定位试用。
+      if (normalized.includes('FROM fact_presale_trial t') && normalized.includes('JOIN dim_customer')) {
+        return [trial ? [{ ...trial }] : []];
+      }
+      // 主记录幂等锚点：同客户 + 同试用开始日期。
+      if (normalized.includes('FROM fact_presale_trial') && normalized.includes('customer_id = ? AND trial_start_date = ?')) {
         return [trial ? [{ ...trial }] : []];
       }
       if (failMainInsert && normalized.includes('INSERT INTO fact_presale_trial')) {
@@ -57,13 +62,12 @@ function makeConnection({
   return connection;
 }
 
+// 去编码模板：只填业务名称，试用/客户编码由系统自动生成。
 const activeTrialRow = {
-  trial_code: 'PT-BIZ-001',
-  customer_code: 'C-BIZ-001',
   customer_name: '真实客户',
-  channel_key: 'east',
-  config_owner_staff_code: 'DEL-9',
-  expected_version_key: 'qihang',
+  channel_name: '华东线下',
+  config_owner_name: '陈晨',
+  expected_version_name: '启航版',
   expected_price_wan: 1.68,
   trial_start_date: '2026-07-01',
   base_expiry_date: '2026-07-31',
@@ -71,7 +75,7 @@ const activeTrialRow = {
   status: 'active',
 };
 
-test('presale main import upserts by trial_code and fixes origin to maintenance_import', async () => {
+test('presale main import upserts by customer+start date with an auto-generated trial code', async () => {
   const connection = makeConnection();
   const result = await persistPresaleTrials(connection, [activeTrialRow], {
     operationalCutoff: '2026-07-20',
@@ -83,27 +87,26 @@ test('presale main import upserts by trial_code and fixes origin to maintenance_
   assert.match(insert.sql, /data_origin = 'maintenance_import'/);
   assert.match(insert.sql, /current_expiry_date = DATE_ADD/);
   assert.match(insert.sql, /customer_id/);
-  assert.equal(insert.params[0], 'PT-BIZ-001');
+  // 试用编码由系统按 customer_id|开始日期 稳定生成，不再来自模板。
+  assert.match(String(insert.params[0]), /^trial-[0-9a-f]{24}$/);
   assert.equal(insert.params[3], 1);
   assert.equal(insert.params[9], 16800);
 });
 
-test('presale customer identity uses stable customer_code before an exact-name match', async () => {
+test('presale main import reuses the existing trial code for the same customer and start date', async () => {
   const connection = makeConnection({
-    customerRows: [
-      { customer_id: 41, customer_code: 'C-BIZ-001', normalized_name: '旧名称' },
-      { customer_id: 42, customer_code: 'C-OTHER', normalized_name: '真实客户' },
-    ],
+    customerRows: [{ customer_id: 41, customer_code: 'C-41', normalized_name: '真实客户' }],
+    trial: { trial_id: 7, trial_code: 'PT-EXISTING', data_origin: 'maintenance_import' },
   });
   const result = await persistPresaleTrials(connection, [activeTrialRow]);
   const insert = connection.calls.find((call) => call.sql?.includes('INSERT INTO fact_presale_trial'));
 
   assert.deepEqual(result, { written: 1, skipped: 0, errors: [] });
+  assert.equal(insert.params[0], 'PT-EXISTING');
   assert.equal(insert.params[3], 41);
-  assert.equal(connection.calls.some((call) => call.sql?.includes('INSERT INTO dim_customer_alias')), false);
 });
 
-test('presale customer identity falls back only to one binary-exact normalized name', async () => {
+test('presale customer identity matches by unique exact name or creates a new customer', async () => {
   const uniqueConnection = makeConnection({
     customerRows: [{ customer_id: 52, customer_code: 'C-STABLE', normalized_name: '真实客户' }],
   });
@@ -127,7 +130,6 @@ test('presale customer identity falls back only to one binary-exact normalized n
   });
   const accentResult = await persistPresaleTrials(accentConnection, [{
     ...activeTrialRow,
-    customer_code: 'C-CAFE-PLAIN',
     customer_name: 'Cafe',
   }]);
   const newCustomerInsert = accentConnection.calls.find((call) => call.sql?.includes('INSERT INTO dim_customer ('));
@@ -181,14 +183,14 @@ test('maintenance framework rejects every future presale actual field before ope
       name: 'behavior behavior_at',
       pageKey: 'presale-trial-behavior-import',
       field: 'behavior_at',
-      rows: [{ trial_code: 'PT-BIZ-001', behavior_type: 'trial_usage', behavior_at: '2026-07-21 00:00:00' }],
+      rows: [{ customer_name: '真实客户', behavior_type: 'trial_usage', behavior_at: '2026-07-21 00:00:00' }],
       options: {},
     },
     {
       name: 'assignment assigned_at',
       pageKey: 'presale-trial-assignment-import',
       field: 'assigned_at',
-      rows: [{ trial_code: 'PT-BIZ-001', channel_key: 'east', staff_code: 'DEL-9', assigned_at: '2026-07-21 00:00:00' }],
+      rows: [{ customer_name: '真实客户', staff_name: '陈晨', assigned_at: '2026-07-21 00:00:00' }],
       options: { actor: '认证管理员' },
     },
     {
@@ -196,9 +198,8 @@ test('maintenance framework rejects every future presale actual field before ope
       pageKey: 'presale-trial-assignment-import',
       field: 'ended_at',
       rows: [{
-        trial_code: 'PT-BIZ-001',
-        channel_key: 'east',
-        staff_code: 'DEL-9',
+        customer_name: '真实客户',
+        staff_name: '陈晨',
         assigned_at: '2026-07-20 00:00:00',
         ended_at: '2026-07-21 00:00:00',
       }],
@@ -256,7 +257,7 @@ test('multi-sheet future facts fail the whole batch before connection while pres
       index: 1,
       pageKey: 'presale-trial-behavior-import',
       validated: { acceptedRows: [{
-        trial_code: 'PT-BIZ-001',
+        customer_name: '真实客户',
         behavior_type: 'trial_usage',
         behavior_at: '2026-07-21 00:00:00',
       }] },
@@ -305,21 +306,21 @@ test('presale main import refuses to overwrite local_seed', async () => {
   assert.equal(connection.calls.some((call) => call.sql?.includes('INSERT INTO fact_presale_trial')), false);
 });
 
-test('presale main import rejects disabled business dimension codes', async () => {
+test('presale main import rejects disabled business dimension names', async () => {
   const connection = makeConnection({ dimensionEnabled: 0 });
   const result = await persistPresaleTrials(connection, [activeTrialRow]);
 
   assert.equal(result.written, 0);
   assert.equal(result.skipped, 1);
-  assert.match(result.errors[0].message, /渠道编码不存在或已停用/);
+  assert.match(result.errors[0].message, /渠道不存在或已停用/);
 });
 
-test('presale behavior import validates trial code and uses its natural idempotency key', async () => {
+test('presale behavior import resolves the trial by customer name and keeps its idempotency key', async () => {
   const connection = makeConnection({
-    trial: { trial_id: 7, trial_code: 'PT-BIZ-001', trial_start_date: '2026-07-01', data_origin: 'business' },
+    trial: { trial_id: 7, trial_code: 'PT-BIZ-001', trial_start_date: '2026-07-01', data_origin: 'business', channel_id: 4 },
   });
   const result = await persistPresaleBehaviors(connection, [{
-    trial_code: 'PT-BIZ-001', behavior_type: 'trial_usage', behavior_at: '2026-07-02 10:00:00', source: 'crm',
+    customer_name: '真实客户', behavior_type: 'trial_usage', behavior_at: '2026-07-02 10:00:00', source: 'crm',
   }]);
   const insert = connection.calls.find((call) => call.sql?.includes('INSERT INTO fact_presale_trial_behavior'));
 
@@ -328,21 +329,32 @@ test('presale behavior import validates trial code and uses its natural idempote
   assert.deepEqual(insert.params, [7, 'trial_usage', '2026-07-02 10:00:00', 'crm']);
 });
 
-test('presale assignment import rejects overlaps and writes authenticated actor', async () => {
-  const trial = { trial_id: 7, trial_code: 'PT-BIZ-001', trial_start_date: '2026-07-01', data_origin: 'business' };
+test('presale behavior import rejects a customer without any trial', async () => {
+  const connection = makeConnection();
+  const result = await persistPresaleBehaviors(connection, [{
+    customer_name: '查无此客户', behavior_type: 'trial_usage', behavior_at: '2026-07-02 10:00:00',
+  }]);
+  assert.equal(result.written, 0);
+  assert.match(result.errors[0].message, /没有试用记录/);
+});
+
+test('presale assignment import follows the trial channel, rejects overlaps and writes authenticated actor', async () => {
+  const trial = { trial_id: 7, trial_code: 'PT-BIZ-001', trial_start_date: '2026-07-01', data_origin: 'business', channel_id: 4 };
   const validConnection = makeConnection({ trial });
   const valid = await persistPresaleAssignments(validConnection, [{
-    trial_code: 'PT-BIZ-001', channel_key: 'east', staff_code: 'DEL-9', assigned_at: '2026-07-02 09:00:00',
+    customer_name: '真实客户', staff_name: '陈晨', assigned_at: '2026-07-02 09:00:00',
   }], { actor: '认证管理员' });
   const insert = validConnection.calls.find((call) => call.sql?.includes('INSERT INTO fact_presale_trial_assignment'));
 
   assert.equal(valid.written, 1);
+  // 归属渠道自动跟随试用主记录（channel_id=4），模板不再填渠道。
+  assert.equal(insert.params[1], 4);
   assert.equal(insert.params.at(-1), '认证管理员');
   assert.ok(validConnection.calls.some((call) => call.sql?.includes('UPDATE fact_presale_trial')));
 
   const overlapConnection = makeConnection({ trial, overlap: true });
   const rejected = await persistPresaleAssignments(overlapConnection, [{
-    trial_code: 'PT-BIZ-001', channel_key: 'east', staff_code: 'DEL-9', assigned_at: '2026-07-02 09:00:00',
+    customer_name: '真实客户', staff_name: '陈晨', assigned_at: '2026-07-02 09:00:00',
   }], { actor: '认证管理员' });
   assert.equal(rejected.written, 0);
   assert.match(rejected.errors[0].message, /重叠/);

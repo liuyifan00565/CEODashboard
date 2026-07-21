@@ -113,14 +113,13 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     fileName: '售前试用-主记录模板',
     sheetName: '试用主记录',
     columns: [
-      { field: 'trial_code', header: '试用编码', aliases: ['试用ID', '业务试用编码'], required: true, type: 'string', description: '稳定业务编码，对应 fact_presale_trial.trial_code' },
-      { field: 'customer_code', header: '客户编码', aliases: ['客户ID'], required: true, type: 'string', description: '稳定客户编码' },
+      // 去编码：模板只填业务名称；试用/客户编码由系统按"客户名称+试用开始日期"稳定生成并维护。
       { field: 'customer_name', header: '客户名称', aliases: ['客户名'], required: true, type: 'string' },
-      { field: 'channel_key', header: '渠道编码', aliases: ['渠道Key'], required: true, type: 'string', description: '必须存在于 dim_channel.channel_key' },
-      { field: 'config_owner_staff_code', header: '当前配置人员编码', aliases: ['配置人员编码', '负责人编码'], required: false, type: 'string', description: '必须存在于 dim_staff.staff_code 且为交付人员' },
+      { field: 'channel_name', header: '渠道名称', aliases: ['渠道'], required: true, type: 'string', description: '按 dim_channel.channel_name 唯一匹配' },
+      { field: 'config_owner_name', header: '当前配置人员', aliases: ['配置人员', '负责人'], required: false, type: 'string', description: '按交付人员姓名唯一匹配' },
       { field: 'account_opened_date', header: '开户日期', aliases: ['客户开户日期'], required: false, type: 'date' },
-      { field: 'expected_version_key', header: '意向版本编码', aliases: ['意向版本Key'], required: false, type: 'string', description: '必须存在于 dim_product_version.version_key' },
-      { field: 'purchased_version_key', header: '购买版本编码', aliases: ['实际购买版本编码'], required: false, type: 'string', description: '必须存在于 dim_product_version.version_key' },
+      { field: 'expected_version_name', header: '意向版本', aliases: ['意向版本名称'], required: false, type: 'string', description: '按 dim_product_version.version_name 唯一匹配' },
+      { field: 'purchased_version_name', header: '购买版本', aliases: ['实际购买版本'], required: false, type: 'string', description: '按 dim_product_version.version_name 唯一匹配' },
       { field: 'expected_price_wan', header: '预计金额(万)', aliases: ['意向金额', '预计成交金额'], required: false, type: 'number', min: 0 },
       { field: 'trial_start_date', header: '试用开始日期', aliases: ['开始日期'], required: true, type: 'date' },
       { field: 'base_expiry_date', header: '原始到期日期', aliases: ['到期日期'], required: true, type: 'date' },
@@ -135,8 +134,8 @@ export const MAINTENANCE_IMPORT_CONFIG = {
       { field: 'actual_deal_amount_wan', header: '实际付款金额(万)', aliases: ['付款金额', '成交金额'], required: false, type: 'number', min: 0 },
       { field: 'status', header: '状态', aliases: ['试用状态'], required: true, type: 'string', description: 'active/completed/won/lost/cancelled' },
     ],
-    uniqueKey: ['trial_code'],
-    notes: '按 trial_code 幂等更新；data_origin 固定写 maintenance_import，禁止覆盖 local_seed。当前到期日始终按原始到期日加既有延期流水重算。',
+    uniqueKey: ['customer_name', 'trial_start_date'],
+    notes: '同一客户+同一试用开始日期视为同一条试用并幂等更新，试用编码由系统自动生成维护；data_origin 固定写 maintenance_import，禁止覆盖 local_seed。当前到期日始终按原始到期日加既有延期流水重算。',
   },
 
   'presale-trial-behavior-import': {
@@ -145,13 +144,14 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     fileName: '售前试用-行为模板',
     sheetName: '试用行为',
     columns: [
-      { field: 'trial_code', header: '试用编码', aliases: ['试用ID'], required: true, type: 'string' },
+      { field: 'customer_name', header: '客户名称', aliases: ['客户名'], required: true, type: 'string' },
+      { field: 'trial_start_date', header: '试用开始日期', aliases: ['开始日期'], required: false, type: 'date', description: '同一客户存在多条试用时用于定位，单条试用可留空' },
       { field: 'behavior_type', header: '行为类型', aliases: ['事件类型'], required: true, type: 'string', description: '转化分母使用 trial_usage' },
       { field: 'behavior_at', header: '行为时间', aliases: ['事件时间'], required: true, type: 'datetime' },
       { field: 'source', header: '来源系统', aliases: ['行为来源'], required: false, type: 'string' },
     ],
-    uniqueKey: ['trial_code', 'behavior_type', 'behavior_at'],
-    notes: '按试用编码、行为类型、行为时间幂等写入；试用必须已存在且不能是 local_seed。',
+    uniqueKey: ['customer_name', 'behavior_type', 'behavior_at'],
+    notes: '按客户名称定位试用（多条试用需填试用开始日期），按行为类型+行为时间幂等写入；试用必须已存在且不能是 local_seed。',
   },
 
   'presale-trial-assignment-import': {
@@ -160,14 +160,14 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     fileName: '售前试用-人员归属模板',
     sheetName: '人员归属',
     columns: [
-      { field: 'trial_code', header: '试用编码', aliases: ['试用ID'], required: true, type: 'string' },
-      { field: 'channel_key', header: '渠道编码', aliases: ['渠道Key'], required: true, type: 'string' },
-      { field: 'staff_code', header: '交付人员编码', aliases: ['人员编码', '配置人员编码'], required: true, type: 'string' },
+      { field: 'customer_name', header: '客户名称', aliases: ['客户名'], required: true, type: 'string' },
+      { field: 'trial_start_date', header: '试用开始日期', aliases: ['开始日期'], required: false, type: 'date', description: '同一客户存在多条试用时用于定位，单条试用可留空' },
+      { field: 'staff_name', header: '交付人员', aliases: ['人员姓名', '配置人员'], required: true, type: 'string', description: '按交付人员姓名唯一匹配' },
       { field: 'assigned_at', header: '接手时间', aliases: ['开始负责时间'], required: true, type: 'datetime' },
       { field: 'ended_at', header: '结束时间', aliases: ['结束负责时间'], required: false, type: 'datetime' },
     ],
-    uniqueKey: ['trial_code', 'staff_code', 'assigned_at'],
-    notes: '按试用、人员、接手时间幂等写入；拒绝重叠归属，created_by 只取已登录维护账号。',
+    uniqueKey: ['customer_name', 'staff_name', 'assigned_at'],
+    notes: '按客户名称定位试用、按交付人员姓名唯一匹配；归属渠道自动跟随试用主记录；拒绝重叠归属，created_by 只取已登录维护账号。',
   },
 };
 
