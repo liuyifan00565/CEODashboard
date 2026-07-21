@@ -110,3 +110,36 @@ This section was a downloaded generic template (not project-specific), originall
 "Think Before Coding" already had "push back if a simpler approach exists," which is narrower than what was asked for: pushing back on a *better* remembered approach isn't only about simplicity (could be about robustness, avoiding a known pitfall, or a more idiomatic tool), so the line was broadened rather than left as a near-duplicate addition.
 
 *Prompt:* "can you add the line that I want you to push back if there's a better method from your memory into the docs (unless it already has that meaning built in)."
+
+## 2026-07-21 revision: how-to-run, path fix, git regroup, color semantics
+
+Four changes from a review of `instructions.md`:
+
+- **Project & How to Run section added.** The rules demanded verification ("rerun relevant verification") but never said how — every session had to rediscover the stack, run commands, and `npm run verify` from scratch. Commands verified against `cockpit/package.json`, `ONBOARDING.md`, and `docker-compose.yml`.
+- **Primary checkout path corrected to `~/Projects/CEODashboard`.** The old `C:/David/CEODashboard` was a Windows path inherited from the original machine's docs; this checkout is macOS, so the rule was unactionable as written.
+- **Git section regrouped by lifecycle** (checkout/remote → worktrees → commits → PR/merge) with duplicates merged: "Record every file change" + "single purpose" + "one commit per feature" collapsed into one bullet; "check `git status` before and after" dropped as subsumed by the diff-against-HEAD-before-staging rule; the two PR/local-merge bullets merged into one. No rule *meanings* changed.
+- **ui-rules.md gained color-semantics rules.** Verified against `cockpit/src/lib/format.js` (`COLOR`) and the `RiskColorSemantics`/`HighFruitPalette` tests, which already enforce them: green = healthy only, rose = risk only, champagne gold = goal reached, flat violet progress fill, categorical palettes never green/red. The glass-system bullets were re-verified as current (GlassSurface + tokens present in both themes) and kept unchanged.
+
+Note: the earlier "Gitignored, not tracked in git" section is historical — commit `08569f9` later re-tracked `AGENTS.md`, `CLAUDE.md`, and `agent-docs/` as shared canonical instructions.
+
+*Prompt:* "ok, can you fix it up? Add a clear how to run, fix the pathing (~/Projects/CEODashboard). Clean up Git, organize worktree instructions, remove duplicates, update ui rules to be according to our current project setup."
+
+## Branch preview server per worktree
+
+The user wants to see a feature branch's changes running before approving a merge, without disturbing the primary preview on 5174. Mechanism verified end-to-end before writing the rule: the Express API runs as Vite middleware (all handlers imported in `cockpit/vite.config.js`), and compose maps MySQL to host `3306` — so a host-run `npm run dev -- --port 5175 --strictPort` from a worktree serves frontend + API against the same Docker database (`/api/health` returned `dbConfigured: true` on 5175 while Docker kept 5174). The worktree needs `cockpit/.env.local` copied from the primary checkout (gitignored, so absent in fresh worktrees) and its own `npm install`. `--strictPort` makes a port collision fail loudly instead of silently hopping; concurrent sessions take the next free port. The server is stopped at merge/abandon time, before worktree removal.
+
+Kept "Project & How to Run" always-read rather than splitting it into a conditional file: it's ~7 lines, the verify commands apply to any code change, and with this rule every feature branch runs a preview — so the section is relevant to nearly every task, unlike the Docker-packaging/UI detail files.
+
+*Prompt:* "can you also add a section that when changes are made in a branch to run a vite server on a different port so that I can see the changes and then get rid of the vite server when I choose to merge? Also should the how to run section really be read every time or just when i'm trying to run the project?"
+
+## Project orientation: domain line + doc/README.md pointer, not a written overview
+
+instructions.md had a stack line but nothing about what the product *is* or where its business logic is documented. Fixed with one always-read domain line (pages + data-entry paths) and two conditional pointers: `doc/README.md` (the authoritative, doc-sync-maintained feature-doc index — agents were told to write to `/doc` but never to read it) and root `README.md` for its import/sync commands only. Deliberately did **not** point at root `README.md` for orientation (it's a dated changelog + operational runbook, one sentence of overview) and did not write a fuller overview into instructions.md itself — it would duplicate `doc/` and drift, since the doc-sync rules only keep `/doc` fresh.
+
+*Prompt:* "does the instructions.md reference the readme? Or have any understanding about the overview of the entire project? If not, should it?" → recommendation approved with "yes. Add them."
+
+## Design system: enforce in code, point in docs
+
+Asked whether to write a design-system/theme document for consistency. Decided against a standalone spec — a doc that copies values out of the code is a third source of truth that drifts silently (doc-sync rules cover metrics/schemas, not styling). Instead: (a) centralized the categorical chart palette as `CATEGORICAL`/`CATEGORICAL_LIGHT` in `lib/theme.js` with `CategoricalPalette.test.js` banning raw hexes in chart components (PR #34), and (b) added a "Where colors live" pointer section to `ui-rules.md` that names the sources of truth instead of copying their values. Consistency comes from tokens + tests, not documentation discipline.
+
+*Prompt:* "do you think it's good to create a design system/theme around our current theme for future reference and just to keep everything (colors, style, theme, layout, etc.) consistent or is that done automatically?" → recommended enforcement-in-code + thin pointers over a static spec → "ok do 2 and 3."
