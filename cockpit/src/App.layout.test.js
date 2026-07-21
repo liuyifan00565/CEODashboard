@@ -771,7 +771,7 @@ test('adds a linked full-width compute supply-demand card below usage trend', ()
 });
 
 test('uses the overview half-ring palette for compute donut charts', () => {
-  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#8A63F5'[\s\S]*?'#2E9BDE'[\s\S]*?'#C93FA5'[\s\S]*?'#C9822E'[\s\S]*?'rgba\(148, 163, 184, \.18\)'[\s\S]*?'#9B7BFF'[\s\S]*?'#3B82F6'[\s\S]*?'#8B93A7'/);
+  assert.match(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?CATEGORICAL\.violet[\s\S]*?CATEGORICAL\.cyan[\s\S]*?CATEGORICAL\.magenta[\s\S]*?CATEGORICAL\.amber[\s\S]*?CATEGORICAL\.slateFaint[\s\S]*?CATEGORICAL\.violetSoft[\s\S]*?CATEGORICAL\.blue[\s\S]*?CATEGORICAL\.slate/);
   assert.doesNotMatch(computePageSource, /const COMPUTE_RING_COLORS = \[[\s\S]*?'#9EDCFF'[\s\S]*?\];/);
   assert.match(computePageSource, /function applyComputeRingPalette\(data\)/);
   assert.match(computePageSource, /sort\(\(a, b\) => b\.value - a\.value\)/);
@@ -1067,7 +1067,7 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /const incompleteGap = Math\.max\(0, totalTarget - totalRecovered\);/);
   assert.match(operatingOverviewSource, /name: '未完成'/);
   assert.match(operatingOverviewSource, /isIncomplete:\s*true/);
-  assert.match(operatingOverviewSource, /swatch:\s*'#8A63F5'/);
+  assert.match(operatingOverviewSource, /swatch:\s*CATEGORICAL\.violet/);
   assert.match(operatingOverviewSource, /swatch:\s*'rgba\(255,255,255,\.28\)'/);
   assert.match(operatingOverviewSource, /style="--op-channel-tooltip-accent: \$\{swatch\};"/);
   assert.match(operatingOverviewSource, /class="op-channel-tooltip__marker"/);
@@ -1086,10 +1086,10 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /risk: row\.warn \|\| rowCompletion < riskBaseline,/);
   assert.doesNotMatch(operatingOverviewSource, /op-channel-risk/);
   assert.match(operatingOverviewSource, /\{row\.risk && row\.gap > 0 && <span className="op-channel-gap">缺口 \{formatWan\(row\.gap\)\}万<\/span>\}/);
-  assert.match(operatingOverviewSource, /online: \{ color: '#8A63F5', swatch: '#8A63F5' \}/);
-  assert.match(operatingOverviewSource, /south: \{ color: '#2E9BDE', swatch: '#2E9BDE' \}/);
-  assert.match(operatingOverviewSource, /east: \{ color: '#C93FA5', swatch: '#C93FA5' \}/);
-  assert.match(operatingOverviewSource, /agent: \{ color: '#C9822E', swatch: '#C9822E' \}/);
+  assert.match(operatingOverviewSource, /online: \{ color: CATEGORICAL\.violet, swatch: CATEGORICAL\.violet \}/);
+  assert.match(operatingOverviewSource, /south: \{ color: CATEGORICAL\.cyan, swatch: CATEGORICAL\.cyan \}/);
+  assert.match(operatingOverviewSource, /east: \{ color: CATEGORICAL\.magenta, swatch: CATEGORICAL\.magenta \}/);
+  assert.match(operatingOverviewSource, /agent: \{ color: CATEGORICAL\.amber, swatch: CATEGORICAL\.amber \}/);
   assert.match(operatingOverviewSource, /animationDuration:\s*900/);
   assert.match(operatingOverviewSource, /radius:\s*\['45%', '76%'\]/);
   assert.match(operatingOverviewSource, /center:\s*\['49\.5%', '68%'\]/);

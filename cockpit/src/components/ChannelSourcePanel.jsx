@@ -3,29 +3,29 @@ import { createPortal } from 'react-dom';
 import { CHANNEL_SOURCE_BREAKDOWN } from '../data/mock';
 import { buildChannelSourceBreakdown, channelSourcePeriodLabel } from '../lib/channelSourceBreakdown';
 import EChart from './EChart';
-import { useThemeTokens } from '../lib/theme';
+import { CATEGORICAL, CATEGORICAL_LIGHT, useThemeTokens } from '../lib/theme';
 import './ChannelSourcePanel.css';
 
-// 平涂系列色：品牌紫/青/绿/品红/琥珀/靛蓝，尾部两档中性灰收纳长尾与"其他"（固定顺序，双主题各配一档，已过 CVD 校验）
+// 平涂系列色：品牌紫/青/品红/靛蓝/琥珀/蓝，尾部两档中性灰收纳长尾与"其他"（固定顺序，取自 lib/theme.js 统一分类色板）
 const SOURCE_RING_COLORS = [
-  '#8A63F5',
-  '#2E9BDE',
-  '#C93FA5',
-  '#4F5BE8',
-  '#C9822E',
-  '#3B82F6',
-  '#8B93A7',
-  '#68748A',
+  CATEGORICAL.violet,
+  CATEGORICAL.cyan,
+  CATEGORICAL.magenta,
+  CATEGORICAL.indigo,
+  CATEGORICAL.amber,
+  CATEGORICAL.blue,
+  CATEGORICAL.slate,
+  CATEGORICAL.slateDim,
 ];
 const SOURCE_RING_COLORS_LIGHT = [
-  '#6D3AE3',
-  '#0C74AB',
-  '#B72E92',
-  '#4338CA',
-  '#A56A16',
-  '#1D4ED8',
-  '#64748B',
-  '#94A3B8',
+  CATEGORICAL_LIGHT.violet,
+  CATEGORICAL_LIGHT.cyan,
+  CATEGORICAL_LIGHT.magenta,
+  CATEGORICAL_LIGHT.indigo,
+  CATEGORICAL_LIGHT.amber,
+  CATEGORICAL_LIGHT.blue,
+  CATEGORICAL_LIGHT.slate,
+  CATEGORICAL_LIGHT.slateDim,
 ];
 
 function formatWan(value) {
