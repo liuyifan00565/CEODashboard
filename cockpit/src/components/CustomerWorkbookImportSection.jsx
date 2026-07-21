@@ -151,14 +151,14 @@ export default function CustomerWorkbookImportSection({ onDataChanged }) {
             rowCounts: body.rowCounts ?? current?.rowCounts ?? {},
           }));
         }
-        throw new Error(body?.error || `客户业务工作簿导入失败（${response.status}）`);
+        throw new Error(body?.error || `客户数据导入失败（${response.status}）`);
       }
       setStatus('success');
       setMessage(`已导入 ${Number(body?.rowCounts?.customers || preview.rowCounts.customers).toLocaleString('zh-CN')} 个客户，回款、试用与退款已按名称匹配。`);
       onDataChanged?.();
     } catch (error) {
       setStatus('error');
-      setMessage(error.message || '客户业务工作簿导入失败');
+      setMessage(error.message || '客户数据导入失败');
     }
   }
 
@@ -173,7 +173,7 @@ export default function CustomerWorkbookImportSection({ onDataChanged }) {
     <section className="adm-surface" aria-labelledby="customer-workbook-import-title">
       <div className="adm-section-head">
         <div>
-          <h3 id="customer-workbook-import-title">客户业务工作簿导入</h3>
+          <h3 id="customer-workbook-import-title">客户数据导入</h3>
           <p>读取销售回款、试用转正式和退款明细，映射稳定客户身份；选择文件后先只读预览新增主数据与替换行数，确认影响后才写入。汇总表与算力数据不参与导入。</p>
         </div>
         <div className="adm-section-actions">
