@@ -826,6 +826,23 @@ test('compute usage daily sheet backfills only the dates it lists', async () => 
   assert.equal(connection.calls.filter((call) => call.sql.startsWith('INSERT INTO fact_compute_usage_daily')).length, 2);
 });
 
+test('compute usage daily sheet accepts BIGINT-range point values beyond INT_MAX', async () => {
+  const connection = mockConnection();
+  const gateway = mockDailyCorrectionGateway({ supersession: { generation: 1 } });
+  const matrices = validMatrices();
+  matrices['14_算力用量日报'].push(
+    rowFor('14_算力用量日报', { stat_date: '2026-06-01', capacity_points: 2795674809, pool_points: 2795674809 }),
+  );
+  const result = await importAdminDataWorkbook(workbookFromMatrices(matrices), {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: gateway,
+  });
+  assert.equal(result.ok, true);
+  const usageInsert = connection.calls.find((call) => call.sql.startsWith('INSERT INTO fact_compute_usage_daily'));
+  assert.ok(usageInsert.params.includes(2795674809));
+});
+
 test('compute usage daily and opening backfill sheets are skipped entirely when blank', async () => {
   const connection = mockConnection();
   const gateway = mockDailyCorrectionGateway({ supersession: { generation: 1 } });
