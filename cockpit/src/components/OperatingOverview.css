@@ -523,7 +523,7 @@
 }
 
 .op-month-grid .op-channel-chart {
-  transform: translate(clamp(-32px, -2vw, -26px), clamp(30px, 2.1vw, 36px)) scale(1.18);
+  transform: translateX(-6px) scale(1.18);
   transform-origin: 50% 50%;
 }
 
@@ -540,7 +540,7 @@
 }
 
 .op-annual-grid .op-channel-chart {
-  transform: translate(clamp(-32px, -2vw, -26px), clamp(30px, 2.1vw, 36px)) scale(1.18);
+  transform: translateX(-12px) scale(1.18);
   transform-origin: 50% 50%;
 }
 
