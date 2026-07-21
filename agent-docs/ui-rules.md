@@ -2,9 +2,17 @@
 
 Read when touching frontend visual styling — colors, cards, buttons, panels, tables, chart tooltips.
 
+## Where colors live (sources of truth)
+
+- Surface/theme tokens: CSS custom properties in `cockpit/src/index.css` (dark + light blocks).
+- Chart tokens: `cockpit/src/lib/theme.js` — `useThemeTokens()` reads the CSS vars at runtime; `FALLBACK_TOKENS` mirrors dark.
+- Status semantics: `cockpit/src/lib/format.js` `COLOR` (good/warn/gold).
+- Categorical series: the shared `CATEGORICAL` / `CATEGORICAL_LIGHT` palette in `lib/theme.js`; `CategoricalPalette.test.js` bans raw categorical hexes in chart components.
+- Never hardcode a new hex in a component — reuse a token, or register a new one in the appropriate source above first.
+
 ## Color semantics (enforced by tests)
 
-- Status colors are reserved (`cockpit/src/lib/format.js` `COLOR`): green `good`/`up` = healthy/rising only; rose `warn`/`down` = risk/falling only; champagne gold `gold` = goal reached. Never use green or the red family in categorical series — the existing ring palettes (violet/blue/magenta/indigo/muted amber/slate, e.g. `VERSION_RING_COLORS`, `SOURCE_RING_COLORS`) are the reference.
+- Status colors are reserved (`cockpit/src/lib/format.js` `COLOR`): green `good`/`up` = healthy/rising only; rose `warn`/`down` = risk/falling only; champagne gold `gold` = goal reached. Never use green or the red family in categorical series — pick from the shared `CATEGORICAL` palette (violet/cyan/magenta/indigo/muted amber/blue/slate).
 - Progress semantics: <80% risk rose, 80–99% flat brand violet fill, ≥100% champagne gold. No color-by-percentage schemes beyond these bands; changes here must keep `RiskColorSemantics` and `HighFruitPalette` tests passing.
 - Accents are flat brand violet (`--brand-purple` family) — no gradient fills on components.
 
