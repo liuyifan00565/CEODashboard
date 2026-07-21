@@ -242,7 +242,8 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
     ['2026-07-15', '139****0000', '缺版本客户', 0],
   ]);
   assert.deepEqual(openingDeletes.map((entry) => entry.params), [['2026-07-15']]);
-  assert.deepEqual(openingInserts.map((entry) => entry.params.slice(1)), [['2026-07-15', 13]]);
+  assert.deepEqual(openingInserts.map((entry) => entry.params), [['2026-07-15', 13]]);
+  assert.equal(connection.statements.some((entry) => /SELECT COALESCE\(MAX\(id\)/i.test(entry.sql)), false);
 });
 
 test('persistComputeTokenUsage returns 409 without starting a transaction when the business write lock is busy', async () => {

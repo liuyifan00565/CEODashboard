@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-20 16:56:00 CST
+// 更新内容: 经营总览侧栏隐藏全量用户管理入口，保留页面与数据能力。
 // 更新时间: 2026-07-20 09:55:00 CST
 // 更新内容: 解耦经营与算力快照，并保护历史月开户数不被迟到的最新算力响应覆盖。
 // 更新时间: 2026-07-17 11:48:00 CST
@@ -128,7 +130,7 @@ export const CHANNEL_ROI = CHANNELS.map((channel) => {
   };
 }).sort((a, b) => b.roi - a.roi);
 
-// 各渠道人力成本（万元）：线上 2 名坐席、线下三个渠道各 1 名，合计等于 KPI.laborCost。
+// 历史兼容字段仍保留；费比展示统一使用 all-inclusive 费用。
 const CHANNEL_LABOR_BY_KEY = {
   online: 24,
   south: 13,
@@ -136,24 +138,20 @@ const CHANNEL_LABOR_BY_KEY = {
   agent: 10,
 };
 
-// 渠道费比：线上要统计整体盘子的投入产出比，成本 = 投流费用(CHANNEL_INVESTMENT_BY_KEY) + 工资支出(CHANNEL_LABOR_BY_KEY)；
-// 线下三个渠道不做付费投流，成本仅算人力，逻辑更简单直接（人力成本 vs 业绩回款）。
+// 渠道费比：费用为各渠道 all-inclusive 成本，直接作为费比分母。
 export const CHANNEL_EXPENSE_RATIO = CHANNELS.map((channel) => {
-  const isOnline = channel.key === 'online';
-  const adCost = isOnline ? (CHANNEL_INVESTMENT_BY_KEY[channel.key] ?? 0) : 0;
-  const laborCost = CHANNEL_LABOR_BY_KEY[channel.key] ?? 0;
-  const cost = adCost + laborCost;
+  const cost = (CHANNEL_INVESTMENT_BY_KEY[channel.key] ?? 0) + (CHANNEL_LABOR_BY_KEY[channel.key] ?? 0);
   const roi = cost ? +(channel.recovered / cost).toFixed(2) : 0;
   return {
     key: channel.key,
     name: channel.name,
     recovered: channel.recovered,
-    adCost,
-    laborCost,
+    adCost: cost,
+    laborCost: 0,
     cost,
     costRatio: channel.recovered ? +(cost / channel.recovered * 100).toFixed(1) : 0,
     roi,
-    basis: isOnline ? 'adLabor' : 'laborOnly',
+    basis: 'fee',
     warn: roi > 0 && roi < 2.5,
     strong: roi >= 4,
   };
@@ -926,7 +924,7 @@ export function getKpiSeries(metric, channelOrOptions = 'all', dim = 'month') {
 export const KPI_CARDS = [
   { key: 'month',  title: '本月回款', metric: 'recovered', unit: '万', value: KPI.monthRecovered, sub: `本月目标 ${KPI.monthTarget} 万`, progress: KPI_DERIVED.monthCompletion, progressLabel: '本月目标完成率', gap: KPI_DERIVED.monthGap, delta: KPI_DERIVED.monthMoM, keywords: ['本月回款', '回款', '退款', '目标', '完成率', '缺口'] },
   { key: 'year',   title: '年度累计回款', metric: 'recovered', unit: '万', value: KPI.yearRecovered, sub: `年度目标 ${KPI.yearTarget} 万`, progress: KPI_DERIVED.yearCompletion, progressLabel: '年度目标完成率', gap: KPI_DERIVED.yearGap, delta: KPI_DERIVED.yearYoY, keywords: ['年度累计', '年度回款', '回款', '退款', '年度', '年目标', '缺口'] },
-  { key: 'cost',   title: '总投入 · 费比', metric: 'cost', unit: '万', value: KPI.totalCost, sub: `运营 ${KPI.operationsCost} 万 + 人力 ${KPI.laborCost} 万 · 费比 ${KPI_DERIVED.costRatio}%`, gap: null, delta: null, keywords: ['投入', '成本', '费比', '运营', '人力'] },
+  { key: 'cost',   title: '费用 · 费比', metric: 'cost', unit: '万', value: KPI.totalCost, sub: `费用 ${KPI.totalCost} 万 · 费比 ${KPI_DERIVED.costRatio}%`, gap: null, delta: null, keywords: ['投入', '成本', '费用', '费比'] },
   { key: 'renewal', title: '续费率', metric: 'renewalRate', unit: '%', decimals: 1, value: RENEWAL_OVERVIEW.rate, sub: `到期 ${RENEWAL_OVERVIEW.due} 单 · 已续 ${RENEWAL_OVERVIEW.renewed} 单 · 续费 ${RENEWAL_OVERVIEW.revenue} 万`, progress: RENEWAL_OVERVIEW.rate, progressLabel: '当期续费率', gap: null, delta: RENEWAL_OVERVIEW.delta, keywords: ['续费率', '续费', '复购', '版本', '销售'] },
 ];
 
@@ -1148,14 +1146,12 @@ export function getDeliveryCollaborationSummary() {
 // 侧边菜单
 export const MENU = [
   { key: 'overview', name: '经营总览', channelKey: 'all' },
-  { key: 'customers', name: '全量用户管理', channelKey: 'all', icon: 'accounts' },
   { key: 'compute', name: '算力用量分析', channelKey: 'all' },
   { key: 'delivery', name: '交付', channelKey: 'all', icon: 'delivery' },
 ];
 
 export const MAINTENANCE_MENU = [
   { key: 'target-maintenance', name: '目标维护', icon: 'target' },
-  { key: 'org-maintenance', name: '组织维护', icon: 'organization' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
   { key: 'customer-workbook-maintenance', name: '客户数据导入', icon: 'accounts' },
   { key: 'presale-trial-maintenance', name: '售前试用导入', icon: 'delivery' },
@@ -1366,6 +1362,7 @@ export const CHANNEL_MAINTENANCE_SOURCES = [
 
 export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
   const meta = {
+    'daily-data-correction': { title: '日数据修正', scope: '六类日级经营数据', saveText: '预览并保存' },
     'update-monitor-maintenance': { title: '数据更新看板', scope: '每日到数状态', saveText: '只读' },
     'target-maintenance': { title: '目标维护', scope: '所有部门', saveText: '保存目标' },
     'cost-maintenance': { title: '成本维护', scope: '全部渠道', saveText: '保存成本' },
@@ -1435,7 +1432,7 @@ function updateKpiCardsFromRuntimeData() {
     },
     cost: {
       value: KPI.totalCost,
-      sub: `运营 ${KPI.operationsCost} 万 + 人力 ${KPI.laborCost} 万 · 费比 ${KPI_DERIVED.costRatio}%`,
+      sub: `费用 ${KPI.totalCost} 万 · 费比 ${KPI_DERIVED.costRatio}%`,
     },
     renewal: {
       value: renewalOverview.rate,

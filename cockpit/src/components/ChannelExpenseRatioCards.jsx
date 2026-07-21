@@ -12,7 +12,7 @@ function formatWan(value) {
 }
 
 function cardKeywords(row) {
-  return [row.name, `${row.name}费比`, '费比', '投入产出比', 'ROI', '渠道费比', '各渠道费比', row.basis === 'adLabor' ? '投流' : '人力成本'];
+  return [row.name, `${row.name}费比`, '费比', '投入产出比', 'ROI', '渠道费比', '各渠道费比', '费用'];
 }
 
 function formatMainValue(card) {
@@ -63,15 +63,9 @@ export default function ChannelExpenseRatioCards({ searchTerm = '' }) {
                   <span className="channel-cost-card__unit">%</span>
                 </div>
                 <div className="channel-cost-card__details">
-                  {row.basis === 'adLabor' ? (
-                    <div className="channel-cost-card__detail">
-                      <span>投流</span>
-                      <b>{formatWan(row.adCost)}万</b>
-                    </div>
-                  ) : null}
                   <div className="channel-cost-card__detail">
-                    <span>人力</span>
-                    <b>{formatWan(row.laborCost)}万</b>
+                    <span>费用</span>
+                    <b>{formatWan(row.cost)}万</b>
                   </div>
                   <div className="channel-cost-card__detail">
                     <span>回款</span>

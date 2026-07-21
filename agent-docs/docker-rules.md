@@ -1,0 +1,17 @@
+# Docker Rules
+
+Read when touching Docker service restarts, deployment, or the Aliyun packaging pipeline.
+
+## Service Restart Rules
+
+- Restart the affected Docker service after any code/config change, then verify via a real endpoint or page.
+- Services: `ceodashboard-cockpit` (Node/Express + Vite, API + frontend), `ceodashboard-db` (MySQL).
+- Backend changes (`cockpit/server/*.js`, `cockpit/server.js`, `cockpit/vite.config.js`) → `docker restart ceodashboard-cockpit`.
+- Frontend-only changes (`cockpit/src/**`) → browser refresh is enough; restart only if Docker/Vite config changed.
+- Verify with `curl http://localhost:5174/api/health` or the running page.
+
+## Packaging Rules
+
+- Generate Aliyun delivery packages via `scripts/package_aliyun_amd64.sh` only.
+- Packages must include `install.sh` (first install/reinstall) and `update.sh` (upgrades).
+- Update `DEPLOY_ALIYUN_AMD64.md` and `README.md` when packaging/deploy scripts or structure change.

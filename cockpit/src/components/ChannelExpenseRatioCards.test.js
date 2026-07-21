@@ -28,8 +28,8 @@ test('renders four independent expense ratio cards beside the trend without a vi
 
   assert.match(componentSource, /CHANNEL_EXPENSE_RATIO\.map/);
   assert.match(componentSource, /channel-cost-card__body/);
-  assert.match(componentSource, /row\.basis === 'adLabor'/);
-  assert.match(componentSource, /row\.laborCost/);
+  assert.match(componentSource, />费用<\/span>/);
+  assert.match(componentSource, /row\.cost/);
   assert.match(componentSource, /row\.recovered/);
   assert.match(componentSource, /row\.roi/);
   assert.doesNotMatch(componentSource, /channel-cost-card--combined/);
@@ -46,7 +46,8 @@ test('keeps separate total cost and ad ROI cards after moving channel ratios', (
   assert.match(appSource, /import ChannelExpenseRatioCards, { ChannelCostSummaryCard } from '\.\/components\/ChannelExpenseRatioCards';/);
   assert.match(appSource, /<ChannelCostSummaryCard[^>]*costCard={card}/);
   assert.match(appSource, /<AdRoiCard[^>]*costCard={card}/);
-  assert.ok(appSource.indexOf('<ChannelCostSummaryCard') < appSource.indexOf('<AdRoiCard'));
+  // ROI 卡和总投入卡互换了位置：ROI 卡先渲染。
+  assert.ok(appSource.indexOf('<AdRoiCard') < appSource.indexOf('<ChannelCostSummaryCard'));
   assert.equal(appSource.match(/<ChannelExpenseRatioCards/g)?.length, 1);
   assert.doesNotMatch(appSource, /dash-cost-overview-card/);
   assert.match(componentSource, /export function ChannelCostSummaryCard/);

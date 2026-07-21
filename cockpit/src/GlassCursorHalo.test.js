@@ -44,9 +44,9 @@ test('uses one blurred theme-aware light plane without concentric gradient layer
   assert.match(cursorCss, /height:\s*176px;/);
   assert.match(cursorCss, /pointer-events:\s*none;/);
   assert.match(cursorCss, /z-index:\s*30;/);
-  assert.match(cursorCss, /background:\s*rgba\(0,0,0,\.09\);/);
+  assert.match(cursorCss, /background:\s*rgba\(142,134,255,\.16\);/);
   assert.match(cursorCss, /:root\[data-theme="dark"\]\s+\.glass-cursor-halo\s*\{[\s\S]*?background:\s*rgba\(255,255,255,\.16\);/);
-  assert.match(cursorCss, /:root\[data-theme="light"\]\s+\.glass-cursor-halo\s*\{[\s\S]*?background:\s*rgba\(0,0,0,\.09\);/);
+  assert.match(cursorCss, /:root\[data-theme="light"\]\s+\.glass-cursor-halo\s*\{[\s\S]*?background:\s*rgba\(142,134,255,\.16\);/);
   assert.match(cursorCss, /filter:\s*blur\(64px\);/);
   assert.match(cursorCss, /\.glass-cursor-halo\.is-active\s*\{[\s\S]*?opacity:\s*var\(--glass-cursor-edge-opacity\);/);
   assert.match(cursorCss, /@media \(pointer:\s*coarse\), \(prefers-reduced-motion:\s*reduce\)/);
@@ -55,6 +55,7 @@ test('uses one blurred theme-aware light plane without concentric gradient layer
   assert.doesNotMatch(cursorCss, /inset:\s*0/);
   assert.doesNotMatch(cursorCss, /--glass-cursor-[xy]/);
   assert.doesNotMatch(cursorCss, /radial-gradient/);
+  assert.doesNotMatch(cursorCss, /rgba\(0,0,0/);
   assert.doesNotMatch(cursorCss, /will-change|translate3d|backface-visibility|contain:/);
   assert.doesNotMatch(cursorCss, /glass-cursor-fixed/);
   assert.doesNotMatch(cursorCss, /box-shadow|saturate\(/);

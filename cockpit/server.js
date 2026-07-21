@@ -30,16 +30,26 @@ import {
   handleAdminAccountUpdateRequest,
 } from './server/adminAccounts.js';
 import {
+  handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
   handleAdminDataImportRequest,
   handleAdminDataTemplateRequest,
 } from './server/adminData.js';
+import {
+  handleAdminDataRollbackExecuteRequest,
+  handleAdminDataRollbackPreviewRequest,
+  handleAdminDataRollbackStatusRequest,
+} from './server/adminDataRollback.js';
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
 import { handleCustomerManagementRequest } from './server/customerManagement.js';
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js';
+import {
+  handleDailyDataCorrectionRequest,
+  startDailyDataCorrectionCleanupScheduler,
+} from './server/dailyDataCorrection.js';
 import { loadLocalEnv } from './server/env.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
-import { startComputeSyncScheduler } from './server/computeSyncScheduler.js';
+import { handleComputeSyncRequest, startComputeSyncScheduler } from './server/computeSyncScheduler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const projectRoot = path.dirname(__filename);
@@ -189,6 +199,16 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `算力客户接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/compute-sync' && req.method === 'POST') {
+    requireWriteBusinessData(handleComputeSyncRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `算力手动同步接口异常：${err.message}` }));
     });
     return;
   }
@@ -343,12 +363,63 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/admin/data/clear/preview' && req.method === 'POST') {
+    requireClearDataAccess(handleAdminDataClearPreviewRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `业务数据清除预览接口异常：${err.message}` }));
+    });
+    return;
+  }
+
   if (url.pathname === '/api/admin/data/clear' && req.method === 'POST') {
     requireClearDataAccess(handleAdminDataClearRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `业务数据清空接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/rollback/status' && req.method === 'GET') {
+    requireClearDataAccess(handleAdminDataRollbackStatusRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `业务数据回退状态接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/rollback/preview' && req.method === 'POST') {
+    requireClearDataAccess(handleAdminDataRollbackPreviewRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `业务数据回退预览接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/admin/data/rollback/execute' && req.method === 'POST') {
+    requireClearDataAccess(handleAdminDataRollbackExecuteRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `业务数据回退执行接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/maintenance/daily-data'
+    || url.pathname.startsWith('/api/maintenance/daily-data/')) {
+    requireMaintenanceWriteAccess(handleDailyDataCorrectionRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `日数据修正接口异常：${err.message}` }));
     });
     return;
   }
@@ -362,6 +433,8 @@ export async function startServer() {
     console.log(`CEO cockpit server listening on http://127.0.0.1:${port}`);
     // 生产容器内置算力同步定时器：每天北京时间 00:10 自动落库，部署后无需宿主机 crontab。
     startComputeSyncScheduler();
+    // 日数据行级前后值每日清理；定时器不阻止进程退出，也不会创建业务快照。
+    startDailyDataCorrectionCleanupScheduler();
   });
 }
 

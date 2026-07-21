@@ -29,6 +29,13 @@ const CHANNEL_NAME_BY_KEY_SQL = (keySql) => `CASE ${keySql}
   ELSE NULL
 END`;
 
+const CORE_VERSION_DEFINITIONS = [
+  { key: 'qihang', name: '启航版', price: 16800, patterns: ['启航'] },
+  { key: 'zhuoyue', name: '卓越版', price: 39800, patterns: ['卓越'] },
+  { key: 'zhizun', name: '至尊版', price: 99800, patterns: ['至尊'] },
+  { key: 'custom', name: '定制版', price: 188000, patterns: ['定制', '创世', '尊享'] },
+];
+
 function num(value, fallback = 0) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -407,21 +414,20 @@ function makeChannelExpenseRatio({ channelRows, channelCosts }) {
   const costByChannel = byKey(channelCosts, 'channel_key');
   return channelRows.map((channel) => {
     const costRow = costByChannel.get(channel.key);
-    const isOnline = channel.key === 'online';
-    const adCost = isOnline ? round0(num(costRow?.operations_wan ?? costRow?.investment_wan)) : 0;
+    const operationsCost = round0(num(costRow?.operations_wan ?? costRow?.investment_wan));
     const laborCost = round0(num(costRow?.labor_wan));
-    const cost = adCost + laborCost;
+    const cost = operationsCost + laborCost;
     const roi = cost ? round2(channel.recovered / cost) : 0;
     return {
       key: channel.key,
       name: channel.name,
       recovered: channel.recovered,
-      adCost,
+      adCost: operationsCost,
       laborCost,
       cost,
       costRatio: pct(cost, channel.recovered),
       roi,
-      basis: isOnline ? 'adLabor' : 'laborOnly',
+      basis: 'fee',
       warn: roi > 0 && roi < 2.5,
       strong: roi >= 4,
     };
@@ -610,18 +616,98 @@ function makeSalesMemberRows({
   return makeStaffSalesMemberRows(salesRows, latestMonth, latestYear);
 }
 
+function normalizeVersion(row = {}) {
+  const rawText = [
+    row.version_key,
+    row.version_name,
+    row.versionKey,
+    row.versionName,
+  ].filter(Boolean).join(' ');
+  const definition = CORE_VERSION_DEFINITIONS.find((item) => (
+    item.patterns.some((pattern) => rawText.includes(pattern))
+  ));
+
+  return definition ?? null;
+}
+
 function makeVersionRows(rows) {
-  return rows.map((row) => ({
-    key: row.version_key || row.version_name,
-    name: row.version_name,
-    channelKey: row.channel_key || 'all',
-    price: round0(row.standard_price_yuan),
+  const grouped = new Map();
+
+  for (const row of rows) {
+    const normalized = normalizeVersion(row);
+    const key = normalized?.key || row.version_key || row.version_name;
+    if (!key) continue;
+    const channelKey = row.channel_key || 'all';
+    const groupKey = `${channelKey}:${key}`;
+    const current = grouped.get(groupKey) ?? {
+      key,
+      name: normalized?.name || row.version_name,
+      channelKey,
+      price: normalized?.price || round0(row.standard_price_yuan),
+      units: 0,
+      recovered: 0,
+      mom: 0,
+      momWeight: 0,
+      currentRenewalDue: 0,
+      currentRenewalPaid: 0,
+    };
+
+    const units = num(row.units);
+    current.units += units;
+    current.recovered += num(row.recovered_wan);
+    current.currentRenewalDue += num(row.current_renewal_due);
+    current.currentRenewalPaid += num(row.current_renewal_paid);
+    current.mom += num(row.mom_rate) * units;
+    current.momWeight += units;
+    grouped.set(groupKey, current);
+  }
+
+  return [...grouped.values()].map((row) => ({
+    key: row.key,
+    name: row.name,
+    channelKey: row.channelKey,
+    price: round0(row.price),
     units: round0(row.units),
-    recovered: round0(row.recovered_wan),
-    mom: round1(row.mom_rate),
-    currentRenewalDue: round0(row.current_renewal_due),
-    currentRenewalPaid: round0(row.current_renewal_paid),
-    currentRenewalRate: pct(row.current_renewal_paid, row.current_renewal_due),
+    recovered: round0(row.recovered),
+    mom: row.momWeight ? round1(row.mom / row.momWeight) : 0,
+    currentRenewalDue: round0(row.currentRenewalDue),
+    currentRenewalPaid: round0(row.currentRenewalPaid),
+    currentRenewalRate: pct(row.currentRenewalPaid, row.currentRenewalDue),
+  }));
+}
+
+function makeVersionDetailRows(rows) {
+  const grouped = new Map();
+
+  for (const row of rows) {
+    const normalized = normalizeVersion(row);
+    const versionKey = normalized?.key || row.versionKey || row.version_key;
+    if (!versionKey) continue;
+    const date = row.date;
+    const channelKey = row.channelKey || row.channel_key || '';
+    const groupKey = `${date}:${channelKey}:${versionKey}`;
+    const current = grouped.get(groupKey) ?? {
+      date,
+      yearMonth: row.yearMonth,
+      year: row.year,
+      channelKey,
+      versionKey,
+      versionName: normalized?.name || row.versionName || row.version_name,
+      price: normalized?.price || round0(row.price),
+      units: 0,
+      recovered: 0,
+    };
+
+    current.units += num(row.units);
+    current.recovered += num(row.recovered);
+    grouped.set(groupKey, current);
+  }
+
+  return [...grouped.values()].map((row) => ({
+    ...row,
+    price: round0(row.price),
+    units: round0(row.units),
+    recovered: round2(row.recovered),
   }));
 }
 
@@ -932,12 +1018,12 @@ export function mapDashboardRowsToSnapshot(rows) {
       revenue: rows.revenueDetailRows ?? [],
       revenueOrders: rows.revenueDetailRows ?? [],
       openings: rows.openingDetailRows ?? [],
-      versions: rows.versionDetailRows ?? [],
+      versions: makeVersionDetailRows(rows.versionDetailRows ?? []),
     },
   };
 }
 
-function dbConfigFromEnv() {
+export function dbConfigFromEnv() {
   return {
     host: process.env.DB_HOST || process.env.MYSQL_HOST || DB_DEFAULTS.host,
     port: Number(process.env.DB_PORT || process.env.MYSQL_PORT || DB_DEFAULTS.port),
@@ -946,6 +1032,8 @@ function dbConfigFromEnv() {
     database: process.env.DB_NAME || process.env.DATABASE_NAME || DB_DEFAULTS.database,
     charset: 'utf8mb4',
     dateStrings: true,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
   };
 }
 
@@ -1452,10 +1540,6 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
         SELECT MAX(stat_date) AS stat_date
         FROM fact_compute_usage_daily
         WHERE stat_date < (SELECT today FROM reporting_boundary)
-      ), latest_customer_day AS (
-        SELECT MAX(stat_date) AS stat_date
-        FROM fact_compute_customer_daily
-        WHERE stat_date < (SELECT today FROM reporting_boundary)
       )
       SELECT
         COALESCE(
@@ -1479,67 +1563,27 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
           (SELECT COALESCE(SUM(u.usage_points), 0) FROM fact_compute_usage_daily u
            WHERE u.stat_date < (SELECT today FROM reporting_boundary))
         ) AS consumed_capacity,
-        COALESCE(
-          (SELECT s.customer_num FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COUNT(DISTINCT customer_phone_masked) FROM fact_compute_customer_daily
-           WHERE stat_date = (SELECT stat_date FROM latest_customer_day))
-        ) AS customer_count,
-        COALESCE(
-          (SELECT s.deduct_points FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COALESCE(SUM(usage_points), 0) FROM fact_compute_customer_daily
-           WHERE stat_date = (SELECT stat_date FROM latest_customer_day))
-        ) AS customer_usage,
-        COALESCE(
-          (SELECT s.pool_points FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COALESCE(SUM(balance_points), 0) FROM fact_compute_customer_daily
-           WHERE stat_date = (SELECT stat_date FROM latest_customer_day))
-        ) AS customer_balance,
-        COALESCE(
-          (SELECT s.customer_total FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COUNT(DISTINCT customer_phone_masked) FROM fact_compute_customer_daily
-           WHERE stat_date < (SELECT today FROM reporting_boundary))
-        ) AS total_customers,
-        COALESCE(
-          (SELECT s.new_customer_num FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COUNT(*) FROM fact_compute_customer_daily latest
-         WHERE latest.stat_date = (SELECT stat_date FROM latest_customer_day)
-           AND latest.customer_phone_masked IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM fact_compute_customer_daily earlier
-             WHERE earlier.customer_phone_masked = latest.customer_phone_masked
-               AND earlier.stat_date < latest.stat_date
-            ))
-        ) AS new_customers,
-        COALESCE(
-          (SELECT s.new_shop_num FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COUNT(DISTINCT latest.customer_name) FROM fact_compute_customer_daily latest
-         WHERE latest.stat_date = (SELECT stat_date FROM latest_customer_day)
-           AND latest.customer_name IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM fact_compute_customer_daily earlier
-             WHERE earlier.customer_name = latest.customer_name
-               AND earlier.stat_date < latest.stat_date
-            ))
-        ) AS new_stores,
-        COALESCE(
-          (SELECT s.avg_ai_reply_rate FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT ROUND(AVG(average_reply_rate), 1) FROM fact_compute_customer_daily
-           WHERE stat_date = (SELECT stat_date FROM latest_customer_day))
-        ) AS average_reply_rate
+        (SELECT s.customer_num FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS customer_count,
+        (SELECT s.deduct_points FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS customer_usage,
+        (SELECT s.pool_points FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS customer_balance,
+        (SELECT s.customer_total FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS total_customers,
+        (SELECT s.new_customer_num FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS new_customers,
+        (SELECT s.new_shop_num FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS new_stores,
+        (SELECT s.avg_ai_reply_rate FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS average_reply_rate
     `, [computeEndTimeExclusive, computeDates.today]),
     queryRows(connection, `
       SELECT stat_date, usage_points, added_points, capacity_points, target_points
@@ -1549,51 +1593,32 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
     `, [computeDates.today]),
     queryRows(connection, `
       WITH reporting_boundary AS (
-        SELECT ? AS end_time_exclusive, CAST(? AS DATE) AS today
+        SELECT ? AS end_time_exclusive
       ), latest_period AS (
         SELECT MAX(end_time) AS end_time
         FROM fact_compute_level_deduct_period
         WHERE end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-      ), latest_daily AS (
-        SELECT MAX(stat_date) AS stat_date
-        FROM fact_compute_version_consumption_daily
-        WHERE stat_date < (SELECT today FROM reporting_boundary)
       )
       SELECT l.level_name AS name, d.deduct_points AS value
       FROM fact_compute_level_deduct_period d
       JOIN dim_compute_level l ON l.level = d.level
       WHERE d.end_time = (SELECT end_time FROM latest_period)
         AND d.level <> 1
-      UNION ALL
-      SELECT version_name AS name, consumption_weight AS value
-      FROM fact_compute_version_consumption_daily
-      WHERE stat_date = (SELECT stat_date FROM latest_daily)
-        AND NOT EXISTS (SELECT 1 FROM latest_period WHERE end_time IS NOT NULL)
       ORDER BY value DESC
-    `, [computeEndTimeExclusive, computeDates.today]),
+    `, [computeEndTimeExclusive]),
     queryRows(connection, `
       WITH reporting_boundary AS (
-        SELECT ? AS end_time_exclusive, CAST(? AS DATE) AS today
+        SELECT ? AS end_time_exclusive
       ), latest_period AS (
         SELECT MAX(end_time) AS end_time
         FROM fact_compute_usage_range_period
         WHERE end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-      ), latest_daily AS (
-        SELECT MAX(stat_date) AS stat_date
-        FROM fact_compute_usage_distribution_daily
-        WHERE stat_date < (SELECT today FROM reporting_boundary)
       )
       SELECT usage_range AS name, customer_count AS value
       FROM fact_compute_usage_range_period
       WHERE end_time = (SELECT end_time FROM latest_period)
-      UNION ALL
-      SELECT b.bucket_name AS name, d.customer_weight AS value
-      FROM fact_compute_usage_distribution_daily d
-      JOIN dim_compute_usage_bucket b ON b.bucket_key = d.bucket_key
-      WHERE d.stat_date = (SELECT stat_date FROM latest_daily)
-        AND NOT EXISTS (SELECT 1 FROM latest_period WHERE end_time IS NOT NULL)
       ORDER BY name
-    `, [computeEndTimeExclusive, computeDates.today]),
+    `, [computeEndTimeExclusive]),
     queryRows(connection, `
       WITH reporting_boundary AS (
         SELECT CAST(? AS DATE) AS today
@@ -1601,10 +1626,6 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
         SELECT MAX(snapshot_date) AS snapshot_date
         FROM fact_compute_customer_snapshot
         WHERE snapshot_date < (SELECT today FROM reporting_boundary)
-      ), latest_daily AS (
-        SELECT MAX(stat_date) AS stat_date
-        FROM fact_compute_customer_daily
-        WHERE stat_date < (SELECT today FROM reporting_boundary)
       )
       SELECT s.phone AS phone, s.nick_name AS owner,
              COALESCE(l.level_name, '') AS accountType,
@@ -1614,13 +1635,6 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       FROM fact_compute_customer_snapshot s
       LEFT JOIN dim_compute_level l ON l.level = s.level
       WHERE s.snapshot_date = (SELECT snapshot_date FROM latest_snapshot)
-      UNION ALL
-      SELECT customer_phone_masked AS phone, customer_name AS owner, account_type AS accountType,
-             usage_points AS \`usage\`, balance_points AS balance, average_reply_rate AS averageReplyRate,
-             '' AS salesOwner, '' AS successOwner, 0 AS videoUsage, 0 AS vocUsage
-      FROM fact_compute_customer_daily
-      WHERE stat_date = (SELECT stat_date FROM latest_daily)
-        AND NOT EXISTS (SELECT 1 FROM latest_snapshot WHERE snapshot_date IS NOT NULL)
       ORDER BY \`usage\` DESC
       LIMIT 20
     `, [computeDates.today]),
@@ -1811,7 +1825,28 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       GROUP BY o.stat_date, c.channel_key
       ORDER BY o.stat_date, c.channel_key
     `, [factWindow.yearStart, factWindow.yearEndExclusive]),
-    queryRows(connection, `
+    useRevenueOrders ? queryRows(connection, `
+      SELECT
+        DATE_FORMAT(o.stat_date, '%Y-%m-%d') AS \`date\`,
+        DATE_FORMAT(o.stat_date, '%Y-%m') AS yearMonth,
+        CAST(YEAR(o.stat_date) AS CHAR) AS \`year\`,
+        COALESCE(${STAFF_OR_FACT_CHANNEL_KEY_SQL}, '') AS channelKey,
+        v.version_key AS versionKey,
+        COALESCE(v.version_name, o.version_name_raw, '未标记版本') AS versionName,
+        COALESCE(v.standard_price_yuan, AVG(NULLIF(o.price_amount_yuan, 0)), 0) AS price,
+        COUNT(*) AS units,
+        ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered
+      FROM fact_revenue_order o
+      LEFT JOIN dim_product_version v ON v.version_id = o.version_id
+      LEFT JOIN dim_staff s ON s.staff_id = o.staff_id
+      LEFT JOIN dim_department d ON d.department_id = s.department_id
+      LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
+      WHERE o.stat_date >= ? AND o.stat_date < ?
+      GROUP BY o.stat_date, COALESCE(${STAFF_OR_FACT_CHANNEL_KEY_SQL}, ''),
+               v.version_key, COALESCE(v.version_name, o.version_name_raw, '未标记版本'),
+               v.standard_price_yuan
+      ORDER BY o.stat_date, channelKey, v.version_key
+    `, [factWindow.yearStart, factWindow.yearEndExclusive]) : queryRows(connection, `
       SELECT
         DATE_FORMAT(f.stat_date, '%Y-%m-%d') AS \`date\`,
         DATE_FORMAT(f.stat_date, '%Y-%m') AS yearMonth,

@@ -1,4 +1,6 @@
-export const WORKBOOK_TEMPLATE_VERSION = '2026.07.17-v2';
+import { EXTERNAL_COMPUTE_OPENING, isProtectedToken } from './businessDataProtection.js';
+
+export const WORKBOOK_TEMPLATE_VERSION = '2026.07.20-v3';
 
 const column = (field, header, type = 'string', options = {}) => ({ field, header, type, ...options });
 const INT_MAX = 2147483647;
@@ -209,6 +211,18 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
     ],
   },
   {
+    name: '26_交付订单',
+    naturalKey: ['delivery_order_code'],
+    columns: [
+      column('delivery_order_code', '交付订单编码', 'string', { required: true, maxLength: 100 }),
+      column('delivery_date', '交付日期', 'date', { required: true }),
+      column('engineer_staff_code', '实施人员编码', 'string', { required: true, maxLength: 50 }),
+      column('customer_name', '客户名称', 'string', { maxLength: 200 }),
+      column('order_price_yuan', '订单价值(元)', 'number', money({ required: true, min: 0 })),
+      column('knowledge_base_configured', '是否完成知识库配置', 'boolean', { required: true }),
+    ],
+  },
+  {
     name: '30_售前试用',
     naturalKey: ['trial_code'],
     columns: [
@@ -280,6 +294,18 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
 ]);
 
 export const ADMIN_DATA_SHEET_NAMES = Object.freeze(ADMIN_DATA_WORKBOOK_SCHEMA.map((sheet) => sheet.name));
+export const ADMIN_DATA_BUSINESS_SHEET_NAMES = Object.freeze(
+  ADMIN_DATA_SHEET_NAMES.filter((name) => name !== '00_说明'),
+);
+export const EMPTY_FULL_IMPORT_WORKBOOK_CODE = 'EMPTY_FULL_IMPORT_WORKBOOK';
+export const EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE = '完整导入工作簿的所有业务 Sheet 不能均为空。已阻止将空模板等价为清空；如需删除数据，请在“清空业务数据”中选择日期范围和业务类别，预览后执行。';
+
+export function countAdminDataBusinessRows(rowCounts) {
+  return ADMIN_DATA_BUSINESS_SHEET_NAMES.reduce((sum, name) => {
+    const count = Number(rowCounts?.[name] ?? 0);
+    return sum + (Number.isSafeInteger(count) && count > 0 ? count : 0);
+  }, 0);
+}
 
 function isBlank(value) {
   return value == null || (typeof value === 'string' && value.trim() === '');
@@ -612,6 +638,7 @@ function addBusinessRuleErrors(sheets, errors) {
     ['24_版本销售', 'channel_key', '03_渠道', 'channel_key'],
     ['25_续费日报', 'channel_key', '03_渠道', 'channel_key'],
     ['25_续费日报', 'version_key', '05_产品版本', 'version_key'],
+    ['26_交付订单', 'engineer_staff_code', '02_人员', 'staff_code'],
     ['30_售前试用', 'channel_key', '03_渠道', 'channel_key'],
     ['30_售前试用', 'config_owner_staff_code', '02_人员', 'staff_code'],
     ['30_售前试用', 'expected_version_key', '05_产品版本', 'version_key'],
@@ -649,7 +676,7 @@ function addBusinessRuleErrors(sheets, errors) {
     }
   }
   for (const row of sheets['23_开户日报'] || []) {
-    if (row.opening_metric_type === 'external_compute_new_customer') {
+    if (isProtectedToken(row.opening_metric_type, EXTERNAL_COMPUTE_OPENING)) {
       errors.push(issue('23_开户日报', row.__rowNumber, 'opening_metric_type', 'RESERVED_VALUE', '外部算力开户数据由同步任务维护，不能通过工作簿导入'));
     }
   }
@@ -682,7 +709,13 @@ export function validateAdminDataWorkbookMatrices(sheetNames, matrices) {
     if (count > 1) errors.push(issue(name, null, null, 'DUPLICATE_SHEET', `工作表「${name}」重复`));
   }
   ADMIN_DATA_SHEET_NAMES.filter((name) => !nameCounts.has(name)).forEach((name) => {
-    errors.push(issue(name, null, null, 'MISSING_SHEET', `缺少必需工作表「${name}」`));
+    errors.push(issue(
+      name,
+      null,
+      null,
+      'MISSING_SHEET',
+      `当前工作簿不是完整的 ${WORKBOOK_TEMPLATE_VERSION} 模板，缺少必需工作表「${name}」；请下载最新版后迁移数据`,
+    ));
   });
   incomingNames.filter((name) => !ADMIN_DATA_SHEET_NAMES.includes(name)).forEach((name) => {
     errors.push(issue(name, null, null, 'UNKNOWN_SHEET', `存在未知工作表「${name}」`));
@@ -697,7 +730,13 @@ export function validateAdminDataWorkbookMatrices(sheetNames, matrices) {
   const info = new Map((sheets['00_说明'] || []).map((row) => [row.field, row.value]));
   const templateVersion = info.get('template_version') || null;
   if (templateVersion !== WORKBOOK_TEMPLATE_VERSION) {
-    errors.push(issue('00_说明', null, '值', 'VERSION_MISMATCH', `模板版本必须为 ${WORKBOOK_TEMPLATE_VERSION}，当前为 ${templateVersion || '空'}`));
+    errors.push(issue(
+      '00_说明',
+      null,
+      '值',
+      'VERSION_MISMATCH',
+      `已拒绝旧版模板：完整导入仅支持 ${WORKBOOK_TEMPLATE_VERSION}（含 26_交付订单），当前为 ${templateVersion || '空'}；请下载最新版后迁移数据`,
+    ));
   }
   addBusinessRuleErrors(sheets, errors);
   return { valid: errors.length === 0, templateVersion, sheets, rowCounts, errors };

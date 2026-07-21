@@ -52,8 +52,8 @@ test('shows the cost ratio percentage as the main value on the cost card', () =>
   assert.equal(cost.displayValue, 32.1);
   assert.equal(cost.displayUnit, '%');
   assert.equal(cost.displayDecimals, 1);
-  assert.match(cost.sub, /全渠道总投入 156 万/);
-  assert.match(cost.sub, /运营 96 万 \+ 人力 60 万/);
+  assert.match(cost.sub, /全渠道费用 156 万/);
+  assert.match(cost.sub, /费比 32.1%/);
 });
 
 test('marks channel cost cards as current channel investment with all-channel total context', () => {
@@ -65,12 +65,12 @@ test('marks channel cost cards as current channel investment with all-channel to
   assert.match(cost.sub, /全渠道总投入 156 万/);
 });
 
-test('adds visible card text to KPI search keywords so total investment can be located', () => {
+test('adds visible card text to KPI search keywords so fees can be located', () => {
   const cards = getFilteredKpiCards({ dim: 'month', dateRange: ['2026-06-01', '2026-06-30'] });
   const cost = byKey(cards, 'cost');
 
-  assert.ok(cost.keywords.some((keyword) => String(keyword).includes('总投入')));
-  assert.ok(cost.keywords.some((keyword) => String(keyword).includes('全渠道总投入 156 万')));
+  assert.ok(cost.keywords.some((keyword) => String(keyword).includes('费用')));
+  assert.ok(cost.keywords.some((keyword) => String(keyword).includes('全渠道费用 156 万')));
 });
 
 test('adds fused operating overview section text to KPI search keywords', () => {

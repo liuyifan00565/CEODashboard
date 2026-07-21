@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-export const MIGRATION_PHASES = Object.freeze(['base', 'integrity', 'runtime', 'maintenance', 'compute', 'presale', 'account', 'customer']);
+export const MIGRATION_PHASES = Object.freeze(['base', 'integrity', 'runtime', 'maintenance', 'compute', 'presale', 'account', 'customer', 'daily', 'cleanup']);
 
 const VERSION_PATTERN = /^\d{8}_[a-z0-9_]+$/;
 const SOURCE_FILE_PATTERN = /^scripts\/[A-Za-z0-9_./-]+\.sql$/;

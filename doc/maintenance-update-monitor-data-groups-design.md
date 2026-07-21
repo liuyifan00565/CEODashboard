@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-21 | Update content: computeSync group narrowed to 2 tables after legacy compute tables were dropped; removed dropped dead tables (sys_*, operation_log, import_error, AI config/interaction) from the exclusion notes. -->
 <!-- Update time: 2026-07-17 11:24 CST | Update content: Define the live-schema-aligned 12-group update monitor and its read-only freshness rules. -->
 
 # 数据更新看板数据组设计
@@ -19,7 +20,7 @@
 - `fact_*`：业务事实或业务事件数据。
 - `biz_*`：目标、成本等业务配置数据。
 - `dim_*`：部门、人员、渠道、版本等维度数据。
-- `import_*`、`operation_log`、`sys_*`、`user_session`、`schema_migrations`：导入、审计、权限、会话和迁移数据。
+- `import_batch`、`admin_audit_log`、`user_session`、`schema_migrations`：导入、审计、会话和迁移数据。
 
 只有具备明确日级或月度到数预期的 `fact_*` 和 `biz_*` 表进入更新看板。维度、系统、日志、会话、迁移和视图不进入更新看板。
 
@@ -36,7 +37,7 @@
 | 版本销售 | 事实表 · 日级数据 | `fact_version_sales_daily.stat_date` |
 | 续费数据 | 事实表 · 日级数据 | `fact_renewal_daily.stat_date` |
 | 算力目标 | 业务表 · 月度数据 | `biz_compute_target_monthly.year_month` |
-| 算力同步数据 | 5 张事实表 · 日级数据 | `fact_compute_usage_daily.stat_date`、`fact_compute_customer_snapshot.snapshot_date`、`fact_compute_resource_health_daily.stat_date`、`fact_compute_usage_distribution_daily.stat_date`、`fact_compute_version_consumption_daily.stat_date` |
+| 算力同步数据 | 2 张事实表 · 日级数据 | `fact_compute_usage_daily.stat_date`、`fact_compute_customer_snapshot.snapshot_date` |
 | 交付订单 | 事实表 · 日级数据 | `fact_delivery_order.delivery_date` |
 | 交付目标 | 业务表 · 月度数据 | `biz_delivery_target_monthly.year_month` |
 
@@ -44,8 +45,7 @@
 
 - `fact_revenue_monthly_override`：目标维护产生的部门月度实际回款人工纠正记录，没有固定自动更新频率。
 - `fact_sales_member_monthly`：旧版销售人员月汇总兼容表，不再作为实际回款来源，也不决定看板业务月份。
-- `fact_ai_interaction`、`biz_ai_config`：AI 使用日志和配置，没有固定日更或月更要求。
-- 维度、导入日志、操作日志、权限、会话、迁移台账和数据库视图。
+- 维度、导入日志、审计日志、会话、迁移台账和数据库视图。
 
 ## 后端数据模型
 

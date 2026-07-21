@@ -150,6 +150,37 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   });
 });
 
+test('normalizes imported paid version keys for main page version rows and drilldown', () => {
+  const snapshot = mapDashboardRowsToSnapshot({
+    latestMonth: '2026-06',
+    versionSales: [
+      { version_key: 'may-ddb573c119c6', version_name: '启航版', standard_price_yuan: 16800, units: 44, recovered_wan: 73.92, channel_key: 'online' },
+      { version_key: 'june-fff32c676cd4', version_name: '启航版+算力充值', standard_price_yuan: 26800, units: 1, recovered_wan: 2.68, channel_key: 'online' },
+      { version_key: 'may-83f1ad46ffe2', version_name: '创世版', standard_price_yuan: 119800, units: 1, recovered_wan: 11.98, channel_key: 'east' },
+    ],
+    versionDetailRows: [
+      { date: '2026-06-10', yearMonth: '2026-06', year: '2026', channelKey: 'online', versionKey: 'may-ddb573c119c6', versionName: '启航版', price: 16800, units: 2, recovered: 3.36 },
+      { date: '2026-06-10', yearMonth: '2026-06', year: '2026', channelKey: 'online', versionKey: 'june-fff32c676cd4', versionName: '启航版+算力充值', price: 26800, units: 1, recovered: 2.68 },
+      { date: '2026-06-11', yearMonth: '2026-06', year: '2026', channelKey: 'east', versionKey: 'may-83f1ad46ffe2', versionName: '创世版', price: 119800, units: 1, recovered: 11.98 },
+    ],
+  });
+
+  assert.deepEqual(
+    snapshot.versions.map((row) => [row.key, row.name, row.channelKey, row.price, row.units, row.recovered]),
+    [
+      ['qihang', '启航版', 'online', 16800, 45, 77],
+      ['custom', '定制版', 'east', 188000, 1, 12],
+    ],
+  );
+  assert.deepEqual(
+    snapshot.detailRows.versions.map((row) => [row.date, row.channelKey, row.versionKey, row.versionName, row.units, row.recovered]),
+    [
+      ['2026-06-10', 'online', 'qihang', '启航版', 3, 6.04],
+      ['2026-06-11', 'east', 'custom', '定制版', 1, 11.98],
+    ],
+  );
+});
+
 test('falls back to legacy sales plus marketing labor until every enabled channel labor is configured', () => {
   const snapshot = mapDashboardRowsToSnapshot({
     latestMonth: '2026-06',
@@ -376,7 +407,7 @@ test('historical June snapshot caps every business window at June month-end whil
   ]);
 
   const computeLatestQueries = calls.filter(({ sql }) => sql.includes('fact_compute') && sql.includes('MAX(stat_date)'));
-  assert.ok(computeLatestQueries.length >= 5);
+  assert.ok(computeLatestQueries.length >= 2);
   assert.ok(computeLatestQueries.every(({ sql, params }) => (
     (sql.includes('stat_date < ?') || sql.includes('stat_date < (SELECT today FROM reporting_boundary)'))
     && params.includes('2026-08-01')

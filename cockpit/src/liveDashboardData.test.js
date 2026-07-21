@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-17 19:20:00 CST
-// 更新内容: 锁定经营月份单一状态源，以及切月不触发算力重新同步的副作用边界。
+// 更新时间: 2026-07-20 17:03:00 CST
+// 更新内容: 锁定前端默认最新经营月、截止日期展示，以及算力独立同步的副作用边界。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ const computePageSource = readFileSync(new URL('./components/ComputeUsagePage.js
 
 test('loads mysql dashboard data before rendering dashboard content', () => {
   assert.match(appSource, /import \{ loadComputeCustomerPage, loadComputeData, loadDashboardData \} from '\.\/data\/liveData';/);
-  assert.match(appSource, /useEffect\(\(\) => \{[\s\S]*?loadDashboardData\(\{[\s\S]*?month: analysisMonthRequest,[\s\S]*?applySnapshot: false,[\s\S]*?\}\)[\s\S]*?applyBusinessDashboardSnapshot\(payload\)[\s\S]*?setDashboardDataState\(\{ status: 'ready', error: '' \}\)/);
+  assert.match(appSource, /useEffect\(\(\) => \{[\s\S]*?loadDashboardData\(\{[\s\S]*?signal: controller\.signal,[\s\S]*?applySnapshot: false,[\s\S]*?\}\)[\s\S]*?applyBusinessDashboardSnapshot\(payload\)[\s\S]*?setDashboardDataState\(\{ status: 'ready', error: '' \}\)/);
   assert.match(appSource, /dashboardDataState\.status === 'loading'/);
   assert.match(appSource, /dashboardDataState\.status === 'error'/);
   assert.match(appSource, /isDashboardDataReady/);
@@ -31,19 +31,19 @@ test('loads external compute data in the background after dashboard data is read
   assert.match(appSource, /loadComputeData\(\)[\s\S]*?setComputeDataState\(\{ status: 'ready', error: '' \}\)/);
   const computeEffect = appSource.match(/useEffect\(\(\) => \{\s*if \(dashboardDataState\.status !== 'ready'[\s\S]*?loadComputeData\(\)[\s\S]*?\n  \}, \[[\s\S]*?\n  \]\);/)?.[0] ?? '';
   assert.ok(computeEffect);
-  assert.doesNotMatch(computeEffect, /analysisMonthRequest|dashboardDataVersion/);
+  assert.doesNotMatch(computeEffect, /dashboardDataVersion/);
   assert.match(appSource, /<ComputeUsagePage[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
 });
 
-test('keeps one business month across dashboard, delivery and AI while compute stays independent', () => {
-  assert.match(appSource, /const \[analysisMonthRequest, setAnalysisMonthRequest\] = useState\(''\);/);
+test('keeps the latest business month across dashboard, delivery and AI while compute stays independent', () => {
   assert.match(appSource, /const \[analysisMeta, setAnalysisMeta\] = useState\(\{/);
-  assert.match(appSource, /loadDashboardData\(\{[\s\S]*?month: analysisMonthRequest,[\s\S]*?applySnapshot: false/);
+  assert.match(appSource, /businessAsOfDate: ''/);
+  assert.match(appSource, /loadDashboardData\(\{[\s\S]*?signal: controller\.signal,[\s\S]*?applySnapshot: false/);
   assert.match(appSource, /const controller = new AbortController\(\);[\s\S]*?signal: controller\.signal[\s\S]*?controller\.abort\(\);/);
   assert.match(appSource, /<DeliveryPanel[\s\S]*?analysisMonthKey=\{analysisMeta\.businessMonth\}/);
   assert.match(appSource, /<AIAnalysisWidget[\s\S]*?businessMonth=\{analysisMeta\.businessMonth\}/);
-  assert.match(appSource, /mode=\{isComputePage \? 'compute' : 'business'\}/);
-  assert.match(appSource, /setAnalysisMonthRequest\(nextMonth\);/);
+  assert.match(appSource, /formatBusinessAsOfDate\(analysisMeta\.businessAsOfDate\)/);
+  assert.doesNotMatch(appSource, /AnalysisMonthSwitch|analysisMonthRequest|brandControl=/);
   assert.doesNotMatch(appSource, /loadComputeData\(\{[^}]*month/);
   assert.doesNotMatch(appSource, /loadComputeCustomerPage\(\{[^}]*month/);
 });
@@ -76,4 +76,10 @@ test('gates compute page content on real compute data while loading', () => {
   assert.match(computePageSource, /if \(computeDataState\.status === 'idle' \|\| computeDataState\.status === 'loading'\) \{/);
   assert.match(computePageSource, /className="cpu-skeleton-grid"/);
   assert.match(computePageSource, /className="cpu-sync cpu-sync--loading"/);
+});
+
+test('shows the compute api error instead of rendering bundled example metrics', () => {
+  assert.match(computePageSource, /if \(computeDataState\.status === 'error'\) \{/);
+  assert.match(computePageSource, /className="cpu-sync cpu-sync--error" role="alert"/);
+  assert.match(computePageSource, /\{computeDataState\.error \|\| '请稍后重试，或联系管理员检查算力同步任务。'\}/);
 });

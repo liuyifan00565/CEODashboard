@@ -45,7 +45,7 @@ BEGIN
     SELECT 1 FROM INFORMATION_SCHEMA.TABLES
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'
   ) THEN
-    ALTER TABLE fact_revenue_order MODIFY COLUMN stat_date DATE NULL;
+    ALTER TABLE fact_revenue_order MODIFY COLUMN stat_date DATE NULL COMMENT '收入/退款发生日期；来自 Excel 日期，原表缺失时保留为空';
 
     IF NOT EXISTS (
       SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS

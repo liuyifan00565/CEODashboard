@@ -5,6 +5,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { handleAiAnalyzeRequest } from './server/dashscope.js'
 import { handleAiHoverCueRequest } from './server/hoverCue.js'
 import { handleComputeDataRequest, handleComputeCustomersRequest } from './server/computeDb.js'
+import { handleComputeSyncRequest } from './server/computeSyncScheduler.js'
 import { handleDashboardDataRequest } from './server/dashboardData.js'
 import { handleMaintenanceImportRequest } from './server/maintenanceImport.js'
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js'
@@ -29,13 +30,24 @@ import {
   handleAdminAccountUpdateRequest,
 } from './server/adminAccounts.js'
 import {
+  handleAdminDataClearPreviewRequest,
   handleAdminDataClearRequest,
   handleAdminDataImportRequest,
   handleAdminDataTemplateRequest,
 } from './server/adminData.js'
+import {
+  handleAdminDataRollbackExecuteRequest,
+  handleAdminDataRollbackPreviewRequest,
+  handleAdminDataRollbackStatusRequest,
+} from './server/adminDataRollback.js'
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
 import { handleCustomerManagementRequest } from './server/customerManagement.js'
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js'
+import {
+  handleDailyDataCorrectionRequest,
+  startDailyDataCorrectionCleanupScheduler,
+  stopDailyDataCorrectionCleanupScheduler,
+} from './server/dailyDataCorrection.js'
 import { loadLocalEnv } from './server/env.js'
 import { verifyDatabaseSchema } from './server/schemaVersion.js'
 
@@ -76,6 +88,8 @@ export default defineConfig({
       name: 'ceo-ai-analysis-api',
       async configureServer(server) {
         await verifyDatabaseSchema()
+        startDailyDataCorrectionCleanupScheduler()
+        server.httpServer?.once('close', stopDailyDataCorrectionCleanupScheduler)
         server.middlewares.use('/api/health', (req, res) => {
           handleHealthRequest(req, res)
         })
@@ -156,6 +170,19 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `算力客户接口异常：${err.message}` }))
+          })
+        })
+        server.middlewares.use('/api/compute-sync', (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requireWriteBusinessData(handleComputeSyncRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `算力手动同步接口异常：${err.message}` }))
           })
         })
         server.middlewares.use('/api/maintenance/data', (req, res) => {
@@ -283,10 +310,31 @@ export default defineConfig({
             handler = handleCustomerWorkbookImportRequest
             guard = requireMaintenanceWriteAccess
             label = '客户工作簿导入接口异常'
+          } else if (pathname === '/api/admin/data/clear/preview' && req.method === 'POST') {
+            handler = handleAdminDataClearPreviewRequest
+            guard = requireClearDataAccess
+            label = '业务数据清除预览接口异常'
           } else if (pathname === '/api/admin/data/clear' && req.method === 'POST') {
             handler = handleAdminDataClearRequest
             guard = requireClearDataAccess
             label = '业务数据清空接口异常'
+          } else if (pathname === '/api/admin/data/rollback/status' && req.method === 'GET') {
+            handler = handleAdminDataRollbackStatusRequest
+            guard = requireClearDataAccess
+            label = '业务数据回退状态接口异常'
+          } else if (pathname === '/api/admin/data/rollback/preview' && req.method === 'POST') {
+            handler = handleAdminDataRollbackPreviewRequest
+            guard = requireClearDataAccess
+            label = '业务数据回退预览接口异常'
+          } else if (pathname === '/api/admin/data/rollback/execute' && req.method === 'POST') {
+            handler = handleAdminDataRollbackExecuteRequest
+            guard = requireClearDataAccess
+            label = '业务数据回退执行接口异常'
+          } else if (pathname === '/api/maintenance/daily-data'
+            || pathname.startsWith('/api/maintenance/daily-data/')) {
+            handler = handleDailyDataCorrectionRequest
+            guard = requireMaintenanceWriteAccess
+            label = '日数据修正接口异常'
           }
 
           if (!handler) {

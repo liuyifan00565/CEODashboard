@@ -1,8 +1,17 @@
+更新时间: 2026-07-20 16:20 CST
+更新内容: 超级管理员业务数据清除改为连续日期范围和九类业务类别的预览后执行流程；月度数据按触及月份整月处理，售前试用按开始日整条处理，算力周期按范围相交处理，保留基础资料并记录范围审计。完整契约见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。
+
+更新时间: 2026-07-20 16:56 CST
+更新内容: 经营总览左侧菜单隐藏全量用户管理入口，页面、接口和客户数据导入能力继续保留。
+
+更新时间: 2026-07-20 22:00 CST
+更新内容: 数据维护侧栏隐藏组织维护入口，页面元数据与后端能力继续保留。
+
 更新时间: 2026-07-20 09:59 CST
 更新内容: 新增全量用户管理页和管理员可用的三 Sheet 客户工作簿导入，按规范化客户名精确合并回款、试用与权威独立退款；非正数退款与空文件前置拒绝，空试用表保留原快照，完整业务工作簿导入保留客户工作簿事实，算力数据继续只走外部接口。
 
 更新时间: 2026-07-17 22:10 CST
-更新内容: 新增超级管理员、管理员、员工三级账号体系，强制首次改密、账户管理，以及 20 Sheet 全量导入和一键清空能力。
+更新内容: 新增超级管理员、管理员、员工三级账号体系，强制首次改密、账户管理，以及 20 Sheet 全量导入和超级管理员业务数据清除能力。
 
 更新时间: 2026-07-17 16:50 CST
 更新内容: 目标维护接通金额、开户数和订单数的目标/实际字段；权威公司月度或订单年份的实际值改为只读，保存与导入同步拒绝无效覆盖。
@@ -253,9 +262,9 @@ DB_NAME=ceo_dashboard
 AUTH_DEV_AUTO_LOGIN=false
 ```
 
-执行 `npm run db:migrate` 后，登录接口会严格按 `super_admin`、`admin`、`employee` 三个角色授权；未知角色默认无权限。所有角色都可查看经营、全量用户、算力和交付看板并修改本人密码，管理员及以上可写业务数据、进入维护页并导入客户业务工作簿，只有超级管理员可管理账户、下载/导入完整业务工作簿和清空业务数据。生产环境不会自动登录；开发环境也只有显式设置 `AUTH_DEV_AUTO_LOGIN=true` 才会启用自动登录。
+执行 `npm run db:migrate` 后，登录接口会严格按 `super_admin`、`admin`、`employee` 三个角色授权；未知角色默认无权限。所有角色都可查看经营、全量用户、算力和交付看板并修改本人密码，管理员及以上可写业务数据、进入维护页并导入客户业务工作簿，只有超级管理员可管理账户、下载/导入完整业务工作簿，以及预览并执行按日期范围和业务类别清除业务数据。范围清除要求当前密码和固定短语“清除所选业务数据”，并始终保留基础资料、账号体系、导入历史与管理审计。完整权限和范围契约见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。生产环境不会自动登录；开发环境也只有显式设置 `AUTH_DEV_AUTO_LOGIN=true` 才会启用自动登录。
 
-数据库没有可用账号时，可运行 `npm run seed:user -- <用户名> <至少8位密码> <显示名称> super_admin true` 创建首个超级管理员。存量账号和临时密码账号登录后必须先改密。详细权限、20 Sheet 模板、清空范围和操作约束见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。
+数据库没有可用账号时，可运行 `npm run seed:user -- <用户名> <至少8位密码> <显示名称> super_admin true` 创建首个超级管理员。存量账号和临时密码账号登录后必须先改密。详细权限、20 Sheet 模板、范围清除和操作约束见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。
 
 当前首页回款文案保持“回款”，实际值优先来自 `fact_revenue_daily.recovered_amount_yuan`，按月份和渠道扣减 `biz_channel_cost_monthly.refund_amount_yuan` 后聚合；当日级回款表没有数据时，才回退到 `fact_sales_member_monthly.recovered_amount_yuan`。`/api/dashboard-data` 会返回 `kpi.monthRefund` 和 `kpi.yearRefund`，用于展示本月和年度累计退款额。月目标、年度目标和渠道目标统一来自 `biz_target_monthly.target_amount_yuan`，且只统计 `staff_id IS NULL` 的部门级目标；渠道目标直接按 `biz_target_monthly.channel_id` 关联 `dim_channel` 汇总。部门级目标继续参与渠道和公司汇总，但渠道人员下钻只使用 `fact_revenue_order` 中带 `staff_id` 的真实人员业绩并只展示人员回款；无人员事实时显示空状态，不把“线上销售部”等部门名称当作人员，也不展示人员目标。导入完整数据库后，年度累计实际会按当年 1 月到当前月的日级净回款累计，不再只等于单月销售人员月表回款，也不会显示旧 mock。
 
@@ -279,7 +288,7 @@ AUTH_DEV_AUTO_LOGIN=false
 
 ## 菜单与销售维度口径
 
-左侧菜单当前包含 `经营总览`、`全量用户管理`、`算力用量分析`、`交付`，以及系统区的 `数据维护` 入口；全局搜索以紧凑玻璃行放在导航下方，主内容不再保留独占顶栏。进入维护模式后可通过侧边导航里的 `经营总览` 返回主界面。
+左侧菜单当前包含 `经营总览`、`算力用量分析`、`交付`，以及系统区的 `数据维护` 入口；`全量用户管理` 页面能力继续保留，但不再展示侧栏入口。全局搜索以紧凑玻璃行放在导航下方，主内容不再保留独占顶栏。进入维护模式后可通过侧边导航里的 `经营总览` 返回主界面。
 
 全量用户管理通过 `GET /api/customer-management` 按规范化客户名精确合并试用、回款与退款，显示累计回款、累计退款和净回款及全部流水详情。客户工作簿通过 `POST /api/admin/customer-workbook/import` 导入 `销售回款表明细`、`试用转正式表`、`退款明细`；`汇总表` 和算力数据不进入该流程。完整映射见 [`../doc/customer-management-name-matching.md`](../doc/customer-management-name-matching.md)。
 

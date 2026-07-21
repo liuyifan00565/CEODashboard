@@ -1,4 +1,8 @@
 /*
+ * 更新时间: 2026-07-20 17:03:00 CST
+ * 更新内容: 移除侧边栏经营月份切换，驾驶舱固定加载最新业务月并展示数据截止日期。
+ */
+/*
  * 更新时间: 2026-07-17 19:20:00 CST
  * 更新内容: 新增最新月/上月经营回看，统一总览、交付与 AI 月份，同时保持算力外部接口独立刷新。
  */
@@ -30,7 +34,6 @@ import ChannelExpenseRatioCards, { ChannelCostSummaryCard } from './components/C
 import './components/ChannelSourcePanel.css';
 import OperatingOverview from './components/OperatingOverview';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
-import AnalysisMonthSwitch from './components/AnalysisMonthSwitch';
 
 import {
   appendComputeCustomerRows,
@@ -61,13 +64,13 @@ import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
-const DEFAULT_SYSTEM_MENU = 'admin-data';
 const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // 页面 chunk 的 import 工厂与 lazy 共用，预取后模块进入缓存，lazy 首次挂载即时完成。
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
 const loadCustomerManagementPageChunk = () => import('./components/CustomerManagementPage');
 const loadCustomerWorkbookMaintenancePageChunk = () => import('./components/CustomerWorkbookMaintenancePage');
+const loadDailyDataCorrectionPageChunk = () => import('./components/DailyDataCorrectionPage');
 const loadDeliveryPanelChunk = () => import('./components/DeliveryPanel');
 const loadMaintenancePageChunk = () => import('./components/MaintenancePage');
 const loadAdminDataPageChunk = () => import('./components/AdminDataPage');
@@ -76,6 +79,7 @@ const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
 const CustomerManagementPage = lazy(loadCustomerManagementPageChunk);
 const CustomerWorkbookMaintenancePage = lazy(loadCustomerWorkbookMaintenancePageChunk);
+const DailyDataCorrectionPage = lazy(loadDailyDataCorrectionPageChunk);
 const DeliveryPanel = lazy(loadDeliveryPanelChunk);
 const MaintenancePage = lazy(loadMaintenancePageChunk);
 const AdminDataPage = lazy(loadAdminDataPageChunk);
@@ -89,6 +93,12 @@ const PANEL_KEYWORDS = {
 
 function makeCompanionCueId(card) {
   return `${card?.key ?? 'card'}-${Date.now()}`;
+}
+
+function formatBusinessAsOfDate(value = '') {
+  const match = String(value).match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  return `数据截至 ${Number(match[1])}月${Number(match[2])}日`;
 }
 
 export default function App() {
@@ -105,15 +115,10 @@ export default function App() {
   const [companionCue, setCompanionCue] = useState(null);
   const [dashboardDataState, setDashboardDataState] = useState({ status: 'loading', error: '' });
   const [dashboardDataVersion, setDashboardDataVersion] = useState(0);
-  const [analysisMonthRequest, setAnalysisMonthRequest] = useState('');
-  const [analysisRequestVersion, setAnalysisRequestVersion] = useState(0);
   const [analysisMeta, setAnalysisMeta] = useState({
     businessMonth: '',
-    latestAvailableMonth: '',
-    previousAvailableMonth: '',
-    isHistorical: false,
+    businessAsOfDate: '',
   });
-  const [analysisSwitchState, setAnalysisSwitchState] = useState({ status: 'idle', error: '' });
   const [computeDataState, setComputeDataState] = useState({ status: 'idle', error: '' });
   const [computeCustomerSyncState, setComputeCustomerSyncState] = useState({ status: 'idle', total: 0 });
   const [authState, setAuthState] = useState({ status: 'loading', user: null });
@@ -130,7 +135,8 @@ export default function App() {
   const isCustomerPage = activeMenu === 'customers';
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
-  const sidebarBrandMeta = analysisMeta.businessMonth ? META.monthLabel : '经营数据';
+  const sidebarBrandMeta = formatBusinessAsOfDate(analysisMeta.businessAsOfDate)
+    || (analysisMeta.businessMonth ? META.monthLabel : '经营数据');
   const sidebarAccountLabel = authState.user?.displayName || authState.user?.username || '';
   const sidebarAccountRole = getRoleLabel(authState.user?.role);
   const canUseMaintenance = hasPermission(authState.user, PERMISSIONS.ACCESS_MAINTENANCE);
@@ -200,14 +206,11 @@ export default function App() {
     const controller = new AbortController();
     const hasReadySnapshot = dashboardReadyRef.current;
 
-    if (hasReadySnapshot) {
-      setAnalysisSwitchState({ status: 'loading', error: '' });
-    } else {
+    if (!hasReadySnapshot) {
       setDashboardDataState({ status: 'loading', error: '' });
     }
 
     loadDashboardData({
-      month: analysisMonthRequest,
       signal: controller.signal,
       applySnapshot: false,
     })
@@ -217,13 +220,12 @@ export default function App() {
         dashboardReadyRef.current = true;
         setAnalysisMeta((current) => ({ ...current, ...(payload.meta ?? {}) }));
         setDashboardDataState({ status: 'ready', error: '' });
-        setAnalysisSwitchState({ status: 'idle', error: '' });
       })
       .catch((err) => {
         if (cancelled) return;
         const error = err.message || '经营数据加载失败';
         if (hasReadySnapshot) {
-          setAnalysisSwitchState({ status: 'error', error: `月份切换失败，仍显示 ${META.monthLabel}：${error}` });
+          setDashboardDataState({ status: 'ready', error });
         } else {
           setDashboardDataState({ status: 'error', error });
         }
@@ -234,8 +236,6 @@ export default function App() {
       controller.abort();
     };
   }, [
-    analysisMonthRequest,
-    analysisRequestVersion,
     authState.status,
     authState.user?.id,
     authState.user?.mustChangePassword,
@@ -254,6 +254,7 @@ export default function App() {
     loadComputeUsagePageChunk();
     loadCustomerManagementPageChunk();
     loadCustomerWorkbookMaintenancePageChunk();
+    loadDailyDataCorrectionPageChunk();
     loadDeliveryPanelChunk();
     loadMaintenancePageChunk();
   }, [dashboardDataState.status]);
@@ -324,6 +325,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [computeDataState.status]);
 
+  async function handleComputeSyncComplete() {
+    setComputeDataState({ status: 'loading', error: '' });
+    setComputeCustomerSyncState({ status: 'idle', total: 0 });
+    try {
+      await loadComputeData();
+      setComputeDataState({ status: 'ready', error: '' });
+    } catch (err) {
+      setComputeDataState({ status: 'error', error: err.message || '算力数据加载失败' });
+    }
+  }
+
   function scrollDashboardIntoView() {
     pendingMenuScrollRef.current = false;
     gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -338,20 +350,6 @@ export default function App() {
     }
   }
 
-  function handleAnalysisPeriodChange(period) {
-    const nextMonth = period === 'previous' ? analysisMeta.previousAvailableMonth : '';
-    const isAlreadySelected = period === 'previous'
-      ? analysisMeta.businessMonth === analysisMeta.previousAvailableMonth
-      : analysisMeta.businessMonth === analysisMeta.latestAvailableMonth;
-    if (!nextMonth && period === 'previous') return;
-    if (isAlreadySelected && analysisSwitchState.status !== 'error') return;
-
-    setOpenCard(null);
-    setAnalysisSwitchState({ status: 'loading', error: '' });
-    setAnalysisMonthRequest(nextMonth);
-    setAnalysisRequestVersion((version) => version + 1);
-  }
-
   function handleSidebarChange(nextMenu) {
     if (nextMenu === 'data-maintenance') {
       if (!canUseMaintenance) return;
@@ -361,11 +359,14 @@ export default function App() {
     }
 
     // 系统管理和数据维护一样，主看板侧栏只露出一个入口，点进去才展开
-    // 全量数据管理/账户管理这两个子页面，避免侧栏多出第三个分组。
+    // 当前账号有权使用的全量数据、日数据修正和账户管理页面。
     if (nextMenu === 'system-management') {
       if (!canUseSystemManagement(authState.user)) return;
+      const nextSystemPage = buildSystemMenu(authState.user)
+        .find((item) => item.key !== 'dashboard-home')?.key;
+      if (!nextSystemPage) return;
       setMaintenanceMode(true);
-      setActiveMaintenanceMenu(DEFAULT_SYSTEM_MENU);
+      setActiveMaintenanceMenu(nextSystemPage);
       return;
     }
 
@@ -528,14 +529,10 @@ export default function App() {
       setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
       setDashboardDataState({ status: 'loading', error: '' });
       dashboardReadyRef.current = false;
-      setAnalysisMonthRequest('');
       setAnalysisMeta({
         businessMonth: '',
-        latestAvailableMonth: '',
-        previousAvailableMonth: '',
-        isHistorical: false,
+        businessAsOfDate: '',
       });
-      setAnalysisSwitchState({ status: 'idle', error: '' });
       setComputeDataState({ status: 'idle', error: '' });
       setComputeCustomerSyncState({ status: 'idle', total: 0 });
     }
@@ -625,17 +622,6 @@ export default function App() {
             transitionKey={sidebarTransitionKey}
             brandTitle="福客经营驾驶舱"
             brandMeta={sidebarBrandMeta}
-            brandControl={!maintenanceMode ? (
-              <AnalysisMonthSwitch
-                mode={isComputePage ? 'compute' : 'business'}
-                selectedMonth={analysisMeta.businessMonth}
-                latestMonth={analysisMeta.latestAvailableMonth}
-                previousMonth={analysisMeta.previousAvailableMonth}
-                loading={analysisSwitchState.status === 'loading'}
-                error={analysisSwitchState.status === 'error' ? analysisSwitchState.error : ''}
-                onSelectPeriod={handleAnalysisPeriodChange}
-              />
-            ) : null}
             accountLabel={sidebarAccountLabel}
             accountRoleLabel={sidebarAccountRole}
             onLogout={handleLogout}
@@ -669,7 +655,11 @@ export default function App() {
           <div className="dash-content" ref={gridRef} key={contentKey}>
             <Suspense fallback={null}>
               {isMaintenancePage ? (
-                activeMaintenanceMenu === 'customer-workbook-maintenance' ? (
+                activeMaintenanceMenu === 'daily-data-correction' ? (
+                  <DailyDataCorrectionPage
+                    onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                  />
+                ) : activeMaintenanceMenu === 'customer-workbook-maintenance' ? (
                   <CustomerWorkbookMaintenancePage
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
                   />
@@ -677,6 +667,7 @@ export default function App() {
                   <AdminDataPage
                     user={authState.user}
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                    onComputeSyncComplete={handleComputeSyncComplete}
                   />
                 ) : activeMaintenanceMenu === 'admin-accounts' ? (
                   <AdminAccountsPage currentUser={authState.user} onCurrentUserChanged={refreshIdentity} />
@@ -730,15 +721,15 @@ export default function App() {
                 <div className="dash-overview-kpis" data-anim>
                   <OpeningMetricCards searchTerm={searchTerm} onOpenSecondary={handleOpenCard} />
                   {financeKpiCards.map((card) => (
+                    <AdRoiCard searchTerm={searchTerm} onOpen={handleOpenCard} costCard={card} key={`${card.key}-roi`} />
+                  ))}
+                  {financeKpiCards.map((card) => (
                     <ChannelCostSummaryCard
                       searchTerm={searchTerm}
                       costCard={card}
                       onOpen={handleOpenCard}
                       key={card.key}
                     />
-                  ))}
-                  {financeKpiCards.map((card) => (
-                    <AdRoiCard searchTerm={searchTerm} onOpen={handleOpenCard} costCard={card} key={`${card.key}-roi`} />
                   ))}
                 </div>
 

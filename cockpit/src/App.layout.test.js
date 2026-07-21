@@ -87,6 +87,11 @@ test('renders compute usage analysis as an independent dashboard page', () => {
   assert.match(appSource, /: \(\s*<>\s*<OperatingOverview[\s\S]*?searchTerm=\{searchTerm\}/);
 });
 
+test('uses the shared glass system for the compute synchronization error', () => {
+  assert.match(computePageCss, /\.cpu-sync--error\s*\{[\s\S]*?border:\s*1px solid var\(--line-2\);[\s\S]*?background:\s*transparent;[\s\S]*?backdrop-filter:\s*var\(--glass-blur\);[\s\S]*?box-shadow:\s*var\(--glass-shadow\);/);
+  assert.match(computePageCss, /\.cpu-sync--error span\s*\{[\s\S]*?color:\s*var\(--warn\);/);
+});
+
 test('uses neutral dark glass backgrounds without BorderGlow sweep for top compute KPI cards', () => {
   const computeKpiBlock = cssRuleBody(computePageCss, '.cpu-kpi');
   const computeTrendPanelBlock = cssRuleBody(computePageCss, '.cpu-panel');
@@ -248,7 +253,8 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(appSource, /import \{ AUTH_REFRESH_EVENT, fetchCurrentUser, logout \} from '\.\/lib\/auth';/);
   assert.doesNotMatch(appSource, /const LOGIN_DISABLED_USER/);
   assert.match(appSource, /const \[authState, setAuthState\] = useState\(\{ status: 'loading', user: null \}\);/);
-  assert.match(appSource, /const sidebarBrandMeta = analysisMeta\.businessMonth \? META\.monthLabel : '经营数据';/);
+  assert.match(appSource, /function formatBusinessAsOfDate\(value = ''\)[\s\S]*?return `数据截至 \$\{Number\(match\[1\]\)\}月\$\{Number\(match\[2\]\)\}日`;/);
+  assert.match(appSource, /const sidebarBrandMeta = formatBusinessAsOfDate\(analysisMeta\.businessAsOfDate\)[\s\S]*?META\.monthLabel : '经营数据'/);
   assert.match(appSource, /const sidebarAccountLabel = authState\.user\?\.displayName \|\| authState\.user\?\.username \|\| '';/);
   assert.match(appSource, /fetchCurrentUser\(\)/);
   assert.match(appSource, /await logout\(\)/);
@@ -314,7 +320,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.doesNotMatch(appSource, /getDashboardMenuLabel\(activeMenu\)/);
   assert.match(appSource, /const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU\[0\]\?\.key \?\? 'target-maintenance';/);
   assert.match(permissionsSource, /\{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' \}/);
-  assert.match(permissionsSource, /items\.push\(\.\.\.menuItems\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);/);
+  assert.match(permissionsSource, /items\.push\(\.\.\.menuItems[\s\S]*?\.filter\(\(item\) => !item\.requiredPermission \|\| hasPermission\(user, item\.requiredPermission\)\)[\s\S]*?\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);/);
   assert.match(appSource, /const \[maintenanceMode,\s*setMaintenanceMode\] = useState\(false\);/);
   assert.match(appSource, /const \[activeMaintenanceMenu,\s*setActiveMaintenanceMenu\] = useState\(DEFAULT_MAINTENANCE_MENU\);/);
   assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
@@ -322,6 +328,7 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.match(appSource, /const sidebarTransitionKey = maintenanceMode \? 'maintenance' : 'dashboard';/);
   assert.doesNotMatch(appSource, /`数据维护 · \$\{activeMaintenanceLabel\}`/);
   assert.match(appSource, /function handleSidebarChange\(nextMenu\) \{[\s\S]*?if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?setMaintenanceMode\(true\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?if \(nextMenu === 'dashboard-home'\) \{[\s\S]*?handleMaintenanceBack\(\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?if \(maintenanceMode\) \{[\s\S]*?setActiveMaintenanceMenu\(nextMenu\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?handleMenuChange\(nextMenu\);[\s\S]*?\}/);
+  assert.match(appSource, /if \(nextMenu === 'system-management'\) \{[\s\S]*?const nextSystemPage = buildSystemMenu\(authState\.user\)[\s\S]*?\.find\(\(item\) => item\.key !== 'dashboard-home'\)\?\.key;[\s\S]*?if \(!nextSystemPage\) return;[\s\S]*?setActiveMaintenanceMenu\(nextSystemPage\);/);
   assert.doesNotMatch(appSource, /function handleMaintenanceModeToggle\(\)/);
   assert.match(appSource, sidebarInvocationPattern);
   assert.doesNotMatch(appSource, /className="maintenance-back-glass"/);
@@ -367,7 +374,7 @@ test('uses a 220px icon and text management sidebar with restrained hierarchy', 
   assert.doesNotMatch(appSource, /customer-conversion/);
   assert.doesNotMatch(appSource, /name: '渠道分析'/);
   assert.doesNotMatch(appSource, /name: '客户转化'/);
-  assert.match(permissionsSource, /buildMaintenanceMenu[\s\S]*?section: '数据维护'[\s\S]*?section: '系统管理'/);
+  assert.match(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?section: '数据维护'/);
   assert.match(dashboardCss, /\.dash-aside\{[\s\S]*?width:220px;[\s\S]*?padding:18px 12px;/);
   assert.match(sidebarSource, /<nav className=\{`sb-root sb-root--\$\{visiblePhase\}`\} aria-label="主导航" data-transition-key=\{transitionKey\}>/);
   assert.match(sidebarSource, /<button[\s\S]*?type="button"[\s\S]*?className=\{`sb-item\$\{item\.key === visibleActive \? ' sb-item--active' : ''\}`\}[\s\S]*?aria-label=\{item\.name\}[\s\S]*?title=\{item\.name\}/);
@@ -411,14 +418,17 @@ test('smooths the sidebar swap between dashboard and data maintenance modes', ()
 });
 
 test('renders data maintenance as independent pages instead of the dashboard grid', () => {
+  assert.match(appSource, /const loadDailyDataCorrectionPageChunk = \(\) => import\('\.\/components\/DailyDataCorrectionPage'\);/);
+  assert.match(appSource, /const DailyDataCorrectionPage = lazy\(loadDailyDataCorrectionPageChunk\);/);
   assert.match(appSource, /const loadMaintenancePageChunk = \(\) => import\('\.\/components\/MaintenancePage'\);/);
   assert.match(appSource, /const MaintenancePage = lazy\(loadMaintenancePageChunk\);/);
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
   assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\('overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
   assert.match(appSource, /const \[dashboardDataVersion, setDashboardDataVersion\] = useState\(0\);/);
-  assert.match(appSource, /analysisMonthRequest,[\s\S]*?analysisRequestVersion,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
+  assert.match(appSource, /authState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
+  assert.doesNotMatch(appSource, /analysisMonthRequest|analysisRequestVersion|analysisSwitchState/);
   assert.doesNotMatch(appSource, /loadComputeData\(\)[\s\S]*?dashboardDataState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
-  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCustomerPage \? \([\s\S]*?<CustomerManagementPage \/>[\s\S]*?\) : isComputePage \? \(/);
+  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'daily-data-correction'[\s\S]*?<DailyDataCorrectionPage[\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCustomerPage \? \([\s\S]*?<CustomerManagementPage \/>[\s\S]*?\) : isComputePage \? \(/);
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{ activePage = 'target-maintenance', onDataChanged \}\)/);
   assert.match(maintenancePageSource, /function handleImported\(\) \{[\s\S]*?onDataChanged\?\.\(\);/);
   assert.match(maintenancePageSource, /setDataVersion\(\(v\) => v \+ 1\);[\s\S]*?markSaved\(\);[\s\S]*?onDataChanged\?\.\(\);/);
@@ -428,6 +438,55 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(maintenancePageSource, /'org-maintenance': OrgMaintenancePage/);
   assert.match(maintenancePageSource, /'channel-maintenance': ChannelMaintenancePage/);
   assert.match(maintenancePageSource, /'presale-trial-maintenance': PresaleTrialMaintenancePage/);
+});
+
+test('admin clear calendar exposes an accessible continuous range picker', () => {
+  const source = readFileSync(new URL('./components/AdminDataRangeCalendar.jsx', import.meta.url), 'utf8');
+  assert.match(source, /role="grid"/);
+  assert.match(source, /aria-pressed=/);
+  assert.match(source, /buildAdminDataClearCalendarDays/);
+  assert.match(source, /applyAdminDataClearDate/);
+  assert.match(source, /上一个月/);
+  assert.match(source, /下一个月/);
+});
+
+test('admin data clear panel previews and submits an explicit scope', () => {
+  const panel = readFileSync(new URL('./components/AdminDataClearPanel.jsx', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('./components/AdminDataPage.jsx', import.meta.url), 'utf8');
+  assert.match(panel, /\/api\/admin\/data\/clear\/preview/);
+  assert.match(panel, /\/api\/admin\/data\/clear/);
+  assert.match(panel, /ADMIN_DATA_CLEAR_GROUPS/);
+  assert.match(panel, /ADMIN_DATA_CLEAR_CONFIRMATION/);
+  assert.match(panel, /月度数据将按整月删除/);
+  assert.match(panel, /预计删除/);
+  assert.match(panel, /当前密码/);
+  assert.match(panel, /const currentPreview = isAdminDataClearPreviewComplete\(preview, range, selectedKeys\) \? preview : null;/);
+  assert.match(panel, /const canSubmit = canOpenDialog[\s\S]*?phrase === ADMIN_DATA_CLEAR_CONFIRMATION;/);
+  assert.match(panel, /previewIsCurrent && currentPreview\.totalRows === 0/);
+  assert.match(panel, /所选范围暂无数据/);
+  assert.match(page, /<AdminDataClearPanel onDataChanged=\{onDataChanged\}/);
+  assert.match(page, /const canClear = user\?\.role === 'super_admin'\s*&& hasPermission\(user, PERMISSIONS\.CLEAR_DATA\);/);
+  assert.doesNotMatch(page, /一键清空/);
+  assert.doesNotMatch(page, /清空全部业务数据/);
+});
+
+test('admin data clear panel rejects obsolete preview writes and centralizes secret cleanup', () => {
+  const panel = readFileSync(new URL('./components/AdminDataClearPanel.jsx', import.meta.url), 'utf8');
+  assert.match(panel, /isAdminDataClearPreviewComplete/);
+  assert.match(panel, /if \(!isAdminDataClearPreviewComplete\(body, \{ startDate, endDate \}, selectedKeys\)\) throw new Error/);
+  assert.doesNotMatch(panel, /function previewMatchesScope/);
+  assert.match(panel, /import \{ useEffect, useMemo, useRef, useState \} from 'react';/);
+  assert.match(panel, /const previewRequestRef = useRef\(0\);/);
+  assert.match(panel, /const requestId = previewRequestRef\.current \+ 1;\s*previewRequestRef\.current = requestId;/);
+  assert.match(panel, /let active = true;\s*const isCurrentRequest = \(\) => active && previewRequestRef\.current === requestId;/);
+  assert.match(panel, /const body = await responseJson\(response\);\s*if \(!isCurrentRequest\(\)\) return;[\s\S]*?if \(!isCurrentRequest\(\)\) return;\s*setPreview\(body\);\s*if \(!isCurrentRequest\(\)\) return;\s*setPreviewStatus\('ready'\);/);
+  assert.match(panel, /\.catch\(\(error\) => \{\s*if \(!isCurrentRequest\(\)\) return;[\s\S]*?setPreviewStatus\('error'\);\s*if \(!isCurrentRequest\(\)\) return;\s*setPreviewMessage/);
+  assert.match(panel, /return \(\) => \{\s*active = false;\s*controller\.abort\(\);\s*\};/);
+  assert.match(panel, /function handleDialogClose\(\) \{\s*setPassword\(''\);\s*setPhrase\(''\);\s*setDialogOpen\(false\);\s*\}/);
+  assert.match(panel, /onClose=\{handleDialogClose\}/);
+  assert.equal((panel.match(/onClick=\{handleDialogClose\}/g) || []).length, 2);
+  assert.match(panel, /if \(body\?\.code === 'INVALID_CURRENT_PASSWORD'\) setPassword\(''\);/);
+  assert.match(panel, /\} catch \(error\) \{\s*setSubmitStatus\('error'\);\s*setSubmitMessage\(error\.message \|\| '清除失败'\);\s*\}/);
 });
 
 test('keeps lazy page switches silent without the loading page text', () => {
@@ -1164,7 +1223,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /compactMonthLabel\(previousMonthLabel\)[\s\S]*?row\.previousLabel[\s\S]*?compactMonthLabel\(monthLabel\)[\s\S]*?row\.currentLabel/);
   assert.match(deliveryPanelSource, /连线只看方向，环比看幅度；风险和周期下降为改善/);
   assert.doesNotMatch(deliveryPanelSource, /交付执行明细|配置人员完成情况/);
-  assert.match(deliveryPanelSource, /className="dlv-card--conversion"[\s\S]*?row\.expectedAmountWan[\s\S]*?row\.currentTrials[\s\S]*?row\.closedDeals[\s\S]*?row\.trialBehaviorUsers[\s\S]*?row\.conversionRate/);
+  assert.match(deliveryPanelSource, /className="dlv-card--conversion"[\s\S]*?row\.expectedAmountWan[\s\S]*?row\.currentTrials[\s\S]*?row\.closedDeals[\s\S]*?row\.trialPoolUsers[\s\S]*?row\.cohortClosedDeals[\s\S]*?row\.trialBehaviorUsers[\s\S]*?row\.conversionRate/);
   assert.match(deliveryPanelSource, /function buildConversionVersionOption[\s\S]*?type: 'pie'[\s\S]*?conversionVersionBreakdown/);
   assert.match(deliveryPanelSource, /id="delivery-conversion-version-card" aria-live="polite"[\s\S]*?conversionVersionOption \?[\s\S]*?<div className="dlv-version-share-body">[\s\S]*?: <EmptyBlock text=\{`\$\{conversionScopeName\}暂无成交版本数据`\} \/>/);
 
@@ -1369,4 +1428,13 @@ test('target maintenance rows with sub-departments (e.g. headquarters, offline s
   assert.match(maintenancePageSource, /const editable = row\.type === 'department' && column\.month && row\.id !== 'summary-all'\s*&& !\(deptId && deptIdsWithChildren\?\.has\(deptId\)\);/);
   assert.match(maintenancePageSource, /const deptIdsWithChildren = useMemo\(\(\) => collectDeptIdsWithChildren\(orgTree, new Set\(\)\), \[orgTree\]\);/);
   assert.match(maintenancePageSource, /<TargetPeriodCell key=\{column\.key\} row=\{row\} column=\{column\} onEdit=\{handleEdit\} actualWritePolicy=\{actualWritePolicy\} deptIdsWithChildren=\{deptIdsWithChildren\} \/>/);
+});
+
+test('data-maintenance sidebar no longer repeats pages already exposed via the system-management entry', () => {
+  assert.doesNotMatch(permissionsSource, /function buildMaintenanceMenu[\s\S]*?admin-data[\s\S]*?export function/);
+  assert.match(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?items\.push\(\.\.\.menuItems[\s\S]*?\.filter\(\(item\) => !item\.requiredPermission \|\| hasPermission\(user, item\.requiredPermission\)\)[\s\S]*?\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);[\s\S]*?return items;/);
+});
+
+test('swaps the total-investment and ad ROI cards so ROI renders first', () => {
+  assert.match(appSource, /<AdRoiCard searchTerm=\{searchTerm\} onOpen=\{handleOpenCard\} costCard=\{card\} key=\{`\$\{card\.key\}-roi`\}\s*\/>\s*\)\)\}\s*\{financeKpiCards\.map\(\(card\) => \(\s*<ChannelCostSummaryCard/);
 });

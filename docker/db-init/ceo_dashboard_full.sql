@@ -18,32 +18,6 @@
 -- 数据库由 Docker MYSQL_DATABASE 或 mysql 客户端的目标库参数选择，不在初始化脚本中硬编码。
 
 --
--- Table structure for table `biz_ai_config`
---
-
-DROP TABLE IF EXISTS `biz_ai_config`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `biz_ai_config` (
-  `config_key` varchar(100) NOT NULL COMMENT '配置键；配置唯一键',
-  `config_value` text NOT NULL COMMENT '配置值；模型或接口配置',
-  `is_secret` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否敏感；密钥脱敏',
-  `updated_by` bigint DEFAULT NULL COMMENT '更新人；审计',
-  PRIMARY KEY (`config_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='AI配置表；DashScope 模型、接口地址、是否开启思考模式等配置；AI经营分析、文字悬浮气泡';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `biz_ai_config`
---
-
-LOCK TABLES `biz_ai_config` WRITE;
-/*!40000 ALTER TABLE `biz_ai_config` DISABLE KEYS */;
-INSERT INTO `biz_ai_config` VALUES ('DASHSCOPE_API_KEY','',1,NULL),('DASHSCOPE_BASE_URL','https://dashscope.aliyuncs.com/compatible-mode/v1',0,NULL),('DASHSCOPE_ENABLE_THINKING','false',0,NULL),('DASHSCOPE_MODEL','qwen3.7-max-2026-05-20',0,NULL);
-/*!40000 ALTER TABLE `biz_ai_config` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
 -- Table structure for table `biz_channel_cost_monthly`
 --
 
@@ -202,32 +176,6 @@ INSERT INTO `biz_target_monthly` VALUES (400000,'2026-01',NULL,2001,NULL,NULL,62
 UNLOCK TABLES;
 
 --
--- Table structure for table `dim_ai_scene`
---
-
-DROP TABLE IF EXISTS `dim_ai_scene`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `dim_ai_scene` (
-  `scene_key` varchar(80) NOT NULL COMMENT '场景键；场景唯一键',
-  `scene_name` varchar(100) NOT NULL COMMENT '场景名称；页面展示/审计',
-  `prompt_template` text COMMENT '提示词模板；AI系统提示词',
-  `is_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否启用；控制功能启用',
-  PRIMARY KEY (`scene_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='AI场景表；AI 分析、小人悬浮气泡、风险提醒等场景字典；AIAnalysisWidget、Mascot3DStage';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `dim_ai_scene`
---
-
-LOCK TABLES `dim_ai_scene` WRITE;
-/*!40000 ALTER TABLE `dim_ai_scene` DISABLE KEYS */;
-INSERT INTO `dim_ai_scene` VALUES ('analyze','AI经营分析','页面数据快照 + 用户问题，输出 CEO 经营分析。',1),('hover_cue','AI悬浮气泡','悬浮文字 + 页面数据快照，输出一句经营提示。',1);
-/*!40000 ALTER TABLE `dim_ai_scene` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
 -- Table structure for table `dim_channel`
 --
 
@@ -290,59 +238,6 @@ INSERT INTO `dim_channel_source` VALUES (7001,'1001','百度搜索',3001,0),(700
 UNLOCK TABLES;
 
 --
--- Table structure for table `dim_compute_resource`
---
-
-DROP TABLE IF EXISTS `dim_compute_resource`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `dim_compute_resource` (
-  `resource_key` varchar(80) NOT NULL COMMENT '资源键；资源唯一键',
-  `resource_name` varchar(100) NOT NULL COMMENT '资源名称；页面展示',
-  `resource_color` varchar(30) DEFAULT NULL COMMENT '展示颜色；图表配色',
-  `is_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否启用；控制展示',
-  PRIMARY KEY (`resource_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力资源表；自动回复、商品同步、会眼智宝等算力资源类型；算力资源健康、算力用量分析';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `dim_compute_resource`
---
-
-LOCK TABLES `dim_compute_resource` WRITE;
-/*!40000 ALTER TABLE `dim_compute_resource` DISABLE KEYS */;
-INSERT INTO `dim_compute_resource` VALUES ('dialog-test','对话测试',NULL,1),('guard','后置回复拦截',NULL,1),('reply','自动回复',NULL,1),('smart-eye','会眼智宝',NULL,1),('sync','商品同步',NULL,1),('vision','视频识别',NULL,1);
-/*!40000 ALTER TABLE `dim_compute_resource` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `dim_compute_usage_bucket`
---
-
-DROP TABLE IF EXISTS `dim_compute_usage_bucket`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `dim_compute_usage_bucket` (
-  `bucket_key` varchar(80) NOT NULL COMMENT '分桶键；分桶唯一键',
-  `bucket_name` varchar(120) NOT NULL COMMENT '分桶名称；图表展示',
-  `lower_bound` bigint DEFAULT NULL COMMENT '下界；分桶下界',
-  `upper_bound` bigint DEFAULT NULL COMMENT '上界；分桶上界',
-  `sort_order` int NOT NULL DEFAULT '0' COMMENT '排序；分桶排序',
-  PRIMARY KEY (`bucket_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力用量分桶表；算力用量分布图的客户分层口径；算力用量分布';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `dim_compute_usage_bucket`
---
-
-LOCK TABLES `dim_compute_usage_bucket` WRITE;
-/*!40000 ALTER TABLE `dim_compute_usage_bucket` DISABLE KEYS */;
-INSERT INTO `dim_compute_usage_bucket` VALUES ('bucket_01','算力用量=0',NULL,NULL,10),('bucket_02','0<算力用量<=100',NULL,NULL,20),('bucket_03','100<算力用量<=1000',NULL,NULL,30),('bucket_04','1000<算力用量<=5000',NULL,NULL,40),('bucket_05','5000<算力用量<=10000',NULL,NULL,50),('bucket_06','算力用量>10000',NULL,NULL,60);
-/*!40000 ALTER TABLE `dim_compute_usage_bucket` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
 -- Table structure for table `dim_department`
 --
 
@@ -371,34 +266,6 @@ LOCK TABLES `dim_department` WRITE;
 /*!40000 ALTER TABLE `dim_department` DISABLE KEYS */;
 INSERT INTO `dim_department` VALUES (1001,'headquarters','成都福客人工智能',NULL,0,1),(1002,'online-sales','线上销售部',1001,10,1),(1003,'offline-sales','线下销售部',1001,20,1),(1004,'south-sales','华南战区',1003,30,1),(1005,'east-sales','华东战区',1003,40,1),(1006,'agent-sales','代理渠道部',1001,50,1),(1099,'paused-team','历史停用团队',1001,60,0);
 /*!40000 ALTER TABLE `dim_department` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `dim_menu`
---
-
-DROP TABLE IF EXISTS `dim_menu`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `dim_menu` (
-  `menu_key` varchar(50) NOT NULL COMMENT '菜单键；导航唯一键',
-  `menu_name` varchar(100) NOT NULL COMMENT '菜单名称；左侧菜单展示',
-  `channel_key` varchar(50) DEFAULT NULL COMMENT '默认渠道；菜单默认数据范围',
-  `sort_order` int NOT NULL DEFAULT '0' COMMENT '排序；菜单展示顺序',
-  `is_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否启用；控制入口显隐',
-  PRIMARY KEY (`menu_key`),
-  KEY `idx_channel_key` (`channel_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导航菜单表；经营总览、算力用量分析等左侧菜单和页面上下文；Sidebar、App';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `dim_menu`
---
-
-LOCK TABLES `dim_menu` WRITE;
-/*!40000 ALTER TABLE `dim_menu` DISABLE KEYS */;
-INSERT INTO `dim_menu` VALUES ('compute','算力用量分析','all',20,1),('overview','经营总览','all',10,1);
-/*!40000 ALTER TABLE `dim_menu` ENABLE KEYS */;
 UNLOCK TABLES;
 
 --
@@ -470,106 +337,6 @@ INSERT INTO `dim_staff` VALUES (2001,'staff_2001','王丽英',1002,'online','wl_
 UNLOCK TABLES;
 
 --
--- Table structure for table `fact_ai_interaction`
---
-
-DROP TABLE IF EXISTS `fact_ai_interaction`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_ai_interaction` (
-  `interaction_id` bigint NOT NULL COMMENT '交互ID',
-  `scene_key` varchar(80) NOT NULL COMMENT '场景键；analyze/hover_cue',
-  `question_text` text COMMENT '问题文本；用户问题或悬浮文字',
-  `snapshot_hash` varchar(80) DEFAULT NULL COMMENT '快照哈希；页面数据快照去重',
-  `response_text` text COMMENT '返回文本；AI返回内容',
-  `model_name` varchar(120) DEFAULT NULL COMMENT '模型名称；DashScope模型',
-  `created_at` datetime NOT NULL COMMENT '创建时间；审计时间',
-  PRIMARY KEY (`interaction_id`),
-  KEY `idx_scene_key` (`scene_key`),
-  KEY `idx_created_at` (`created_at`),
-  CONSTRAINT `fk_fact_ai_interaction_scene_key` FOREIGN KEY (`scene_key`) REFERENCES `dim_ai_scene` (`scene_key`) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='AI交互记录表；AI 经营分析和文字悬浮气泡请求审计；/api/ai/analyze、/api/ai/hover-cue';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_ai_interaction`
---
-
-LOCK TABLES `fact_ai_interaction` WRITE;
-/*!40000 ALTER TABLE `fact_ai_interaction` DISABLE KEYS */;
-/*!40000 ALTER TABLE `fact_ai_interaction` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `fact_compute_customer_daily`
---
-
-DROP TABLE IF EXISTS `fact_compute_customer_daily`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_compute_customer_daily` (
-  `id` bigint NOT NULL COMMENT '记录ID',
-  `stat_date` date NOT NULL COMMENT '统计日期；客户排行日期',
-  `customer_phone_masked` varchar(50) DEFAULT NULL COMMENT '脱敏手机号；客户标识',
-  `customer_name` varchar(200) DEFAULT NULL COMMENT '客户名称；客户展示',
-  `account_type` varchar(100) DEFAULT NULL COMMENT '账号版本；账号版本筛选',
-  `sales_owner_id` bigint DEFAULT NULL COMMENT '销售负责人ID；销售负责人筛选',
-  `success_owner_id` bigint DEFAULT NULL COMMENT '客成负责人ID；客成负责人筛选',
-  `usage_points` bigint NOT NULL DEFAULT '0' COMMENT '用量；客户用量',
-  `balance_points` bigint NOT NULL DEFAULT '0' COMMENT '余额；客户余额',
-  `average_reply_rate` decimal(5,2) NOT NULL DEFAULT '0.00' COMMENT '平均回复率；回复效率',
-  PRIMARY KEY (`id`),
-  KEY `idx_stat_date` (`stat_date`),
-  KEY `idx_sales_owner_id` (`sales_owner_id`),
-  KEY `idx_success_owner_id` (`success_owner_id`),
-  CONSTRAINT `fk_fact_compute_customer_daily_sales_owner_id` FOREIGN KEY (`sales_owner_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT `fk_fact_compute_customer_daily_success_owner_id` FOREIGN KEY (`success_owner_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力客户日表；客户算力排行、余额、账号类型、销售和客成负责人；客户算力明细排行';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_compute_customer_daily`
---
-
-LOCK TABLES `fact_compute_customer_daily` WRITE;
-/*!40000 ALTER TABLE `fact_compute_customer_daily` DISABLE KEYS */;
-INSERT INTO `fact_compute_customer_daily` VALUES (906000,'2026-06-30','138****6300','星河服饰旗舰店','旗舰店',2001,2201,920000,14600000,86.50),(906001,'2026-06-30','138****6301','山海户外专营店','专营店',2002,2202,1058000,13770000,87.85),(906002,'2026-06-30','138****6302','知微家居馆','企业店',2003,2203,1196000,12940000,89.20),(906003,'2026-06-30','138****6303','南桥母婴店','旗舰店',2004,2201,1334000,12110000,90.55),(906004,'2026-06-30','138****6304','一橙数码店','专营店',2005,2202,1472000,11280000,91.90),(906005,'2026-06-30','138****6305','乐町美妆集合店','企业店',2001,2203,1610000,10450000,93.25),(906006,'2026-06-30','138****6306','青禾食品铺','旗舰店',2002,2201,1748000,9620000,94.60),(906007,'2026-06-30','138****6307','远帆文创社','专营店',2003,2202,1886000,8790000,95.95);
-/*!40000 ALTER TABLE `fact_compute_customer_daily` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `fact_compute_resource_health_daily`
---
-
-DROP TABLE IF EXISTS `fact_compute_resource_health_daily`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_compute_resource_health_daily` (
-  `id` bigint NOT NULL COMMENT '记录ID',
-  `stat_date` date NOT NULL COMMENT '统计日期；统计日期',
-  `resource_key` varchar(80) NOT NULL COMMENT '资源键；资源维度',
-  `usage_rate` decimal(5,2) NOT NULL DEFAULT '0.00' COMMENT '用量占比；资源使用占比',
-  `trend_text` varchar(30) DEFAULT NULL COMMENT '趋势文本；页面展示',
-  `state_text` varchar(80) DEFAULT NULL COMMENT '状态文本；页面展示',
-  `tone` varchar(30) DEFAULT NULL COMMENT '状态色调；预警样式',
-  PRIMARY KEY (`id`),
-  KEY `idx_stat_date` (`stat_date`),
-  KEY `idx_resource_key` (`resource_key`),
-  CONSTRAINT `fk_fact_compute_resource_health_daily_resource_key` FOREIGN KEY (`resource_key`) REFERENCES `dim_compute_resource` (`resource_key`) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力资源健康表；各资源用量占比、趋势和状态；算力资源健康';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_compute_resource_health_daily`
---
-
-LOCK TABLES `fact_compute_resource_health_daily` WRITE;
-/*!40000 ALTER TABLE `fact_compute_resource_health_daily` DISABLE KEYS */;
-INSERT INTO `fact_compute_resource_health_daily` VALUES (907000,'2026-06-30','reply',76.50,'较昨日 +3.2%','稳定高效','good'),(907001,'2026-06-30','guard',68.20,'较昨日 +1.1%','健康','good'),(907002,'2026-06-30','sync',61.80,'较昨日 -0.8%','观察','neutral'),(907003,'2026-06-30','vision',54.70,'较昨日 +4.5%','增长','good'),(907004,'2026-06-30','smart-eye',49.40,'较昨日 +2.0%','平稳','neutral'),(907005,'2026-06-30','dialog-test',38.60,'较昨日 -1.5%','低负载','muted');
-/*!40000 ALTER TABLE `fact_compute_resource_health_daily` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
 -- Table structure for table `fact_compute_usage_daily`
 --
 
@@ -598,61 +365,6 @@ INSERT INTO `fact_compute_usage_daily` VALUES (905001,'2026-06-01',2559000,78100
 /*!40000 ALTER TABLE `fact_compute_usage_daily` ENABLE KEYS */;
 UNLOCK TABLES;
 
---
--- Table structure for table `fact_compute_usage_distribution_daily`
---
-
-DROP TABLE IF EXISTS `fact_compute_usage_distribution_daily`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_compute_usage_distribution_daily` (
-  `id` bigint NOT NULL COMMENT '记录ID',
-  `stat_date` date NOT NULL COMMENT '统计日期；统计日期',
-  `bucket_key` varchar(80) NOT NULL COMMENT '分桶键；分桶维度',
-  `customer_weight` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '客户占比权重；饼图权重',
-  PRIMARY KEY (`id`),
-  KEY `idx_stat_date` (`stat_date`),
-  KEY `idx_bucket_key` (`bucket_key`),
-  CONSTRAINT `fk_fact_compute_usage_distribution_daily_bucket_key` FOREIGN KEY (`bucket_key`) REFERENCES `dim_compute_usage_bucket` (`bucket_key`) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力用量分布表；各算力用量分桶的客户占比权重；算力用量分布饼图';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_compute_usage_distribution_daily`
---
-
-LOCK TABLES `fact_compute_usage_distribution_daily` WRITE;
-/*!40000 ALTER TABLE `fact_compute_usage_distribution_daily` DISABLE KEYS */;
-INSERT INTO `fact_compute_usage_distribution_daily` VALUES (908000,'2026-06-30','bucket_01',4.00),(908001,'2026-06-30','bucket_02',11.00),(908002,'2026-06-30','bucket_03',28.00),(908003,'2026-06-30','bucket_04',31.00),(908004,'2026-06-30','bucket_05',17.00),(908005,'2026-06-30','bucket_06',9.00);
-/*!40000 ALTER TABLE `fact_compute_usage_distribution_daily` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `fact_compute_version_consumption_daily`
---
-
-DROP TABLE IF EXISTS `fact_compute_version_consumption_daily`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_compute_version_consumption_daily` (
-  `id` bigint NOT NULL COMMENT '记录ID',
-  `stat_date` date NOT NULL COMMENT '统计日期；统计日期',
-  `version_name` varchar(100) NOT NULL COMMENT '版本名称；图表名称',
-  `consumption_weight` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '消耗权重；饼图权重',
-  PRIMARY KEY (`id`),
-  KEY `idx_stat_date` (`stat_date`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='版本算力消耗表；各产品版本算力消耗权重；各版本算力消耗饼图';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_compute_version_consumption_daily`
---
-
-LOCK TABLES `fact_compute_version_consumption_daily` WRITE;
-/*!40000 ALTER TABLE `fact_compute_version_consumption_daily` DISABLE KEYS */;
-INSERT INTO `fact_compute_version_consumption_daily` VALUES (909000,'2026-06-30','启航版',18.00),(909001,'2026-06-30','卓越版',25.00),(909002,'2026-06-30','至尊版',21.00),(909003,'2026-06-30','定制版',16.00),(909004,'2026-06-30','试用版',6.00),(909005,'2026-06-30','增购包',14.00);
-/*!40000 ALTER TABLE `fact_compute_version_consumption_daily` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `fact_delivery_order`
@@ -883,166 +595,6 @@ LOCK TABLES `import_batch` WRITE;
 UNLOCK TABLES;
 
 --
--- Table structure for table `import_error`
---
-
-DROP TABLE IF EXISTS `import_error`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `import_error` (
-  `error_id` bigint NOT NULL COMMENT '错误ID',
-  `batch_id` bigint NOT NULL COMMENT '批次ID；关联批次',
-  `row_number` int NOT NULL COMMENT '行号；Excel行号',
-  `field_name` varchar(100) DEFAULT NULL COMMENT '字段名；错误字段',
-  `error_message` text NOT NULL COMMENT '错误原因；前端展示',
-  PRIMARY KEY (`error_id`),
-  KEY `idx_batch_id` (`batch_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导入错误表；记录导入失败行号、字段和原因；导入结果反馈';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `import_error`
---
-
-LOCK TABLES `import_error` WRITE;
-/*!40000 ALTER TABLE `import_error` DISABLE KEYS */;
-/*!40000 ALTER TABLE `import_error` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `operation_log`
---
-
-DROP TABLE IF EXISTS `operation_log`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `operation_log` (
-  `log_id` bigint NOT NULL COMMENT '日志ID',
-  `module` varchar(50) NOT NULL COMMENT '模块；目标/成本/组织/渠道/版本/AI',
-  `action` varchar(50) NOT NULL COMMENT '动作；create/update/delete/import/init',
-  `actor_account_id` bigint DEFAULT NULL COMMENT '操作账号ID；审计',
-  `target_name` varchar(200) DEFAULT NULL COMMENT '操作对象名称；日志展示',
-  `detail_json` json DEFAULT NULL COMMENT '详情JSON；前后数据',
-  `created_at` datetime NOT NULL COMMENT '创建时间；审计时间',
-  PRIMARY KEY (`log_id`),
-  KEY `idx_actor_account_id` (`actor_account_id`),
-  KEY `idx_created_at` (`created_at`),
-  CONSTRAINT `fk_operation_log_actor_account_id` FOREIGN KEY (`actor_account_id`) REFERENCES `sys_account` (`account_id`) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='操作日志表；维护动作、导入动作、AI配置变更审计；操作日志页面';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `operation_log`
---
-
-LOCK TABLES `operation_log` WRITE;
-/*!40000 ALTER TABLE `operation_log` DISABLE KEYS */;
-/*!40000 ALTER TABLE `operation_log` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `sys_account`
---
-
-DROP TABLE IF EXISTS `sys_account`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `sys_account` (
-  `account_id` bigint NOT NULL COMMENT '账号ID',
-  `username` varchar(100) NOT NULL COMMENT '用户名；登录账号',
-  `password_hash` varchar(255) NOT NULL COMMENT '密码哈希；安全登录',
-  `role_id` bigint NOT NULL COMMENT '角色ID；权限',
-  `scope_type` varchar(30) NOT NULL DEFAULT 'all' COMMENT '数据范围；all/self/user/department',
-  PRIMARY KEY (`account_id`),
-  KEY `idx_role_id` (`role_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='账号表；后台登录账号和数据权限范围；权限和操作审计';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `sys_account`
---
-
-LOCK TABLES `sys_account` WRITE;
-/*!40000 ALTER TABLE `sys_account` DISABLE KEYS */;
-/*!40000 ALTER TABLE `sys_account` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `sys_permission`
---
-
-DROP TABLE IF EXISTS `sys_permission`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `sys_permission` (
-  `permission_id` bigint NOT NULL COMMENT '权限ID',
-  `permission_code` varchar(100) NOT NULL COMMENT '权限编码；权限点',
-  `permission_name` varchar(100) NOT NULL COMMENT '权限名称；展示名称',
-  PRIMARY KEY (`permission_id`),
-  KEY `idx_permission_code` (`permission_code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='权限表；target.manage、cost.manage、ai.use 等能力点；权限控制';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `sys_permission`
---
-
-LOCK TABLES `sys_permission` WRITE;
-/*!40000 ALTER TABLE `sys_permission` DISABLE KEYS */;
-/*!40000 ALTER TABLE `sys_permission` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `sys_role`
---
-
-DROP TABLE IF EXISTS `sys_role`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `sys_role` (
-  `role_id` bigint NOT NULL COMMENT '角色ID',
-  `role_name` varchar(100) NOT NULL COMMENT '角色名称；角色展示',
-  `is_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否启用；角色状态',
-  PRIMARY KEY (`role_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='角色表；管理员、维护人员、查看者等角色；权限控制';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `sys_role`
---
-
-LOCK TABLES `sys_role` WRITE;
-/*!40000 ALTER TABLE `sys_role` DISABLE KEYS */;
-/*!40000 ALTER TABLE `sys_role` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
--- Table structure for table `sys_role_permission`
---
-
-DROP TABLE IF EXISTS `sys_role_permission`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `sys_role_permission` (
-  `role_id` bigint NOT NULL COMMENT '角色ID；角色',
-  `permission_id` bigint NOT NULL COMMENT '权限ID；权限',
-  PRIMARY KEY (`role_id`,`permission_id`),
-  KEY `fk_sys_role_permission_permission_id` (`permission_id`),
-  CONSTRAINT `fk_sys_role_permission_permission_id` FOREIGN KEY (`permission_id`) REFERENCES `sys_permission` (`permission_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT `fk_sys_role_permission_role_id` FOREIGN KEY (`role_id`) REFERENCES `sys_role` (`role_id`) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='角色权限关系表；角色与权限多对多；权限控制';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `sys_role_permission`
---
-
-LOCK TABLES `sys_role_permission` WRITE;
-/*!40000 ALTER TABLE `sys_role_permission` DISABLE KEYS */;
-/*!40000 ALTER TABLE `sys_role_permission` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
 -- Final database integrity schema
 --
 
@@ -1199,16 +751,18 @@ CREATE TABLE IF NOT EXISTS `fact_revenue_channel_monthly` (
   CONSTRAINT `chk_revenue_monthly_level_channel` CHECK (((`record_level` = _utf8mb4'total') AND (`channel_id` IS NULL)) OR ((`record_level` = _utf8mb4'channel') AND (`channel_id` IS NOT NULL)) OR ((`record_level` = _utf8mb4'structure') AND (`channel_id` IS NULL)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='公司级月度回款事实；total 为 KPI 权威值，channel 为分摊权重，structure 仅用于特殊渠道结构展示';
 
-CREATE SQL SECURITY INVOKER VIEW `v_department_closure` AS
-WITH RECURSIVE `department_tree` (`descendant_id`, `ancestor_id`, `depth`) AS (
-  SELECT `department_id`, `department_id`, 0 FROM `dim_department`
+CREATE SQL SECURITY INVOKER VIEW v_department_closure AS
+WITH RECURSIVE department_tree (descendant_id, ancestor_id, depth) AS (
+  SELECT department_id, department_id, 0
+  FROM dim_department
   UNION ALL
-  SELECT `tree`.`descendant_id`, `parent`.`parent_id`, `tree`.`depth` + 1
-  FROM `department_tree` `tree`
-  JOIN `dim_department` `parent` ON `parent`.`department_id` = `tree`.`ancestor_id`
-  WHERE `parent`.`parent_id` IS NOT NULL AND `tree`.`depth` < 100
+  SELECT tree.descendant_id, parent.parent_id, tree.depth + 1
+  FROM department_tree tree
+  JOIN dim_department parent ON parent.department_id = tree.ancestor_id
+  WHERE parent.parent_id IS NOT NULL AND tree.depth < 100
 )
-SELECT `descendant_id`, `ancestor_id`, `depth` FROM `department_tree`;
+SELECT descendant_id, ancestor_id, depth
+FROM department_tree;
 
 CREATE SQL SECURITY INVOKER VIEW `v_target_monthly_effective` AS
 SELECT `target_row`.`target_id`,
@@ -1933,6 +1487,249 @@ VALUES ('20260717_account_system', '三级账号权限、强制改密、角色�
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260717_customer_name_matching', '新增客户名称匹配退款流水表');
+
+-- 20260720: 日级真实数据修正、乐观锁、整批撤销与覆盖失效。
+SET NAMES utf8mb4;
+
+-- Every editable fact row gets a stable UUID. The expression default also covers
+-- future Excel imports that intentionally replace rows without supplying UUIDs.
+ALTER TABLE `fact_revenue_daily`
+  ADD COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin NULL
+  COMMENT '日级修正稳定行标识';
+UPDATE `fact_revenue_daily` SET `record_uid` = UUID() WHERE `record_uid` IS NULL;
+ALTER TABLE `fact_revenue_daily`
+  MODIFY COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin
+    NOT NULL COMMENT '日级修正稳定行标识',
+  ADD UNIQUE KEY `uq_fact_revenue_daily_record_uid` (`record_uid`),
+  ADD UNIQUE KEY `uq_fact_revenue_daily_business_key`
+    (`stat_date`, (`channel_id` IS NULL), (COALESCE(`channel_id`, 0)),
+     (`staff_id` IS NULL), (COALESCE(`staff_id`, 0)),
+     (`department_id` IS NULL), (COALESCE(`department_id`, 0)),
+     (`version_id` IS NULL), (COALESCE(`version_id`, 0)), `order_type`);
+ALTER TABLE `fact_revenue_daily` ALTER COLUMN `record_uid` SET DEFAULT (UUID());
+
+ALTER TABLE `fact_revenue_order`
+  ADD COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin NULL
+  COMMENT '日级修正稳定行标识';
+UPDATE `fact_revenue_order` SET `record_uid` = UUID() WHERE `record_uid` IS NULL;
+ALTER TABLE `fact_revenue_order`
+  MODIFY COLUMN `order_no` varchar(100) NOT NULL COMMENT '订单号；全局稳定业务键',
+  MODIFY COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin
+    NOT NULL COMMENT '日级修正稳定行标识',
+  ADD UNIQUE KEY `uq_fact_revenue_order_record_uid` (`record_uid`),
+  ADD UNIQUE KEY `uq_fact_revenue_order_order_no` (`order_no`);
+ALTER TABLE `fact_revenue_order` ALTER COLUMN `record_uid` SET DEFAULT (UUID());
+
+ALTER TABLE `fact_opening_account_daily`
+  ADD COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin NULL
+  COMMENT '日级修正稳定行标识';
+UPDATE `fact_opening_account_daily` SET `record_uid` = UUID() WHERE `record_uid` IS NULL;
+ALTER TABLE `fact_opening_account_daily`
+  MODIFY COLUMN `id` bigint NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  MODIFY COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin
+    NOT NULL COMMENT '日级修正稳定行标识',
+  ADD UNIQUE KEY `uq_fact_opening_daily_record_uid` (`record_uid`),
+  ADD UNIQUE KEY `uq_fact_opening_daily_business_key`
+    (`stat_date`, (`channel_id` IS NULL), (COALESCE(`channel_id`, 0)),
+     (`staff_id` IS NULL), (COALESCE(`staff_id`, 0)),
+     (`opening_metric_type` IS NULL), (COALESCE(`opening_metric_type`, '')));
+ALTER TABLE `fact_opening_account_daily` ALTER COLUMN `record_uid` SET DEFAULT (UUID());
+
+ALTER TABLE `fact_version_sales_daily`
+  ADD COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin NULL
+  COMMENT '日级修正稳定行标识';
+UPDATE `fact_version_sales_daily` SET `record_uid` = UUID() WHERE `record_uid` IS NULL;
+ALTER TABLE `fact_version_sales_daily`
+  MODIFY COLUMN `id` bigint NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  MODIFY COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin
+    NOT NULL COMMENT '日级修正稳定行标识',
+  ADD UNIQUE KEY `uq_fact_version_sales_daily_record_uid` (`record_uid`),
+  ADD UNIQUE KEY `uq_fact_version_sales_daily_business_key`
+    (`stat_date`, `version_id`, (`channel_id` IS NULL), (COALESCE(`channel_id`, 0)));
+ALTER TABLE `fact_version_sales_daily` ALTER COLUMN `record_uid` SET DEFAULT (UUID());
+
+ALTER TABLE `fact_renewal_daily`
+  ADD COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin NULL
+  COMMENT '日级修正稳定行标识';
+UPDATE `fact_renewal_daily` SET `record_uid` = UUID() WHERE `record_uid` IS NULL;
+ALTER TABLE `fact_renewal_daily`
+  MODIFY COLUMN `id` bigint NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  MODIFY COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin
+    NOT NULL COMMENT '日级修正稳定行标识',
+  ADD UNIQUE KEY `uq_fact_renewal_daily_record_uid` (`record_uid`),
+  ADD UNIQUE KEY `uq_fact_renewal_daily_business_key`
+    (`stat_date`, (`channel_id` IS NULL), (COALESCE(`channel_id`, 0)),
+     (`version_id` IS NULL), (COALESCE(`version_id`, 0)));
+ALTER TABLE `fact_renewal_daily` ALTER COLUMN `record_uid` SET DEFAULT (UUID());
+
+ALTER TABLE `fact_delivery_order`
+  ADD COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin NULL
+    COMMENT '日级修正稳定行标识',
+  ADD COLUMN `delivery_order_code` varchar(100) NULL
+    COMMENT '交付订单稳定业务编码';
+UPDATE `fact_delivery_order`
+SET `record_uid` = UUID(),
+    `delivery_order_code` = CONCAT('legacy-', `delivery_order_id`)
+WHERE `record_uid` IS NULL OR `delivery_order_code` IS NULL;
+ALTER TABLE `fact_delivery_order`
+  MODIFY COLUMN `delivery_order_id` bigint NOT NULL AUTO_INCREMENT COMMENT '交付订单ID',
+  MODIFY COLUMN `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin
+    NOT NULL COMMENT '日级修正稳定行标识',
+  MODIFY COLUMN `delivery_order_code` varchar(100) NOT NULL COMMENT '交付订单稳定业务编码',
+  ADD UNIQUE KEY `uq_fact_delivery_order_record_uid` (`record_uid`),
+  ADD UNIQUE KEY `uq_fact_delivery_order_code` (`delivery_order_code`);
+ALTER TABLE `fact_delivery_order` ALTER COLUMN `record_uid` SET DEFAULT (UUID());
+
+CREATE TABLE `business_daily_dataset_state` (
+  `dataset_key` varchar(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `authority_scope` varchar(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'business',
+  `generation` bigint unsigned NOT NULL DEFAULT 0,
+  `last_change_set_id` bigint unsigned NULL,
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`dataset_key`, `authority_scope`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+COMMENT='日级数据集世代；用于预览后并发变更检测';
+
+CREATE TABLE `business_daily_change_request` (
+  `request_id` char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `request_key` varchar(128) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `actor_user_id` bigint NOT NULL,
+  `dataset_key` varchar(40) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `operation` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `expected_version` bigint unsigned NULL,
+  `payload_json` json NULL,
+  `state_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `status` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `result_json` json NULL,
+  `expires_at` datetime(6) NOT NULL,
+  `change_set_id` bigint unsigned NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`request_id`),
+  UNIQUE KEY `uq_daily_request_actor_key` (`actor_user_id`, `request_key`),
+  KEY `idx_daily_request_expiry` (`status`, `expires_at`),
+  KEY `idx_daily_request_change_set` (`change_set_id`),
+  CONSTRAINT `fk_daily_request_actor` FOREIGN KEY (`actor_user_id`)
+    REFERENCES `dim_user` (`user_id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+COMMENT='日级数据预览、幂等执行与超时查询';
+
+CREATE TABLE `business_daily_change_set` (
+  `change_set_id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `request_id` char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `request_key` varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `actor_user_id` bigint NOT NULL,
+  `kind` varchar(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `reason` varchar(500) NOT NULL,
+  `origin_change_set_id` bigint unsigned NULL,
+  `row_count` int unsigned NOT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `undo_expires_at` datetime(6) NOT NULL,
+  `reverted_by_change_set_id` bigint unsigned NULL,
+  `reverted_at` datetime(6) NULL,
+  `superseded_at` datetime(6) NULL,
+  `superseded_source` varchar(64) NULL,
+  `superseded_by_actor_user_id` bigint NULL,
+  `superseded_by_audit_id` bigint NULL,
+  `payload_purged_at` datetime(6) NULL,
+  `metadata_json` json NULL,
+  PRIMARY KEY (`change_set_id`),
+  UNIQUE KEY `uq_daily_change_set_request` (`request_id`),
+  UNIQUE KEY `uq_daily_change_set_actor_key` (`actor_user_id`, `request_key`),
+  KEY `idx_daily_change_set_created` (`created_at`, `change_set_id`),
+  KEY `idx_daily_change_set_undo_expiry` (`undo_expires_at`, `payload_purged_at`),
+  KEY `idx_daily_change_set_origin` (`origin_change_set_id`),
+  CONSTRAINT `fk_daily_change_set_actor` FOREIGN KEY (`actor_user_id`)
+    REFERENCES `dim_user` (`user_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_daily_change_set_superseded_actor` FOREIGN KEY (`superseded_by_actor_user_id`)
+    REFERENCES `dim_user` (`user_id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+COMMENT='日级数据整批变更日志；撤销必须整批原子执行';
+
+CREATE TABLE `business_daily_change_item` (
+  `item_id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `change_set_id` bigint unsigned NOT NULL,
+  `dataset_key` varchar(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `action` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `record_date` date NOT NULL,
+  `before_version` bigint unsigned NULL,
+  `after_version` bigint unsigned NOT NULL,
+  `before_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `after_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `before_json` json NULL,
+  `after_json` json NULL,
+  `superseded_at` datetime(6) NULL,
+  `superseded_source` varchar(64) NULL,
+  `superseded_by_actor_user_id` bigint NULL,
+  `superseded_by_audit_id` bigint NULL,
+  PRIMARY KEY (`item_id`),
+  UNIQUE KEY `uq_daily_change_item_record` (`change_set_id`, `dataset_key`, `record_uid`),
+  KEY `idx_daily_change_item_dataset_date` (`dataset_key`, `record_date`, `change_set_id`),
+  KEY `idx_daily_change_item_pending` (`dataset_key`, `superseded_at`, `change_set_id`),
+  CONSTRAINT `fk_daily_change_item_set` FOREIGN KEY (`change_set_id`)
+    REFERENCES `business_daily_change_set` (`change_set_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_daily_change_item_superseded_actor` FOREIGN KEY (`superseded_by_actor_user_id`)
+    REFERENCES `dim_user` (`user_id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+COMMENT='日级数据行级前后镜像；镜像仅保留撤销周期';
+
+CREATE TABLE `business_daily_record_head` (
+  `dataset_key` varchar(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `record_uid` char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `authority_scope` varchar(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'business',
+  `version` bigint unsigned NOT NULL DEFAULT 1,
+  `is_deleted` tinyint(1) NOT NULL DEFAULT 0,
+  `current_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `last_change_set_id` bigint unsigned NULL,
+  `last_source` varchar(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'baseline',
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`dataset_key`, `record_uid`),
+  KEY `idx_daily_record_head_change_set` (`last_change_set_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+COMMENT='日级数据行版本、哈希与最后来源';
+
+INSERT INTO `business_daily_dataset_state`
+  (`dataset_key`, `authority_scope`, `generation`)
+VALUES
+  ('revenue_daily', 'business', 0),
+  ('revenue_order', 'business', 0),
+  ('opening_daily', 'business', 0),
+  ('version_sales_daily', 'business', 0),
+  ('renewal_daily', 'business', 0),
+  ('delivery_order', 'business', 0);
+
+INSERT INTO `business_daily_record_head`
+  (`dataset_key`, `record_uid`, `authority_scope`, `version`, `is_deleted`, `current_hash`, `last_source`)
+SELECT 'revenue_daily', `record_uid`, 'business', 1, 0, NULL, 'baseline'
+FROM `fact_revenue_daily` WHERE `order_type` <> 'manual_department'
+UNION ALL
+SELECT 'revenue_order', `record_uid`, 'business', 1, 0, NULL, 'baseline'
+FROM `fact_revenue_order`
+WHERE `source_sheet` IS NULL OR `source_sheet` <> '销售回款表明细' OR `import_batch_id` IS NOT NULL
+UNION ALL
+SELECT 'opening_daily', `record_uid`, 'business', 1, 0, NULL, 'baseline'
+FROM `fact_opening_account_daily`
+WHERE `opening_metric_type` IS NULL OR `opening_metric_type` <> 'external_compute_new_customer'
+UNION ALL
+SELECT 'version_sales_daily', `record_uid`, 'business', 1, 0, NULL, 'baseline'
+FROM `fact_version_sales_daily`
+UNION ALL
+SELECT 'renewal_daily', `record_uid`, 'business', 1, 0, NULL, 'baseline'
+FROM `fact_renewal_daily`
+UNION ALL
+SELECT 'delivery_order', `record_uid`, 'business', 1, 0, NULL, 'baseline'
+FROM `fact_delivery_order`;
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260720_daily_data_correction', '日级真实数据修正、乐观锁、30 天整批撤销与 Excel 覆盖失效');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260721_drop_dead_tables', '删除历史 sys_* 权限体系、AI 配置交互、菜单字典和导入错误等 10 张死表');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260721_drop_legacy_compute_tables', '删除旧版算力日表体系 6 张表；算力展示统一走外部同步的周期/快照家族');
 
 --
 -- Dumping events for database 'ceo_dashboard'

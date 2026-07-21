@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-17 11:48:00 CST
-// 更新内容: 售前交付默认月份改为北京时间 D-1 所属月，避免月初和年初请求尚未完成的 D0 月份。
+// 更新时间: 2026-07-20 22:00:00 CST
+// 更新内容: 风险及超期统计只纳入有效到期日在所选月的试用，历史超期仍保留在到期明细中。
 import { chinaReportingDateKey } from '../lib/reportingDate.js';
 
 /** @typedef {'good' | 'risk' | 'neutral'} ComparisonTone */
@@ -161,6 +161,10 @@ function isWonAsOf(trial, asOfDate) {
   return eventOccurredBy(trial.trialCompletedAt, asOfDate) && eventOccurredBy(trial.dealAt, asOfDate);
 }
 
+function isConvertedAsOf(trial, asOfDate) {
+  return eventOccurredBy(trial.dealAt, asOfDate);
+}
+
 function getRiskState(trial, asOfDate) {
   if (!trial.isOpen) return '';
   const daysRemaining = differenceInDays(asOfDate, trial.effectiveExpiryDate);
@@ -169,8 +173,8 @@ function getRiskState(trial, asOfDate) {
   return '';
 }
 
-function getStageKey(trial, asOfDate) {
-  if (trial.riskState) return 'risk-overdue';
+function getStageKey(trial, asOfDate, monthKey) {
+  if (trial.riskState && monthKeyOf(trial.effectiveExpiryDate) === monthKey) return 'risk-overdue';
   if (!eventOccurredBy(trial.firstLoginAt, asOfDate)) return 'pending';
   if (!isConfigurationComplete(trial, asOfDate)) return 'configuring';
   return 'trial';
@@ -182,7 +186,7 @@ function isForecastEligible(trial, monthKey, asOfDate) {
     && differenceInDays(asOfDate, trial.effectiveExpiryDate) >= NEAR_DEADLINE_DAYS;
 }
 
-function enrichTrial(trial, asOfDate) {
+function enrichTrial(trial, asOfDate, monthKey) {
   const enriched = {
     ...trial,
     effectiveExpiryDate: getEffectiveExpiryDate(trial, asOfDate),
@@ -192,7 +196,7 @@ function enrichTrial(trial, asOfDate) {
     isWon: isWonAsOf(trial, asOfDate),
   };
   enriched.riskState = getRiskState(enriched, asOfDate);
-  enriched.stageKey = getStageKey(enriched, asOfDate);
+  enriched.stageKey = getStageKey(enriched, asOfDate, monthKey);
   return enriched;
 }
 
@@ -290,6 +294,15 @@ function buildBehaviorCohort(trials, monthKey, asOfDate) {
   });
 }
 
+function isTrialPoolMember(trial, monthStart, asOfDate) {
+  if (!trial.trialStartDate || trial.trialStartDate > asOfDate) return false;
+  return ![
+    trial.dealAt,
+    trial.cancelledAt,
+    trial.lostAt,
+  ].some((value) => value && dateOnly(value) < monthStart);
+}
+
 function buildDynamicCatalog(sourceRows, trials, keyField, nameField) {
   const byKey = new Map(sourceRows.map((row) => [row.key, { ...row }]));
   trials.forEach((trial) => {
@@ -351,9 +364,10 @@ export function buildPresaleTrialSnapshot({
   canExtend = false,
   monthOptions = PRESALE_TRIAL_MONTH_OPTIONS,
 }) {
+  const monthStart = `${monthKey}-01`;
   const preparedTrials = trials
     .filter((trial) => trial.trialStartDate && trial.trialStartDate <= asOfDate)
-    .map((trial) => enrichTrial(trial, asOfDate));
+    .map((trial) => enrichTrial(trial, asOfDate, monthKey));
   const allTrialsByCustomer = new Map();
   preparedTrials.forEach((trial) => {
     const key = customerKey(trial);
@@ -365,6 +379,10 @@ export function buildPresaleTrialSnapshot({
     (left, right) => right.trialStartDate.localeCompare(left.trialStartDate) || String(right.id).localeCompare(String(left.id)),
   );
   const currentTrials = operationalTrials.filter((trial) => differenceInDays(asOfDate, trial.effectiveExpiryDate) >= 0);
+  const trialPoolCustomers = uniqueByCustomer(
+    preparedTrials.filter((trial) => isTrialPoolMember(trial, monthStart, asOfDate)),
+    (left, right) => right.trialStartDate.localeCompare(left.trialStartDate) || String(right.id).localeCompare(String(left.id)),
+  );
   const behaviorCohort = buildBehaviorCohort(preparedTrials, monthKey, asOfDate);
   const convertedCohort = behaviorCohort.filter((entry) => (
     allTrialsByCustomer.get(customerKey(entry.trial))?.some((trial) => (
@@ -373,29 +391,21 @@ export function buildPresaleTrialSnapshot({
       && dateOnly(trial.dealAt) >= entry.behaviorAt
     ))
   ));
-  const convertedDeals = convertedCohort.map((entry) => {
-    const purchaseTrial = allTrialsByCustomer.get(customerKey(entry.trial))
-      ?.filter((trial) => (
-        trial.isWon
-        && dateOnly(trial.trialCompletedAt) >= entry.behaviorAt
-        && dateOnly(trial.dealAt) >= entry.behaviorAt
-      ))
-      .sort((left, right) => left.dealAt.localeCompare(right.dealAt))[0];
-    return {
-      channelKey: entry.trial.channelKey,
-      versionKey: purchaseTrial?.purchasedVersionKey || 'unselected',
-    };
-  });
   const forecastTrials = currentTrials.filter((trial) => isForecastEligible(trial, monthKey, asOfDate));
   const versionCatalog = buildDynamicCatalog(versions, preparedTrials, 'expectedVersionKey', 'expectedVersionName');
   const versionByKey = new Map(versionCatalog.map((version) => [version.key, version]));
   const purchasedVersionCatalog = buildDynamicCatalog(versions, preparedTrials, 'purchasedVersionKey', 'purchasedVersionName');
   const pricedForecastTrials = forecastTrials.filter((trial) => trial.expectedVersionKey && versionPrice(trial, versionByKey) > 0);
-  const nearDeadlineTrials = operationalTrials.filter((trial) => trial.riskState === 'near');
-  const overdueTrials = operationalTrials.filter((trial) => trial.riskState === 'overdue');
+  const monthlyExpiryTrials = operationalTrials.filter((trial) => monthKeyOf(trial.effectiveExpiryDate) === monthKey);
+  const nearDeadlineTrials = monthlyExpiryTrials.filter((trial) => trial.riskState === 'near');
+  const overdueTrials = monthlyExpiryTrials.filter((trial) => trial.riskState === 'overdue');
   const wonThisMonth = uniqueByCustomer(preparedTrials.filter((trial) => (
-    trial.isWon && monthKeyOf(trial.dealAt) === monthKey && dateOnly(trial.dealAt) <= asOfDate
+    isConvertedAsOf(trial, asOfDate) && monthKeyOf(trial.dealAt) === monthKey && dateOnly(trial.dealAt) <= asOfDate
   )));
+  const monthlyConvertedDeals = wonThisMonth.map((trial) => ({
+    channelKey: trial.channelKey,
+    versionKey: trial.purchasedVersionKey || 'unselected',
+  }));
   const validCycleTrials = wonThisMonth.filter((trial) => differenceInDays(trial.trialStartDate, trial.dealAt) >= 0);
   const averageTrialDays = validCycleTrials.length
     ? roundToOne(validCycleTrials.reduce((sum, trial) => sum + differenceInDays(trial.trialStartDate, trial.dealAt), 0) / validCycleTrials.length)
@@ -409,9 +419,11 @@ export function buildPresaleTrialSnapshot({
     currentMonthActiveTrials: currentMonthActiveTrials.length,
     historicalCarryover,
     newTrials,
-    convertedCustomers: convertedCohort.length,
+    convertedCustomers: wonThisMonth.length,
+    conversionBase: trialPoolCustomers.length,
+    cohortConvertedCustomers: convertedCohort.length,
     conversionCohort: behaviorCohort.length,
-    conversionRate: calculateConversionRate(convertedCohort.length, behaviorCohort.length),
+    conversionRate: calculateConversionRate(wonThisMonth.length, trialPoolCustomers.length),
     forecastUserCount: forecastTrials.length,
     pricedForecastUserCount: pricedForecastTrials.length,
     expectedAmountWan,
@@ -471,27 +483,31 @@ export function buildPresaleTrialSnapshot({
   ];
 
   const channelConversion = distribution.map((channel) => {
+    const channelTrialPool = trialPoolCustomers.filter((trial) => trial.channelKey === channel.key);
     const channelBehavior = behaviorCohort.filter((entry) => entry.trial.channelKey === channel.key);
-    const closedDeals = convertedCohort.filter((entry) => entry.trial.channelKey === channel.key).length;
-    const conversionRate = calculateConversionRate(closedDeals, channelBehavior.length);
+    const closedDeals = wonThisMonth.filter((trial) => trial.channelKey === channel.key).length;
+    const cohortClosedDeals = convertedCohort.filter((entry) => entry.trial.channelKey === channel.key).length;
+    const conversionRate = calculateConversionRate(closedDeals, channelTrialPool.length);
     return {
       key: channel.key,
       channelKey: channel.key,
       name: channel.name,
       currentTrials: channel.currentTrials,
+      trialPoolUsers: channelTrialPool.length,
       trialBehaviorUsers: channelBehavior.length,
       closedDeals,
+      cohortClosedDeals,
       conversionRate,
       expectedAmountWan: channel.expectedAmountWan,
-      ...buildChannelStatus(conversionRate, channelBehavior.length),
+      ...buildChannelStatus(conversionRate, channelTrialPool.length),
     };
   });
-  const conversionVersionBreakdown = buildConversionVersionBreakdown(purchasedVersionCatalog, convertedDeals);
+  const conversionVersionBreakdown = buildConversionVersionBreakdown(purchasedVersionCatalog, monthlyConvertedDeals);
   const conversionVersionBreakdownByChannel = Object.fromEntries(distribution.map((channel) => [
     channel.key,
     buildConversionVersionBreakdown(
       purchasedVersionCatalog,
-      convertedDeals.filter((deal) => deal.channelKey === channel.key),
+      monthlyConvertedDeals.filter((deal) => deal.channelKey === channel.key),
     ),
   ]));
 
@@ -533,7 +549,9 @@ export function buildPresaleTrialSnapshot({
         return dealOwner?.channelKey === channel.key && String(dealOwner.staffId || '') === staffId;
       });
       const converted = convertedTrials.length;
-      const riskOverdue = activeAssigned.filter((trial) => Boolean(trial.riskState)).length;
+      const riskOverdue = activeAssigned.filter((trial) => (
+        Boolean(trial.riskState) && monthKeyOf(trial.effectiveExpiryDate) === monthKey
+      )).length;
       const staffForecastTrials = pricedForecastTrials.filter((trial) => (
         String(trial.owner?.staffId || '') === staffId && trial.owner?.channelKey === channel.key
       ));

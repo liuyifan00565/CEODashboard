@@ -262,11 +262,9 @@ export function getFilteredKpiCards({ dim = 'month', dateRange = DEFAULT_FILTER_
   const cumulativeTarget = scaled(cumulativeTargetBase, factor);
   const cumulativePrevious = scaled(cumulativePrevBase, factor * (factor === 1 ? 1 : 0.96));
   const cost = scaled(config.cost, factor);
-  const adCost = scaled(config.adCost, factor);
-  const laborCost = scaled(config.laborCost, factor);
   const costRatio = recovered ? round1((cost / recovered) * 100) : KPI_DERIVED.costRatio;
   const costSub = channelContext.channelKey === 'all'
-    ? `全渠道总投入 ${cost} 万 · 运营 ${adCost} 万 + 人力 ${laborCost} 万`
+    ? `全渠道费用 ${cost} 万 · 费比 ${costRatio}%`
     : `当前渠道投入 ${cost} 万 · 全渠道总投入 ${KPI.totalCost} 万 · 费比 ${costRatio}%`;
 
   const cardsByKey = new Map(KPI_CARDS.map((card) => [card.key, card]));

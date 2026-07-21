@@ -12,6 +12,8 @@ export function dbConfigFromEnv() {
     database: process.env.DB_NAME || process.env.DATABASE_NAME || DB_DEFAULTS.database,
     charset: 'utf8mb4',
     dateStrings: true,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
   };
 }
 
