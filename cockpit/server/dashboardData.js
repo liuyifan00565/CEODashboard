@@ -13,13 +13,17 @@ const DB_DEFAULTS = {
 
 const DASHBOARD_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-const STAFF_OR_FACT_CHANNEL_KEY_SQL = `COALESCE(NULLIF(s.channel_key, ''), CASE
+// Facts keep the channel that owned the business when it happened.  The current
+// staff assignment is only a fallback for older rows that did not persist a
+// channel_id; otherwise moving a person between departments would rewrite
+// historical channel performance on the next dashboard refresh.
+const STAFF_OR_FACT_CHANNEL_KEY_SQL = `COALESCE(NULLIF(c.channel_key, ''), NULLIF(s.channel_key, ''), CASE
   WHEN d.department_code = 'online-sales' THEN 'online'
   WHEN d.department_code = 'south-sales' THEN 'south'
   WHEN d.department_code = 'east-sales' THEN 'east'
   WHEN d.department_code = 'agent-sales' THEN 'agent'
   ELSE NULL
-END, c.channel_key)`;
+END)`;
 
 const CHANNEL_NAME_BY_KEY_SQL = (keySql) => `CASE ${keySql}
   WHEN 'online' THEN '线上'
@@ -511,8 +515,9 @@ function makeCostTrend({ channelCosts = [], laborCosts = [], channels = [], late
   const operationsByMonth = new Map();
   const channelLaborByMonth = new Map();
   const configuredLaborChannelsByMonth = new Map();
-  const legacyLaborByMonth = new Map();
+  const legacySalesLaborByMonth = new Map();
   const marketingLaborByMonth = new Map();
+  const deliveryLaborByMonth = new Map();
   const enabledChannelKeys = channels.map((row) => row.channel_key).filter(Boolean);
 
   for (const row of channelCosts) {
@@ -537,9 +542,14 @@ function makeCostTrend({ channelCosts = [], laborCosts = [], channels = [], late
     const yearMonth = row.year_month || latestMonth;
     if (!yearMonth) continue;
     months.add(yearMonth);
-    legacyLaborByMonth.set(yearMonth, num(legacyLaborByMonth.get(yearMonth)) + num(row.amount_wan));
+    if (row.cost_type === 'sales') {
+      legacySalesLaborByMonth.set(yearMonth, num(legacySalesLaborByMonth.get(yearMonth)) + num(row.amount_wan));
+    }
     if (row.cost_type === 'marketing') {
       marketingLaborByMonth.set(yearMonth, num(marketingLaborByMonth.get(yearMonth)) + num(row.amount_wan));
+    }
+    if (row.cost_type === 'delivery') {
+      deliveryLaborByMonth.set(yearMonth, num(deliveryLaborByMonth.get(yearMonth)) + num(row.amount_wan));
     }
   }
 
@@ -555,9 +565,14 @@ function makeCostTrend({ channelCosts = [], laborCosts = [], channels = [], late
       const configuredChannels = configuredLaborChannelsByMonth.get(yearMonth) ?? new Set();
       const hasCompleteChannelLabor = enabledChannelKeys.length > 0
         && enabledChannelKeys.every((channelKey) => configuredChannels.has(channelKey));
-      const laborCost = round0(hasCompleteChannelLabor
-        ? num(channelLaborByMonth.get(yearMonth)) + num(marketingLaborByMonth.get(yearMonth))
-        : legacyLaborByMonth.get(yearMonth));
+      const salesLabor = hasCompleteChannelLabor
+        ? num(channelLaborByMonth.get(yearMonth))
+        : num(legacySalesLaborByMonth.get(yearMonth));
+      const laborCost = round0(
+        salesLabor
+        + num(marketingLaborByMonth.get(yearMonth))
+        + num(deliveryLaborByMonth.get(yearMonth))
+      );
       return {
         yearMonth,
         label: monthName(yearMonth),
@@ -919,12 +934,12 @@ export function mapDashboardRowsToSnapshot(rows) {
     .map((row) => row.channel_key));
   const hasCompleteChannelLabor = enabledChannelKeys.length > 0
     && enabledChannelKeys.every((channelKey) => configuredLaborChannels.has(channelKey));
-  const marketingLaborCost = sum(
-    (rows.laborCosts ?? []).filter((row) => row.cost_type === 'marketing'),
+  const independentLaborCost = sum(
+    (rows.laborCosts ?? []).filter((row) => ['marketing', 'delivery'].includes(row.cost_type)),
     'amount_wan',
   );
   const laborCost = round0(hasCompleteChannelLabor
-    ? sum(rows.channelCosts ?? [], 'labor_wan') + marketingLaborCost
+    ? sum(rows.channelCosts ?? [], 'labor_wan') + independentLaborCost
     : sum(rows.laborCosts ?? [], 'amount_wan'));
   const monthTargetGap = Math.max(0, currentMonthTarget - currentMonthRecovered);
   const kpi = {

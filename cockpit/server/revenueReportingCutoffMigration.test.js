@@ -6,6 +6,10 @@ const migration = readFileSync(
   new URL('../../scripts/migrations/20260717_revenue_reporting_cutoff.sql', import.meta.url),
   'utf8',
 );
+const revenueAttributionMigration = readFileSync(
+  new URL('../../scripts/migrations/20260721_revenue_fact_attribution.sql', import.meta.url),
+  'utf8',
+);
 const fullInit = readFileSync(
   new URL('../../docker/db-init/ceo_dashboard_full.sql', import.meta.url),
   'utf8',
@@ -38,9 +42,15 @@ test('canonical refund migration excludes ahead monthly, order, and manual refun
   assert.match(migration, /VALUES \('20260717_revenue_reporting_cutoff'/);
 });
 
-test('full init carries the exact canonical view bodies and the new immutable migration version', () => {
-  for (const viewName of ['v_revenue_gross_canonical', 'v_revenue_refund_canonical']) {
-    assert.equal(viewBody(fullInit, viewName), viewBody(migration, viewName));
-  }
+test('full init carries the latest canonical view bodies and immutable migration versions', () => {
+  assert.equal(
+    viewBody(fullInit, 'v_revenue_gross_canonical'),
+    viewBody(revenueAttributionMigration, 'v_revenue_gross_canonical'),
+  );
+  assert.equal(
+    viewBody(fullInit, 'v_revenue_refund_canonical'),
+    viewBody(migration, 'v_revenue_refund_canonical'),
+  );
   assert.match(fullInit, /VALUES \('20260717_revenue_reporting_cutoff'/);
+  assert.match(fullInit, /VALUES \('20260721_revenue_fact_attribution'/);
 });

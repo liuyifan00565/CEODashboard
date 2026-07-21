@@ -193,7 +193,6 @@ const CLEAR_ALL_FACT_TABLES = Object.freeze([
   'fact_version_sales_daily',
   'fact_opening_account_daily',
   'fact_revenue_daily',
-  'fact_sales_member_monthly',
   'fact_delivery_order',
 ]);
 
@@ -217,7 +216,6 @@ const CLEAR_ALL_TABLE_LABELS = Object.freeze({
   fact_version_sales_daily: '版本销售日报',
   fact_opening_account_daily: '开户日报（不含外部算力开户）',
   fact_revenue_daily: '回款日报',
-  fact_sales_member_monthly: '销售人员月度事实',
   fact_delivery_order: '交付订单',
   biz_delivery_target_monthly: '交付目标',
   biz_target_monthly: '组织目标',

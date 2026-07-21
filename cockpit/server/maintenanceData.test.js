@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { reportingRangeForYear, reportingYearForNow } from './maintenanceData.js';
+import { readDeliveryMaintenance, reportingRangeForYear, reportingYearForNow } from './maintenanceData.js';
 
 const source = readFileSync(new URL('./maintenanceData.js', import.meta.url), 'utf8');
 
@@ -10,7 +10,9 @@ test('target and cost maintenance read gross amounts from the canonical revenue 
   assert.equal((source.match(/FROM v_revenue_gross_canonical/g) ?? []).length, 2);
   assert.match(source, /FROM v_revenue_gross_canonical WHERE stat_date >= \? AND stat_date < \?/);
   assert.doesNotMatch(source, /stat_date BETWEEN \? AND \?/);
-  assert.doesNotMatch(source, /FROM fact_revenue_daily/);
+  // 财务对账的"已登记明细"必须绕过视图选源直查逐笔登记原表（订单+日报），这是唯一允许的直查用途。
+  assert.equal((source.match(/FROM fact_revenue_daily/g) ?? []).length, 1);
+  assert.match(source, /已登记回款明细[\s\S]*?FROM fact_revenue_order[\s\S]*?UNION ALL[\s\S]*?FROM fact_revenue_daily[\s\S]*?order_type <> 'manual_department'/);
   assert.doesNotMatch(source, /FROM fact_sales_member_monthly/);
   assert.doesNotMatch(source, /async function tableHasColumn/);
 });
@@ -28,6 +30,10 @@ test('cost maintenance full-key merges canonical refunds without coalescing labo
 test('target maintenance reads actual openings and orders from their independent facts', () => {
   assert.match(source, /FROM fact_opening_account_daily o/);
   assert.match(source, /FROM fact_revenue_order o/);
+  assert.match(source, /COALESCE\(channel_department\.department_id, channel_department_alias\.department_id, staff\.department_id\) AS department_id/);
+  assert.match(source, /SUM\(o\.sales_amount_yuan\) AS amt/);
+  assert.match(source, /amt: orderFacts\.length && row\.source_kind === 'order' \? 0 : row\.amt/);
+  assert.match(source, /amt: hasCanonicalOrderRevenue \? row\.amt : 0/);
   assert.match(source, /openings: openingFacts\.length \? 0 : row\.openings/);
   assert.match(source, /deals: orderFacts\.length \? 0 : row\.deals/);
 });
@@ -66,4 +72,51 @@ test('presale maintenance summary reads the actual lifecycle and child tables', 
   assert.match(source, /FROM fact_presale_trial_assignment assignment/);
   assert.match(source, /FROM fact_presale_trial_extension extension/);
   assert.match(source, /trial\.data_origin <> 'local_seed'/);
+});
+
+test('organization maintenance returns read-only yearly sales and delivery fact performance', () => {
+  assert.match(source, /async function readOrg\(connection, year\)/);
+  assert.match(source, /COUNT\(\*\) AS sales_order_count/);
+  assert.match(source, /SUM\(sales_amount_yuan\) AS sales_recovered_yuan/);
+  assert.match(source, /COUNT\(\*\) AS delivery_order_count/);
+  assert.match(source, /SUM\(order_price_yuan\) AS delivery_value_yuan/);
+  assert.match(source, /performanceYear: year/);
+  assert.match(source, /'org-maintenance': \(conn, year\) => readOrg\(conn, year\)/);
+});
+
+test('readDeliveryMaintenance returns the fixed page summary contract for one year', async () => {
+  const calls = [];
+  const connection = {
+    async execute(sql, params = []) {
+      const normalized = String(sql).trim();
+      calls.push({ sql: normalized, params });
+      if (normalized.includes('FROM fact_delivery_order delivery')) {
+        return [[{
+          delivery_order_id: 9,
+          delivery_order_code: 'DEL-9',
+          delivery_date: '2026-06-18',
+          engineer_id: 2101,
+          engineer_name: '陈晨',
+          customer_name: '甲客户',
+          order_price_yuan: 50000,
+          knowledge_base_configured: 0,
+        }]];
+      }
+      if (normalized.includes('FROM biz_delivery_target_monthly target')) {
+        return [[{ delivery_target_id: 7001, year_month: '2026-06', engineer_id: 2101, engineer_name: '陈晨', target_count: 18 }]];
+      }
+      if (normalized.includes('FROM dim_staff')) return [[{ staff_id: 2101, staff_name: '陈晨' }]];
+      return [[]];
+    },
+  };
+
+  const data = await readDeliveryMaintenance(connection, 2026);
+  assert.deepEqual(data.summary.engineers, [{ staffId: '2101', staffName: '陈晨' }]);
+  assert.equal(data.summary.orders[0].deliveryCode, 'DEL-9');
+  assert.equal(data.summary.orders[0].orderValueWan, 5);
+  assert.equal(data.summary.targets[0].targetOrders, 18);
+  assert.equal(data.summary.targets[0].deliveryTargetId, '7001');
+  assert.match(calls.find((call) => call.sql.includes('FROM biz_delivery_target_monthly target')).sql, /target\.delivery_target_id/);
+  assert.deepEqual(calls.find((call) => call.sql.includes('FROM fact_delivery_order delivery')).params, ['2026-01-01', '2027-01-01']);
+  assert.deepEqual(calls.find((call) => call.sql.includes('FROM biz_delivery_target_monthly target')).params, ['2026-%']);
 });

@@ -196,7 +196,7 @@ function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt,
   return (
     <header className="dlv-page-head">
       <div>
-        <h2 id="delivery-dashboard-title">交付看板</h2>
+        <h2 id="delivery-dashboard-title">售前与试用</h2>
         <p>
           售前试用转化与配置负载
           <span className="dlv-source-badge">MySQL 明细{containsSeedData ? ' · 含本地种子' : ''}</span>
@@ -210,7 +210,7 @@ function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt,
               value={monthKey}
               onChange={onMonthChange}
               options={monthOptions}
-              aria-label="选择交付看板月份"
+              aria-label="选择售前与试用月份"
               disabled={loading}
               align="end"
               className="dlv-month-select"
@@ -333,7 +333,7 @@ function EmptyBlock({ text }) {
 
 function LoadingView() {
   return (
-    <div className="dlv-loading" role="status" aria-label="正在加载售前试用交付数据">
+    <div className="dlv-loading" role="status" aria-label="正在加载售前与试用数据">
       <div className="dlv-kpi-grid">
         {Array.from({ length: 5 }, (_, index) => <span className="dlv-skeleton dlv-skeleton--kpi" key={index} />)}
       </div>

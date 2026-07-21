@@ -53,17 +53,100 @@ test('uses the shared dependency order and includes account and customer-name mi
       'maintenance:20260717_revenue_reporting_cutoff',
       'maintenance:20260717_target_effective_nonzero_ancestor',
       'maintenance:20260717_remove_staff_targets',
+      'maintenance:20260721_revenue_fact_attribution',
+      'maintenance:20260721_revenue_ownership',
+      'maintenance:20260721_revenue_ownership_annotation',
       'compute:20260716_compute_usage_daily_upsert_key',
       'compute:20260716_compute_customer_snapshot_level_key',
       'presale:20260716_presale_trial_lifecycle',
       'presale:20260717_presale_trial_customer_fields',
       'account:20260717_account_system',
+      'account:20260721_user_staff_identity',
       'customer:20260717_customer_name_matching',
+      'customer:20260721_customer_master_identity',
       'daily:20260720_daily_data_correction',
       'cleanup:20260721_drop_dead_tables',
       'cleanup:20260721_drop_legacy_compute_tables',
+      'cleanup:20260721_data_maintenance_integrity',
     ],
   );
+});
+
+test('revenue attribution migration prefers fact channel department before mutable staff department', () => {
+  const migration = MIGRATIONS.find((item) => item.version === '20260721_revenue_fact_attribution');
+  assert.ok(migration, 'revenue fact attribution migration should be registered');
+  const source = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
+
+  assert.match(source, /CREATE OR REPLACE SQL SECURITY INVOKER VIEW `v_revenue_gross_canonical`/);
+  assert.match(source, /COALESCE\(\s*`channel_department`\.`department_id`,\s*`channel_department_alias`\.`department_id`,\s*`staff`\.`department_id`\s*\) AS `department_id`/);
+  assert.match(source, /CASE COALESCE\(`channel_row`\.`channel_key`, `staff_channel`\.`channel_key`\)/);
+  assert.match(source, /COALESCE\(`daily_row`\.`department_id`, `staff`\.`department_id`\) AS `department_id`/);
+  assert.doesNotMatch(source, /COALESCE\(\s*`staff`\.`department_id`,\s*`channel_department`/);
+});
+
+test('revenue ownership migration freezes explicit attribution and keeps the same derivation order', () => {
+  const migration = MIGRATIONS.find((item) => item.version === '20260721_revenue_ownership');
+  assert.ok(migration, 'revenue ownership migration should be registered');
+  const source = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
+
+  // 新增列与回填只处理未标注行，保证幂等且不覆盖人工标注。
+  assert.match(source, /ADD COLUMN ownership_level VARCHAR\(20\) NULL DEFAULT NULL/);
+  assert.match(source, /ADD COLUMN department_id BIGINT NULL DEFAULT NULL/);
+  assert.match(source, /WHERE o\.ownership_level IS NULL/);
+  // 回填与视图同一优先级：事实渠道 → 渠道别名 → 人员部门；无法推导标记 pending。
+  assert.match(source, /SET o\.department_id = COALESCE\(\s*channel_department\.department_id,\s*channel_department_alias\.department_id,\s*staff\.department_id\s*\)/);
+  assert.match(source, /THEN 'pending'[\s\S]*?WHEN o\.staff_id IS NOT NULL THEN 'personal'[\s\S]*?ELSE 'dept_public'/);
+  // 视图订单分支优先采用显式落库归属，且输出 ownership_level 末尾列。
+  assert.match(source, /CREATE OR REPLACE SQL SECURITY INVOKER VIEW `v_revenue_gross_canonical`/);
+  assert.match(source, /COALESCE\(\s*`order_row`\.`department_id`,\s*`channel_department`\.`department_id`,\s*`channel_department_alias`\.`department_id`,\s*`staff`\.`department_id`\s*\) AS `department_id`/);
+  assert.match(source, /COALESCE\(\s*`order_row`\.`ownership_level`,/);
+  assert.equal((source.match(/AS `ownership_level`/g) ?? []).length, 4, 'all four union branches expose ownership_level');
+});
+
+test('customer identity migration backfills only stable codes or unique exact normalized names', () => {
+  const migration = MIGRATIONS.find((item) => item.version === '20260721_customer_master_identity');
+  assert.ok(migration, 'customer master identity migration should be registered');
+  const source = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
+
+  assert.match(source, /CREATE TABLE IF NOT EXISTS dim_customer \(/);
+  assert.match(source, /CREATE TABLE IF NOT EXISTS dim_customer_alias \(/);
+  assert.match(source, /normalized_name VARCHAR\(255\) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL/);
+  assert.match(source, /UNIQUE KEY uq_dim_customer_alias_normalized_name \(normalized_name\)/);
+  assert.match(source, /PARTITION BY BINARY TRIM\(trial\.customer_code\)/);
+  assert.match(source, /COLLATE utf8mb4_bin\) AS normalized_name/);
+  assert.match(source, /CREATE TEMPORARY TABLE tmp_customer_ambiguous_name/);
+  assert.match(source, /HAVING COUNT\(DISTINCT customer\.customer_id\) > 1/);
+  assert.match(source, /HAVING COUNT\(DISTINCT candidate\.customer_id\) = 1/);
+  assert.match(source, /WHERE revenue\.customer_id IS NULL/);
+  assert.match(source, /WHERE refund\.customer_id IS NULL/);
+  assert.match(source, /FOREIGN KEY \(customer_id\) REFERENCES dim_customer \(customer_id\)/);
+  assert.doesNotMatch(source, /LIKE\s|LEVENSHTEIN|SOUNDEX/i);
+});
+
+test('user staff identity migration adds an optional unique foreign key without name guessing', () => {
+  const migration = MIGRATIONS.find((item) => item.version === '20260721_user_staff_identity');
+  assert.ok(migration, 'user staff identity migration should be registered');
+  const source = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
+
+  assert.match(source, /ADD COLUMN staff_id BIGINT NULL/);
+  assert.match(source, /ADD UNIQUE KEY uq_dim_user_staff_id \(staff_id\)/);
+  assert.match(source, /FOREIGN KEY \(staff_id\) REFERENCES dim_staff \(staff_id\)/);
+  assert.match(source, /ON DELETE SET NULL ON UPDATE CASCADE/);
+  assert.doesNotMatch(source, /display_name\s*=/i);
+});
+
+test('data-maintenance integrity migration removes legacy staff facts and hardens delivery targets', () => {
+  const migration = MIGRATIONS.find((item) => item.version === '20260721_data_maintenance_integrity');
+  assert.ok(migration, 'data-maintenance integrity migration should be registered');
+  const source = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
+  const firstWrite = source.indexOf('DELETE FROM biz_target_monthly');
+
+  assert.ok(firstWrite > 0);
+  assert.ok(source.indexOf('engineer_id IS NULL') < firstWrite);
+  assert.ok(source.indexOf('HAVING COUNT(*) > 1') < firstWrite);
+  assert.match(source, /DROP TABLE IF EXISTS fact_sales_member_monthly/);
+  assert.match(source, /delivery_target_id BIGINT NOT NULL AUTO_INCREMENT/);
+  assert.match(source, /ADD UNIQUE KEY uq_delivery_target_month_engineer \(`year_month`, engineer_id\)/);
 });
 
 test('account-system migration defines roles, forced password changes, foreign keys, and audit logs', () => {

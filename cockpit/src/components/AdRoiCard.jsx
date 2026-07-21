@@ -5,7 +5,7 @@ import SearchResultBorder from './SearchResultBorder';
 import './ChannelExpenseRatioCards.css';
 
 function formatRoiValue(value) {
-  return Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}x`;
 }
 
 export default function AdRoiCard({ searchTerm = '', onOpen, costCard }) {

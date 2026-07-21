@@ -320,9 +320,9 @@ test('restores login gate and hides data maintenance for roles without maintenan
 test('adds a dashboard maintenance entry and a compact sidebar return item that swaps the navigation', () => {
   assert.match(appSource, /import \{[\s\S]*?META,[\s\S]*?MENU,[\s\S]*?MAINTENANCE_MENU,[\s\S]*?getDashboardChannelKey,[\s\S]*?\} from '\.\/data\/mock';/);
   assert.doesNotMatch(appSource, /getDashboardMenuLabel\(activeMenu\)/);
-  assert.match(appSource, /const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU\[0\]\?\.key \?\? 'target-maintenance';/);
+  assert.match(appSource, /const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU\[0\]\?\.key \?\? 'update-monitor-maintenance';/);
   assert.match(permissionsSource, /\{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' \}/);
-  assert.match(permissionsSource, /items\.push\(\.\.\.menuItems[\s\S]*?\.filter\(\(item\) => !item\.requiredPermission \|\| hasPermission\(user, item\.requiredPermission\)\)[\s\S]*?\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);/);
+  assert.match(permissionsSource, /items\.push\(\.\.\.menuItems[\s\S]*?\.filter\(\(item\) => !item\.requiredPermission \|\| hasPermission\(user, item\.requiredPermission\)\)[\s\S]*?\.map\(\(item\) => \(\{ \.\.\.item, section: item\.section \?\? '数据维护' \}\)\)\);/);
   assert.match(appSource, /const \[maintenanceMode,\s*setMaintenanceMode\] = useState\(false\);/);
   assert.match(appSource, /const \[activeMaintenanceMenu,\s*setActiveMaintenanceMenu\] = useState\(DEFAULT_MAINTENANCE_MENU\);/);
   assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
@@ -376,7 +376,7 @@ test('uses a 220px icon and text management sidebar with restrained hierarchy', 
   assert.doesNotMatch(appSource, /customer-conversion/);
   assert.doesNotMatch(appSource, /name: '渠道分析'/);
   assert.doesNotMatch(appSource, /name: '客户转化'/);
-  assert.match(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?section: '数据维护'/);
+  assert.match(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?section: item\.section \?\? '数据维护'/);
   assert.match(dashboardCss, /\.dash-aside\{[\s\S]*?width:220px;[\s\S]*?padding:18px 12px;/);
   assert.match(sidebarSource, /<nav className=\{`sb-root sb-root--\$\{visiblePhase\}`\} aria-label="主导航" data-transition-key=\{transitionKey\}>/);
   assert.match(sidebarSource, /<button[\s\S]*?type="button"[\s\S]*?className=\{`sb-item\$\{item\.key === visibleActive \? ' sb-item--active' : ''\}`\}[\s\S]*?aria-label=\{item\.name\}[\s\S]*?title=\{item\.name\}/);
@@ -430,6 +430,7 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(appSource, /authState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
   assert.doesNotMatch(appSource, /analysisMonthRequest|analysisRequestVersion|analysisSwitchState/);
   assert.doesNotMatch(appSource, /loadComputeData\(\)[\s\S]*?dashboardDataState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
+  // 客户概览升级为主看板页面（isCustomerPage 分支），维护台恢复独立的客户业务工作簿导入页。
   assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'daily-data-correction'[\s\S]*?<DailyDataCorrectionPage[\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCustomerPage \? \([\s\S]*?<CustomerManagementPage \/>[\s\S]*?\) : isComputePage \? \(/);
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{ activePage = 'target-maintenance', onDataChanged \}\)/);
   assert.match(maintenancePageSource, /function handleImported\(\) \{[\s\S]*?onDataChanged\?\.\(\);/);
@@ -440,6 +441,7 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(maintenancePageSource, /'org-maintenance': OrgMaintenancePage/);
   assert.match(maintenancePageSource, /'channel-maintenance': ChannelMaintenancePage/);
   assert.match(maintenancePageSource, /'presale-trial-maintenance': PresaleTrialMaintenancePage/);
+  assert.match(maintenancePageSource, /'delivery-maintenance': DeliveryMaintenancePage/);
 });
 
 test('admin clear calendar exposes an accessible continuous range picker', () => {
@@ -592,7 +594,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
 test('builds the target and cost maintenance pages from reference matrix content', () => {
   assert.match(maintenancePageSource, /MAINTENANCE_PERIOD_COLUMNS/);
   assert.match(maintenancePageSource, /import \{ fetchMaintenanceData \} from '\.\.\/data\/maintenanceLiveData\.js';/);
-  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy, reportingDate: d\.reportingDate \};/);
+  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy, reportingDate: d\.reportingDate, financeReconciliation: d\.financeReconciliation, onPendingAssigned: handleImported \};/);
   assert.match(maintenancePageSource, /下载模板/);
   assert.match(maintenancePageSource, /Excel导入/);
   assert.match(maintenancePageSource, /保存目标/);
@@ -601,17 +603,20 @@ test('builds the target and cost maintenance pages from reference matrix content
   assert.match(maintenancePageSource, /case 'cost-maintenance': return \{ costChannels: d\.channels, costRows: d\.rows, laborRows: d\.laborRows \};/);
   assert.match(maintenancePageSource, /渠道成本维护/);
   assert.match(maintenancePageSource, /部门人力成本/);
-  assert.match(maintenancePageSource, /销售部人力成本/);
-  assert.match(maintenancePageSource, /市场部人力成本/);
+  assert.match(maintenancePageSource, /交付部人力成本/);
+  assert.match(maintenancePageSource, /销售自动汇总 \/ 市场与交付独立填写/);
   assert.match(maintenancePageSource, /handleDepartmentLaborEdit\(row\.id, column\.key, e\.target\.value\)/);
   assert.match(maintenancePageSource, /handleCostFieldEdit\(row\.id, column\.key, 'operations'/);
   assert.match(maintenancePageSource, /handleCostFieldEdit\(row\.id, column\.key, 'labor'/);
   assert.match(maintenancePageSource, /保存成本/);
 });
 
-test('keeps channel operations, labor, deals, refund and ROI in cost maintenance periods', () => {
+test('cost maintenance cells: editable costs plus readonly revenue facts, no deals count', () => {
   assert.doesNotMatch(maintenancePageSource, /<div className="mnt-mini-line">赢单 \{formatWan\(period\.actual\)\}<\/div>/);
-  assert.match(maintenancePageSource, /<span>运营<\/span>[\s\S]*?<span>人力<\/span>[\s\S]*?<div className="mnt-mini-line">成交 \{period\.deals\} 单<\/div>[\s\S]*?<span>退款<\/span>[\s\S]*?<div className="mnt-mini-line mnt-mini-line--strong">ROI \{formatRoi\(period\.roi\)\}<\/div>/);
+  // 成交单数已从成本主矩阵移除；退款冲减/毛回款/净回款为只读事实；合计与 ROI 随成本编辑即时重算。
+  assert.doesNotMatch(maintenancePageSource, /成交 \{period\.deals\} 单/);
+  assert.doesNotMatch(maintenancePageSource, /<span>收入调整<\/span>/);
+  assert.match(maintenancePageSource, /<span>运营<\/span>[\s\S]*?<span>人力<\/span>[\s\S]*?合计 \{formatWanOrDash\(period\.totalCost\)\}[\s\S]*?毛回款 \{formatWan\(period\.actual\)\}[\s\S]*?退款冲减 \{formatWanOrDash\(period\.refund\)\}[\s\S]*?净回款 \{formatWan\(period\.netRecovered\)\}[\s\S]*?ROI \{formatRoiDisplay\(period\)\}/);
 });
 
 test('omits template download controls from the import dialog', () => {
@@ -643,12 +648,18 @@ test('keeps target maintenance periods in one scrollable table without pinned su
 });
 
 test('builds the org and channel maintenance pages from reference tree and table content', () => {
-  assert.match(maintenancePageSource, /case 'org-maintenance': return \{ departments: d\.departments, users: d\.users \};/);
+  assert.match(maintenancePageSource, /case 'org-maintenance': return \{ departments: d\.departments, users: d\.users, performanceYear: d\.performanceYear \};/);
   assert.match(maintenancePageSource, /新增组织/);
+  assert.match(maintenancePageSource, /新增人员/);
   assert.doesNotMatch(maintenancePageSource, /更新 BI 销售人员/);
   assert.match(maintenancePageSource, /BI组织架构/);
-  assert.match(maintenancePageSource, /BI人员范围/);
-  assert.match(maintenancePageSource, /卫瓴ID/);
+  assert.match(maintenancePageSource, /人员与业务角色/);
+  // 编码由系统自动维护，组织页不再展示"人员编码"列。
+  assert.doesNotMatch(maintenancePageSource, /人员编码/);
+  assert.match(maintenancePageSource, /销售<\/label>/);
+  assert.match(maintenancePageSource, /交付<\/label>/);
+  assert.match(maintenancePageSource, /客户成功<\/label>/);
+  assert.match(maintenancePageSource, /业绩来自事实表，只读不可手改/);
   assert.match(maintenancePageSource, /case 'channel-maintenance': return \{ groups: d\.groups, sources: d\.sources \};/);
   assert.doesNotMatch(maintenancePageSource, /补齐默认来源/);
   assert.match(maintenancePageSource, /新增大类/);
@@ -665,7 +676,9 @@ test('keeps cost maintenance sticky first columns opaque while horizontally scro
   const sharedFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix th:first-child,');
   const costFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix--cost th:first-child,');
 
-  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*rgba\(0,0,0,\.14\);/);
+  // sticky 名称列必须真正不透明（var(--bg)），半透明背景会让横向滚动的月份格文字透出叠影。
+  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*var\(--bg\);/);
+  assert.doesNotMatch(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*rgba\(/);
   assert.ok(costFirstColumnIndex > sharedFirstColumnIndex);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost th:first-child,\s*[\s\S]*?\.mnt-matrix--labor td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-bg\);[\s\S]*?backdrop-filter:\s*blur\(14px\);/);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost tbody tr:hover td:first-child,\s*[\s\S]*?\.mnt-matrix--labor tbody tr:hover td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-hover-bg\);/);
@@ -1217,10 +1230,10 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.doesNotMatch(deliveryPanelSource, /VITE_ENABLE_PRESALE_TRIAL_DEMO|EMPTY_DELIVERY_LOADER|localStorage/);
   assert.match(deliveryPanelSource, /function DeliveryPanel\(\{[\s\S]*?analysisMonthKey = '',[\s\S]*?dataLoader = DEFAULT_DELIVERY_LOADER,[\s\S]*?canWriteBusinessData = false,[\s\S]*?\}\)/);
   assert.doesNotMatch(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = (?:async )?\(\) =>/);
-  assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">交付看板<\/h2>/);
+  assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">售前与试用<\/h2>/);
   assert.match(deliveryPanelSource, /售前试用转化与配置负载/);
   assert.match(deliveryPanelSource, /MySQL 明细/);
-  assert.match(deliveryPanelSource, /选择交付看板月份/);
+  assert.match(deliveryPanelSource, /选择售前与试用月份/);
   assert.match(deliveryPanelSource, /统计日 \{asOfDate \|\| '—'\} · 更新 \{updatedAt \|\| '—'\}/);
   assert.match(deliveryPanelSource, /历史延续\$\{formatInt\(snapshot\.kpis\.historicalCarryover\)\}/);
   assert.match(deliveryPanelSource, /结束点为成交日/);
@@ -1435,14 +1448,16 @@ test('target maintenance rows with sub-departments (e.g. headquarters, offline s
   // 语义整体遮住子部门的真实数据。改成识别"有子部门"的行，直接复用只读汇总的渲染分支。
   assert.match(maintenancePageSource, /function collectDeptIdsWithChildren\(node, ids\) \{[\s\S]*?if \(\(node\.children\?\.length \|\| 0\) > 0\) ids\.add\(String\(node\.id\)\);/);
   assert.match(maintenancePageSource, /function TargetPeriodCell\(\{ row, column, onEdit, actualWritePolicy, deptIdsWithChildren \}\)/);
-  assert.match(maintenancePageSource, /const editable = row\.type === 'department' && column\.month && row\.id !== 'summary-all'\s*&& !\(deptId && deptIdsWithChildren\?\.has\(deptId\)\);/);
+  assert.match(maintenancePageSource, /const editable = row\.type === 'department' && column\.month\s*&& row\.id !== 'summary-all' && row\.id !== 'summary-unassigned' && row\.id !== 'summary-company-public'\s*&& !\(deptId && deptIdsWithChildren\?\.has\(deptId\)\);/);
   assert.match(maintenancePageSource, /const deptIdsWithChildren = useMemo\(\(\) => collectDeptIdsWithChildren\(orgTree, new Set\(\)\), \[orgTree\]\);/);
   assert.match(maintenancePageSource, /<TargetPeriodCell key=\{column\.key\} row=\{row\} column=\{column\} onEdit=\{handleEdit\} actualWritePolicy=\{actualWritePolicy\} deptIdsWithChildren=\{deptIdsWithChildren\} \/>/);
 });
 
-test('data-maintenance sidebar no longer repeats pages already exposed via the system-management entry', () => {
-  assert.doesNotMatch(permissionsSource, /function buildMaintenanceMenu[\s\S]*?admin-data[\s\S]*?export function/);
-  assert.match(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?items\.push\(\.\.\.menuItems[\s\S]*?\.filter\(\(item\) => !item\.requiredPermission \|\| hasPermission\(user, item\.requiredPermission\)\)[\s\S]*?\.map\(\(item\) => \(\{ \.\.\.item, section: '数据维护' \}\)\)\);[\s\S]*?return items;/);
+test('data-maintenance sidebar 只保留业务维护分组，系统治理独立到 buildSystemMenu', () => {
+  // buildMaintenanceMenu 不再把系统治理页面拼进数据维护工作台
+  assert.doesNotMatch(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?section: '系统治理'[\s\S]*?return items;/);
+  // 系统治理页面改由独立的 buildSystemMenu 输出，归到“系统管理”分组
+  assert.match(permissionsSource, /function buildSystemMenu\(user\) \{[\s\S]*?name: '全量数据管理'[\s\S]*?section: '系统管理'[\s\S]*?name: '日数据修正'[\s\S]*?name: '账户管理'[\s\S]*?return items;/);
 });
 
 test('swaps the total-investment and ad ROI cards so ROI renders first', () => {

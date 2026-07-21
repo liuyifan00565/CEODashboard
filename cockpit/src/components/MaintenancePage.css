@@ -402,6 +402,33 @@
   gap: 16px;
 }
 
+.mnt-delivery-maintenance {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.mnt-scope-note {
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass-cell);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.mnt-scope-note strong {
+  color: var(--txt);
+}
+
+.mnt-scope-note--page {
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+
 .mnt-panel {
   min-width: 0;
   height: 100%;
@@ -417,6 +444,41 @@
   justify-content: space-between;
   gap: 12px;
   flex: none;
+}
+
+.mnt-department-editor {
+  display: grid;
+  gap: 9px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.mnt-department-editor > strong {
+  color: var(--txt);
+  font-size: 12px;
+}
+
+.mnt-department-editor > label:not(.mnt-check) {
+  display: grid;
+  gap: 5px;
+}
+
+.mnt-department-editor > label > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 720;
+}
+
+.mnt-stable-code {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--glass-cell);
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .mnt-planning-context {
@@ -647,9 +709,10 @@
   --mnt-row-selected-overlay: var(--mnt-selected-bg);
   --mnt-row-selected-hover-overlay: var(--glass-cell-hover);
   --mnt-maintenance-period-width: 172px;
-  --mnt-cost-sticky-bg: rgba(0,0,0,.14);
-  --mnt-cost-sticky-hover-bg: var(--glass-cell-hover);
-  --mnt-cost-sticky-selected-bg: var(--mnt-row-selected-overlay);
+  /* sticky 名称列必须不透明：半透明背景会让横向滚动时的月份格文字透出来叠影。 */
+  --mnt-cost-sticky-bg: var(--bg);
+  --mnt-cost-sticky-hover-bg: color-mix(in srgb, var(--txt) 6%, var(--bg));
+  --mnt-cost-sticky-selected-bg: color-mix(in srgb, var(--txt) 10%, var(--bg));
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -666,7 +729,8 @@
   --mnt-target-name-width: 186px;
   --mnt-target-period-width: 172px;
   --mnt-target-head-height: 54px;
-  --mnt-target-row-height: 196px;
+  /* 回款单指标版式：行高从 196px（四行内容时代）压到 104px，作为最小高度自适应内容。 */
+  --mnt-target-row-height: 104px;
   overflow: hidden;
   overflow-y: auto;
 }
@@ -900,11 +964,76 @@
 
 .mnt-matrix--target-name td,
 .mnt-matrix--target td {
+  /* height 在 table cell 上表现为最小高度，内容多时仍可自然撑开。 */
   height: var(--mnt-target-row-height);
 }
 
 .mnt-user-table {
   min-width: 850px;
+}
+
+.mnt-org-user-table {
+  min-width: 1420px;
+}
+
+.mnt-org-user-table th:nth-child(1),
+.mnt-org-user-table td:nth-child(1) {
+  min-width: 180px;
+}
+
+.mnt-org-user-table th:nth-child(2),
+.mnt-org-user-table td:nth-child(2) {
+  min-width: 190px;
+}
+
+.mnt-org-user-table th:nth-child(3),
+.mnt-org-user-table td:nth-child(3) {
+  min-width: 190px;
+}
+
+.mnt-org-user-table th:nth-child(4),
+.mnt-org-user-table td:nth-child(4) {
+  min-width: 250px;
+}
+
+.mnt-org-user-table th:last-child,
+.mnt-org-user-table td:last-child {
+  min-width: 230px;
+}
+
+.mnt-role-checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.mnt-performance-cell {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.mnt-performance-cell span:first-child {
+  color: var(--txt);
+  font-weight: 760;
+}
+
+.mnt-delivery-table {
+  min-width: 1120px;
+}
+
+.mnt-delivery-target-table {
+  min-width: 720px;
+}
+
+.mnt-delivery-table .mnt-control,
+.mnt-delivery-target-table .mnt-control {
+  width: 100%;
+  min-width: 132px;
 }
 
 .mnt-source-table {
@@ -1146,9 +1275,10 @@
   vertical-align: top;
 }
 
+/* 目标格改为回款单指标（实际只读 + 目标输入）后收紧高度；原 128px 是按四行(目标/完成/开户/订单)设计的。 */
 .mnt-target-cell-main {
-  height: 128px;
-  min-height: 128px;
+  height: auto;
+  min-height: 56px;
 }
 
 .mnt-target-progress-slot {
@@ -1776,4 +1906,164 @@
   .mnt-update-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* ===== 待归属回款人工标注（处理按钮 + 弹窗） ===== */
+
+.mnt-btn--pending-assign {
+  margin-top: 6px;
+  padding: 2px 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  border-color: color-mix(in srgb, var(--accent-mid) 42%, var(--line));
+  color: color-mix(in srgb, var(--accent-mid) 78%, var(--txt));
+}
+
+.adm-dialog__panel.mnt-pending-dialog {
+  width: min(960px, calc(100vw - 48px));
+  max-height: min(80vh, 720px);
+  display: flex;
+  flex-direction: column;
+}
+
+.mnt-pending-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 2px;
+}
+
+.mnt-pending-dialog__state {
+  padding: 24px 8px;
+  color: var(--muted);
+}
+
+.mnt-pending-dialog__state--error {
+  color: #d6536e;
+}
+
+.mnt-pending-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.mnt-pending-table th,
+.mnt-pending-table td {
+  padding: 8px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.mnt-pending-table__amount {
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+}
+
+.mnt-pending-table__meta {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.mnt-pending-table select,
+.mnt-pending-table input {
+  min-width: 96px;
+  max-width: 150px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--txt);
+  font-size: 12px;
+}
+
+.mnt-pending-table select:disabled,
+.mnt-pending-table input:disabled {
+  opacity: .45;
+}
+
+.mnt-pending-dialog__issues {
+  margin: 10px 4px 0;
+  padding-left: 18px;
+  color: #d6536e;
+  font-size: 12px;
+}
+
+.mnt-pending-dialog__footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.mnt-pending-dialog__count {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ===== 财务对账（财务确认总额 − 已登记明细 = 待解释差额） ===== */
+
+.mnt-finance-reconcile {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass-cell);
+  font-size: 12px;
+}
+
+.mnt-finance-reconcile__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mnt-finance-reconcile__head strong {
+  color: var(--txt);
+  font-size: 13px;
+}
+
+.mnt-finance-reconcile__head span,
+.mnt-finance-reconcile__empty {
+  color: var(--muted);
+}
+
+.mnt-finance-reconcile__empty {
+  margin: 8px 0 0;
+}
+
+.mnt-finance-reconcile__table {
+  margin-top: 8px;
+  border-collapse: collapse;
+}
+
+.mnt-finance-reconcile__table th,
+.mnt-finance-reconcile__table td {
+  padding: 4px 14px 4px 0;
+  text-align: left;
+  color: var(--txt);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mnt-finance-reconcile__table th {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.mnt-finance-reconcile__gap {
+  color: #d6536e;
+  font-weight: 780;
+}
+
+.mnt-finance-reconcile__even {
+  color: #3f9d63;
+  font-weight: 780;
 }

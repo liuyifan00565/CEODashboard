@@ -31,7 +31,6 @@ const GROUP_SPECS = Object.freeze({
     daily('fact_revenue_daily', 'stat_date'),
     monthly('fact_revenue_channel_monthly'),
     monthly('fact_revenue_monthly_override'),
-    monthly('fact_sales_member_monthly'),
   ],
   target: [
     monthly('biz_delivery_target_monthly'),

@@ -135,11 +135,6 @@ const TABLES = Object.freeze([
     },
   },
   {
-    table: 'fact_sales_member_monthly',
-    label: '销售人员月报',
-    mappings: { staff_id: 'staff', channel_id: 'channel' },
-  },
-  {
     table: 'fact_delivery_order',
     label: '交付订单',
     mappings: { engineer_id: 'staff' },
@@ -193,7 +188,6 @@ const INSERT_ORDER = Object.freeze([
   ...TABLES.slice(14).map((item) => item.table),
   'fact_presale_trial',
   'fact_delivery_order',
-  'fact_sales_member_monthly',
   'fact_revenue_daily',
   'fact_opening_account_daily',
   'fact_version_sales_daily',

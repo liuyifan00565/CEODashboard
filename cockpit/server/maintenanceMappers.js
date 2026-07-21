@@ -226,6 +226,7 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
   const actualByStaff = new Map();
   const actualDetailByDept = new Map();
   const unassignedActual = {};
+  const companyPublicActual = {};
   const addActual = (bucket, mk, row) => {
     const current = bucket[mk] || { amount: 0, openings: 0, orders: 0 };
     current.amount += roundWan(row.amt);
@@ -236,16 +237,22 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
   revenue.forEach((r) => {
     const mk = monthKeyFromYM(r.ym);
     if (!ALL_MONTH_KEYS.includes(mk)) return;
+    // 事实发生时已带组织归属的，优先保留该历史归属；仅老数据缺组织时回退当前人员组织。
+    if (r.department_id != null) {
+      if (!actualDetailByDept.has(r.department_id)) actualDetailByDept.set(r.department_id, {});
+      const bucket = actualDetailByDept.get(r.department_id);
+      addActual(bucket, mk, r);
+      return;
+    }
     if (r.staff_id != null && activeSalesIds.has(r.staff_id)) {
       if (!actualByStaff.has(r.staff_id)) actualByStaff.set(r.staff_id, {});
       const bucket = actualByStaff.get(r.staff_id);
       addActual(bucket, mk, r);
       return;
     }
-    if (r.department_id != null) {
-      if (!actualDetailByDept.has(r.department_id)) actualDetailByDept.set(r.department_id, {});
-      const bucket = actualDetailByDept.get(r.department_id);
-      addActual(bucket, mk, r);
+    // 人工标注为公司公共的回款：计入公司合计但不落任何部门，与待归属分开呈现。
+    if (r.ownership_level === 'company_public') {
+      addActual(companyPublicActual, mk, r);
       return;
     }
     addActual(unassignedActual, mk, r);
@@ -293,16 +300,20 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
   const allTarget = ALL_MONTH_KEYS.map((_, idx) => rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).target[idx], 0));
   const allTargetOpenings = ALL_MONTH_KEYS.map((_, idx) => rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).targetOpenings[idx], 0));
   const allTargetOrders = ALL_MONTH_KEYS.map((_, idx) => rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).targetOrders[idx], 0));
+  // 公司实际 = 各部门汇总 + 公司公共 + 待归属。
   const allActual = ALL_MONTH_KEYS.map((mk, idx) => (
     rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).actual[idx], 0)
+    + Number(companyPublicActual[mk]?.amount || 0)
     + Number(unassignedActual[mk]?.amount || 0)
   ));
   const allActualOpenings = ALL_MONTH_KEYS.map((mk, idx) => (
     rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).actualOpenings[idx], 0)
+    + Number(companyPublicActual[mk]?.openings || 0)
     + Number(unassignedActual[mk]?.openings || 0)
   ));
   const allActualOrders = ALL_MONTH_KEYS.map((mk, idx) => (
     rootDepartments.reduce((sum, d) => sum + departmentRollup(d.department_id).actualOrders[idx], 0)
+    + Number(companyPublicActual[mk]?.orders || 0)
     + Number(unassignedActual[mk]?.orders || 0)
   ));
   rows.push({
@@ -312,6 +323,43 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
     role: '组织合计',
     periods: buildTargetPeriods(allTarget, allActual, allTargetOpenings, allActualOpenings, allTargetOrders, allActualOrders),
   });
+
+  // 公司公共：人工标注为公司层面的回款（如领导资源牵头），计入公司合计但不落部门。
+  const zeroMonths = ALL_MONTH_KEYS.map(() => 0);
+  const companyPublicAmounts = ALL_MONTH_KEYS.map((mk) => Number(companyPublicActual[mk]?.amount || 0));
+  const companyPublicOpenings = ALL_MONTH_KEYS.map((mk) => Number(companyPublicActual[mk]?.openings || 0));
+  const companyPublicOrders = ALL_MONTH_KEYS.map((mk) => Number(companyPublicActual[mk]?.orders || 0));
+  const hasCompanyPublic = companyPublicAmounts.some((v) => v !== 0)
+    || companyPublicOpenings.some((v) => v !== 0)
+    || companyPublicOrders.some((v) => v !== 0);
+  if (hasCompanyPublic) {
+    rows.push({
+      id: 'summary-company-public',
+      type: 'department',
+      name: '公司公共',
+      role: '公司层面业绩',
+      periods: buildTargetPeriods(zeroMonths, companyPublicAmounts, zeroMonths, companyPublicOpenings, zeroMonths, companyPublicOrders),
+    });
+  }
+
+  // 待归属：无法落到任何部门/人员的回款（ownership_level=pending 或历史无归属数据）。
+  // 已计入"所有组织"合计（公司实际 = 各部门 + 公司公共 + 待归属），这里单独成行让差额可见、
+  // 不再静默消失；行为只读，人工标注归属后自动流回对应部门或公司公共。
+  const unassignedAmounts = ALL_MONTH_KEYS.map((mk) => Number(unassignedActual[mk]?.amount || 0));
+  const unassignedOpenings = ALL_MONTH_KEYS.map((mk) => Number(unassignedActual[mk]?.openings || 0));
+  const unassignedOrders = ALL_MONTH_KEYS.map((mk) => Number(unassignedActual[mk]?.orders || 0));
+  const hasUnassigned = unassignedAmounts.some((v) => v !== 0)
+    || unassignedOpenings.some((v) => v !== 0)
+    || unassignedOrders.some((v) => v !== 0);
+  if (hasUnassigned) {
+    rows.push({
+      id: 'summary-unassigned',
+      type: 'department',
+      name: '待归属',
+      role: '未归属到组织',
+      periods: buildTargetPeriods(zeroMonths, unassignedAmounts, zeroMonths, unassignedOpenings, zeroMonths, unassignedOrders),
+    });
+  }
 
   departments.forEach((d) => {
     const rollup = departmentRollup(d.department_id);
@@ -395,6 +443,7 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
 
   const legacySalesByMonth = new Map();
   const marketingByMonth = new Map();
+  const deliveryByMonth = new Map();
   labor.forEach((row) => {
     const monthKey = monthKeyFromYM(row.year_month);
     if (!ALL_MONTH_KEYS.includes(monthKey)) return;
@@ -403,6 +452,9 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
     }
     if (String(row.cost_type) === 'marketing') {
       marketingByMonth.set(monthKey, (marketingByMonth.get(monthKey) || 0) + roundWan(row.amount_yuan));
+    }
+    if (String(row.cost_type) === 'delivery') {
+      deliveryByMonth.set(monthKey, (deliveryByMonth.get(monthKey) || 0) + roundWan(row.amount_yuan));
     }
   });
   const effectiveSalesLabor = ALL_MONTH_KEYS.map((mk, index) => (
@@ -495,6 +547,14 @@ export function buildCostSnapshot({ channels = [], costs = [], revenue = [], lab
       editable: true,
       periods: buildLaborPeriods(ALL_MONTH_KEYS.map((key) => marketingByMonth.get(key) || 0)),
     },
+    {
+      id: 'labor-delivery',
+      costType: 'delivery',
+      name: '交付部人力成本',
+      source: '独立维护',
+      editable: true,
+      periods: buildLaborPeriods(ALL_MONTH_KEYS.map((key) => deliveryByMonth.get(key) || 0)),
+    },
   ];
 
   return { channels: navChannels, rows, laborRows };
@@ -508,23 +568,72 @@ function deriveSourceName(s) {
   return '人员';
 }
 
-export function buildOrgSnapshot({ departments = [], staff = [] } = {}) {
+export function buildOrgSnapshot({
+  departments = [],
+  staff = [],
+  salesPerformance = [],
+  deliveryPerformance = [],
+  performanceYear = null,
+} = {}) {
+  const salesByStaffId = new Map(salesPerformance.map((row) => [String(row.staff_id), row]));
+  const deliveryByStaffId = new Map(deliveryPerformance.map((row) => [String(row.staff_id), row]));
   const departs = departments.map((d) => ({
     id: String(d.department_id),
+    code: d.department_code || '',
     name: d.department_name,
     parentId: d.parent_id != null ? String(d.parent_id) : '',
     enabled: Number(d.is_enabled) === 1,
   }));
-  const users = staff.map((s) => ({
-    id: String(s.staff_id),
-    name: s.staff_name,
-    sourceName: deriveSourceName(s),
-    deptId: s.department_id != null ? String(s.department_id) : '',
-    isSales: Number(s.is_sales) === 1,
-    enabled: Number(s.is_enabled) === 1,
-    sourceUserId: s.external_bi_user_id || '',
-  }));
-  return { departments: departs, users };
+  const users = staff.map((s) => {
+    const sales = salesByStaffId.get(String(s.staff_id));
+    const delivery = deliveryByStaffId.get(String(s.staff_id));
+    return {
+      id: String(s.staff_id),
+      staffCode: s.staff_code || '',
+      name: s.staff_name,
+      sourceName: deriveSourceName(s),
+      deptId: s.department_id != null ? String(s.department_id) : '',
+      isSales: Number(s.is_sales) === 1,
+      isDelivery: Number(s.is_delivery) === 1,
+      isSuccess: Number(s.is_success) === 1,
+      enabled: Number(s.is_enabled) === 1,
+      sourceUserId: s.external_bi_user_id || '',
+      performanceYear: performanceYear == null ? null : Number(performanceYear),
+      salesOrderCount: Number(sales?.sales_order_count || 0),
+      salesRecoveredWan: roundWan(sales?.sales_recovered_yuan),
+      deliveryOrderCount: Number(delivery?.delivery_order_count || 0),
+      deliveryValueWan: roundWan(delivery?.delivery_value_yuan),
+    };
+  });
+  return { departments: departs, users, performanceYear: performanceYear == null ? null : Number(performanceYear) };
+}
+
+export function buildDeliverySnapshot({ orders = [], targets = [], engineers = [] } = {}) {
+  return {
+    summary: {
+      orders: orders.map((row) => ({
+        deliveryId: String(row.delivery_order_id),
+        deliveryCode: String(row.delivery_order_code || ''),
+        deliveryDate: String(row.delivery_date || '').slice(0, 10),
+        engineerId: String(row.engineer_id),
+        engineerName: row.engineer_name || '',
+        customerName: row.customer_name || '',
+        orderValueWan: roundWan(row.order_price_yuan),
+        knowledgebaseConfig: Number(row.knowledge_base_configured) === 1,
+      })),
+      targets: targets.map((row) => ({
+        deliveryTargetId: String(row.delivery_target_id),
+        yearMonth: String(row.year_month || ''),
+        engineerId: String(row.engineer_id),
+        engineerName: row.engineer_name || '',
+        targetOrders: Math.round(Number(row.target_count || 0)),
+      })),
+      engineers: engineers.map((row) => ({
+        staffId: String(row.staff_id),
+        staffName: row.staff_name || '',
+      })),
+    },
+  };
 }
 
 export function buildChannelSnapshot({ channels = [], sources = [] } = {}) {

@@ -72,7 +72,8 @@ export function buildTargetSaveRows(rows, draft, year) {
 }
 
 /**
- * 成本维护：把同一渠道月份的运营、人力和退款 draft 合并为一条渠道成本行。
+ * 成本维护：把同一渠道月份的运营与人力 draft 合并为一条渠道成本行。
+ * 退款冲减是只读事实（统一退款统计），成本保存不再产出 refund 字段。
  * @returns {{ rows: Array, laborRows: Array }}
  */
 export function buildCostSaveRows(snapshot, draft, year) {
@@ -87,6 +88,7 @@ export function buildCostSaveRows(snapshot, draft, year) {
     const { rowId, monthKey, valueField } = splitCostDraftKey(key);
     const mm = monthKeyToMM(monthKey);
     if (!mm) continue;
+    if (!['operations', 'labor'].includes(valueField)) continue;
     const yearMonth = `${year}-${mm}`;
     const chRow = channelRows.get(rowId);
     if (!chRow) continue;
@@ -98,26 +100,23 @@ export function buildCostSaveRows(snapshot, draft, year) {
       year_month: yearMonth,
       operations_amount_wan: Number(sourcePeriod?.operations) || 0,
       labor_amount_wan: sourcePeriod?.laborConfigured === false ? null : Number(sourcePeriod?.labor) || 0,
-      refund_amount_wan: sourcePeriod?.refundConfigured === false ? null : Number(sourcePeriod?.refund) || 0,
     };
-    if (valueField === 'refund') {
-      existing.refund_amount_wan = Number(value) || 0;
-    } else if (valueField === 'labor') {
+    if (valueField === 'labor') {
       existing.labor_amount_wan = Number(value) || 0;
     } else {
       existing.operations_amount_wan = Number(value) || 0;
     }
     costRowsByKey.set(mapKey, existing);
   }
-  const editableMarketingRows = new Map(
+  const editableDepartmentRows = new Map(
     departmentLaborRows
-      .filter((row) => row?.editable !== false && row?.costType === 'marketing')
+      .filter((row) => row?.editable !== false && ['marketing', 'delivery'].includes(row?.costType))
       .map((row) => [String(row.id), row]),
   );
   const laborRowsByKey = new Map();
   for (const [key, value] of Object.entries(draft || {})) {
     const { rowId, monthKey, valueField } = splitCostDraftKey(key);
-    const row = editableMarketingRows.get(rowId);
+    const row = editableDepartmentRows.get(rowId);
     const mm = monthKeyToMM(monthKey);
     if (!row || !mm || valueField !== 'cost') continue;
     const yearMonth = `${year}-${mm}`;
@@ -134,46 +133,98 @@ export function buildCostSaveRows(snapshot, draft, year) {
 }
 
 /**
- * 组织维护：把 draft（"<staff_id>|deptId|isSales|enabled"）合并到 users，只发有编辑的人员。
- * @returns {Array<{staff_id, department_id, is_sales, is_enabled}>}
+ * 组织维护：新增人员发送完整主数据；已有人员只发送实际编辑的字段，避免无关编辑触发归属重算。
+ * @returns {Array<object>}
  */
 export function buildOrgSaveRows(users, draft) {
   const list = Array.isArray(users) ? users : [];
+  const edits = draft || {};
   const byId = new Map(list.filter((u) => u && u.id != null).map((u) => [String(u.id), u]));
   const touched = new Set();
-  for (const key of Object.keys(draft || {})) {
+  for (const key of Object.keys(edits)) {
     const { rowId } = splitDraftKey(key);
     if (byId.has(rowId)) touched.add(rowId);
   }
   const out = [];
   for (const id of touched) {
     const user = byId.get(id);
-    const deptId = `${id}|deptId` in draft ? draft[`${id}|deptId`] : user.deptId;
-    const isSales = `${id}|isSales` in draft ? draft[`${id}|isSales`] : user.isSales;
-    const enabled = `${id}|enabled` in draft ? draft[`${id}|enabled`] : user.enabled;
-    out.push({
-      staff_id: id,
+    const staffName = `${id}|name` in edits ? edits[`${id}|name`] : user.name;
+    const staffCode = `${id}|staffCode` in edits ? edits[`${id}|staffCode`] : user.staffCode;
+    const deptId = `${id}|deptId` in edits ? edits[`${id}|deptId`] : user.deptId;
+    const isSales = `${id}|isSales` in edits ? edits[`${id}|isSales`] : user.isSales;
+    const isDelivery = `${id}|isDelivery` in edits ? edits[`${id}|isDelivery`] : user.isDelivery;
+    const isSuccess = `${id}|isSuccess` in edits ? edits[`${id}|isSuccess`] : user.isSuccess;
+    const enabled = `${id}|enabled` in edits ? edits[`${id}|enabled`] : user.enabled;
+    const values = {
+      staff_code: String(staffCode ?? '').trim(),
+      staff_name: String(staffName ?? '').trim(),
       department_id: deptId == null || deptId === '' ? null : String(deptId),
       is_sales: isSales ? 1 : 0,
+      is_delivery: isDelivery ? 1 : 0,
+      is_success: isSuccess ? 1 : 0,
       is_enabled: enabled == null ? null : (enabled ? 1 : 0),
-    });
+    };
+    const payload = { staff_id: id };
+    const isNew = id.startsWith('new-staff-');
+    const draftFields = {
+      staffCode: 'staff_code',
+      name: 'staff_name',
+      deptId: 'department_id',
+      isSales: 'is_sales',
+      isDelivery: 'is_delivery',
+      isSuccess: 'is_success',
+      enabled: 'is_enabled',
+    };
+    for (const [draftField, payloadField] of Object.entries(draftFields)) {
+      if (isNew || `${id}|${draftField}` in edits) payload[payloadField] = values[payloadField];
+    }
+    out.push(payload);
   }
   return out;
 }
 
 /**
- * 组织维护：把本地新增组织（new-dept-*）转成后端可落库行。
- * @returns {Array<{department_id, department_name, parent_id, is_enabled}>}
+ * 组织维护：把本地新增组织和已编辑组织转成后端可落库行。
+ * @returns {Array<{department_id, department_code, department_name, parent_id, is_enabled}>}
  */
-export function buildDepartmentSaveRows(departments) {
+export function buildDepartmentSaveRows(departments, touchedDepartmentIds = []) {
+  const touched = new Set((Array.isArray(touchedDepartmentIds) ? touchedDepartmentIds : []).map(String));
   return (Array.isArray(departments) ? departments : [])
-    .filter((dept) => dept && String(dept.id || '').startsWith('new-dept-'))
+    .filter((dept) => dept && (String(dept.id || '').startsWith('new-dept-') || touched.has(String(dept.id))))
     .map((dept) => ({
       department_id: String(dept.id),
+      department_code: String(dept.code ?? '').trim(),
       department_name: String(dept.name ?? ''),
       parent_id: dept.parentId == null || dept.parentId === '' ? null : String(dept.parentId),
       is_enabled: dept.enabled == null ? 1 : (dept.enabled ? 1 : 0),
     }));
+}
+
+/**
+ * 正式交付维护：只保留 fact_delivery_order / biz_delivery_target_monthly
+ * 已存在的业务字段，避免把展示态或客户端行标识写入接口。
+ * @returns {{orders: Array, targets: Array}}
+ */
+export function buildDeliverySaveData(orders, targets) {
+  return {
+    orders: (Array.isArray(orders) ? orders : []).map((row) => ({
+      deliveryId: row.deliveryId == null || row.deliveryId === '' ? null : row.deliveryId,
+      deliveryCode: String(row.deliveryCode ?? '').trim(),
+      deliveryDate: String(row.deliveryDate ?? '').trim(),
+      engineerId: row.engineerId == null || row.engineerId === '' ? null : row.engineerId,
+      engineerName: String(row.engineerName ?? '').trim(),
+      customerName: String(row.customerName ?? '').trim(),
+      orderValueWan: Number(row.orderValueWan) || 0,
+      knowledgebaseConfig: Boolean(row.knowledgebaseConfig),
+    })),
+    targets: (Array.isArray(targets) ? targets : []).map((row) => ({
+      deliveryTargetId: row.deliveryTargetId == null || row.deliveryTargetId === '' ? null : row.deliveryTargetId,
+      yearMonth: String(row.yearMonth ?? '').trim(),
+      engineerId: row.engineerId == null || row.engineerId === '' ? null : row.engineerId,
+      engineerName: String(row.engineerName ?? '').trim(),
+      targetOrders: Math.max(0, Math.trunc(Number(row.targetOrders) || 0)),
+    })),
+  };
 }
 
 /**

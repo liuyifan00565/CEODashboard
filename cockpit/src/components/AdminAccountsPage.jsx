@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   createAccount,
-  fetchAccounts,
+  fetchAccountManagement,
   resetAccountPassword,
   setAccountPassword,
   updateAccount,
@@ -33,11 +33,12 @@ function formatDateTime(value) {
 
 export default function AdminAccountsPage({ currentUser, onCurrentUserChanged }) {
   const [accounts, setAccounts] = useState([]);
+  const [staff, setStaff] = useState([]);
   const [status, setStatus] = useState('loading');
   const [message, setMessage] = useState('');
   const [busyId, setBusyId] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
-  const [createDraft, setCreateDraft] = useState({ username: '', displayName: '', role: 'employee' });
+  const [createDraft, setCreateDraft] = useState({ username: '', displayName: '', staffId: '', role: 'employee' });
   const [passwordAccount, setPasswordAccount] = useState(null);
   const [passwordDraft, setPasswordDraft] = useState({ password: '', confirmation: '' });
   const [resetAccount, setResetAccount] = useState(null);
@@ -48,8 +49,9 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
     if (!quiet) setStatus('loading');
     if (!quiet) setMessage('');
     try {
-      const rows = await fetchAccounts();
-      setAccounts(rows);
+      const result = await fetchAccountManagement();
+      setAccounts(result.accounts);
+      setStaff(result.staff);
       if (!quiet) setStatus('ready');
     } catch (error) {
       setStatus('error');
@@ -67,12 +69,25 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
     )));
   }
 
+  function staffOptions(accountId = null) {
+    return [
+      { value: '', label: '不关联人员' },
+      ...staff
+        .filter((person) => person.isEnabled && (person.linkedAccountId == null || String(person.linkedAccountId) === String(accountId ?? '')))
+        .map((person) => ({
+          value: String(person.id),
+          label: `${person.name}（${person.code}）`,
+        })),
+    ];
+  }
+
   async function handleSave(account) {
     setBusyId(String(account.id));
     setMessage('');
     try {
       await updateAccount(account.id, {
         displayName: account.displayName,
+        staffId: account.staffId || null,
         role: account.role,
         isEnabled: account.isEnabled === true,
       });
@@ -97,10 +112,11 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
       const result = await createAccount({
         username: createDraft.username.trim(),
         displayName: createDraft.displayName.trim(),
+        staffId: createDraft.staffId || null,
         role: createDraft.role,
       });
       setCreateOpen(false);
-      setCreateDraft({ username: '', displayName: '', role: 'employee' });
+      setCreateDraft({ username: '', displayName: '', staffId: '', role: 'employee' });
       setTemporarySecret({ username: result.account?.username || createDraft.username.trim(), password: result.temporaryPassword });
       setCopyStatus('idle');
       await loadAccounts({ quiet: true });
@@ -180,7 +196,7 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
       <header className="adm-toolbar">
         <div>
           <h2>账户管理</h2>
-          <span>管理角色、启用状态与密码</span>
+          <span>管理账号与人员主档关联、角色、启用状态和密码</span>
         </div>
         <div className="adm-section-actions">
           <button className="adm-btn" type="button" onClick={() => loadAccounts()} disabled={status === 'loading'}>刷新</button>
@@ -199,7 +215,7 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
           <div className="adm-table-shell">
             <table className="adm-table adm-table--accounts">
               <thead>
-                <tr><th>账号</th><th>显示名称</th><th>权限</th><th>状态</th><th>密码</th><th>操作</th></tr>
+                <tr><th>账号</th><th>显示名称</th><th>关联人员</th><th>权限</th><th>状态</th><th>密码</th><th>操作</th></tr>
               </thead>
               <tbody>
                 {accounts.map((account) => {
@@ -212,6 +228,16 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
                         {isCurrent && <span className="adm-inline-note">当前账号</span>}
                       </td>
                       <td data-label="显示名称"><input className="adm-input adm-input--table" value={account.displayName ?? ''} onChange={(event) => updateDraft(account.id, { displayName: event.target.value })} disabled={busy} maxLength={64} aria-label={`${account.username}显示名称`} /></td>
+                      <td data-label="关联人员">
+                        <GlassSelect
+                          className="adm-select"
+                          value={account.staffId || ''}
+                          onChange={(staffId) => updateDraft(account.id, { staffId })}
+                          options={staffOptions(account.id)}
+                          disabled={Boolean(busy)}
+                          aria-label={`${account.username}关联人员`}
+                        />
+                      </td>
                       <td data-label="权限">
                         <GlassSelect
                           className="adm-select"
@@ -253,6 +279,16 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
         <form className="adm-form" onSubmit={handleCreate}>
           <label className="adm-field"><span>账号</span><input data-autofocus className="adm-input" value={createDraft.username} onChange={(event) => setCreateDraft((current) => ({ ...current, username: event.target.value }))} autoComplete="off" maxLength={64} required /></label>
           <label className="adm-field"><span>显示名称</span><input className="adm-input" value={createDraft.displayName} onChange={(event) => setCreateDraft((current) => ({ ...current, displayName: event.target.value }))} maxLength={64} required /></label>
+          <label className="adm-field">
+            <span>关联人员（可选）</span>
+            <GlassSelect
+              className="adm-select"
+              value={createDraft.staffId}
+              onChange={(staffId) => setCreateDraft((current) => ({ ...current, staffId }))}
+              options={staffOptions()}
+              aria-label="关联人员"
+            />
+          </label>
           <label className="adm-field">
             <span>权限</span>
             <GlassSelect

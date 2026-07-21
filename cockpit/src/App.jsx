@@ -63,7 +63,7 @@ import {
 import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
 
-const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'target-maintenance';
+const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'update-monitor-maintenance';
 const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // 页面 chunk 的 import 工厂与 lazy 共用，预取后模块进入缓存，lazy 首次挂载即时完成。
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
@@ -88,7 +88,7 @@ const AdminAccountsPage = lazy(loadAdminAccountsPageChunk);
 const PANEL_KEYWORDS = {
   trend: ['趋势', '月度', '回款', '目标', '完成率'],
   version: ['版本', '启航', '卓越', '至尊', '财务', '健康', '应收', '广告', '缺口', '续费'],
-  delivery: ['交付', '实施', '配置', '知识库', '人效'],
+  delivery: ['售前', '试用', '交付', '实施', '配置', '知识库', '人效'],
 };
 
 function makeCompanionCueId(card) {

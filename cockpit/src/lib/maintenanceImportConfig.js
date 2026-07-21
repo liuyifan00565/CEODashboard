@@ -60,21 +60,8 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     notes: '口径：这是“目标与预期”页面专用的计划模板，可显式导入未来目标；普通客户、订单、回款等存量事实导入不会生成这些目标。导入写入 biz_target_monthly 的 department_id 口径；金额按“万”填写，写库时自动转元。',
   },
 
-  'target-actual-import': {
-    pageKey: 'target-actual-import',
-    label: '组织实际完成导入',
-    fileName: '目标维护-组织实际完成模板',
-    sheetName: '组织实际完成',
-    columns: [
-      { field: 'department_name', header: '组织名称', aliases: ['所属组织', '组织', '部门', 'BI组织'], required: true, type: 'string', description: '对应 dim_department.department_name' },
-      { field: 'actual_month', header: '完成月份', aliases: ['月份', '实际月份', '统计月份'], required: true, type: 'month', description: 'YYYY-MM，对应 fact_revenue_daily.stat_date 所在月份' },
-      { field: 'recovered_amount_yuan', header: '实际回款(万)', aliases: ['实际回款', '完成金额', '完成总量', '实际完成', '实际回款万'], required: true, type: 'number', min: 0, description: '维护页以万为单位录入，写库时×10000转元，对应 fact_revenue_daily.recovered_amount_yuan' },
-      { field: 'actual_opening_count', header: '实际开户数', aliases: ['实际开户', '开户数', '开户完成数'], required: false, type: 'number', min: 0, description: '对应 fact_revenue_daily.actual_opening_count' },
-      { field: 'order_count', header: '实际订单数', aliases: ['订单数', '成交单数', '成交数', '实际订单'], required: false, type: 'number', min: 0, description: '对应 fact_revenue_daily.order_count' },
-    ],
-    uniqueKey: ['department_name', 'actual_month'],
-    notes: '口径：这是目标维护页面的组织实际完成模板。导入写入 fact_revenue_daily 的 department_id 口径；金额按“万”填写，写库时自动转元。',
-  },
+  // 'target-actual-import'（组织实际完成导入）已按统一改造计划移除：
+  // 实际回款只读、由业务事实（客户工作簿/公司月度/订单明细）自动汇总，不再接受 Excel 覆盖。
 
   'cost-maintenance': {
     pageKey: 'cost-maintenance',
@@ -85,7 +72,7 @@ export const MAINTENANCE_IMPORT_CONFIG = {
       { field: 'cost_month', header: '成本月份', aliases: ['月份'], required: true, type: 'month', description: 'YYYY-MM，对应 biz_channel_cost_monthly.year_month' },
       { field: 'operations_amount_wan', header: '运营成本(万)', aliases: ['运营成本', '运维成本', '投入成本', '成本', '投放成本', '投入成本(万)'], required: true, type: 'number', min: 0, description: '按渠道以万为单位录入，写库时×10000转元，对应 biz_channel_cost_monthly.operations_amount_yuan' },
       { field: 'labor_amount_wan', header: '人力成本(万)', aliases: ['人力成本', '人工成本', '人员成本'], required: true, type: 'number', min: 0, description: '按渠道以万为单位录入，写库时×10000转元，对应 biz_channel_cost_monthly.labor_amount_yuan' },
-      { field: 'refund_amount_yuan', header: '退款金额(万)', aliases: ['退款金额', '退款', '退款金额(元)'], required: false, type: 'number', min: 0, description: '维护页以万为单位录入，写库时×10000转元，对应 biz_channel_cost_monthly.refund_amount_yuan' },
+      { field: 'refund_amount_yuan', header: '收入调整(万)', aliases: ['收入调整', '退款金额', '退款', '退款金额(元)'], required: false, type: 'number', min: 0, description: '用于维护净收入扣减调整；页面以万为单位录入，写库时×10000转元，对应 biz_channel_cost_monthly.refund_amount_yuan' },
     ],
     uniqueKey: ['channel_name', 'cost_month'],
     notes: '运营成本与人力成本都按渠道和月份导入，对应同一条渠道月成本记录。',
@@ -126,14 +113,13 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     fileName: '售前试用-主记录模板',
     sheetName: '试用主记录',
     columns: [
-      { field: 'trial_code', header: '试用编码', aliases: ['试用ID', '业务试用编码'], required: true, type: 'string', description: '稳定业务编码，对应 fact_presale_trial.trial_code' },
-      { field: 'customer_code', header: '客户编码', aliases: ['客户ID'], required: true, type: 'string', description: '稳定客户编码' },
+      // 去编码：模板只填业务名称；试用/客户编码由系统按"客户名称+试用开始日期"稳定生成并维护。
       { field: 'customer_name', header: '客户名称', aliases: ['客户名'], required: true, type: 'string' },
-      { field: 'channel_key', header: '渠道编码', aliases: ['渠道Key'], required: true, type: 'string', description: '必须存在于 dim_channel.channel_key' },
-      { field: 'config_owner_staff_code', header: '当前配置人员编码', aliases: ['配置人员编码', '负责人编码'], required: false, type: 'string', description: '必须存在于 dim_staff.staff_code 且为交付人员' },
+      { field: 'channel_name', header: '渠道名称', aliases: ['渠道'], required: true, type: 'string', description: '按 dim_channel.channel_name 唯一匹配' },
+      { field: 'config_owner_name', header: '当前配置人员', aliases: ['配置人员', '负责人'], required: false, type: 'string', description: '按交付人员姓名唯一匹配' },
       { field: 'account_opened_date', header: '开户日期', aliases: ['客户开户日期'], required: false, type: 'date' },
-      { field: 'expected_version_key', header: '意向版本编码', aliases: ['意向版本Key'], required: false, type: 'string', description: '必须存在于 dim_product_version.version_key' },
-      { field: 'purchased_version_key', header: '购买版本编码', aliases: ['实际购买版本编码'], required: false, type: 'string', description: '必须存在于 dim_product_version.version_key' },
+      { field: 'expected_version_name', header: '意向版本', aliases: ['意向版本名称'], required: false, type: 'string', description: '按 dim_product_version.version_name 唯一匹配' },
+      { field: 'purchased_version_name', header: '购买版本', aliases: ['实际购买版本'], required: false, type: 'string', description: '按 dim_product_version.version_name 唯一匹配' },
       { field: 'expected_price_wan', header: '预计金额(万)', aliases: ['意向金额', '预计成交金额'], required: false, type: 'number', min: 0 },
       { field: 'trial_start_date', header: '试用开始日期', aliases: ['开始日期'], required: true, type: 'date' },
       { field: 'base_expiry_date', header: '原始到期日期', aliases: ['到期日期'], required: true, type: 'date' },
@@ -148,8 +134,8 @@ export const MAINTENANCE_IMPORT_CONFIG = {
       { field: 'actual_deal_amount_wan', header: '实际付款金额(万)', aliases: ['付款金额', '成交金额'], required: false, type: 'number', min: 0 },
       { field: 'status', header: '状态', aliases: ['试用状态'], required: true, type: 'string', description: 'active/completed/won/lost/cancelled' },
     ],
-    uniqueKey: ['trial_code'],
-    notes: '按 trial_code 幂等更新；data_origin 固定写 maintenance_import，禁止覆盖 local_seed。当前到期日始终按原始到期日加既有延期流水重算。',
+    uniqueKey: ['customer_name', 'trial_start_date'],
+    notes: '同一客户+同一试用开始日期视为同一条试用并幂等更新，试用编码由系统自动生成维护；data_origin 固定写 maintenance_import，禁止覆盖 local_seed。当前到期日始终按原始到期日加既有延期流水重算。',
   },
 
   'presale-trial-behavior-import': {
@@ -158,13 +144,14 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     fileName: '售前试用-行为模板',
     sheetName: '试用行为',
     columns: [
-      { field: 'trial_code', header: '试用编码', aliases: ['试用ID'], required: true, type: 'string' },
+      { field: 'customer_name', header: '客户名称', aliases: ['客户名'], required: true, type: 'string' },
+      { field: 'trial_start_date', header: '试用开始日期', aliases: ['开始日期'], required: false, type: 'date', description: '同一客户存在多条试用时用于定位，单条试用可留空' },
       { field: 'behavior_type', header: '行为类型', aliases: ['事件类型'], required: true, type: 'string', description: '转化分母使用 trial_usage' },
       { field: 'behavior_at', header: '行为时间', aliases: ['事件时间'], required: true, type: 'datetime' },
       { field: 'source', header: '来源系统', aliases: ['行为来源'], required: false, type: 'string' },
     ],
-    uniqueKey: ['trial_code', 'behavior_type', 'behavior_at'],
-    notes: '按试用编码、行为类型、行为时间幂等写入；试用必须已存在且不能是 local_seed。',
+    uniqueKey: ['customer_name', 'behavior_type', 'behavior_at'],
+    notes: '按客户名称定位试用（多条试用需填试用开始日期），按行为类型+行为时间幂等写入；试用必须已存在且不能是 local_seed。',
   },
 
   'presale-trial-assignment-import': {
@@ -173,14 +160,14 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     fileName: '售前试用-人员归属模板',
     sheetName: '人员归属',
     columns: [
-      { field: 'trial_code', header: '试用编码', aliases: ['试用ID'], required: true, type: 'string' },
-      { field: 'channel_key', header: '渠道编码', aliases: ['渠道Key'], required: true, type: 'string' },
-      { field: 'staff_code', header: '交付人员编码', aliases: ['人员编码', '配置人员编码'], required: true, type: 'string' },
+      { field: 'customer_name', header: '客户名称', aliases: ['客户名'], required: true, type: 'string' },
+      { field: 'trial_start_date', header: '试用开始日期', aliases: ['开始日期'], required: false, type: 'date', description: '同一客户存在多条试用时用于定位，单条试用可留空' },
+      { field: 'staff_name', header: '交付人员', aliases: ['人员姓名', '配置人员'], required: true, type: 'string', description: '按交付人员姓名唯一匹配' },
       { field: 'assigned_at', header: '接手时间', aliases: ['开始负责时间'], required: true, type: 'datetime' },
       { field: 'ended_at', header: '结束时间', aliases: ['结束负责时间'], required: false, type: 'datetime' },
     ],
-    uniqueKey: ['trial_code', 'staff_code', 'assigned_at'],
-    notes: '按试用、人员、接手时间幂等写入；拒绝重叠归属，created_by 只取已登录维护账号。',
+    uniqueKey: ['customer_name', 'staff_name', 'assigned_at'],
+    notes: '按客户名称定位试用、按交付人员姓名唯一匹配；归属渠道自动跟随试用主记录；拒绝重叠归属，created_by 只取已登录维护账号。',
   },
 };
 

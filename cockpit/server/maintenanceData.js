@@ -5,6 +5,7 @@ import {
   buildCostSnapshot,
   buildOrgSnapshot,
   buildChannelSnapshot,
+  buildDeliverySnapshot,
 } from './maintenanceMappers.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
 import { chinaReportingDate } from './reportingCutoff.js';
@@ -36,7 +37,7 @@ export function reportingRangeForYear(year, now = Date.now()) {
 
 async function readTarget(connection, year, now = Date.now()) {
   const reportingRange = reportingRangeForYear(year, now);
-  const [departments, staff, targets, revenue, openingFacts, orderFacts, actualWritePolicy] = await Promise.all([
+  const [departments, staff, targets, revenue, openingFacts, orderFacts, actualWritePolicy, financeTotals, detailTotals] = await Promise.all([
     queryRows(connection, 'SELECT department_id, department_name, parent_id, is_enabled FROM dim_department'),
     queryRows(connection, 'SELECT staff_id, staff_name, department_id, is_sales, is_delivery, is_success, is_enabled, external_bi_user_id FROM dim_staff WHERE is_sales = 1 AND department_id IS NOT NULL AND is_enabled = 1'),
     queryRows(connection, "SELECT `year_month`, department_id, staff_id, target_amount_yuan, target_opening_count, target_order_count FROM v_target_monthly_effective WHERE `year_month` LIKE ?", [`${year}-%`]),
@@ -45,17 +46,18 @@ async function readTarget(connection, year, now = Date.now()) {
              r.source_kind,
              r.department_id,
              r.staff_id,
+             r.ownership_level,
              SUM(r.recovered_amount_yuan) AS amt,
              SUM(r.order_count) AS deals,
              SUM(COALESCE(r.actual_opening_count, 0)) AS openings
       FROM v_revenue_gross_canonical r
       WHERE r.stat_date >= ? AND r.stat_date < ?
-      GROUP BY r.source_kind, r.department_id, r.staff_id, ym
+      GROUP BY r.source_kind, r.department_id, r.staff_id, r.ownership_level, ym
     `, [reportingRange.start, reportingRange.endExclusive]),
     queryRows(connection, `
       SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS ym,
              'opening_fact' AS source_kind,
-             COALESCE(staff.department_id, channel_department.department_id, channel_department_alias.department_id) AS department_id,
+             COALESCE(channel_department.department_id, channel_department_alias.department_id, staff.department_id) AS department_id,
              o.staff_id,
              0 AS amt,
              0 AS deals,
@@ -84,9 +86,9 @@ async function readTarget(connection, year, now = Date.now()) {
     queryRows(connection, `
       SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS ym,
              'order_fact' AS source_kind,
-             COALESCE(staff.department_id, channel_department.department_id, channel_department_alias.department_id) AS department_id,
+             COALESCE(o.department_id, channel_department.department_id, channel_department_alias.department_id, staff.department_id) AS department_id,
              o.staff_id,
-             0 AS amt,
+             SUM(o.sales_amount_yuan) AS amt,
              COUNT(*) AS deals,
              0 AS openings
       FROM fact_revenue_order o
@@ -111,21 +113,60 @@ async function readTarget(connection, year, now = Date.now()) {
       GROUP BY ym, department_id, o.staff_id
     `, [reportingRange.start, reportingRange.endExclusive]),
     getRevenueActualWritePolicy(connection, year),
+    // 财务对账基准：公司月度业绩导入的财务确认总额（record_level='total'），只对账、不覆盖明细。
+    queryRows(connection, `
+      SELECT \`year_month\` AS ym, ROUND(SUM(gross_amount_yuan), 2) AS finance_total_yuan
+      FROM fact_revenue_channel_monthly
+      WHERE record_level = 'total' AND \`year_month\` LIKE ?
+      GROUP BY \`year_month\`
+      ORDER BY \`year_month\`
+    `, [`${year}-%`]),
+    // 已登记回款明细：订单明细 + 日报事实的逐笔登记合计（不含部门月度手填），用于计算待解释差额。
+    queryRows(connection, `
+      SELECT DATE_FORMAT(t.stat_date, '%Y-%m') AS ym, ROUND(SUM(t.amount_yuan), 2) AS detail_total_yuan
+      FROM (
+        SELECT stat_date, sales_amount_yuan AS amount_yuan FROM fact_revenue_order
+        WHERE stat_date >= ? AND stat_date < ?
+        UNION ALL
+        SELECT stat_date, recovered_amount_yuan FROM fact_revenue_daily
+        WHERE stat_date >= ? AND stat_date < ? AND order_type <> 'manual_department'
+      ) t
+      GROUP BY DATE_FORMAT(t.stat_date, '%Y-%m')
+    `, [reportingRange.start, reportingRange.endExclusive, reportingRange.start, reportingRange.endExclusive]),
   ]);
+  const hasCanonicalOrderRevenue = revenue.some((row) => row.source_kind === 'order');
   const normalizedRevenue = revenue.map((row) => ({
     ...row,
+    amt: orderFacts.length && row.source_kind === 'order' ? 0 : row.amt,
     openings: openingFacts.length ? 0 : row.openings,
     deals: orderFacts.length ? 0 : row.deals,
   }));
+  const normalizedOrderFacts = orderFacts.map((row) => ({
+    ...row,
+    amt: hasCanonicalOrderRevenue ? row.amt : 0,
+  }));
+  // 财务确认总额 − 已登记回款明细 = 待解释差额；只在导入过财务总额的月份产出对账行。
+  const detailByMonth = new Map(detailTotals.map((row) => [row.ym, Number(row.detail_total_yuan) || 0]));
+  const financeReconciliation = financeTotals.map((row) => {
+    const financeTotalYuan = Number(row.finance_total_yuan) || 0;
+    const detailTotalYuan = detailByMonth.get(row.ym) ?? 0;
+    return {
+      yearMonth: row.ym,
+      financeTotalYuan,
+      detailTotalYuan,
+      gapYuan: Math.round((financeTotalYuan - detailTotalYuan) * 100) / 100,
+    };
+  });
   return {
     ...buildTargetSnapshot({
       departments,
       staff,
       targets,
-      revenue: [...normalizedRevenue, ...openingFacts, ...orderFacts],
+      revenue: [...normalizedRevenue, ...openingFacts, ...normalizedOrderFacts],
     }),
     actualWritePolicy,
     reportingDate: chinaReportingDate(now),
+    financeReconciliation,
   };
 }
 
@@ -159,17 +200,70 @@ async function readCost(connection, year) {
         ON r.\`year_month\` = k.\`year_month\` AND r.channel_id <=> k.channel_id
     `, [`${year}-%`, `${year}-%`]),
     queryRows(connection, "SELECT DATE_FORMAT(stat_date, '%Y-%m') AS ym, channel_id, SUM(recovered_amount_yuan) AS amt, SUM(order_count) AS deals FROM v_revenue_gross_canonical WHERE stat_date >= ? AND stat_date < ? GROUP BY channel_id, ym", [reportingRange.start, reportingRange.endExclusive]),
-    queryRows(connection, "SELECT `year_month`, cost_type, amount_yuan FROM biz_labor_cost_monthly WHERE `year_month` LIKE ? AND cost_type IN ('sales', 'marketing')", [`${year}-%`]),
+    queryRows(connection, "SELECT `year_month`, cost_type, amount_yuan FROM biz_labor_cost_monthly WHERE `year_month` LIKE ? AND cost_type IN ('sales', 'marketing', 'delivery')", [`${year}-%`]),
   ]);
   return buildCostSnapshot({ channels, costs, revenue, labor });
 }
 
-async function readOrg(connection) {
-  const [departments, staff] = await Promise.all([
-    queryRows(connection, 'SELECT department_id, department_name, parent_id, is_enabled FROM dim_department'),
-    queryRows(connection, 'SELECT staff_id, staff_name, department_id, is_sales, is_delivery, is_success, is_enabled, external_bi_user_id FROM dim_staff'),
+async function readOrg(connection, year) {
+  const [departments, staff, salesPerformance, deliveryPerformance] = await Promise.all([
+    queryRows(connection, 'SELECT department_id, department_code, department_name, parent_id, is_enabled FROM dim_department'),
+    queryRows(connection, 'SELECT staff_id, staff_code, staff_name, department_id, is_sales, is_delivery, is_success, is_enabled, external_bi_user_id FROM dim_staff'),
+    queryRows(connection, `
+      SELECT staff_id,
+             COUNT(*) AS sales_order_count,
+             SUM(sales_amount_yuan) AS sales_recovered_yuan
+      FROM fact_revenue_order
+      WHERE staff_id IS NOT NULL AND stat_date >= ? AND stat_date < ?
+      GROUP BY staff_id
+    `, [`${year}-01-01`, `${year + 1}-01-01`]),
+    queryRows(connection, `
+      SELECT engineer_id AS staff_id,
+             COUNT(*) AS delivery_order_count,
+             SUM(order_price_yuan) AS delivery_value_yuan
+      FROM fact_delivery_order
+      WHERE delivery_date >= ? AND delivery_date < ?
+      GROUP BY engineer_id
+    `, [`${year}-01-01`, `${year + 1}-01-01`]),
   ]);
-  return buildOrgSnapshot({ departments, staff });
+  return buildOrgSnapshot({ departments, staff, salesPerformance, deliveryPerformance, performanceYear: year });
+}
+
+export async function readDeliveryMaintenance(connection, year) {
+  const [orders, targets, engineers] = await Promise.all([
+    queryRows(connection, `
+      SELECT delivery.delivery_order_id,
+             delivery.delivery_order_code,
+             delivery.delivery_date,
+             delivery.engineer_id,
+             staff.staff_name AS engineer_name,
+             delivery.customer_name,
+             delivery.order_price_yuan,
+             delivery.knowledge_base_configured
+      FROM fact_delivery_order delivery
+      LEFT JOIN dim_staff staff ON staff.staff_id = delivery.engineer_id
+      WHERE delivery.delivery_date >= ? AND delivery.delivery_date < ?
+      ORDER BY delivery.delivery_date DESC, delivery.delivery_order_id DESC
+    `, [`${year}-01-01`, `${year + 1}-01-01`]),
+    queryRows(connection, `
+      SELECT target.delivery_target_id,
+             target.\`year_month\`,
+             target.engineer_id,
+             staff.staff_name AS engineer_name,
+             target.target_count
+      FROM biz_delivery_target_monthly target
+      LEFT JOIN dim_staff staff ON staff.staff_id = target.engineer_id
+      WHERE target.\`year_month\` LIKE ?
+      ORDER BY target.\`year_month\` DESC, target.engineer_id
+    `, [`${year}-%`]),
+    queryRows(connection, `
+      SELECT staff_id, staff_name
+      FROM dim_staff
+      WHERE is_delivery = 1 AND is_enabled = 1
+      ORDER BY staff_name, staff_id
+    `),
+  ]);
+  return buildDeliverySnapshot({ orders, targets, engineers });
 }
 
 async function readChannel(connection) {
@@ -232,8 +326,9 @@ const READERS = {
   'update-monitor-maintenance': (conn, year) => buildUpdateMonitorSnapshot(conn, { year }),
   'target-maintenance': (conn, year, now) => readTarget(conn, year, now),
   'cost-maintenance': (conn, year) => readCost(conn, year),
-  'org-maintenance': (conn) => readOrg(conn),
+  'org-maintenance': (conn, year) => readOrg(conn, year),
   'channel-maintenance': (conn) => readChannel(conn),
+  'delivery-maintenance': (conn, year) => readDeliveryMaintenance(conn, year),
   'presale-trial-maintenance': (conn) => readPresaleTrialMaintenance(conn),
 };
 

@@ -79,12 +79,13 @@ export function buildSystemMenu(user) {
 export function buildMaintenanceMenu(menuItems, user) {
   const items = [{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' }];
 
-  // 系统页已经在主看板侧栏的"系统管理"入口里单独露出（见 buildSystemMenu），
-  // 数据维护侧栏不再重复展示，避免同一个页面在两个地方都能进。
+  // 数据维护工作台只展示业务维护分组；系统治理页面已在“系统管理”入口里独立成一套
+  // 侧栏（见 buildSystemMenu），不再拼进这里，避免和数据维护挤在同一个导航栏。
   if (hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)) {
     items.push(...menuItems
+      .filter((item) => !item.hidden)
       .filter((item) => !item.requiredPermission || hasPermission(user, item.requiredPermission))
-      .map((item) => ({ ...item, section: '数据维护' })));
+      .map((item) => ({ ...item, section: item.section ?? '数据维护' })));
   }
   return items;
 }

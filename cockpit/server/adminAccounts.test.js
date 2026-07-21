@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import {
   createAccount,
+  listAccountStaff,
   listAccounts,
   resetAccountPassword,
   setAccountPassword,
@@ -20,6 +21,7 @@ function accountRow(overrides = {}) {
     user_id: 1,
     username: 'admin',
     display_name: '超级管理员',
+    staff_id: null,
     role: 'super_admin',
     is_enabled: 1,
     must_change_password: 0,
@@ -32,6 +34,10 @@ function accountRow(overrides = {}) {
 
 function fakeConnection(initialAccounts = [], options = {}) {
   const accounts = new Map(initialAccounts.map((row) => [Number(row.user_id), { ...row }]));
+  const staff = options.staff || [
+    { staff_id: '101', staff_code: 'STAFF-101', staff_name: '员工一', is_enabled: 1 },
+    { staff_id: '102', staff_code: 'STAFF-102', staff_name: '员工二', is_enabled: 1 },
+  ];
   const calls = [];
   let nextId = Math.max(0, ...accounts.keys()) + 1;
   let conflictCode = options.conflictCode || null;
@@ -77,8 +83,19 @@ function fakeConnection(initialAccounts = [], options = {}) {
           .filter((row) => row.role === 'super_admin' && Number(row.is_enabled) === 1)
           .map((row) => ({ user_id: row.user_id }))];
       }
+      if (normalized.startsWith('SELECT staff.staff_id') && normalized.includes('WHERE staff.staff_id = ?')) {
+        const row = staff.find((item) => String(item.staff_id) === String(params[0]));
+        const linked = [...accounts.values()].find((account) => String(account.staff_id ?? '') === String(params[0]));
+        return [row ? [{ ...row, linked_user_id: linked?.user_id ?? null }] : []];
+      }
+      if (normalized.startsWith('SELECT staff.staff_id')) {
+        return [staff.map((row) => {
+          const linked = [...accounts.values()].find((account) => String(account.staff_id ?? '') === String(row.staff_id));
+          return { ...row, linked_user_id: linked?.user_id ?? null, linked_username: linked?.username ?? null };
+        })];
+      }
       if (normalized.startsWith('INSERT INTO dim_user')) {
-        const [username, passwordHash, displayName, role] = params;
+        const [username, passwordHash, displayName, staffId, role] = params;
         if ([...accounts.values()].some((row) => row.username === username)) {
           throw Object.assign(new Error('duplicate'), { code: 'ER_DUP_ENTRY' });
         }
@@ -88,6 +105,7 @@ function fakeConnection(initialAccounts = [], options = {}) {
           username,
           password_hash: passwordHash,
           display_name: displayName,
+          staff_id: staffId,
           role,
           is_enabled: 1,
           must_change_password: 1,
@@ -109,6 +127,7 @@ function fakeConnection(initialAccounts = [], options = {}) {
         let index = 0;
         if (normalized.includes('display_name = ?')) row.display_name = params[index++];
         if (normalized.includes('role = ?')) row.role = params[index++];
+        if (normalized.includes('staff_id = ?')) row.staff_id = params[index++];
         if (normalized.includes('is_enabled = ?')) row.is_enabled = params[index++];
         return [{ affectedRows: 1 }];
       }
@@ -128,7 +147,7 @@ test('validates new account names and the three fixed roles', () => {
   assert.deepEqual(validateNewAccountInput({
     username: 'staff.001', displayName: '员工一', role: 'employee',
   }), {
-    username: 'staff.001', displayName: '员工一', role: 'employee',
+    username: 'staff.001', displayName: '员工一', role: 'employee', staffId: null,
   });
   assert.throws(() => validateNewAccountInput({
     username: 'a', displayName: '员工一', role: 'employee',
@@ -149,6 +168,7 @@ test('creates a temporary-password account and never writes plaintext into its a
     id: 2,
     username: 'staff.001',
     displayName: '员工一',
+    staffId: null,
     role: 'employee',
     isEnabled: true,
     mustChangePassword: true,
@@ -159,6 +179,34 @@ test('creates a temporary-password account and never writes plaintext into its a
   const audit = connection.calls.find(([sql]) => sql.startsWith('INSERT INTO admin_audit_log'));
   assert.doesNotMatch(JSON.stringify(audit[1]), /Temp-pass-1234/);
   assert.equal(connection.calls.at(-1)[0], 'commit');
+});
+
+test('links one login account to one enabled staff identity and exposes assignment state', async () => {
+  const connection = fakeConnection([accountRow()]);
+  const created = await createAccount(connection, 1, {
+    username: 'staff.101', displayName: '员工一', role: 'employee', staffId: '101',
+  }, { temporaryPassword: 'Temp-pass-1234' });
+
+  assert.equal(created.account.staffId, '101');
+  const directory = await listAccountStaff(connection);
+  assert.equal(directory.find((row) => row.id === '101')?.linkedAccountId, '2');
+
+  const updated = await updateAccount(connection, 1, 2, { staffId: '102' });
+  assert.equal(updated.staffId, '102');
+});
+
+test('rejects linking a staff identity that already belongs to another account', async () => {
+  const connection = fakeConnection([
+    accountRow(),
+    accountRow({ user_id: 2, username: 'existing', display_name: '已有员工', role: 'employee', staff_id: '101' }),
+  ]);
+
+  await assert.rejects(
+    () => createAccount(connection, 1, {
+      username: 'staff.duplicate', displayName: '重复员工', role: 'employee', staffId: '101',
+    }, { temporaryPassword: 'Temp-pass-1234' }),
+    (error) => error.code === 'STAFF_ACCOUNT_EXISTS' && error.statusCode === 409,
+  );
 });
 
 test('rejects duplicate usernames with a stable conflict code', async () => {

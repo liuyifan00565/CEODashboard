@@ -60,15 +60,21 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260717_revenue_reporting_cutoff',
     '20260717_target_effective_nonzero_ancestor',
     '20260717_remove_staff_targets',
+    '20260721_revenue_fact_attribution',
+    '20260721_revenue_ownership',
+    '20260721_revenue_ownership_annotation',
     '20260716_compute_usage_daily_upsert_key',
     '20260716_compute_customer_snapshot_level_key',
     '20260716_presale_trial_lifecycle',
     '20260717_presale_trial_customer_fields',
     '20260717_account_system',
+    '20260721_user_staff_identity',
     '20260717_customer_name_matching',
+    '20260721_customer_master_identity',
     '20260720_daily_data_correction',
     '20260721_drop_dead_tables',
     '20260721_drop_legacy_compute_tables',
+    '20260721_data_maintenance_integrity',
   ]);
 });
 
@@ -86,15 +92,32 @@ test('local empty-volume initialization records every required schema phase', ()
   assert.match(fullInitSource, /20260714_database_integrity/);
   assert.match(fullInitSource, /20260715_runtime_schema/);
   assert.match(fullInitSource, /20260717_revenue_reporting_cutoff/);
+  assert.match(fullInitSource, /20260721_revenue_fact_attribution/);
   assert.match(localComposeSource, /20260717_operating_maintenance_health\.sql:\/docker-entrypoint-initdb\.d\/80_/);
   assert.match(localComposeSource, /20260717_revenue_reporting_cutoff\.sql:\/docker-entrypoint-initdb\.d\/81_/);
   assert.match(localComposeSource, /create_presale_trial_tables\.sql:\/docker-entrypoint-initdb\.d\/90_/);
   assert.match(localComposeSource, /migrate_presale_trial_customer_fields\.sql:\/docker-entrypoint-initdb\.d\/91_/);
   assert.match(fullInitSource, /20260717_account_system/);
+  assert.match(fullInitSource, /20260721_user_staff_identity/);
   assert.match(fullInitSource, /20260717_customer_name_matching/);
+  assert.match(fullInitSource, /20260721_customer_master_identity/);
   assert.match(fullInitSource, /20260720_daily_data_correction/);
   assert.match(fullInitSource, /20260721_drop_dead_tables/);
   assert.match(fullInitSource, /20260721_drop_legacy_compute_tables/);
+  assert.match(fullInitSource, /20260721_data_maintenance_integrity/);
+  assert.doesNotMatch(fullInitSource, /CREATE TABLE `fact_sales_member_monthly`/);
+  assert.match(fullInitSource, /DELETE FROM `biz_target_monthly`\s+WHERE `staff_id` IS NOT NULL;[\s\S]*20260717_remove_staff_targets/);
+  assert.match(fullInitSource, /`delivery_target_id` bigint NOT NULL AUTO_INCREMENT/);
+  assert.match(fullInitSource, /UNIQUE KEY `uq_delivery_target_month_engineer` \(`year_month`,`engineer_id`\)/);
+  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `dim_customer`/);
+  assert.match(fullInitSource, /`normalized_name` varchar\(255\) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL/);
+  assert.match(fullInitSource, /UNIQUE KEY `uq_dim_customer_alias_normalized_name` \(`normalized_name`\)/);
+  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `fact_revenue_order`[\s\S]*`customer_id` bigint DEFAULT NULL/);
+  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `fact_customer_refund`[\s\S]*`customer_id` bigint DEFAULT NULL/);
+  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `fact_presale_trial`[\s\S]*`customer_id` bigint DEFAULT NULL/);
+  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `dim_user`[\s\S]*`staff_id` bigint DEFAULT NULL/);
+  assert.match(fullInitSource, /UNIQUE KEY `uq_dim_user_staff_id` \(`staff_id`\)/);
+  assert.match(fullInitSource, /COALESCE\(\s*`channel_department`\.`department_id`,\s*`channel_department_alias`\.`department_id`,\s*`staff`\.`department_id`\s*\) AS `department_id`/);
   assert.match(fullInitSource, /uq_fact_revenue_daily_business_key/);
   assert.match(fullInitSource, /uq_fact_revenue_order_order_no/);
   assert.match(fullInitSource, /uq_fact_opening_daily_business_key/);

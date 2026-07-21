@@ -16,10 +16,12 @@ import {
   buildCostSaveRows,
   buildOrgSaveRows,
   buildDepartmentSaveRows,
+  buildDeliverySaveData,
   buildChannelSaveRows,
   buildChannelGroupSaveRows,
 } from '../lib/maintenanceSaveBuilders.js';
 import MaintenanceImportDialog from './MaintenanceImportDialog.jsx';
+import PendingRevenueDialog from './PendingRevenueDialog.jsx';
 import GlassSelect from './GlassSelect.jsx';
 
 const DEFAULT_MAINTENANCE_YEAR = chinaReportingDateKey().slice(0, 4);
@@ -60,9 +62,10 @@ const MAINTENANCE_TITLE_TEXT = {
   'update-monitor-maintenance': '数据更新看板',
   'target-maintenance': '目标与预期',
   'cost-maintenance': '成本维护',
-  'org-maintenance': '组织维护',
+  'org-maintenance': '组织与人员',
   'channel-maintenance': '渠道维护',
-  'presale-trial-maintenance': '售前试用导入',
+  'presale-trial-maintenance': '试用数据导入',
+  'delivery-maintenance': '正式交付维护',
 };
 const READONLY_MAINTENANCE_PAGES = new Set(['update-monitor-maintenance']);
 const UPDATE_MONITOR_REFRESH_MS = 60 * 60 * 1000;
@@ -84,6 +87,16 @@ function formatPct(value) {
 
 function formatRoi(value) {
   return Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// 成本为 0（未投入）显示 —，避免"0 万"误读为已配置。
+function formatWanOrDash(value) {
+  return Number(value) ? formatWan(value) : '—';
+}
+
+// ROI = 净回款 ÷ 总成本，显示 3.00x；无成本时无从计算，显示 —。
+function formatRoiDisplay(period) {
+  return Number(period?.totalCost) ? `${formatRoi(period.roi)}x` : '—';
 }
 
 function nowLabel() {
@@ -242,7 +255,6 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
         <GlassSelect className="mnt-control mnt-year-control" value={year} onChange={handleYearChange} aria-label="成本维护年份" disabled={saving} options={YEAR_OPTIONS} />
         <button className="mnt-btn" type="button" onClick={onDownloadTemplate} disabled={saving}>下载模板</button>
         <button className="mnt-btn" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
-        <button className="mnt-btn" type="button" onClick={() => onPageAction('addCostChannel')} disabled={saving}>新增渠道</button>
         <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存成本'}</button>
       </>
     ),
@@ -251,6 +263,7 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
         <button className="mnt-btn" type="button" onClick={onDownloadTemplate} disabled={saving}>下载模板</button>
         <button className="mnt-btn" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
         <button className="mnt-btn" type="button" onClick={() => onPageAction('addDepartment')} disabled={saving}>新增组织</button>
+        <button className="mnt-btn" type="button" onClick={() => onPageAction('addStaff')} disabled={saving}>新增人员</button>
         <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存组织'}</button>
       </>
     ),
@@ -267,6 +280,12 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
       <>
         <button className="mnt-btn" type="button" onClick={onOpenTemplateDialog} disabled={saving}>下载模板</button>
         <button className="mnt-btn mnt-btn--primary" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
+      </>
+    ),
+    'delivery-maintenance': (
+      <>
+        <GlassSelect className="mnt-control mnt-year-control" value={year} onChange={handleYearChange} aria-label="正式交付维护年份" disabled={saving} options={YEAR_OPTIONS} />
+        <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存交付数据'}</button>
       </>
     ),
   };
@@ -292,8 +311,8 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
             ? (saving
                 ? <span className="mnt-saving-hint">正在写入数据库…</span>
                 : (importOnly
-                    ? <span className="mnt-save-hint">按试用编码幂等写入</span>
-                    : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织/大类仅本会话有效">页内可保存</span>))
+                    ? <span className="mnt-save-hint">按客户名称幂等写入</span>
+                    : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织、人员与渠道大类也会在保存后落库">页内可保存</span>))
             : <span className="mnt-save-hint">不写入数据库</span>}
         </div>
       </section>
@@ -532,11 +551,11 @@ const PresaleTrialMaintenancePage = forwardRef(function PresaleTrialMaintenanceP
   return (
     <section className="mnt-update-monitor">
       <Panel
-        title="真实售前数据导入"
+        title="试用数据导入"
         meta={`真实主记录 ${Number(summary?.businessTrials || 0).toLocaleString('zh-CN')} 条 · 本地种子 ${Number(summary?.seedTrials || 0).toLocaleString('zh-CN')} 条`}
         className="mnt-main-panel"
       >
-        <p className="mnt-readonly-note">按稳定业务编码导入已经发生的主记录、试用行为和人员归属；不会创建未来目标或经营预期。系统校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
+        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；按客户名称整理回款、试用转正和退款请使用“客户数据导入”。本页不会创建未来目标或经营预期，系统会校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
         <MatrixShell className="mnt-update-table-wrap">
           <table className="mnt-user-table mnt-update-table">
             <thead><tr><th>数据组</th><th>真实记录数</th><th>最近写入</th><th>数据表</th></tr></thead>
@@ -547,6 +566,190 @@ const PresaleTrialMaintenancePage = forwardRef(function PresaleTrialMaintenanceP
                   <td>{Number(row.rowCount || 0).toLocaleString('zh-CN')}</td>
                   <td>{row.latestValue || '—'}</td>
                   <td><code>{row.table}</code></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </MatrixShell>
+      </Panel>
+    </section>
+  );
+});
+
+function deliveryClientKey(prefix, row, index) {
+  return `${prefix}-${row?.deliveryId ?? row?.deliveryTargetId ?? row?.deliveryCode ?? row?.engineerId ?? 'new'}-${index}`;
+}
+
+function normalizeDeliveryOrders(rows) {
+  return (Array.isArray(rows) ? rows : []).map((row, index) => ({
+    deliveryId: row.deliveryId ?? null,
+    deliveryCode: row.deliveryCode ?? '',
+    deliveryDate: row.deliveryDate ?? '',
+    engineerId: row.engineerId ?? '',
+    engineerName: row.engineerName ?? '',
+    customerName: row.customerName ?? '',
+    orderValueWan: Number(row.orderValueWan) || 0,
+    knowledgebaseConfig: Boolean(row.knowledgebaseConfig),
+    _clientId: deliveryClientKey('order', row, index),
+  }));
+}
+
+function normalizeDeliveryTargets(rows) {
+  return (Array.isArray(rows) ? rows : []).map((row, index) => ({
+    deliveryTargetId: row.deliveryTargetId ?? null,
+    yearMonth: row.yearMonth ?? '',
+    engineerId: row.engineerId ?? '',
+    engineerName: row.engineerName ?? '',
+    targetOrders: Math.max(0, Math.trunc(Number(row.targetOrders) || 0)),
+    _clientId: deliveryClientKey('target', row, index),
+  }));
+}
+
+const DeliveryMaintenancePage = forwardRef(function DeliveryMaintenancePage({ markDirty, status, summary, year }, ref) {
+  const [orders, setOrders] = useState(() => normalizeDeliveryOrders(summary?.orders));
+  const [targets, setTargets] = useState(() => normalizeDeliveryTargets(summary?.targets));
+  const nextClientIdRef = useRef(0);
+  const touchedOrderIdsRef = useRef(new Set());
+  const touchedTargetIdsRef = useRef(new Set());
+  const engineers = useMemo(() => (Array.isArray(summary?.engineers) ? summary.engineers : []), [summary?.engineers]);
+  const engineerOptions = useMemo(() => [
+    { value: '', label: '选择交付工程师' },
+    ...engineers.map((engineer) => ({ value: String(engineer.staffId ?? ''), label: engineer.staffName ?? String(engineer.staffId ?? '') })),
+  ], [engineers]);
+
+  useEffect(() => {
+    setOrders(normalizeDeliveryOrders(summary?.orders));
+    setTargets(normalizeDeliveryTargets(summary?.targets));
+    touchedOrderIdsRef.current = new Set();
+    touchedTargetIdsRef.current = new Set();
+  }, [summary]);
+
+  useImperativeHandle(ref, () => ({
+    collect: () => ({
+      data: buildDeliverySaveData(
+        orders.filter((row) => touchedOrderIdsRef.current.has(row._clientId)),
+        targets.filter((row) => touchedTargetIdsRef.current.has(row._clientId)),
+      ),
+    }),
+  }), [orders, targets]);
+
+  function updateOrder(clientId, patch) {
+    touchedOrderIdsRef.current.add(clientId);
+    setOrders((current) => current.map((row) => (row._clientId === clientId ? { ...row, ...patch } : row)));
+    markDirty();
+  }
+
+  function updateTarget(clientId, patch) {
+    touchedTargetIdsRef.current.add(clientId);
+    setTargets((current) => current.map((row) => (row._clientId === clientId ? { ...row, ...patch } : row)));
+    markDirty();
+  }
+
+  function selectOrderEngineer(clientId, engineerId) {
+    const engineer = engineers.find((item) => String(item.staffId) === String(engineerId));
+    updateOrder(clientId, { engineerId, engineerName: engineer?.staffName ?? '' });
+  }
+
+  function selectTargetEngineer(clientId, engineerId) {
+    const engineer = engineers.find((item) => String(item.staffId) === String(engineerId));
+    updateTarget(clientId, { engineerId, engineerName: engineer?.staffName ?? '' });
+  }
+
+  function nextClientId(prefix) {
+    nextClientIdRef.current += 1;
+    return `${prefix}-new-${nextClientIdRef.current}`;
+  }
+
+  function addOrder() {
+    const clientId = nextClientId('order');
+    touchedOrderIdsRef.current.add(clientId);
+    setOrders((current) => [
+      ...current,
+      {
+        deliveryId: null,
+        deliveryCode: '',
+        deliveryDate: `${year}-01-01`,
+        engineerId: '',
+        engineerName: '',
+        customerName: '',
+        orderValueWan: 0,
+        knowledgebaseConfig: false,
+        _clientId: clientId,
+      },
+    ]);
+    markDirty();
+  }
+
+  function addTarget() {
+    const clientId = nextClientId('target');
+    touchedTargetIdsRef.current.add(clientId);
+    setTargets((current) => [
+      ...current,
+      {
+        deliveryTargetId: null,
+        yearMonth: `${year}-01`,
+        engineerId: '',
+        engineerName: '',
+        targetOrders: 0,
+        _clientId: clientId,
+      },
+    ]);
+    markDirty();
+  }
+
+  return (
+    <section className="mnt-delivery-maintenance">
+      <p className="mnt-scope-note mnt-scope-note--page"><strong>正式交付与售前试用分开维护。</strong>本页只写正式交付订单与工程师月目标；试用主记录、行为和归属请使用“试用数据导入”。</p>
+      <Panel title="正式交付订单" meta={<><span>{orders.length} 条</span> <SaveBadge status={status} /></>} className="mnt-main-panel">
+        <button className="mnt-btn mnt-local-action" type="button" onClick={addOrder}>新增交付订单</button>
+        <MatrixShell>
+          <table className="mnt-user-table mnt-delivery-table">
+            <thead>
+              <tr>
+                <th>交付编码</th>
+                <th>交付日期</th>
+                <th>交付工程师</th>
+                <th>客户名称</th>
+                <th>订单价值（万）</th>
+                <th>知识库配置</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((row) => (
+                <tr key={row._clientId}>
+                  <td className="mnt-name-cell">
+                    <input
+                      className="mnt-control"
+                      value={row.deliveryCode}
+                      onChange={(event) => updateOrder(row._clientId, { deliveryCode: event.target.value })}
+                      aria-label="交付编码"
+                      readOnly={row.deliveryId != null}
+                      title={row.deliveryId != null ? '已有订单的稳定交付编码不可修改' : '填写稳定交付编码'}
+                    />
+                    {row.deliveryId != null && <span>稳定编码，只读</span>}
+                  </td>
+                  <td><input className="mnt-control" type="date" value={row.deliveryDate} onChange={(event) => updateOrder(row._clientId, { deliveryDate: event.target.value })} aria-label={`${row.deliveryCode || '新交付'}交付日期`} /></td>
+                  <td><GlassSelect className="mnt-control" value={String(row.engineerId ?? '')} onChange={(value) => selectOrderEngineer(row._clientId, value)} options={engineerOptions} aria-label={`${row.deliveryCode || '新交付'}交付工程师`} /></td>
+                  <td><input className="mnt-control" value={row.customerName} onChange={(event) => updateOrder(row._clientId, { customerName: event.target.value })} aria-label={`${row.deliveryCode || '新交付'}客户名称`} /></td>
+                  <td><input className="mnt-control mnt-number-input" type="number" min="0" step="0.01" value={row.orderValueWan} onChange={(event) => updateOrder(row._clientId, { orderValueWan: event.target.value })} aria-label={`${row.deliveryCode || '新交付'}订单价值`} /></td>
+                  <td><label className="mnt-check"><input type="checkbox" checked={row.knowledgebaseConfig} onChange={(event) => updateOrder(row._clientId, { knowledgebaseConfig: event.target.checked })} />已配置</label></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </MatrixShell>
+      </Panel>
+      <Panel title="工程师月交付目标" meta={`${targets.length} 条`} className="mnt-main-panel">
+        <button className="mnt-btn mnt-local-action" type="button" onClick={addTarget}>新增月目标</button>
+        <MatrixShell>
+          <table className="mnt-user-table mnt-delivery-target-table">
+            <thead><tr><th>目标月份</th><th>交付工程师</th><th>目标订单数</th></tr></thead>
+            <tbody>
+              {targets.map((row) => (
+                <tr key={row._clientId}>
+                  <td><input className="mnt-control" type="month" value={row.yearMonth} onChange={(event) => updateTarget(row._clientId, { yearMonth: event.target.value })} aria-label="交付目标月份" /></td>
+                  <td><GlassSelect className="mnt-control" value={String(row.engineerId ?? '')} onChange={(value) => selectTargetEngineer(row._clientId, value)} options={engineerOptions} aria-label={`${row.yearMonth || '新目标'}交付工程师`} /></td>
+                  <td><input className="mnt-control mnt-number-input" type="number" min="0" step="1" value={row.targetOrders} onChange={(event) => updateTarget(row._clientId, { targetOrders: event.target.value })} aria-label={`${row.engineerName || '交付工程师'}${row.yearMonth || ''}目标订单数`} /></td>
                 </tr>
               ))}
             </tbody>
@@ -717,24 +920,6 @@ function TargetAmountInput({ label, value, onChange, ariaLabel, disabled = false
   );
 }
 
-function actualFieldPolicy(policy, field) {
-  return policy?.fields?.[field] ?? policy ?? { writable: true, sourceLabel: '手工维护', message: '' };
-}
-
-function TargetCountPair({ label, targetValue, actualValue, onTargetChange, onActualChange, targetAriaLabel, actualAriaLabel, unit, actualDisabled, actualTitle }) {
-  return (
-    <label className="mnt-target-edit-row mnt-target-count-row">
-      <span className="mnt-target-edit-label">{label}</span>
-      <span className="mnt-target-count-wrap" title={`${label}：目标 / 完成`}>
-        <input type="number" min="0" defaultValue={targetValue} onChange={(e) => onTargetChange?.(e.target.value)} aria-label={targetAriaLabel} />
-        <span aria-hidden="true">/</span>
-        <input type="number" min="0" defaultValue={actualValue} onChange={(e) => onActualChange?.(e.target.value)} aria-label={actualAriaLabel} disabled={actualDisabled} title={actualTitle} />
-        <span>{unit}</span>
-      </span>
-    </label>
-  );
-}
-
 function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithChildren }) {
   const period = row.periods[column.key];
   const future = column.targetPhase === 'future';
@@ -742,11 +927,11 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
   // 有下级部门/战区的部门（如"成都福客人工智能"、"线下销售部"）目标/完成改为自动汇总
   // 子部门数据，不再是可手工填写的独立行——避免手填覆盖后按 v_target_monthly_effective
   // 的覆盖语义把子部门的真实数据整体遮掉。
-  const editable = row.type === 'department' && column.month && row.id !== 'summary-all'
+  // summary-unassigned（待归属）与 summary-company-public（公司公共）是只读展示行：
+  // 前者等待人工标注，后者是标注后的公司层面业绩，都不参与目标维护。
+  const editable = row.type === 'department' && column.month
+    && row.id !== 'summary-all' && row.id !== 'summary-unassigned' && row.id !== 'summary-company-public'
     && !(deptId && deptIdsWithChildren?.has(deptId));
-  const amountPolicy = actualFieldPolicy(actualWritePolicy, 'amount');
-  const openingPolicy = actualFieldPolicy(actualWritePolicy, 'openings');
-  const orderPolicy = actualFieldPolicy(actualWritePolicy, 'orders');
 
   return (
     <td
@@ -762,48 +947,21 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
           future ? (
             <div key="future-targets" className="mnt-target-edit-stack mnt-target-edit-stack--future">
               <TargetAmountInput label="回款" value={period.target} onChange={(value) => onEdit?.(row.id, column.key, 'target', value)} ariaLabel={`${row.name}${column.label}回款预期`} />
-              <TargetAmountInput label="开户" value={period.targetOpenings} onChange={(value) => onEdit?.(row.id, column.key, 'targetOpenings', value)} ariaLabel={`${row.name}${column.label}开户预期`} unit="户" />
-              <TargetAmountInput label="订单" value={period.targetOrders} onChange={(value) => onEdit?.(row.id, column.key, 'targetOrders', value)} ariaLabel={`${row.name}${column.label}订单预期`} unit="单" />
             </div>
           ) : (
             <div key="occurred-targets" className="mnt-target-edit-stack">
+              {/* 实际回款是只读事实（权威来源汇总），不再提供手填输入；只有目标可维护。 */}
+              <div className="mnt-target-readonly-value mnt-target-actual-fact">
+                <span>
+                  实际 <strong>{formatWanCompact(period.actual)}</strong>
+                  {column.targetCurrentMonth && <small className="mnt-target-asof-note">截至 D-1</small>}
+                </span>
+              </div>
               <TargetAmountInput
                 label="目标"
                 value={period.target}
                 onChange={(value) => onEdit?.(row.id, column.key, 'target', value)}
                 ariaLabel={`${row.name}${column.label}目标`}
-              />
-              <TargetAmountInput
-                label="完成"
-                value={period.actual}
-                onChange={(value) => onEdit?.(row.id, column.key, 'actual', value)}
-                ariaLabel={`${row.name}${column.label}完成`}
-                disabled={amountPolicy.writable === false}
-                title={amountPolicy.writable === false ? amountPolicy.message : undefined}
-              />
-              <TargetCountPair
-                label="开户"
-                targetValue={period.targetOpenings}
-                actualValue={period.actualOpenings}
-                onTargetChange={(value) => onEdit?.(row.id, column.key, 'targetOpenings', value)}
-                onActualChange={(value) => onEdit?.(row.id, column.key, 'actualOpenings', value)}
-                targetAriaLabel={`${row.name}${column.label}开户目标`}
-                actualAriaLabel={`${row.name}${column.label}实际开户`}
-                unit="户"
-                actualDisabled={openingPolicy.writable === false}
-                actualTitle={openingPolicy.writable === false ? openingPolicy.message : undefined}
-              />
-              <TargetCountPair
-                label="订单"
-                targetValue={period.targetOrders}
-                actualValue={period.actualOrders}
-                onTargetChange={(value) => onEdit?.(row.id, column.key, 'targetOrders', value)}
-                onActualChange={(value) => onEdit?.(row.id, column.key, 'actualOrders', value)}
-                targetAriaLabel={`${row.name}${column.label}订单目标`}
-                actualAriaLabel={`${row.name}${column.label}实际订单`}
-                unit="单"
-                actualDisabled={orderPolicy.writable === false}
-                actualTitle={orderPolicy.writable === false ? orderPolicy.message : undefined}
               />
             </div>
           )
@@ -811,15 +969,14 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
           future ? (
             <div className="mnt-target-readonly-value mnt-target-readonly-value--future">
               <span>回款预期 <strong>{formatWanCompact(period.target)}</strong></span>
-              <span>开户预期 <strong>{period.targetOpenings || 0} 户</strong></span>
-              <span>订单预期 <strong>{period.targetOrders || 0} 单</strong></span>
             </div>
           ) : (
             <div className="mnt-target-readonly-value">
+              <span>
+                实际 <strong>{formatWanCompact(period.actual)}</strong>
+                {column.targetCurrentMonth && <small className="mnt-target-asof-note">截至 D-1</small>}
+              </span>
               <span>目标 <strong>{formatWanCompact(period.target)}</strong></span>
-              <span>完成 <strong>{formatWanCompact(period.actual)}</strong></span>
-              <span>开户 <strong>{period.actualOpenings || 0}/{period.targetOpenings || 0} 户</strong></span>
-              <span>订单 <strong>{period.actualOrders || 0}/{period.targetOrders || 0} 单</strong></span>
             </div>
           )
         )}
@@ -831,9 +988,10 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
   );
 }
 
-const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy, reportingDate }, ref) {
+const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy, reportingDate, financeReconciliation, onPendingAssigned }, ref) {
   const [selectedOrg, setSelectedOrg] = useState('all');
   const [selectedTargetRow, setSelectedTargetRow] = useState(null);
+  const [pendingDialogOpen, setPendingDialogOpen] = useState(false);
   const effectiveReportingDate = reportingDate || chinaReportingDateKey();
   const targetScrollPaneRef = useTargetCurrentMonthAlignment(`${year}:${effectiveReportingDate}`);
   const draftRef = useRef({});
@@ -857,13 +1015,16 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
     if (!orgTree || selectedOrg === orgTree.id || selectedOrgIds.size === 0) return deptRows;
     return deptRows.filter((row) => targetRowBelongsToOrg(row, selectedOrgIds));
   }, [orgTree, rowList, selectedOrg, selectedOrgIds]);
-  const visibleDeptCount = visibleTargetRows.filter((row) => row.type === 'department' && row.id !== 'summary-all').length;
+  const visibleDeptCount = visibleTargetRows.filter((row) => (
+    row.type === 'department' && row.id !== 'summary-all'
+    && row.id !== 'summary-unassigned' && row.id !== 'summary-company-public'
+  )).length;
   const selectedTargetRowIndex = visibleTargetRows.findIndex((row) => `target:${row.id}` === selectedTargetRow);
   const actualSourceSummary = actualWritePolicy?.fields
-    ? `实际来源：回款 ${actualWritePolicy.fields.amount.sourceLabel} · 开户 ${actualWritePolicy.fields.openings.sourceLabel} · 订单 ${actualWritePolicy.fields.orders.sourceLabel}`
+    ? `实际回款来源：${actualWritePolicy.fields.amount.sourceLabel}（只读）`
     : actualWritePolicy?.writable === false
-      ? `实际完成来源：${actualWritePolicy.sourceLabel}（只读）`
-      : '实际完成可手工维护';
+      ? `实际回款来源：${actualWritePolicy.sourceLabel}（只读）`
+      : '实际回款由业务事实自动汇总（只读）';
 
   useImperativeHandle(ref, () => ({
     collect: () => ({ rows: buildTargetSaveRows(rowList, draftRef.current, year), laborRows: [], deletions: [] }),
@@ -889,7 +1050,34 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
             <span>业务管理员规划范围</span>
             <strong>{futurePlanningWindow}</strong>
           </div>
-          <p><strong>未来目标不会由存量业务数据导入自动生成。</strong>请在这里维护回款、开户和订单预期；未来月份只维护目标预期；实际数据在业务发生后由事实数据形成。</p>
+          <p><strong>未来目标不会由存量业务数据导入自动生成。</strong>请在这里维护回款目标与未来回款预期；未来月份只维护目标预期；实际数据在业务发生后由事实数据形成。</p>
+        </div>
+        <div className="mnt-finance-reconcile" role="note">
+          <div className="mnt-finance-reconcile__head">
+            <strong>财务对账</strong>
+            <span>财务确认总额 − 已登记回款明细 = 待解释差额；财务月度总额只作对账基准，不覆盖人员明细。</span>
+          </div>
+          {(financeReconciliation ?? []).length ? (
+            <table className="mnt-finance-reconcile__table">
+              <thead>
+                <tr><th>月份</th><th>财务确认总额</th><th>已登记明细</th><th>待解释差额</th></tr>
+              </thead>
+              <tbody>
+                {financeReconciliation.map((row) => (
+                  <tr key={row.yearMonth}>
+                    <td>{row.yearMonth}</td>
+                    <td>{formatWan(row.financeTotalYuan / 10000)}</td>
+                    <td>{formatWan(row.detailTotalYuan / 10000)}</td>
+                    <td className={row.gapYuan ? 'mnt-finance-reconcile__gap' : 'mnt-finance-reconcile__even'}>
+                      {row.gapYuan ? formatWan(row.gapYuan / 10000) : '已对平'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="mnt-finance-reconcile__empty">本年度尚未导入财务确认总额（公司月度业绩），暂无差额可对账。</p>
+          )}
         </div>
         <MatrixShell className="mnt-matrix-wrap--target">
           <div className="mnt-target-matrix">
@@ -906,6 +1094,18 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
                       <td className="mnt-name-cell">
                         <strong>{row.name}</strong>
                         <span>{row.role}</span>
+                        {row.id === 'summary-unassigned' && (
+                          <button
+                            className="mnt-btn mnt-btn--pending-assign"
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setPendingDialogOpen(true);
+                            }}
+                          >
+                            处理待归属
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -939,26 +1139,43 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
           </div>
         </MatrixShell>
       </Panel>
+      <PendingRevenueDialog
+        open={pendingDialogOpen}
+        year={year}
+        onClose={() => setPendingDialogOpen(false)}
+        onAssigned={() => onPendingAssigned?.()}
+      />
     </section>
   );
 });
 
+function withDeliveryLaborRow(rows) {
+  const safeRows = Array.isArray(rows) ? rows : [];
+  if (safeRows.some((row) => row?.costType === 'delivery')) return safeRows;
+  return [
+    ...safeRows,
+    {
+      id: 'labor-delivery',
+      costType: 'delivery',
+      name: '交付部人力成本',
+      source: '独立维护',
+      editable: true,
+      periods: buildDepartmentLaborPeriods({}),
+    },
+  ];
+}
+
 const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty, status, costChannels, costRows, laborRows, year }, ref) {
-  const [channels, setChannels] = useState(costChannels ?? EMPTY_ARRAY);
+  const channels = useMemo(() => costChannels ?? EMPTY_ARRAY, [costChannels]);
   const [allRows, setAllRows] = useState(costRows ?? EMPTY_ARRAY);
-  const [departmentLaborRows, setDepartmentLaborRows] = useState(laborRows ?? EMPTY_ARRAY);
+  const [departmentLaborRows, setDepartmentLaborRows] = useState(() => withDeliveryLaborRow(laborRows));
   const [selectedChannel, setSelectedChannel] = useState('all');
   const [selectedCostRow, setSelectedCostRow] = useState(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState('');
   const draftRef = useRef({});
-  const deletedChannelIdsRef = useRef([]);
   useEffect(() => {
-    setChannels(costChannels ?? EMPTY_ARRAY);
     setAllRows(costRows ?? EMPTY_ARRAY);
-    setDepartmentLaborRows(laborRows ?? EMPTY_ARRAY);
-    setPendingDeleteId('');
+    setDepartmentLaborRows(withDeliveryLaborRow(laborRows));
     draftRef.current = {};
-    deletedChannelIdsRef.current = [];
   }, [costChannels, costRows, laborRows]);
   const costNavNodes = useMemo(() => buildMaintenanceNavTree(
     channels.map((channel) => ({
@@ -976,16 +1193,14 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
     ]);
   }, [selectedChannel, channels, allRows]);
   const visibleRows = allRows.filter((row) => selectedIds.has(row.id) || selectedChannel === 'all');
-  const selectedNewChannel = channels.find((channel) => (
-    String(channel.id) === String(selectedChannel) && String(channel.id).startsWith('new-channel-')
-  ));
   const displayedDepartmentLaborRows = useMemo(() => departmentLaborRows.map((row) => {
     if (row.costType !== 'sales') return row;
+    const channelRows = allRows.filter((costRow) => costRow.type === 'channel');
     const monthCosts = Object.fromEntries(COST_MONTH_KEYS.map((monthKey) => [
       monthKey,
-      allRows
-        .filter((costRow) => costRow.type === 'channel')
-        .reduce((sum, costRow) => sum + (Number(costRow.periods?.[monthKey]?.labor) || 0), 0),
+      channelRows.length > 0 && channelRows.every((costRow) => costRow.periods?.[monthKey]?.laborConfigured)
+        ? channelRows.reduce((sum, costRow) => sum + (Number(costRow.periods?.[monthKey]?.labor) || 0), 0)
+        : (Number(row.periods?.[monthKey]?.cost) || 0),
     ]));
     return { ...row, periods: buildDepartmentLaborPeriods(monthCosts) };
   }), [allRows, departmentLaborRows]);
@@ -993,33 +1208,37 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
   useImperativeHandle(ref, () => ({
     collect: () => {
       const r = buildCostSaveRows({ rows: allRows, laborRows: departmentLaborRows }, draftRef.current, year);
-      return { rows: r.rows, laborRows: r.laborRows, groups: buildChannelGroupSaveRows(channels), deletions: deletedChannelIdsRef.current };
+      return { rows: r.rows, laborRows: r.laborRows, groups: [], deletions: [] };
     },
-    addCostChannel,
   }));
 
   function handleCostFieldEdit(rowId, monthKey, field, value) {
     const key = `${rowId}|${monthKey}|${field}`;
     const amount = Number(value) || 0;
     draftRef.current[key] = amount;
-    if (field === 'labor') {
-      setAllRows((current) => current.map((row) => {
-        if (String(row.id) !== String(rowId)) return row;
-        const period = row.periods?.[monthKey] || {};
-        return {
-          ...row,
-          periods: {
-            ...row.periods,
-            [monthKey]: {
-              ...period,
-              labor: amount,
-              laborConfigured: true,
-              totalCost: (Number(period.operations) || 0) + amount,
-            },
+    // 运营/人力任一变动立即重算 合计成本 与 ROI（净回款来自事实，不随成本变化）。
+    setAllRows((current) => current.map((row) => {
+      if (String(row.id) !== String(rowId)) return row;
+      const period = row.periods?.[monthKey] || {};
+      const operations = field === 'operations' ? amount : Number(period.operations) || 0;
+      const labor = field === 'labor' ? amount : Number(period.labor) || 0;
+      const totalCost = Math.round((operations + labor) * 100) / 100;
+      const netRecovered = Number(period.netRecovered) || 0;
+      return {
+        ...row,
+        periods: {
+          ...row.periods,
+          [monthKey]: {
+            ...period,
+            operations,
+            labor,
+            ...(field === 'labor' ? { laborConfigured: true } : {}),
+            totalCost,
+            roi: totalCost ? Math.round((netRecovered / totalCost) * 100) / 100 : 0,
           },
-        };
-      }));
-    }
+        },
+      };
+    }));
     markDirty();
   }
 
@@ -1037,91 +1256,11 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
     markDirty();
   }
 
-  function buildEmptyCostPeriods() {
-    return MAINTENANCE_PERIOD_COLUMNS.reduce((periods, column) => ({
-      ...periods,
-      [column.key]: { operations: 0, labor: 0, laborConfigured: false, totalCost: 0, actual: 0, deals: 0, refund: 0, roi: 0 },
-    }), {});
-  }
-
-  function addCostChannel() {
-    const index = channels.filter((channel) => channel.id !== 'all').length + 1;
-    const id = `new-channel-${index}`;
-    const name = `新增渠道 ${index}`;
-    const parentId = selectedChannel === 'all' ? '' : selectedChannel;
-    setChannels((current) => [
-      ...current,
-      { id, name, kind: '明细', parentId, enabled: true },
-    ]);
-    setAllRows((current) => [
-      ...current,
-      { id, type: 'channel', name, parentId: 'summary-all', periods: buildEmptyCostPeriods() },
-    ]);
-    setSelectedChannel(id);
-    markDirty();
-  }
-
-  function updateCostChannel(channelId, patch) {
-    setChannels((current) => current.map((channel) => (
-      String(channel.id) === String(channelId) ? { ...channel, ...patch } : channel
-    )));
-    if ('name' in patch) {
-      setAllRows((current) => current.map((row) => (
-        String(row.id) === String(channelId) ? { ...row, name: patch.name } : row
-      )));
-    }
-    markDirty();
-  }
-
-  function deleteCostChannel(channelId) {
-    if (channelId === 'all') return;
-    const deleteIds = getDescendantIds(channels, channelId);
-    setChannels((current) => current.filter((channel) => !deleteIds.has(channel.id)));
-    setAllRows((current) => current.filter((row) => !deleteIds.has(row.id)));
-    Object.keys(draftRef.current).forEach((key) => {
-      const rowId = key.split('|')[0];
-      if (deleteIds.has(rowId)) delete draftRef.current[key];
-    });
-    deletedChannelIdsRef.current = Array.from(new Set([
-      ...deletedChannelIdsRef.current,
-      ...Array.from(deleteIds).filter((id) => !String(id).startsWith('new-channel-') && id !== 'all'),
-    ]));
-    if (deleteIds.has(selectedChannel)) setSelectedChannel('all');
-    markDirty();
-  }
-
-  function renderCostChannelAction(node) {
-    if (node.id === 'all') return null;
-    return (
-      <ConfirmDeleteAction
-        id={`cost:${node.id}`}
-        pendingId={pendingDeleteId}
-        setPendingId={setPendingDeleteId}
-        onConfirm={() => {
-          deleteCostChannel(node.id);
-          setPendingDeleteId('');
-        }}
-        title={`删除${node.name}`}
-      />
-    );
-  }
-
   return (
     <section className="mnt-layout mnt-layout--cost">
-      <Panel title="渠道树" meta={`${channels.length - 1} 个渠道`} className="mnt-side-panel">
-        <button className="mnt-btn mnt-local-action" type="button" onClick={addCostChannel}>新增渠道</button>
-        {selectedNewChannel && (
-          <label className="mnt-channel-group-editor">
-            <span>新增渠道名称</span>
-            <input
-              className="mnt-control"
-              value={selectedNewChannel.name}
-              onChange={(e) => updateCostChannel(selectedNewChannel.id, { name: e.target.value })}
-              aria-label="新增渠道名称"
-            />
-          </label>
-        )}
-        <MaintenanceSideNav nodes={costNavNodes} activeId={selectedChannel} onSelect={setSelectedChannel} renderAction={renderCostChannelAction} />
+      <Panel title="渠道范围" meta={`${Math.max(0, channels.length - 1)} 个渠道`} className="mnt-side-panel">
+        <p className="mnt-scope-note">这里只选择成本归属范围；新增、改名或停用渠道请到“渠道维护”。</p>
+        <MaintenanceSideNav nodes={costNavNodes} activeId={selectedChannel} onSelect={setSelectedChannel} />
       </Panel>
       <div className="mnt-cost-stack">
         <Panel title="渠道成本维护" meta={<SaveBadge status={status} />} className="mnt-main-panel">
@@ -1161,7 +1300,7 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
                               </div>
                             </label>
                           ) : (
-                            <div className="mnt-mini-line">运营 {formatWan(period.operations)}</div>
+                            <div className="mnt-mini-line">运营 {formatWanOrDash(period.operations)}</div>
                           )}
                           {editable ? (
                             <label className="mnt-inline-field">
@@ -1179,31 +1318,14 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
                               </div>
                             </label>
                           ) : (
-                            <>
-                              <div className="mnt-mini-line">人力 {formatWan(period.labor)}</div>
-                              <div className="mnt-mini-line mnt-mini-line--strong">合计 {formatWan(period.totalCost)}</div>
-                            </>
+                            <div className="mnt-mini-line">人力 {formatWanOrDash(period.labor)}</div>
                           )}
-                          <div className="mnt-mini-line">成交 {period.deals} 单</div>
-                          {editable ? (
-                            <label className="mnt-inline-field">
-                              <span>退款</span>
-                              <div className="mnt-cost-unit-input-wrap">
-                                <input
-                                  className="mnt-number-input mnt-cost-unit-input"
-                                  type="number"
-                                  min="0"
-                                  defaultValue={period.refund || 0}
-                                  onChange={(e) => handleCostFieldEdit(row.id, column.key, 'refund', e.target.value)}
-                                  aria-label={`${row.name}${column.label}退款`}
-                                />
-                                <span className="mnt-cost-unit-input-unit">万</span>
-                              </div>
-                            </label>
-                          ) : (
-                            <div className="mnt-mini-line">退款 {formatWan(period.refund)}</div>
-                          )}
-                          <div className="mnt-mini-line mnt-mini-line--strong">ROI {formatRoi(period.roi)}</div>
+                          {/* 只读事实：合计成本即时重算；毛回款/退款冲减/净回款来自统一回款与退款事实，不在成本页编辑。 */}
+                          <div className="mnt-mini-line mnt-mini-line--strong">合计 {formatWanOrDash(period.totalCost)}</div>
+                          <div className="mnt-mini-line">毛回款 {formatWan(period.actual)}</div>
+                          <div className="mnt-mini-line">退款冲减 {formatWanOrDash(period.refund)}</div>
+                          <div className="mnt-mini-line">净回款 {formatWan(period.netRecovered)}</div>
+                          <div className="mnt-mini-line mnt-mini-line--strong">ROI {formatRoiDisplay(period)}</div>
                         </td>
                       );
                     })}
@@ -1213,7 +1335,7 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
             </table>
           </MatrixShell>
         </Panel>
-        <Panel title="部门人力成本" meta="销售部人力成本自动汇总 / 市场部人力成本独立填写" className="mnt-main-panel">
+        <Panel title="部门人力成本" meta="销售自动汇总 / 市场与交付独立填写" className="mnt-main-panel">
           <MatrixShell>
             <table className="mnt-matrix mnt-matrix--cost">
               <thead>
@@ -1266,7 +1388,7 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
   );
 });
 
-const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, status, departments: propDepartments, users: propUsers }, ref) {
+const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, status, departments: propDepartments, users: propUsers, performanceYear }, ref) {
   const [departments, setDepartments] = useState(propDepartments ?? []);
   const [users, setUsers] = useState(propUsers ?? []);
   const [selectedDepartment, setSelectedDepartment] = useState(
@@ -1274,10 +1396,13 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
   );
   const [selectedOrgRow, setSelectedOrgRow] = useState(null);
   const draftRef = useRef({});
+  const touchedDepartmentIdsRef = useRef(new Set());
   // 父组件按 dataVersion 用 key 重挂载，props 变化时同步本地状态
   useEffect(() => {
     setDepartments(propDepartments ?? []);
     setUsers(propUsers ?? []);
+    draftRef.current = {};
+    touchedDepartmentIdsRef.current = new Set();
   }, [propDepartments, propUsers]);
   const departmentNavItems = useMemo(() => departments.map((dept) => ({
     ...dept,
@@ -1296,14 +1421,28 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
     () => getDescendantIds(departments, selectedDepartment),
     [departments, selectedDepartment]
   );
-  const visibleUsers = selectedDepartment === 'headquarters'
+  const visibleUsers = selectedDepartment === rootDepartmentId
     ? users
     : users.filter((user) => selectedDepartmentIds.has(user.deptId));
   const departmentChoices = useMemo(() => makeSelectOptions(departments), [departments]);
+  const selectedDepartmentRecord = departments.find((dept) => String(dept.id) === String(selectedDepartment));
+  const parentDepartmentChoices = useMemo(() => {
+    const excluded = getDescendantIds(departments, selectedDepartment);
+    return makeSelectOptions(
+      departments.filter((dept) => !excluded.has(dept.id)),
+      '无（根组织）',
+    );
+  }, [departments, selectedDepartment]);
 
   useImperativeHandle(ref, () => ({
-    collect: () => ({ rows: buildOrgSaveRows(users, draftRef.current), departments: buildDepartmentSaveRows(departments), laborRows: [], deletions: [] }),
+    collect: () => ({
+      rows: buildOrgSaveRows(users, draftRef.current),
+      departments: buildDepartmentSaveRows(departments, Array.from(touchedDepartmentIdsRef.current)),
+      laborRows: [],
+      deletions: [],
+    }),
     addDepartment,
+    addStaff,
   }));
 
   function editField(userId, field, value) {
@@ -1314,12 +1453,48 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
     markDirty();
   }
 
+  function editDepartmentField(departmentId, field, value) {
+    touchedDepartmentIdsRef.current.add(String(departmentId));
+    setDepartments((currentDepartments) => currentDepartments.map((department) => (
+      String(department.id) === String(departmentId) ? { ...department, [field]: value } : department
+    )));
+    markDirty();
+  }
+
   function addDepartment() {
     const nextIndex = departments.length + 1;
+    const id = `new-dept-${nextIndex}`;
     setDepartments([
       ...departments,
-      { id: `new-dept-${nextIndex}`, name: `新增组织 ${nextIndex}`, parentId: rootDepartmentId, enabled: true },
+      { id, code: '', name: `新增组织 ${nextIndex}`, parentId: rootDepartmentId, enabled: true },
     ]);
+    setSelectedDepartment(id);
+    markDirty();
+  }
+
+  function addStaff() {
+    const nextIndex = users.filter((user) => String(user.id).startsWith('new-staff-')).length + 1;
+    const id = `new-staff-${nextIndex}`;
+    const deptId = selectedDepartment && selectedDepartment !== rootDepartmentId ? selectedDepartment : rootDepartmentId;
+    const user = {
+      id,
+      staffCode: '',
+      name: `新增人员 ${nextIndex}`,
+      sourceName: '本页新增',
+      sourceUserId: '',
+      deptId,
+      isSales: false,
+      isDelivery: false,
+      isSuccess: false,
+      enabled: true,
+      salesOrderCount: 0,
+      salesRecoveredWan: 0,
+      deliveryOrderCount: 0,
+      deliveryValueWan: 0,
+    };
+    draftRef.current[`${id}|name`] = user.name;
+    setUsers((currentUsers) => [...currentUsers, user]);
+    setSelectedOrgRow(`org:${id}`);
     markDirty();
   }
 
@@ -1328,42 +1503,70 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
       <Panel title="BI组织架构" meta={`${departments.length} 个组织`} className="mnt-side-panel">
         <button className="mnt-btn mnt-local-action" type="button" onClick={addDepartment}>新增组织</button>
         <MaintenanceSideNav nodes={departmentNavNodes} activeId={selectedDepartment} onSelect={setSelectedDepartment} />
+        {selectedDepartmentRecord && (
+          <div className="mnt-department-editor" aria-label="部门编辑">
+            <strong>编辑当前部门</strong>
+            <label>
+              <span>部门名称</span>
+              <input className="mnt-control" value={selectedDepartmentRecord.name ?? ''} onChange={(event) => editDepartmentField(selectedDepartmentRecord.id, 'name', event.target.value)} />
+            </label>
+            {/* 组织编码由系统自动生成并维护，页面不再展示或要求填写。 */}
+            <label>
+              <span>上级部门</span>
+              <GlassSelect className="mnt-control" value={String(selectedDepartmentRecord.parentId ?? '')} onChange={(value) => editDepartmentField(selectedDepartmentRecord.id, 'parentId', value)} options={parentDepartmentChoices} aria-label={`${selectedDepartmentRecord.name}上级部门`} />
+            </label>
+            <label className="mnt-check">
+              <input type="checkbox" checked={selectedDepartmentRecord.enabled !== false} onChange={(event) => editDepartmentField(selectedDepartmentRecord.id, 'enabled', event.target.checked)} />
+              部门启用
+            </label>
+          </div>
+        )}
       </Panel>
-      <Panel title="BI人员范围" meta={<><span>{users.filter((user) => user.isSales && user.enabled).length} 名销售</span> <SaveBadge status={status} /></>} className="mnt-main-panel">
+      <Panel title="人员与业务角色" meta={<><span>{visibleUsers.length} 人</span> <SaveBadge status={status} /></>} className="mnt-main-panel">
+        <button className="mnt-btn mnt-local-action" type="button" onClick={addStaff}>新增人员</button>
+        <p className="mnt-scope-note"><strong>业绩来自事实表，只读不可手改。</strong>人员基础信息、所属部门、销售/交付/客户成功角色与启用状态可在本页维护。</p>
         <MatrixShell>
-          <table className="mnt-user-table">
+          <table className="mnt-user-table mnt-org-user-table">
             <thead>
               <tr>
-                <th>人员</th>
-                <th>BI组织</th>
-                <th>销售</th>
+                <th>姓名</th>
+                <th>所属部门</th>
+                <th>业务角色</th>
                 <th>启用</th>
-                <th>卫瓴ID</th>
+                <th>年度业绩（只读）</th>
               </tr>
             </thead>
             <tbody>
               {visibleUsers.map((user) => (
-                <tr key={user.id} {...getSelectableRowProps(`org:${user.id}`, selectedOrgRow, setSelectedOrgRow, user.enabled && user.isSales ? '' : 'mnt-row--muted')}>
+                <tr key={user.id} {...getSelectableRowProps(`org:${user.id}`, selectedOrgRow, setSelectedOrgRow, user.enabled ? '' : 'mnt-row--muted')}>
+                  {/* 编码由系统自动维护（staff_<ID>），页面不再展示或要求填写。 */}
                   <td className="mnt-name-cell">
-                    <strong>{user.name}</strong>
+                    <input className="mnt-control" value={user.name ?? ''} onChange={(event) => editField(user.id, 'name', event.target.value)} aria-label={`${user.name || '人员'}姓名`} />
                     <span>{user.sourceName}</span>
                   </td>
                   <td>
                     <GlassSelect className="mnt-control" value={String(user.deptId ?? '')} onChange={(value) => editField(user.id, 'deptId', value)} aria-label={`${user.name}所属组织`} options={departmentChoices} />
                   </td>
-                  <td>
-                    <label className="mnt-check">
-                      <input type="checkbox" defaultChecked={user.isSales} onChange={(e) => editField(user.id, 'isSales', e.target.checked)} />
-                      销售
-                    </label>
+                  <td className="mnt-role-cell">
+                    <div className="mnt-role-checks">
+                      <label className="mnt-check"><input type="checkbox" checked={!!user.isSales} onChange={(event) => editField(user.id, 'isSales', event.target.checked)} />销售</label>
+                      <label className="mnt-check"><input type="checkbox" checked={!!user.isDelivery} onChange={(event) => editField(user.id, 'isDelivery', event.target.checked)} />交付</label>
+                      <label className="mnt-check"><input type="checkbox" checked={!!user.isSuccess} onChange={(event) => editField(user.id, 'isSuccess', event.target.checked)} />客户成功</label>
+                    </div>
                   </td>
                   <td>
                     <label className="mnt-check">
-                      <input type="checkbox" defaultChecked={user.enabled} onChange={(e) => editField(user.id, 'enabled', e.target.checked)} />
+                      <input type="checkbox" checked={!!user.enabled} onChange={(e) => editField(user.id, 'enabled', e.target.checked)} />
                       启用
                     </label>
                   </td>
-                  <td><code>{user.sourceUserId}</code></td>
+                  <td>
+                    <div className="mnt-performance-cell">
+                      <span>{user.performanceYear || performanceYear ? `${user.performanceYear || performanceYear} 年` : '—'}</span>
+                      <span>销售 {Number(user.salesOrderCount || 0).toLocaleString('zh-CN')} 单 · {formatWanCompact(user.salesRecoveredWan)}</span>
+                      <span>交付 {Number(user.deliveryOrderCount || 0).toLocaleString('zh-CN')} 单 · {formatWanCompact(user.deliveryValueWan)}</span>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -1595,6 +1798,7 @@ const PAGE_RENDERERS = {
   'org-maintenance': OrgMaintenancePage,
   'channel-maintenance': ChannelMaintenancePage,
   'presale-trial-maintenance': PresaleTrialMaintenancePage,
+  'delivery-maintenance': DeliveryMaintenancePage,
 };
 
 export default function MaintenancePage({ activePage = 'target-maintenance', onDataChanged }) {
@@ -1618,10 +1822,8 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
   const importConfig = getImportConfig(activePage);
   const importConfigs = useMemo(() => {
     if (activePage === 'target-maintenance') {
-      return [
-        getImportConfig('target-maintenance'),
-        getImportConfig('target-actual-import'),
-      ].filter(Boolean);
+      // 组织实际完成 Excel 覆盖入口已按统一改造计划移除：实际回款只读、由业务事实自动汇总。
+      return [getImportConfig('target-maintenance')].filter(Boolean);
     }
     if (activePage === 'presale-trial-maintenance') {
       return [
@@ -1716,17 +1918,26 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
   async function handleSave() {
     if (saving || !dirty) return;
     const collected = pageRef.current?.collect?.();
-    const payload = {
-      pageKey: activePage,
-      year,
-      rows: collected?.rows ?? [],
-      laborRows: collected?.laborRows ?? [],
-      departments: collected?.departments ?? [],
-      groups: collected?.groups ?? [],
-      deletions: collected?.deletions ?? [],
-      groupDeletions: collected?.groupDeletions ?? [],
-    };
-    if (!payload.rows.length && !payload.laborRows.length && !payload.departments.length && !payload.groups.length && !payload.deletions.length && !payload.groupDeletions.length) {
+    const deliverySave = activePage === 'delivery-maintenance';
+    const payload = deliverySave
+      ? {
+          page: 'delivery-maintenance',
+          year,
+          data: collected?.data ?? { orders: [], targets: [] },
+        }
+      : {
+          pageKey: activePage,
+          year,
+          rows: collected?.rows ?? [],
+          laborRows: collected?.laborRows ?? [],
+          departments: collected?.departments ?? [],
+          groups: collected?.groups ?? [],
+          deletions: collected?.deletions ?? [],
+          groupDeletions: collected?.groupDeletions ?? [],
+        };
+    const hasDeliveryRows = deliverySave && (payload.data.orders.length || payload.data.targets.length);
+    const hasGenericRows = !deliverySave && (payload.rows.length || payload.laborRows.length || payload.departments.length || payload.groups.length || payload.deletions.length || payload.groupDeletions.length);
+    if (!hasDeliveryRows && !hasGenericRows) {
       markSaved();
       return;
     }
@@ -1761,11 +1972,12 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
     const d = data || {};
     switch (activePage) {
       case 'update-monitor-maintenance': return { monitor: d, lastLoadedAt };
-      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate };
+      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate, financeReconciliation: d.financeReconciliation, onPendingAssigned: handleImported };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };
-      case 'org-maintenance': return { departments: d.departments, users: d.users };
+      case 'org-maintenance': return { departments: d.departments, users: d.users, performanceYear: d.performanceYear };
       case 'channel-maintenance': return { groups: d.groups, sources: d.sources };
       case 'presale-trial-maintenance': return { summary: d };
+      case 'delivery-maintenance': return { summary: d.summary ?? d };
       default: return {};
     }
   })();

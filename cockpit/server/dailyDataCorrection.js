@@ -66,6 +66,9 @@ export const DAILY_DATASETS = Object.freeze({
       field('recovered_amount_yuan', '回款金额(元)', 'decimal', { required: true, scale: 2, min: '-9999999999999999.99', max: '9999999999999999.99' }),
       field('actual_opening_count', '实际开户数', 'integer', { required: true, min: 0, max: 2147483647, default: 0 }),
       field('order_count', '订单数', 'integer', { required: true, min: 0, max: 2147483647, default: 0 }),
+      // 业绩归属：标注弹窗只处理待归属；标错/要撤销的归属在日数据修正这里改（留空=按部门/人员现状推导）。
+      field('ownership_level', '业绩归属', 'enum', { options: ['personal', 'dept_public', 'company_public', 'pending'] }),
+      field('attribution_note', '归属说明', 'string', { maxLength: 255 }),
     ],
   }),
   revenue_order: dataset({
@@ -96,6 +99,10 @@ export const DAILY_DATASETS = Object.freeze({
       field('price_amount_yuan', '订单价格(元)', 'decimal', { required: true, scale: 2, min: '0.00', max: '9999999999999999.99' }),
       field('refund_amount_yuan', '退款金额(元)', 'decimal', { required: true, scale: 2, min: '0.00', max: '9999999999999999.99', default: '0.00' }),
       field('order_type', '订单类型', 'enum', { required: true, options: ['self_operated', 'new', 'renewal', 'refund', 'trial', 'recharge'] }),
+      // 业绩归属：显式归属组织 + 归属分级 + 说明；标错/要撤销的归属在这里修正。
+      field('department_code', '归属组织', 'dimension', { optionsSource: 'departments', relation: DEPARTMENT }),
+      field('ownership_level', '业绩归属', 'enum', { options: ['personal', 'dept_public', 'company_public', 'pending'] }),
+      field('attribution_note', '归属说明', 'string', { maxLength: 255 }),
       field('remark', '备注', 'string', { maxLength: 16000 }),
       field('other_note', '其他说明', 'string', { maxLength: 16000, public: false }),
       field('source_workbook', '来源工作簿', 'string', { maxLength: 255, editable: false, public: false }),

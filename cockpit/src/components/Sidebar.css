@@ -352,6 +352,24 @@
   transition: color .2s ease, font-weight .2s ease;
 }
 
+/* 维护菜单承担数据职责说明，长名称必须可读，不能退化成含混的省略号。 */
+.sb-root[data-transition-key="maintenance"] .sb-item {
+  height: auto;
+  min-height: 44px;
+  padding-block: 7px;
+}
+
+.sb-root[data-transition-key="maintenance"] .sb-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: normal;
+}
+
 .sb-item:hover .sb-name {
   color: var(--muted);
 }
@@ -502,6 +520,17 @@
     width: auto;
     height: 48px;
     padding: 0 12px;
+  }
+
+  .sb-root[data-transition-key="maintenance"] .sb-item {
+    height: 48px;
+    min-height: 48px;
+    padding-block: 0;
+  }
+
+  .sb-root[data-transition-key="maintenance"] .sb-name {
+    display: block;
+    white-space: nowrap;
   }
 
   .sb-section {

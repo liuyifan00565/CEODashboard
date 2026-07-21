@@ -85,11 +85,12 @@ DROP TABLE IF EXISTS `biz_delivery_target_monthly`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `biz_delivery_target_monthly` (
-  `delivery_target_id` bigint NOT NULL COMMENT '交付目标ID',
+  `delivery_target_id` bigint NOT NULL AUTO_INCREMENT COMMENT '交付目标ID',
   `year_month` char(7) NOT NULL COMMENT '月份；目标月份',
-  `engineer_id` bigint DEFAULT NULL COMMENT '实施工程师ID；旧交付目标归属',
+  `engineer_id` bigint NOT NULL COMMENT '实施工程师ID；交付目标归属',
   `target_count` int NOT NULL DEFAULT '15' COMMENT '目标单数；交付完成率分母',
   PRIMARY KEY (`delivery_target_id`),
+  UNIQUE KEY `uq_delivery_target_month_engineer` (`year_month`,`engineer_id`),
   KEY `idx_year_month` (`year_month`),
   KEY `idx_engineer_id` (`engineer_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='交付目标表；实施工程师 15 单/月等交付目标；交付看板';
@@ -501,37 +502,6 @@ INSERT INTO `fact_revenue_daily` VALUES (900000,'2026-01-20',3001,2001,NULL,'new
 UNLOCK TABLES;
 
 --
--- Table structure for table `fact_sales_member_monthly`
---
-
-DROP TABLE IF EXISTS `fact_sales_member_monthly`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `fact_sales_member_monthly` (
-  `id` bigint NOT NULL COMMENT '记录ID',
-  `year_month` char(7) NOT NULL COMMENT '月份；统计月份',
-  `staff_id` bigint NOT NULL COMMENT '销售人员ID；人员维度',
-  `channel_id` bigint NOT NULL COMMENT '渠道ID；销售分组',
-  `recovered_amount_yuan` decimal(18,2) NOT NULL DEFAULT '0.00' COMMENT '回款金额；人员完成金额',
-  PRIMARY KEY (`id`),
-  KEY `idx_year_month` (`year_month`),
-  KEY `idx_staff_id` (`staff_id`),
-  KEY `idx_channel_id` (`channel_id`),
-  CONSTRAINT `fk_fact_sales_member_monthly_staff_id` FOREIGN KEY (`staff_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='销售人员月度完成表；人员回款排行；渠道完成二级人员明细';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `fact_sales_member_monthly`
---
-
-LOCK TABLES `fact_sales_member_monthly` WRITE;
-/*!40000 ALTER TABLE `fact_sales_member_monthly` DISABLE KEYS */;
-INSERT INTO `fact_sales_member_monthly` VALUES (904000,'2026-06',2001,3001,1368000.00),(904001,'2026-06',2002,3001,1072000.00),(904002,'2026-06',2003,3002,980000.00),(904003,'2026-06',2004,3003,860000.00),(904004,'2026-06',2005,3004,920000.00);
-/*!40000 ALTER TABLE `fact_sales_member_monthly` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
 -- Table structure for table `fact_version_sales_daily`
 --
 
@@ -651,6 +621,32 @@ CREATE TABLE `fact_revenue_monthly_override` (
   CONSTRAINT `fk_revenue_override_channel` FOREIGN KEY (`channel_id`) REFERENCES `dim_channel` (`channel_id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='部门月度毛回款覆盖表；目标维护完成值覆盖同月本部门及下级组织日报明细';
 
+CREATE TABLE IF NOT EXISTS `dim_customer` (
+  `customer_id` bigint NOT NULL AUTO_INCREMENT COMMENT '客户主数据ID',
+  `customer_code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT '跨来源稳定客户编码',
+  `canonical_name` varchar(255) NOT NULL COMMENT '客户标准展示名称',
+  `normalized_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT '标准名称的二进制精确匹配键',
+  `is_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否启用',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`customer_id`),
+  UNIQUE KEY `uq_dim_customer_code` (`customer_code`),
+  KEY `idx_dim_customer_normalized_name` (`normalized_name`),
+  KEY `idx_dim_customer_enabled_name` (`is_enabled`,`canonical_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='客户主数据；稳定编码承载跨收入、售前与退款事实的统一身份';
+
+CREATE TABLE IF NOT EXISTS `dim_customer_alias` (
+  `alias_id` bigint NOT NULL AUTO_INCREMENT COMMENT '客户别名ID',
+  `customer_id` bigint NOT NULL COMMENT '客户主数据ID',
+  `alias_name` varchar(255) NOT NULL COMMENT '客户别名展示值',
+  `normalized_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT '别名二进制精确匹配键；全局唯一避免误归属',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`alias_id`),
+  UNIQUE KEY `uq_dim_customer_alias_normalized_name` (`normalized_name`),
+  KEY `idx_dim_customer_alias_customer` (`customer_id`),
+  CONSTRAINT `fk_dim_customer_alias_customer` FOREIGN KEY (`customer_id`) REFERENCES `dim_customer` (`customer_id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='客户名称别名；一个规范化名称只能明确归属一个客户';
+
 CREATE TABLE IF NOT EXISTS `fact_revenue_order` (
   `order_id` bigint NOT NULL AUTO_INCREMENT COMMENT '订单收入明细ID',
   `stat_date` date DEFAULT NULL COMMENT '收入/退款发生日期；来自 Excel 日期，原表缺失时保留为空',
@@ -664,6 +660,7 @@ CREATE TABLE IF NOT EXISTS `fact_revenue_order` (
   `version_name_raw` varchar(100) DEFAULT NULL COMMENT 'Excel 原始版本',
   `order_no` varchar(100) DEFAULT NULL COMMENT '订单号；Excel 订单号',
   `customer_name` varchar(255) DEFAULT NULL COMMENT '客户名称；Excel 客户名称',
+  `customer_id` bigint DEFAULT NULL COMMENT '客户主数据ID；无法可靠匹配时保持为空',
   `wechat_group_name` varchar(255) DEFAULT NULL COMMENT '企微客户群群名',
   `system_owner_name` varchar(255) DEFAULT NULL COMMENT '福客系统负责人',
   `sales_amount_yuan` decimal(18,2) NOT NULL DEFAULT '0.00' COMMENT '销售实际业绩；作为回款/收入聚合金额',
@@ -689,16 +686,19 @@ CREATE TABLE IF NOT EXISTS `fact_revenue_order` (
   KEY `idx_revenue_order_channel` (`channel_id`),
   KEY `idx_revenue_order_channel_source` (`channel_source_id`),
   KEY `idx_revenue_order_version` (`version_id`),
+  KEY `idx_revenue_order_customer` (`customer_id`),
   KEY `idx_revenue_order_batch` (`import_batch_id`),
   CONSTRAINT `fk_fact_revenue_order_staff_id` FOREIGN KEY (`staff_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_fact_revenue_order_channel_id` FOREIGN KEY (`channel_id`) REFERENCES `dim_channel` (`channel_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_fact_revenue_order_channel_source_id` FOREIGN KEY (`channel_source_id`) REFERENCES `dim_channel_source` (`source_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT `fk_fact_revenue_order_version_id` FOREIGN KEY (`version_id`) REFERENCES `dim_product_version` (`version_id`) ON DELETE SET NULL ON UPDATE CASCADE
+  CONSTRAINT `fk_fact_revenue_order_version_id` FOREIGN KEY (`version_id`) REFERENCES `dim_product_version` (`version_id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_fact_revenue_order_customer` FOREIGN KEY (`customer_id`) REFERENCES `dim_customer` (`customer_id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='自营收入订单级事实表；承接真实 Excel 明细，保留销售、客户、企微群、负责人、版本、订单号、价格、退款、备注和渠道原始值';
 
 CREATE TABLE IF NOT EXISTS `fact_customer_refund` (
   `refund_id` bigint NOT NULL AUTO_INCREMENT COMMENT '客户退款流水ID',
   `customer_name` varchar(255) NOT NULL COMMENT 'Excel 原始客户名称',
+  `customer_id` bigint DEFAULT NULL COMMENT '客户主数据ID；无法可靠匹配时保持为空',
   `customer_name_normalized` varchar(255) NOT NULL COMMENT 'NFKC、去空白并统一 ASCII 大小写后的精确匹配键',
   `refund_at` datetime NOT NULL COMMENT '退款发生时间',
   `payment_at` datetime DEFAULT NULL COMMENT '原回款时间；仅作客户级退款追溯',
@@ -718,9 +718,11 @@ CREATE TABLE IF NOT EXISTS `fact_customer_refund` (
   PRIMARY KEY (`refund_id`),
   UNIQUE KEY `uk_customer_refund_source_hash` (`source_row_hash`),
   KEY `idx_customer_refund_name` (`customer_name_normalized`),
+  KEY `idx_customer_refund_customer` (`customer_id`),
   KEY `idx_customer_refund_date` (`refund_at`),
   KEY `idx_customer_refund_sales` (`sales_staff_id`),
   CONSTRAINT `fk_customer_refund_sales_staff` FOREIGN KEY (`sales_staff_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_fact_customer_refund_customer` FOREIGN KEY (`customer_id`) REFERENCES `dim_customer` (`customer_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `chk_customer_refund_amount` CHECK ((`refund_amount_yuan` > 0))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='客户名称精确匹配的独立退款流水；多次及部分退款逐笔保留';
 
@@ -1015,9 +1017,9 @@ SELECT `order_row`.`order_id` AS `source_id`,
        'order' AS `source_kind`,
        `order_row`.`stat_date`,
        COALESCE(
-         `staff`.`department_id`,
          `channel_department`.`department_id`,
-         `channel_department_alias`.`department_id`
+         `channel_department_alias`.`department_id`,
+         `staff`.`department_id`
        ) AS `department_id`,
        COALESCE(`order_row`.`channel_id`, `staff_channel`.`channel_id`) AS `channel_id`,
        `order_row`.`staff_id`,
@@ -1180,6 +1182,10 @@ VALUES ('20260717_operating_maintenance_health', '退款 NULL 覆盖语义、收
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260717_revenue_reporting_cutoff', '权威收入与退款视图统一北京时间 D-1 截止并排除超前实际');
 
+-- 完整初始化必须实际执行人员目标清理，不能只登记迁移版本。
+DELETE FROM `biz_target_monthly`
+WHERE `staff_id` IS NOT NULL;
+
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260717_remove_staff_targets', '移除人员级目标口径');
 
@@ -1192,6 +1198,7 @@ CREATE TABLE IF NOT EXISTS `fact_presale_trial` (
   `trial_code` varchar(64) NOT NULL COMMENT '业务侧稳定试用编码',
   `customer_code` varchar(64) NOT NULL COMMENT '客户稳定编码；指标按客户去重',
   `customer_name` varchar(255) NOT NULL COMMENT '客户名称',
+  `customer_id` bigint DEFAULT NULL COMMENT '客户主数据ID；无法可靠匹配时保持为空',
   `channel_id` bigint NOT NULL COMMENT '试用归属渠道',
   `config_owner_id` bigint DEFAULT NULL COMMENT '当前配置负责人；历史归属以 assignment 流水为准',
   `account_opened_date` date DEFAULT NULL COMMENT '客户实际开户日期；未知时保持为空',
@@ -1218,6 +1225,7 @@ CREATE TABLE IF NOT EXISTS `fact_presale_trial` (
   PRIMARY KEY (`trial_id`),
   UNIQUE KEY `uk_presale_trial_code` (`trial_code`),
   KEY `idx_presale_trial_customer` (`customer_code`),
+  KEY `idx_presale_trial_customer_id` (`customer_id`),
   KEY `idx_presale_trial_start` (`trial_start_date`),
   KEY `idx_presale_trial_status_expiry` (`status`,`current_expiry_date`),
   KEY `idx_presale_trial_channel_start` (`channel_id`,`trial_start_date`),
@@ -1225,6 +1233,7 @@ CREATE TABLE IF NOT EXISTS `fact_presale_trial` (
   KEY `idx_presale_trial_purchased_version` (`purchased_version_id`),
   KEY `idx_presale_trial_deal` (`deal_at`),
   CONSTRAINT `fk_presale_trial_channel` FOREIGN KEY (`channel_id`) REFERENCES `dim_channel` (`channel_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_fact_presale_trial_customer` FOREIGN KEY (`customer_id`) REFERENCES `dim_customer` (`customer_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_presale_trial_owner` FOREIGN KEY (`config_owner_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_presale_trial_version` FOREIGN KEY (`expected_version_id`) REFERENCES `dim_product_version` (`version_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_presale_trial_purchased_version` FOREIGN KEY (`purchased_version_id`) REFERENCES `dim_product_version` (`version_id`) ON DELETE SET NULL ON UPDATE CASCADE,
@@ -1440,6 +1449,7 @@ CREATE TABLE IF NOT EXISTS `dim_user` (
   `username` varchar(64) NOT NULL,
   `password_hash` varchar(255) NOT NULL,
   `display_name` varchar(64) NOT NULL,
+  `staff_id` bigint DEFAULT NULL COMMENT '绑定人员ID；必须由管理员显式选择',
   `role` varchar(32) NOT NULL DEFAULT 'employee',
   `is_enabled` tinyint(1) NOT NULL DEFAULT '1',
   `must_change_password` tinyint(1) NOT NULL DEFAULT '1',
@@ -1448,8 +1458,10 @@ CREATE TABLE IF NOT EXISTS `dim_user` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`user_id`),
   UNIQUE KEY `uq_user_username` (`username`),
+  UNIQUE KEY `uq_dim_user_staff_id` (`staff_id`),
   KEY `idx_dim_user_role` (`role`),
-  CONSTRAINT `fk_dim_user_role` FOREIGN KEY (`role`) REFERENCES `dim_role` (`role_key`)
+  CONSTRAINT `fk_dim_user_role` FOREIGN KEY (`role`) REFERENCES `dim_role` (`role_key`),
+  CONSTRAINT `fk_dim_user_staff` FOREIGN KEY (`staff_id`) REFERENCES `dim_staff` (`staff_id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录账号';
 
 CREATE TABLE IF NOT EXISTS `user_session` (
@@ -1730,6 +1742,18 @@ VALUES ('20260721_drop_dead_tables', '删除历史 sys_* 权限体系、AI 配�
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260721_drop_legacy_compute_tables', '删除旧版算力日表体系 6 张表；算力展示统一走外部同步的周期/快照家族');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260721_data_maintenance_integrity', '清理旧人员目标与人员月表；交付目标增加自增主键和月份工程师唯一键');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260721_customer_master_identity', '建立客户主数据与二进制精确全局唯一别名；收入、售前和退款事实增加可空客户外键并保守回填');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260721_user_staff_identity', '登录账号增加可空且唯一的人员身份外键；不自动猜测历史关联');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260721_revenue_fact_attribution', '收入订单按事实渠道优先归属部门；仅缺失事实渠道时回退当前人员归属');
 
 --
 -- Dumping events for database 'ceo_dashboard'

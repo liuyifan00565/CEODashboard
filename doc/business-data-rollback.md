@@ -42,7 +42,7 @@ fact_presale_trial_behavior      fact_customer_refund
 fact_revenue_order               fact_revenue_channel_monthly
 fact_revenue_monthly_override    fact_renewal_daily
 fact_version_sales_daily         fact_opening_account_daily（仅业务切片）
-fact_revenue_daily               fact_sales_member_monthly
+fact_revenue_daily
 fact_delivery_order              fact_presale_trial
 biz_delivery_target_monthly      biz_target_monthly
 biz_channel_cost_monthly         biz_labor_cost_monthly

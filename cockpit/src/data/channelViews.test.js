@@ -50,34 +50,33 @@ function byKey(rows, key) {
   return rows.find((row) => row.key === key);
 }
 
-test('defines overview, compute usage, and delivery entries while hiding customer management', () => {
+test('defines overview, compute usage, presale/trial dashboard and customer overview on the main nav', () => {
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '交付']
+    ['经营总览', '算力用量分析', '售前与试用', '客户概览']
   );
   assert.deepEqual(
     MENU.map((item) => getDashboardChannelKey(item.key)),
-    ['all', 'all', 'all']
+    ['all', 'all', 'all', 'all']
   );
-  assert.equal(MENU.some((item) => item.key === 'customers'), false);
+  // 客户概览升级为主看板页面（customers），不再藏在数据维护里。
+  assert.equal(MENU.some((item) => item.key === 'customers'), true);
 });
 
-test('defines the existing entries in the data maintenance sidebar', () => {
+test('groups the complete data maintenance responsibility map', () => {
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.name),
-    ['目标与预期', '成本维护', '客户数据导入', '售前试用导入', '数据更新看板']
+    ['数据更新看板', '组织与人员', '渠道维护', '目标与预期', '成本维护', '客户数据导入', '试用数据导入', '正式交付维护']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.key),
-    ['target-maintenance', 'cost-maintenance', 'customer-workbook-maintenance', 'presale-trial-maintenance', 'update-monitor-maintenance']
+    ['update-monitor-maintenance', 'org-maintenance', 'channel-maintenance', 'target-maintenance', 'cost-maintenance', 'customer-workbook-maintenance', 'presale-trial-maintenance', 'delivery-maintenance']
   );
-  assert.deepEqual(
-    MAINTENANCE_MENU.map((item) => item.icon),
-    ['target', 'cost', 'accounts', 'delivery', 'monitor']
-  );
+  // 扁平化：不再有细碎小组，全部走"数据维护"兜底分组。
+  assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '交付']
+    ['经营总览', '算力用量分析', '售前与试用', '客户概览']
   );
 });
 
@@ -96,15 +95,16 @@ test('keeps metadata for every maintenance screen', () => {
   assert.equal(getMaintenancePageMeta('target-maintenance').title, '目标与预期');
   assert.equal(getMaintenancePageMeta('daily-data-correction').title, '日数据修正');
   assert.equal(getMaintenancePageMeta('cost-maintenance').title, '成本维护');
-  assert.equal(getMaintenancePageMeta('org-maintenance').title, '组织维护');
+  assert.equal(getMaintenancePageMeta('org-maintenance').title, '组织与人员');
   assert.equal(getMaintenancePageMeta('channel-maintenance').title, '渠道维护');
   assert.equal(getMaintenancePageMeta('customer-workbook-maintenance').title, '客户数据导入');
-  assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '售前试用导入');
+  assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '试用数据导入');
+  assert.equal(getMaintenancePageMeta('delivery-maintenance').title, '正式交付维护');
   assert.equal(getMaintenancePageMeta('target-maintenance').scope, '所有部门 / 未来月份');
-  assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '全部渠道');
-  assert.equal(getMaintenancePageMeta('org-maintenance').scope, 'BI销售 21 人 / 卫瓴人员 28 人');
+  assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '渠道投入 / 人力 / 收入调整');
+  assert.equal(getMaintenancePageMeta('org-maintenance').scope, '部门 / 人员编码 / 业务角色');
   assert.equal(getMaintenancePageMeta('channel-maintenance').scope, '卫瓴线索来源字典');
-  assert.equal(getMaintenancePageMeta('presale-trial-maintenance').scope, '真实生命周期 / 行为 / 人员归属');
+  assert.equal(getMaintenancePageMeta('presale-trial-maintenance').scope, '按客户名称导入试用 / 行为 / 人员归属');
   assert.equal(getMaintenancePageMeta('unknown').title, '目标与预期');
 });
 
@@ -142,12 +142,15 @@ test('provides operations and labor costs on every cost maintenance channel row'
   assert.ok(COST_MAINTENANCE_ROWS.every((row) => row.periods.m06.actual >= 0));
   const sales = LABOR_COST_MAINTENANCE_ROWS.find((row) => row.costType === 'sales');
   const marketing = LABOR_COST_MAINTENANCE_ROWS.find((row) => row.costType === 'marketing');
+  const delivery = LABOR_COST_MAINTENANCE_ROWS.find((row) => row.costType === 'delivery');
   const channelLabor = COST_MAINTENANCE_ROWS
     .filter((row) => row.type === 'channel')
     .reduce((sum, row) => sum + row.periods.m06.labor, 0);
   assert.equal(sales.periods.m06.cost, channelLabor);
   assert.equal(sales.editable, false);
   assert.equal(marketing.editable, true);
+  assert.equal(delivery.editable, true);
+  assert.equal(delivery.periods.year.cost > 0, true);
 });
 
 test('provides organization maintenance departments and BI users', () => {

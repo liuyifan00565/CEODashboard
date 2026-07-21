@@ -7,14 +7,16 @@ const RECOVERY_GUIDANCE = '源码/开发环境执行 npm run db:migrate；阿里
 
 export const REQUIRED_COLUMNS = Object.freeze({
   dim_role: ['role_key', 'can_write_business_data', 'can_access_maintenance', 'can_manage_accounts', 'can_bulk_import', 'can_clear_data'],
-  dim_user: ['user_id', 'username', 'password_hash', 'display_name', 'role', 'is_enabled', 'must_change_password', 'password_changed_at', 'created_at', 'updated_at'],
+  dim_user: ['user_id', 'username', 'password_hash', 'display_name', 'staff_id', 'role', 'is_enabled', 'must_change_password', 'password_changed_at', 'created_at', 'updated_at'],
   admin_audit_log: ['audit_id', 'actor_user_id', 'target_user_id', 'action_type', 'status', 'target_type', 'target_id', 'metadata_json', 'error_summary', 'created_at'],
-  fact_presale_trial: ['trial_id', 'trial_code', 'account_opened_date', 'purchased_version_id', 'actual_deal_amount_yuan'],
+  dim_customer: ['customer_id', 'customer_code', 'canonical_name', 'normalized_name', 'is_enabled', 'created_at', 'updated_at'],
+  dim_customer_alias: ['alias_id', 'customer_id', 'alias_name', 'normalized_name', 'created_at'],
+  fact_presale_trial: ['trial_id', 'trial_code', 'customer_id', 'account_opened_date', 'purchased_version_id', 'actual_deal_amount_yuan'],
   fact_presale_trial_behavior: ['behavior_id', 'trial_id', 'behavior_type', 'behavior_at'],
   fact_presale_trial_assignment: ['assignment_id', 'trial_id', 'channel_id', 'staff_id', 'assigned_at'],
   fact_presale_trial_extension: ['extension_id', 'trial_id', 'additional_days', 'request_key', 'approved_at'],
   fact_customer_refund: [
-    'refund_id', 'customer_name', 'customer_name_normalized', 'refund_at', 'payment_at',
+    'refund_id', 'customer_id', 'customer_name', 'customer_name_normalized', 'refund_at', 'payment_at',
     'refund_amount_yuan', 'sales_staff_id', 'source_workbook', 'source_sheet',
     'source_row_no', 'source_row_hash',
   ],
@@ -38,11 +40,12 @@ export const REQUIRED_COLUMNS = Object.freeze({
   fact_compute_level_deduct_period: ['start_time', 'end_time', 'level', 'deduct_points', 'synced_at'],
   fact_compute_usage_range_period: ['start_time', 'end_time', 'usage_range', 'customer_count', 'synced_at'],
   fact_revenue_daily: ['record_uid'],
-  fact_revenue_order: ['record_uid', 'order_no'],
+  fact_revenue_order: ['record_uid', 'order_no', 'customer_id'],
   fact_opening_account_daily: ['record_uid'],
   fact_version_sales_daily: ['record_uid'],
   fact_renewal_daily: ['record_uid'],
   fact_delivery_order: ['record_uid', 'delivery_order_code'],
+  biz_delivery_target_monthly: ['delivery_target_id', 'year_month', 'engineer_id', 'target_count'],
   business_daily_dataset_state: ['dataset_key', 'authority_scope', 'generation', 'last_change_set_id', 'updated_at'],
   business_daily_change_request: [
     'request_id', 'request_key', 'actor_user_id', 'dataset_key', 'operation', 'record_uid',
@@ -67,7 +70,47 @@ export const REQUIRED_COLUMNS = Object.freeze({
 });
 
 export const REQUIRED_INDEXES = Object.freeze({
+  dim_user: Object.freeze({
+    uq_dim_user_staff_id: Object.freeze({
+      unique: true,
+      parts: Object.freeze(['column:staff_id']),
+    }),
+  }),
+  dim_customer: Object.freeze({
+    uq_dim_customer_code: Object.freeze({
+      unique: true,
+      parts: Object.freeze(['column:customer_code']),
+    }),
+  }),
+  dim_customer_alias: Object.freeze({
+    uq_dim_customer_alias_normalized_name: Object.freeze({
+      unique: true,
+      parts: Object.freeze(['column:normalized_name']),
+    }),
+  }),
+  fact_presale_trial: Object.freeze({
+    idx_presale_trial_customer_id: Object.freeze({
+      unique: false,
+      parts: Object.freeze(['column:customer_id']),
+    }),
+  }),
+  fact_customer_refund: Object.freeze({
+    idx_customer_refund_customer: Object.freeze({
+      unique: false,
+      parts: Object.freeze(['column:customer_id']),
+    }),
+  }),
+  biz_delivery_target_monthly: Object.freeze({
+    uq_delivery_target_month_engineer: Object.freeze({
+      unique: true,
+      parts: Object.freeze(['column:year_month', 'column:engineer_id']),
+    }),
+  }),
   fact_revenue_order: Object.freeze({
+    idx_revenue_order_customer: Object.freeze({
+      unique: false,
+      parts: Object.freeze(['column:customer_id']),
+    }),
     uq_fact_revenue_order_order_no: Object.freeze({
       unique: true,
       parts: Object.freeze(['column:order_no']),
@@ -126,8 +169,13 @@ export const REQUIRED_INDEXES = Object.freeze({
 
 export const REQUIRED_FOREIGN_KEYS = Object.freeze([
   ['dim_user', 'role', 'dim_role', 'role_key'],
+  ['dim_user', 'staff_id', 'dim_staff', 'staff_id'],
   ['admin_audit_log', 'actor_user_id', 'dim_user', 'user_id'],
   ['admin_audit_log', 'target_user_id', 'dim_user', 'user_id'],
+  ['dim_customer_alias', 'customer_id', 'dim_customer', 'customer_id'],
+  ['fact_revenue_order', 'customer_id', 'dim_customer', 'customer_id'],
+  ['fact_presale_trial', 'customer_id', 'dim_customer', 'customer_id'],
+  ['fact_customer_refund', 'customer_id', 'dim_customer', 'customer_id'],
   ['fact_presale_trial_behavior', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_presale_trial_assignment', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_presale_trial_extension', 'trial_id', 'fact_presale_trial', 'trial_id'],
