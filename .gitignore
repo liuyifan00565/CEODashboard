@@ -15,6 +15,7 @@ deploy_artifacts/
 coverage/
 .vite/
 .cache/
+.worktrees/
 .superpowers/
 
 # Local database exports; schema initialization and migrations remain trackable.
