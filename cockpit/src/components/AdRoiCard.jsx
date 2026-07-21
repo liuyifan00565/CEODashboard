@@ -4,8 +4,9 @@ import { matchesSearchTerm } from '../lib/searchMatch';
 import SearchResultBorder from './SearchResultBorder';
 import './ChannelExpenseRatioCards.css';
 
+// 卡片版式已把 "x" 拆成独立单位标签（channel-cost-card__unit），数值本身不再带后缀，避免双重 x。
 function formatRoiValue(value) {
-  return `${Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}x`;
+  return Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export default function AdRoiCard({ searchTerm = '', onOpen, costCard }) {
