@@ -295,11 +295,30 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
 ]);
 
 export const ADMIN_DATA_SHEET_NAMES = Object.freeze(ADMIN_DATA_WORKBOOK_SCHEMA.map((sheet) => sheet.name));
-export const ADMIN_DATA_BUSINESS_SHEET_NAMES = Object.freeze(
-  ADMIN_DATA_SHEET_NAMES.filter((name) => name !== '00_说明'),
-);
+export const ADMIN_DATA_REPLACE_SHEET_NAMES = Object.freeze([
+  '10_组织目标',
+  '11_组织实际',
+  '12_渠道成本',
+  '13_人力成本',
+  '20_公司月回款',
+  '21_自营订单',
+  '22_回款日报',
+  '23_开户日报',
+  '24_版本销售',
+  '25_续费日报',
+  '26_交付订单',
+  '30_售前试用',
+  '31_试用行为',
+  '32_试用归属',
+  '33_试用延期',
+]);
+export const ADMIN_DATA_WRITABLE_SHEET_NAMES = Object.freeze([
+  '02_人员',
+  '05_产品版本',
+  ...ADMIN_DATA_REPLACE_SHEET_NAMES,
+]);
 export const EMPTY_FULL_IMPORT_WORKBOOK_CODE = 'EMPTY_FULL_IMPORT_WORKBOOK';
-export const EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE = '完整导入工作簿的所有业务 Sheet 不能均为空。已阻止将空模板等价为清空；如需删除数据，请在“清空业务数据”中选择日期范围和业务类别，预览后执行。';
+export const EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE = '完整导入工作簿的所有可写 Sheet 不能均为空。组织、渠道等只读引用 Sheet 不计入恢复数据；已阻止将引用清单或空模板等价为清空。如需删除已有业务数据，请使用独立清除入口预览后执行。';
 
 const ACTUAL_MONTH_CUTOFF_FIELDS = Object.freeze([
   Object.freeze({ sheet: '11_组织实际', field: 'year_month' }),
@@ -332,8 +351,8 @@ const FACT_EVENT_CUTOFF_FIELDS = Object.freeze([
   Object.freeze({ sheet: '33_试用延期', field: 'approved_at' }),
 ]);
 
-export function countAdminDataBusinessRows(rowCounts) {
-  return ADMIN_DATA_BUSINESS_SHEET_NAMES.reduce((sum, name) => {
+export function countAdminDataWritableRows(rowCounts) {
+  return ADMIN_DATA_WRITABLE_SHEET_NAMES.reduce((sum, name) => {
     const count = Number(rowCounts?.[name] ?? 0);
     return sum + (Number.isSafeInteger(count) && count > 0 ? count : 0);
   }, 0);

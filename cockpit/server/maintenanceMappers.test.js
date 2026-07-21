@@ -52,6 +52,23 @@ test('buildTargetSnapshot keeps department rows and rolls up staff actuals', () 
   assert.ok(orgTree.userCount >= 1);
 });
 
+test('buildTargetSnapshot keeps protected empty departments visible with zero totals', () => {
+  const departments = [
+    { department_id: 3001, department_name: '线上营销部', parent_id: null, is_enabled: 1 },
+    { department_id: 3002, department_name: '线下营销部', parent_id: null, is_enabled: 1 },
+  ];
+  const { rows, orgTree } = buildTargetSnapshot({ departments, staff: [], targets: [], revenue: [] });
+
+  assert.deepEqual(rows.map((row) => row.id), ['summary-all', 'summary-3001', 'summary-3002']);
+  for (const row of rows) {
+    assert.equal(row.periods.m01.target, 0);
+    assert.equal(row.periods.m01.actual, 0);
+    assert.equal(row.periods.year.status, 'unset');
+  }
+  assert.equal(orgTree.id, 'all');
+  assert.deepEqual(orgTree.children.map((node) => node.name), ['线上营销部', '线下营销部']);
+});
+
 test('buildTargetSnapshot trusts canonical organization-level override rows', () => {
   const targets = [
     { year_month: '2026-01', department_id: 1002, staff_id: null, target_amount_yuan: 3000000 },

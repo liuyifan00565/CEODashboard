@@ -8,7 +8,7 @@ import {
   EMPTY_FULL_IMPORT_WORKBOOK_CODE,
   EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE,
   WORKBOOK_TEMPLATE_VERSION,
-  countAdminDataBusinessRows,
+  countAdminDataWritableRows,
 } from '../src/lib/adminDataWorkbookSchema.js';
 import { CUSTOMER_WORKBOOK_PAYMENT_SHEET } from '../src/lib/businessDataProtection.js';
 import { verifyPassword } from './auth.js';
@@ -68,7 +68,7 @@ export const ADMIN_DATA_IMPORT_DAILY_DATASETS = Object.freeze([
 
 const DEFAULT_DAILY_CORRECTION_GATEWAY = defaultDailyCorrectionGateway;
 
-const IMPORT_PLAN_CLEAR_SPECS = Object.freeze([
+const IMPORT_PLAN_STATE_SPECS = Object.freeze([
   Object.freeze({
     key: 'organizationTargets',
     sheet: '10_组织目标',
@@ -96,10 +96,80 @@ const IMPORT_PLAN_CLEAR_SPECS = Object.freeze([
 ]);
 
 const CUSTOMER_WORKBOOK_DATA_ORIGIN = 'customer_workbook';
-const PRESALE_CHILD_TABLES = new Set([
-  'fact_presale_trial_extension',
-  'fact_presale_trial_assignment',
-  'fact_presale_trial_behavior',
+
+const IMPORT_REPLACE_LABELS = Object.freeze({
+  fact_presale_trial_extension: '试用延期',
+  fact_presale_trial_assignment: '试用归属',
+  fact_presale_trial_behavior: '试用行为',
+  fact_presale_trial: '售前试用',
+  fact_revenue_order: '自营订单',
+  fact_revenue_channel_monthly: '公司月回款',
+  fact_revenue_monthly_override: '组织实际',
+  fact_version_sales_daily: '版本销售',
+  fact_renewal_daily: '续费日报',
+  fact_opening_account_daily: '开户日报',
+  fact_revenue_daily: '回款日报',
+  fact_delivery_order: '交付订单',
+  biz_target_monthly: '组织目标',
+  biz_channel_cost_monthly: '渠道成本',
+  biz_labor_cost_monthly: '人力成本',
+});
+
+const IMPORT_REPLACE_FILTERS = Object.freeze({
+  fact_opening_account_daily: Object.freeze({
+    where: 'opening_metric_type IS NULL OR opening_metric_type <> ?',
+    params: Object.freeze(['external_compute_new_customer']),
+  }),
+  fact_revenue_order: Object.freeze({
+    where: 'source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL',
+    params: Object.freeze([CUSTOMER_WORKBOOK_PAYMENT_SHEET]),
+  }),
+  fact_presale_trial_extension: Object.freeze({
+    where: 'trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?)',
+    params: Object.freeze([CUSTOMER_WORKBOOK_DATA_ORIGIN]),
+  }),
+  fact_presale_trial_assignment: Object.freeze({
+    where: 'trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?)',
+    params: Object.freeze([CUSTOMER_WORKBOOK_DATA_ORIGIN]),
+  }),
+  fact_presale_trial_behavior: Object.freeze({
+    where: 'trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?)',
+    params: Object.freeze([CUSTOMER_WORKBOOK_DATA_ORIGIN]),
+  }),
+  fact_presale_trial: Object.freeze({
+    where: 'data_origin <> ?',
+    params: Object.freeze([CUSTOMER_WORKBOOK_DATA_ORIGIN]),
+  }),
+});
+
+const IMPORT_PLAN_STATE_BY_TABLE = new Map(IMPORT_PLAN_STATE_SPECS.map((spec) => [spec.table, spec]));
+const IMPORT_REPLACE_IMPACT_SPECS = Object.freeze(IMPORT_REPLACE_SHEET_TABLES.map(([sheet, table]) => Object.freeze({
+  key: IMPORT_PLAN_STATE_BY_TABLE.get(table)?.key || table,
+  sheet,
+  table,
+  label: IMPORT_REPLACE_LABELS[table] || sheet,
+  planState: IMPORT_PLAN_STATE_BY_TABLE.get(table) || null,
+})));
+
+const IMPORT_MANAGED_DIMENSION_SPECS = Object.freeze([
+  Object.freeze({
+    key: 'staff',
+    sheet: '02_人员',
+    table: 'dim_staff',
+    label: '人员',
+    keyField: 'staff_code',
+    columns: 'staff_id, staff_code, staff_name, department_id, channel_key, external_bi_user_id, is_sales, is_delivery, is_success, is_enabled',
+    orderBy: 'staff_id',
+  }),
+  Object.freeze({
+    key: 'productVersions',
+    sheet: '05_产品版本',
+    table: 'dim_product_version',
+    label: '产品版本',
+    keyField: 'version_key',
+    columns: 'version_id, version_key, version_name, standard_price_yuan, version_type, sort_order, is_trial, is_enabled',
+    orderBy: 'version_id',
+  }),
 ]);
 
 const CLEAR_GROUP_DAILY_DATASETS = Object.freeze({
@@ -230,6 +300,21 @@ function dailyCorrectionCoverageForClearScope(scope) {
   };
 }
 
+function scopedClearPreviewToken({ actorUserId, preview }) {
+  return createHash('sha256').update(JSON.stringify({
+    actorUserId: String(actorUserId),
+    scope: preview.scope,
+    months: preview.months,
+    groups: preview.groups,
+    cleared: preview.cleared,
+    totalRows: preview.totalRows,
+  })).digest('hex');
+}
+
+function withScopedClearPreviewToken(actorUserId, preview) {
+  return { ...preview, previewToken: scopedClearPreviewToken({ actorUserId, preview }) };
+}
+
 function normalizePendingCorrectionImpact(value) {
   const impact = value && typeof value === 'object' ? value : {};
   const batchCount = Number(impact.batchCount ?? 0);
@@ -275,33 +360,54 @@ function stableDatabaseRow(row) {
   ]));
 }
 
-async function readImportPlanClearImpact(connection, sheets, reportingMonth) {
+function importReplaceFilter(table) {
+  return IMPORT_REPLACE_FILTERS[table] || { where: '', params: [] };
+}
+
+async function readImportReplaceImpact(connection, sheets, reportingMonth) {
   const items = [];
-  const planState = [];
-  for (const spec of IMPORT_PLAN_CLEAR_SPECS) {
-    const rows = await queryRows(
-      connection,
-      `SELECT ${spec.columns}
-         FROM \`${spec.table}\`
-        ORDER BY ${spec.orderBy}
-        FOR UPDATE`,
-    );
-    const stableRows = rows.map(stableDatabaseRow);
-    const existingRows = stableRows.length;
-    const futureRows = stableRows.filter((row) => row.year_month > reportingMonth).length;
+  const replaceState = [];
+  for (const spec of IMPORT_REPLACE_IMPACT_SPECS) {
+    let existingRows = 0;
+    let futureRows = 0;
+    let state = null;
+    if (spec.planState) {
+      const rows = await queryRows(
+        connection,
+        `SELECT ${spec.planState.columns}
+           FROM \`${spec.table}\`
+          ORDER BY ${spec.planState.orderBy}
+          FOR UPDATE`,
+      );
+      const stableRows = rows.map(stableDatabaseRow);
+      existingRows = stableRows.length;
+      futureRows = stableRows.filter((row) => row.year_month > reportingMonth).length;
+      state = stableRows;
+    } else {
+      const filter = importReplaceFilter(spec.table);
+      const rows = await queryRows(
+        connection,
+        `SELECT COUNT(*) AS row_count FROM \`${spec.table}\`${filter.where ? ` WHERE ${filter.where}` : ''}`,
+        filter.params,
+      );
+      existingRows = Number(rows[0]?.row_count || 0);
+      state = existingRows;
+    }
     const incomingRows = sheets[spec.sheet]?.length ?? 0;
-    const incomingFutureRows = (sheets[spec.sheet] ?? [])
-      .filter((row) => row.year_month > reportingMonth).length;
+    const incomingFutureRows = spec.planState
+      ? (sheets[spec.sheet] ?? []).filter((row) => row.year_month > reportingMonth).length
+      : 0;
     items.push({
       key: spec.key,
       sheet: spec.sheet,
       label: spec.label,
+      plan: Boolean(spec.planState),
       existingRows,
       futureRows,
       incomingRows,
       incomingFutureRows,
     });
-    planState.push({ table: spec.table, rows: stableRows });
+    replaceState.push({ table: spec.table, state });
   }
   return {
     reportingMonth,
@@ -310,15 +416,67 @@ async function readImportPlanClearImpact(connection, sheets, reportingMonth) {
     incomingRows: items.reduce((sum, item) => sum + item.incomingRows, 0),
     incomingFutureRows: items.reduce((sum, item) => sum + item.incomingFutureRows, 0),
     items,
-    stateHash: createHash('sha256').update(JSON.stringify(planState)).digest('hex'),
+    stateHash: createHash('sha256').update(JSON.stringify(replaceState)).digest('hex'),
   };
 }
 
-function buildPlanDataClearToken({ actorUserId, workbookSha256, impact }) {
+async function readImportManagedDimensionImpact(connection, sheets) {
+  const items = [];
+  const managedState = [];
+  for (const spec of IMPORT_MANAGED_DIMENSION_SPECS) {
+    const rows = await queryRows(
+      connection,
+      `SELECT ${spec.columns}
+         FROM \`${spec.table}\`
+        ORDER BY ${spec.orderBy}
+        FOR UPDATE`,
+    );
+    const incoming = sheets[spec.sheet] ?? [];
+    const existingKeys = new Set(rows.map((row) => databaseKey(row[spec.keyField])));
+    const incomingByKey = new Map(incoming.map((row) => [databaseKey(row[spec.keyField]), row]));
+    const existingEnabledRows = rows.filter((row) => Number(row.is_enabled) === 1).length;
+    const incomingEnabledRows = incoming.filter((row) => boolInt(row.is_enabled) === 1).length;
+    const createRows = incoming.filter((row) => !existingKeys.has(databaseKey(row[spec.keyField]))).length;
+    const updateRows = incoming.length - createRows;
+    const deactivateRows = rows.filter((row) => {
+      if (Number(row.is_enabled) !== 1) return false;
+      const incomingRow = incomingByKey.get(databaseKey(row[spec.keyField]));
+      return !incomingRow || boolInt(incomingRow.is_enabled) !== 1;
+    }).length;
+    items.push({
+      key: spec.key,
+      sheet: spec.sheet,
+      label: spec.label,
+      existingRows: rows.length,
+      existingEnabledRows,
+      incomingRows: incoming.length,
+      incomingEnabledRows,
+      createRows,
+      updateRows,
+      deactivateRows,
+    });
+    managedState.push({ table: spec.table, rows: rows.map(stableDatabaseRow) });
+  }
+  return {
+    existingRows: items.reduce((sum, item) => sum + item.existingRows, 0),
+    existingEnabledRows: items.reduce((sum, item) => sum + item.existingEnabledRows, 0),
+    incomingRows: items.reduce((sum, item) => sum + item.incomingRows, 0),
+    incomingEnabledRows: items.reduce((sum, item) => sum + item.incomingEnabledRows, 0),
+    createRows: items.reduce((sum, item) => sum + item.createRows, 0),
+    updateRows: items.reduce((sum, item) => sum + item.updateRows, 0),
+    deactivateRows: items.reduce((sum, item) => sum + item.deactivateRows, 0),
+    items,
+    stateHash: createHash('sha256').update(JSON.stringify(managedState)).digest('hex'),
+  };
+}
+
+function buildImportReplaceToken({ actorUserId, workbookSha256, impact }) {
   return createHash('sha256').update(JSON.stringify({
     actorUserId: String(actorUserId),
     workbookSha256,
-    planState: impact.stateHash,
+    reportingMonth: impact.reportingMonth,
+    replaceState: impact.stateHash,
+    managedDimensionState: impact.managedStateHash,
   })).digest('hex');
 }
 
@@ -453,29 +611,36 @@ async function deactivateMissing(connection, table, keyField, desiredValues, ass
   );
 }
 
-async function upsertMasterData(connection, sheets) {
-  for (const row of sheets['01_组织']) {
-    await connection.execute(
-      `INSERT INTO dim_department
-         (department_code, department_name, parent_id, sort_order, is_enabled)
-       VALUES (?, ?, NULL, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         department_name = VALUES(department_name), parent_id = NULL,
-         sort_order = VALUES(sort_order), is_enabled = VALUES(is_enabled)`,
-      [row.department_code, row.department_name, row.sort_order, boolInt(row.is_enabled)],
+async function readProtectedImportReferences(connection, sheets) {
+  const departments = idMap(await queryRows(connection, 'SELECT department_id, department_code FROM dim_department'), 'department_code', 'department_id');
+  const channels = idMap(await queryRows(connection, 'SELECT channel_id, channel_key FROM dim_channel'), 'channel_key', 'channel_id');
+  const sources = idMap(await queryRows(connection, 'SELECT source_id, source_code FROM dim_channel_source'), 'source_code', 'source_id');
+  const missingProtectedReferences = [
+    ...sheets['01_组织']
+      .filter((row) => departments.get(row.department_code) == null)
+      .map((row) => ({ sheet: '01_组织', key: row.department_code })),
+    ...sheets['03_渠道']
+      .filter((row) => channels.get(row.channel_key) == null)
+      .map((row) => ({ sheet: '03_渠道', key: row.channel_key })),
+    ...sheets['04_渠道来源']
+      .filter((row) => sources.get(row.source_code) == null)
+      .map((row) => ({ sheet: '04_渠道来源', key: row.source_code })),
+  ];
+  if (missingProtectedReferences.length) {
+    throw new AdminDataOperationError(
+      '完整工作簿只能引用系统中已有的组织、渠道和渠道来源，不能新增或修改这些受保护基础资料',
+      'PROTECTED_MASTER_REFERENCE_NOT_FOUND',
+      409,
+      { missingProtectedReferences },
     );
   }
-  for (const row of sheets['03_渠道']) {
-    await connection.execute(
-      `INSERT INTO dim_channel
-         (channel_key, channel_name, parent_id, zone_name, city_list_json, is_enabled)
-       VALUES (?, ?, NULL, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         channel_name = VALUES(channel_name), parent_id = NULL, zone_name = VALUES(zone_name),
-         city_list_json = VALUES(city_list_json), is_enabled = VALUES(is_enabled)`,
-      [row.channel_key, row.channel_name, row.zone_name, row.city_list_json, boolInt(row.is_enabled)],
-    );
-  }
+  return { departments, channels, sources };
+}
+
+async function upsertImportManagedData(connection, sheets, protectedRefs) {
+  const { departments, channels, sources } = protectedRefs
+    || await readProtectedImportReferences(connection, sheets);
+
   for (const row of sheets['05_产品版本']) {
     await connection.execute(
       `INSERT INTO dim_product_version
@@ -497,22 +662,7 @@ async function upsertMasterData(connection, sheets) {
     );
   }
 
-  const departments = idMap(await queryRows(connection, 'SELECT department_id, department_code FROM dim_department'), 'department_code', 'department_id');
-  const channels = idMap(await queryRows(connection, 'SELECT channel_id, channel_key FROM dim_channel'), 'channel_key', 'channel_id');
   const versions = idMap(await queryRows(connection, 'SELECT version_id, version_key FROM dim_product_version'), 'version_key', 'version_id');
-
-  for (const row of sheets['01_组织']) {
-    await connection.execute(
-      'UPDATE dim_department SET parent_id = ? WHERE department_code = ?',
-      [departments.get(row.parent_department_code) ?? null, row.department_code],
-    );
-  }
-  for (const row of sheets['03_渠道']) {
-    await connection.execute(
-      'UPDATE dim_channel SET parent_id = ? WHERE channel_key = ?',
-      [channels.get(row.parent_channel_key) ?? null, row.channel_key],
-    );
-  }
   for (const row of sheets['02_人员']) {
     await connection.execute(
       `INSERT INTO dim_staff
@@ -537,25 +687,10 @@ async function upsertMasterData(connection, sheets) {
       ],
     );
   }
-  for (const row of sheets['04_渠道来源']) {
-    await connection.execute(
-      `INSERT INTO dim_channel_source (source_code, source_name, channel_id, is_excluded)
-       VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         source_name = VALUES(source_name), channel_id = VALUES(channel_id),
-         is_excluded = VALUES(is_excluded)`,
-      [row.source_code, row.source_name, channels.get(row.channel_key) ?? null, boolInt(row.is_excluded)],
-    );
-  }
-
-  await deactivateMissing(connection, 'dim_department', 'department_code', sheets['01_组织'].map((row) => row.department_code), 'is_enabled = 0');
   await deactivateMissing(connection, 'dim_staff', 'staff_code', sheets['02_人员'].map((row) => row.staff_code), 'is_enabled = 0');
-  await deactivateMissing(connection, 'dim_channel', 'channel_key', sheets['03_渠道'].map((row) => row.channel_key), 'is_enabled = 0');
-  await deactivateMissing(connection, 'dim_channel_source', 'source_code', sheets['04_渠道来源'].map((row) => row.source_code), 'is_excluded = 1');
   await deactivateMissing(connection, 'dim_product_version', 'version_key', sheets['05_产品版本'].map((row) => row.version_key), 'is_enabled = 0');
 
   const staff = idMap(await queryRows(connection, 'SELECT staff_id, staff_code FROM dim_staff'), 'staff_code', 'staff_id');
-  const sources = idMap(await queryRows(connection, 'SELECT source_id, source_code FROM dim_channel_source'), 'source_code', 'source_id');
   return { departments, channels, versions, staff, sources };
 }
 
@@ -834,37 +969,15 @@ async function insertPresaleFacts(connection, sheets, refs) {
   }
 }
 
-export async function persistValidatedAdminData(connection, parsed, { fileName }) {
+export async function persistValidatedAdminData(connection, parsed, { fileName, protectedRefs } = {}) {
+  const refs = await upsertImportManagedData(connection, parsed.sheets, protectedRefs);
   for (const table of IMPORT_REPLACE_TABLES) {
-    if (table === 'fact_opening_account_daily') {
-      await connection.execute(
-        `DELETE FROM \`${table}\`
-         WHERE opening_metric_type IS NULL OR opening_metric_type <> 'external_compute_new_customer'`,
-      );
-    } else if (table === 'fact_revenue_order') {
-      await connection.execute(
-        `DELETE FROM \`${table}\`
-         WHERE source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL`,
-        [CUSTOMER_WORKBOOK_PAYMENT_SHEET],
-      );
-    } else if (PRESALE_CHILD_TABLES.has(table)) {
-      await connection.execute(
-        `DELETE FROM \`${table}\`
-         WHERE trial_id IN (
-           SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?
-         )`,
-        [CUSTOMER_WORKBOOK_DATA_ORIGIN],
-      );
-    } else if (table === 'fact_presale_trial') {
-      await connection.execute(
-        `DELETE FROM \`${table}\` WHERE data_origin <> ?`,
-        [CUSTOMER_WORKBOOK_DATA_ORIGIN],
-      );
-    } else {
-      await connection.execute(`DELETE FROM \`${table}\``);
-    }
+    const filter = importReplaceFilter(table);
+    await connection.execute(
+      `DELETE FROM \`${table}\`${filter.where ? ` WHERE ${filter.where}` : ''}`,
+      filter.params,
+    );
   }
-  const refs = await upsertMasterData(connection, parsed.sheets);
   await insertTargetsAndCosts(connection, parsed.sheets, refs);
   await insertRevenueFacts(connection, parsed.sheets, refs, fileName);
   await insertPresaleFacts(connection, parsed.sheets, refs);
@@ -886,6 +999,9 @@ export async function importAdminDataWorkbook(buffer, {
   connectionFactory = createDbConnection,
   confirmOverwriteCorrections = false,
   overwriteConfirmationToken = '',
+  confirmReplaceData = false,
+  replaceDataConfirmationToken = '',
+  // Legacy callers are accepted during rolling upgrades.
   confirmPlanDataClear = false,
   planDataClearConfirmationToken = '',
   dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
@@ -896,7 +1012,7 @@ export async function importAdminDataWorkbook(buffer, {
   let parsed;
   try {
     parsed = parseAdminDataWorkbook(binary);
-    if (countAdminDataBusinessRows(parsed.rowCounts) === 0) {
+    if (countAdminDataWritableRows(parsed.rowCounts) === 0) {
       throw new AdminDataValidationError(EMPTY_FULL_IMPORT_WORKBOOK_MESSAGE, {
         code: EMPTY_FULL_IMPORT_WORKBOOK_CODE,
         statusCode: 400,
@@ -930,7 +1046,7 @@ export async function importAdminDataWorkbook(buffer, {
     sha256,
     templateVersion: parsed.templateVersion,
     rowCounts: parsed.rowCounts,
-    totalRows: countAdminDataBusinessRows(parsed.rowCounts),
+    totalRows: countAdminDataWritableRows(parsed.rowCounts),
   };
   const connection = await connectionFactory();
   let locked = false;
@@ -941,39 +1057,52 @@ export async function importAdminDataWorkbook(buffer, {
     await connection.beginTransaction();
     transactionStarted = true;
     await lockAndRequireActorPermission(connection, actorUserId, 'can_bulk_import');
-    const planClearImpact = await readImportPlanClearImpact(
+    const protectedRefs = await readProtectedImportReferences(connection, parsed.sheets);
+    const replaceImpact = await readImportReplaceImpact(
       connection,
       parsed.sheets,
       chinaReportingMonth(now),
     );
-    const expectedPlanClearToken = buildPlanDataClearToken({
+    const managedDimensionImpact = await readImportManagedDimensionImpact(connection, parsed.sheets);
+    replaceImpact.managedStateHash = managedDimensionImpact.stateHash;
+    const expectedReplaceToken = buildImportReplaceToken({
       actorUserId,
       workbookSha256: sha256,
-      impact: planClearImpact,
+      impact: replaceImpact,
     });
-    const publicPlanClearImpact = {
-      reportingMonth: planClearImpact.reportingMonth,
-      existingRows: planClearImpact.existingRows,
-      futureRows: planClearImpact.futureRows,
-      incomingRows: planClearImpact.incomingRows,
-      incomingFutureRows: planClearImpact.incomingFutureRows,
-      items: planClearImpact.items,
+    const publicReplaceImpact = {
+      reportingMonth: replaceImpact.reportingMonth,
+      existingRows: replaceImpact.existingRows,
+      futureRows: replaceImpact.futureRows,
+      incomingRows: replaceImpact.incomingRows,
+      incomingFutureRows: replaceImpact.incomingFutureRows,
+      items: replaceImpact.items,
+      managedExistingRows: managedDimensionImpact.existingRows,
+      managedExistingEnabledRows: managedDimensionImpact.existingEnabledRows,
+      managedIncomingRows: managedDimensionImpact.incomingRows,
+      managedIncomingEnabledRows: managedDimensionImpact.incomingEnabledRows,
+      managedCreateRows: managedDimensionImpact.createRows,
+      managedUpdateRows: managedDimensionImpact.updateRows,
+      managedDeactivateRows: managedDimensionImpact.deactivateRows,
+      managedItems: managedDimensionImpact.items,
     };
-    const planClearConfirmed = planClearImpact.existingRows === 0 || (
-      confirmPlanDataClear === true
-      && String(planDataClearConfirmationToken || '') === expectedPlanClearToken
+    const hasExistingImportManagedData = replaceImpact.existingRows > 0
+      || managedDimensionImpact.existingRows > 0;
+    const replaceDataConfirmed = !hasExistingImportManagedData || (
+      (confirmReplaceData === true || confirmPlanDataClear === true)
+      && String(replaceDataConfirmationToken || planDataClearConfirmationToken || '') === expectedReplaceToken
     );
-    metadata.planDataImpact = publicPlanClearImpact;
-    metadata.planDataClearConfirmed = planClearConfirmed;
-    if (planClearImpact.existingRows > 0 && !planClearConfirmed) {
+    metadata.replaceDataImpact = publicReplaceImpact;
+    metadata.replaceDataConfirmed = replaceDataConfirmed;
+    if (hasExistingImportManagedData && !replaceDataConfirmed) {
       throw new AdminDataOperationError(
-        `完整工作簿将以 ${planClearImpact.incomingRows} 行计划替换数据库现有 ${planClearImpact.existingRows} 行计划（未来月份 ${planClearImpact.futureRows} 行 → ${planClearImpact.incomingFutureRows} 行），请核对后再次确认`,
-        'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED',
+        `完整工作簿将以 ${replaceImpact.incomingRows} 行业务数据替换数据库现有 ${replaceImpact.existingRows} 行业务数据，并维护 ${managedDimensionImpact.incomingRows} 行人员/产品版本（将停用 ${managedDimensionImpact.deactivateRows} 行），请逐表核对后再次确认`,
+        'IMPORT_REPLACE_CONFIRMATION_REQUIRED',
         409,
         {
-          planDataImpact: publicPlanClearImpact,
-          planDataClearConfirmationToken: expectedPlanClearToken,
-          requiresPlanDataClearConfirmation: true,
+          replaceDataImpact: publicReplaceImpact,
+          replaceDataConfirmationToken: expectedReplaceToken,
+          requiresReplaceDataConfirmation: true,
         },
       );
     }
@@ -1012,7 +1141,7 @@ export async function importAdminDataWorkbook(buffer, {
         },
       );
     }
-    await persistValidatedAdminData(connection, parsed, { fileName });
+    await persistValidatedAdminData(connection, parsed, { fileName, protectedRefs });
     const auditId = await recordAdminAudit(connection, {
       actorUserId,
       actionType: 'bulk_import',
@@ -1047,6 +1176,7 @@ export async function importAdminDataWorkbook(buffer, {
 }
 
 export async function previewAdminDataClear({
+  actorUserId,
   startDate,
   endDate,
   groupKeys,
@@ -1056,7 +1186,8 @@ export async function previewAdminDataClear({
   const scope = normalizeAdminDataClearScope({ startDate, endDate, groupKeys });
   const connection = await connectionFactory();
   try {
-    return await scopePreviewer(connection, scope);
+    const preview = await scopePreviewer(connection, scope);
+    return withScopedClearPreviewToken(actorUserId, preview);
   } finally {
     await safeEnd(connection);
   }
@@ -1069,9 +1200,11 @@ export async function clearAdminData({
   startDate,
   endDate,
   groupKeys,
+  previewToken,
   connectionFactory = createDbConnection,
   passwordVerifier = verifyPassword,
   dailyCorrectionGateway = DEFAULT_DAILY_CORRECTION_GATEWAY,
+  scopePreviewer = previewAdminDataClearScope,
   scopeDeleter = deleteAdminDataClearScope,
 } = {}) {
   const scope = normalizeAdminDataClearScope({ startDate, endDate, groupKeys });
@@ -1099,8 +1232,20 @@ export async function clearAdminData({
     if (!await passwordVerifier(String(password || ''), actor.password_hash)) {
       throw new AdminDataOperationError('当前密码不正确', 'INVALID_CURRENT_PASSWORD');
     }
+    const currentPreview = withScopedClearPreviewToken(
+      actorUserId,
+      await scopePreviewer(connection, scope),
+    );
+    if (String(previewToken || '').toLowerCase() !== currentPreview.previewToken) {
+      throw new AdminDataOperationError(
+        '所选范围的数据已变化，请重新核对删除预览后再确认',
+        'CLEAR_PREVIEW_STALE',
+        409,
+        { clearPreview: currentPreview },
+      );
+    }
     const result = await scopeDeleter(connection, scope);
-    const metadata = { confirmationMatched: true, ...result };
+    const metadata = { confirmationMatched: true, previewTokenMatched: true, ...result };
     const auditId = await recordAdminAudit(connection, {
       actorUserId,
       actionType: 'clear_business_data',
@@ -1414,6 +1559,8 @@ export async function handleAdminDataImportRequest(req, res) {
       fileName: requestWorkbookFileName(req),
       confirmOverwriteCorrections: String(req.headers?.['x-confirm-daily-correction-overwrite'] || '').trim().toLowerCase() === 'true',
       overwriteConfirmationToken: String(req.headers?.['x-daily-correction-overwrite-token'] || '').trim(),
+      confirmReplaceData: String(req.headers?.['x-confirm-replace-data'] || '').trim().toLowerCase() === 'true',
+      replaceDataConfirmationToken: String(req.headers?.['x-replace-data-token'] || '').trim(),
       confirmPlanDataClear: String(req.headers?.['x-confirm-plan-data-clear'] || '').trim().toLowerCase() === 'true',
       planDataClearConfirmationToken: String(req.headers?.['x-plan-data-clear-token'] || '').trim(),
     });
@@ -1436,6 +1583,7 @@ export async function handleAdminDataClearRequest(req, res) {
       actorUserId: req.user.id,
       password: body?.password,
       confirmation: body?.confirmation,
+      previewToken: body?.previewToken,
       ...scopeInput,
     });
     sendJson(res, 200, result);
@@ -1453,7 +1601,8 @@ export async function handleAdminDataClearPreviewRequest(req, res) {
       endDate: body?.endDate,
       groupKeys: body?.groupKeys,
     };
-    const result = await previewAdminDataClear(scopeInput);
+    res.setHeader('Cache-Control', 'no-store');
+    const result = await previewAdminDataClear({ actorUserId: req.user.id, ...scopeInput });
     sendJson(res, 200, result);
   } catch (error) {
     if (!res.headersSent) sendOperationError(res, error);

@@ -35,26 +35,26 @@ function assertCall(connection, table, predicate, params) {
   assert.deepEqual(call.params, params);
 }
 
-test('preview uses inclusive daily, whole-month, and compute-overlap predicates', async () => {
+test('preview uses inclusive daily and whole-month predicates without compute tables', async () => {
   const connection = mockScopeConnection();
   const result = await previewAdminDataClearScope(connection, normalizeAdminDataClearScope({
     startDate: '2026-06-28', endDate: '2026-07-03',
-    groupKeys: ['revenue', 'compute'],
+    groupKeys: ['revenue', 'target'],
   }));
   assertCall(connection, 'fact_revenue_daily', '`stat_date` >= ? AND `stat_date` < ?', ['2026-06-28', '2026-07-04']);
   assertCall(connection, 'fact_revenue_channel_monthly', '`year_month` >= ? AND `year_month` <= ?', ['2026-06', '2026-07']);
-  assertCall(connection, 'fact_compute_platform_period', '`start_time` < ? AND `end_time` >= ?', [1783094400, 1782576000]);
-  assertCall(connection, 'fact_opening_account_daily', '`opening_metric_type` = ?', ['2026-06-28', '2026-07-04', 'external_compute_new_customer']);
+  assertCall(connection, 'biz_target_monthly', '`year_month` >= ? AND `year_month` <= ?', ['2026-06', '2026-07']);
   assert.deepEqual(result.scope, {
-    startDate: '2026-06-28', endDate: '2026-07-03', groupKeys: ['revenue', 'compute'],
+    startDate: '2026-06-28', endDate: '2026-07-03', groupKeys: ['revenue', 'target'],
   });
   assert.deepEqual(result.months, ['2026-06', '2026-07']);
-  assert.deepEqual(result.groups, [{ key: 'revenue', rows: 6 }, { key: 'compute', rows: 7 }]);
-  assert.equal(result.cleared.length, 13);
-  assert.equal(result.totalRows, 13);
+  assert.deepEqual(result.groups, [{ key: 'revenue', rows: 6 }, { key: 'target', rows: 2 }]);
+  assert.equal(result.cleared.length, 8);
+  assert.equal(result.totalRows, 8);
+  assert.equal(JSON.stringify(connection.calls).includes('biz_compute_target_monthly'), false);
 });
 
-test('opening scope excludes external compute openings while compute owns that protected slice', async () => {
+test('opening scope always excludes the protected external compute slice', async () => {
   const connection = mockScopeConnection();
   await deleteAdminDataClearScope(connection, normalizeAdminDataClearScope({
     startDate: '2026-07-01', endDate: '2026-07-15', groupKeys: ['opening'],
@@ -90,4 +90,18 @@ test('only selected fixed groups are queried and preserved tables never appear',
   assert.equal(JSON.stringify(connection.calls).includes('dim_user'), false);
   assert.equal(JSON.stringify(connection.calls).includes('dim_staff'), false);
   assert.equal(JSON.stringify(connection.calls).includes('fact_ai_interaction'), false);
+});
+
+test('every allowed clear group excludes external compute facts and targets', async () => {
+  const connection = mockScopeConnection();
+  await deleteAdminDataClearScope(connection, normalizeAdminDataClearScope({
+    startDate: '2026-07-01',
+    endDate: '2026-07-31',
+    groupKeys: ['revenue', 'target', 'cost', 'opening', 'versionSales', 'renewal', 'delivery', 'presaleTrial'],
+  }));
+  const sql = JSON.stringify(connection.calls);
+  assert.equal(sql.includes('fact_compute_'), false);
+  assert.equal(sql.includes('biz_compute_target_monthly'), false);
+  assert.equal(sql.includes('`opening_metric_type` = ?'), false);
+  assert.match(sql, /external_compute_new_customer/);
 });

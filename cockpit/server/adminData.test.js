@@ -92,13 +92,19 @@ function workbookFromMatrices(matrices, sheetNames = ADMIN_DATA_SHEET_NAMES) {
   return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 }
 
-function nonEmptyImportWorkbook() {
+function nonEmptyImportWorkbook(grossAmount = 1) {
   const matrices = validMatrices();
   matrices['01_组织'].push(rowFor('01_组织', {
     department_code: 'root',
     department_name: '总部',
     sort_order: 1,
     is_enabled: 1,
+  }));
+  matrices['20_公司月回款'].push(rowFor('20_公司月回款', {
+    year_month: '2026-06',
+    record_level: 'total',
+    gross_amount_yuan: grossAmount,
+    refund_amount_yuan: 0,
   }));
   return workbookFromMatrices(matrices);
 }
@@ -125,11 +131,29 @@ function partialPlanImportWorkbook() {
   return workbookFromMatrices(matrices);
 }
 
+function staffOnlyImportWorkbook() {
+  const matrices = validMatrices();
+  matrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'root', department_name: '总部', sort_order: 1, is_enabled: 1,
+  }));
+  matrices['02_人员'].push(rowFor('02_人员', {
+    staff_code: 'staff-new', staff_name: '新人员', department_code: 'root',
+    is_sales: 1, is_delivery: 0, is_success: 0, is_enabled: 1,
+  }));
+  return workbookFromMatrices(matrices);
+}
+
 function mockConnection({
   existingTables = [],
   tableRowCounts = {},
   futureRowCounts = {},
   planRowsByTable = {},
+  managedRowsByTable = {},
+  protectedMasterRows = {
+    departments: [{ department_id: 10, department_code: 'root' }],
+    channels: [{ channel_id: 20, channel_key: 'online' }],
+    sources: [],
+  },
   failOn = null,
   lockAcquired = 1,
   actor = {
@@ -156,6 +180,8 @@ function mockConnection({
       }
       const planStateTable = sql.match(/SELECT[\s\S]+FROM `((?:biz_target|biz_channel_cost|biz_labor_cost)_monthly)`[\s\S]+FOR UPDATE/i)?.[1];
       if (planStateTable) return [planRowsByTable[planStateTable] ?? [], []];
+      const managedStateTable = sql.match(/FROM `(dim_staff|dim_product_version)`[\s\S]+FOR UPDATE/i)?.[1];
+      if (managedStateTable) return [managedRowsByTable[managedStateTable] ?? [], []];
       const countedTable = sql.match(/SELECT COUNT\(\*\) AS row_count FROM `([^`]+)`/i)?.[1];
       if (countedTable) {
         const rows = sql.includes('`year_month` > ?')
@@ -164,6 +190,15 @@ function mockConnection({
         return [[{ row_count: Number(rows || 0) }], []];
       }
       if (sql.includes('FROM dim_user AS u')) return [actor ? [actor] : [], []];
+      if (sql.includes('SELECT department_id, department_code FROM dim_department')) {
+        return [protectedMasterRows.departments ?? [], []];
+      }
+      if (sql.includes('SELECT channel_id, channel_key FROM dim_channel')) {
+        return [protectedMasterRows.channels ?? [], []];
+      }
+      if (sql.includes('SELECT source_id, source_code FROM dim_channel_source')) {
+        return [protectedMasterRows.sources ?? [], []];
+      }
       if (sql.includes('SELECT password_hash FROM dim_user')) return [[{ password_hash: 'stored' }], []];
       if (/^SELECT\s/i.test(sql.trim())) return [[], []];
       if (sql.includes('INSERT INTO admin_audit_log')) return [{ insertId: 99, affectedRows: 1 }, []];
@@ -236,6 +271,8 @@ test('template contains exactly 21 required sheets with a valid version marker a
   assert.ok(workbook.SheetNames.includes('26_交付订单'));
   const infoRows = XLSX.utils.sheet_to_json(workbook.Sheets['00_说明'], { header: 1, defval: null });
   assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /所有 21 个工作表/);
+  assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /01_组织、03_渠道、04_渠道来源仅用于引用/);
+  assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /02_人员、05_产品版本按稳定编码维护，工作簿缺失项会停用/);
 
   const parsed = parseAdminDataWorkbook(buffer);
   assert.equal(parsed.valid, true);
@@ -255,9 +292,9 @@ test('full import rejects the downloaded empty template before any replacement w
     }),
     (error) => error.code === 'EMPTY_FULL_IMPORT_WORKBOOK'
       && error.statusCode === 400
-      && /所有业务 Sheet 不能均为空/.test(error.message)
-      && /清空业务数据/.test(error.message)
-      && /日期范围和业务类别/.test(error.message)
+      && /所有可写 Sheet 不能均为空/.test(error.message)
+      && /只读引用 Sheet 不计入恢复数据/.test(error.message)
+      && /独立清除入口/.test(error.message)
       && error.rowCounts?.['00_说明'] === 3,
   );
   assert.equal(connection.state.began, 0);
@@ -730,7 +767,8 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
     assert.equal(connection.calls.some((call) => call.sql === `DELETE FROM \`${tableWithoutSheet}\``), false);
   }
   const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_opening_account_daily`'));
-  assert.match(openingDelete.sql, /opening_metric_type <> 'external_compute_new_customer'/);
+  assert.match(openingDelete.sql, /opening_metric_type <> \?/);
+  assert.deepEqual(openingDelete.params, ['external_compute_new_customer']);
   assert.equal(IMPORT_REPLACE_TABLES.includes('fact_customer_refund'), false);
   assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM `fact_customer_refund`'), false);
   const orderDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_revenue_order`'));
@@ -764,6 +802,200 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
   });
 });
 
+test('full import only reads protected organization and channel references', async () => {
+  const matrices = validMatrices();
+  matrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'root', department_name: '工作簿中的名称不会写库', sort_order: 99, is_enabled: 0,
+  }));
+  matrices['03_渠道'].push(rowFor('03_渠道', {
+    channel_key: 'online', channel_name: '工作簿渠道名不会写库', is_enabled: 0,
+  }));
+  matrices['04_渠道来源'].push(rowFor('04_渠道来源', {
+    source_code: 'wechat', source_name: '工作簿来源名不会写库', channel_key: 'online', is_excluded: 1,
+  }));
+  matrices['20_公司月回款'].push(rowFor('20_公司月回款', {
+    year_month: '2026-06', record_level: 'total', gross_amount_yuan: 1, refund_amount_yuan: 0,
+  }));
+  const connection = mockConnection({
+    protectedMasterRows: {
+      departments: [{ department_id: 10, department_code: 'root' }],
+      channels: [{ channel_id: 20, channel_key: 'online' }],
+      sources: [{ source_id: 30, source_code: 'wechat' }],
+    },
+  });
+  const result = await importAdminDataWorkbook(workbookFromMatrices(matrices), {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: mockDailyCorrectionGateway(),
+  });
+  assert.equal(result.ok, true);
+  const protectedWrites = connection.calls.filter((call) => (
+    /^(?:INSERT INTO|UPDATE|DELETE FROM)\s+`?dim_(?:department|channel|channel_source)\b/i.test(call.sql.trim())
+  ));
+  assert.deepEqual(protectedWrites, []);
+  assert.ok(connection.calls.some((call) => call.sql.includes('SELECT department_id, department_code FROM dim_department')));
+  assert.ok(connection.calls.some((call) => call.sql.includes('SELECT channel_id, channel_key FROM dim_channel')));
+  assert.ok(connection.calls.some((call) => call.sql.includes('SELECT source_id, source_code FROM dim_channel_source')));
+});
+
+test('full import rejects unknown protected references before any replacement delete', async () => {
+  const matrices = validMatrices();
+  matrices['01_组织'].push(rowFor('01_组织', {
+    department_code: 'unknown-department', department_name: '未知组织', sort_order: 1, is_enabled: 1,
+  }));
+  matrices['20_公司月回款'].push(rowFor('20_公司月回款', {
+    year_month: '2026-06', record_level: 'total', gross_amount_yuan: 1, refund_amount_yuan: 0,
+  }));
+  const connection = mockConnection();
+  await assert.rejects(importAdminDataWorkbook(workbookFromMatrices(matrices), {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: mockDailyCorrectionGateway(),
+  }), (error) => error.code === 'PROTECTED_MASTER_REFERENCE_NOT_FOUND'
+    && error.statusCode === 409
+    && error.details?.missingProtectedReferences?.[0]?.sheet === '01_组织');
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+  assert.equal(connection.state.rolledBack, 1);
+});
+
+test('staff-only recovery is writable while protected reference-only workbooks remain empty', async () => {
+  const connection = mockConnection();
+  const result = await importAdminDataWorkbook(staffOnlyImportWorkbook(), {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: mockDailyCorrectionGateway(),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.totalRows, 1);
+  assert.ok(connection.calls.some((call) => call.sql.includes('INSERT INTO dim_staff')));
+  assert.equal(connection.calls.some((call) => (
+    /^(?:INSERT INTO|UPDATE|DELETE FROM)\s+`?dim_(?:department|channel|channel_source)\b/i.test(call.sql.trim())
+  )), false);
+});
+
+test('staff and product version reconciliation is disclosed and bound to the import token', async () => {
+  const managedRowsByTable = {
+    dim_staff: [
+      {
+        staff_id: 1, staff_code: 'staff-old-1', staff_name: '旧人员一', department_id: 10,
+        channel_key: null, external_bi_user_id: null, is_sales: 1, is_delivery: 0,
+        is_success: 0, is_enabled: 1,
+      },
+      {
+        staff_id: 2, staff_code: 'staff-old-2', staff_name: '旧人员二', department_id: 10,
+        channel_key: null, external_bi_user_id: null, is_sales: 1, is_delivery: 0,
+        is_success: 0, is_enabled: 1,
+      },
+    ],
+    dim_product_version: [
+      {
+        version_id: 3, version_key: 'legacy', version_name: '旧版本', standard_price_yuan: '100.00',
+        version_type: 'main', sort_order: 1, is_trial: 0, is_enabled: 1,
+      },
+    ],
+  };
+  const connection = mockConnection({ managedRowsByTable });
+  const workbook = staffOnlyImportWorkbook();
+  let confirmationToken = '';
+  await assert.rejects(importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: mockDailyCorrectionGateway(),
+  }), (error) => {
+    confirmationToken = error.details?.replaceDataConfirmationToken || '';
+    const impact = error.details?.replaceDataImpact;
+    const staffImpact = impact?.managedItems?.find((item) => item.sheet === '02_人员');
+    const versionImpact = impact?.managedItems?.find((item) => item.sheet === '05_产品版本');
+    return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
+      && impact?.managedItems?.length === 2
+      && impact?.managedExistingRows === 3
+      && impact?.managedIncomingRows === 1
+      && impact?.managedDeactivateRows === 3
+      && staffImpact?.createRows === 1
+      && staffImpact?.deactivateRows === 2
+      && versionImpact?.deactivateRows === 1;
+  });
+  assert.match(confirmationToken, /^[0-9a-f]{64}$/);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+
+  managedRowsByTable.dim_staff[0].staff_name = '同数量但内容已变化';
+  await assert.rejects(importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    confirmReplaceData: true,
+    replaceDataConfirmationToken: confirmationToken,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: mockDailyCorrectionGateway(),
+  }), (error) => error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
+    && error.details?.replaceDataConfirmationToken !== confirmationToken);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('import replacement confirmation expires when the Beijing reporting month changes', async () => {
+  const connection = mockConnection({ tableRowCounts: { fact_revenue_daily: 1 } });
+  const workbook = nonEmptyImportWorkbook();
+  let julyToken = '';
+  await assert.rejects(importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: mockDailyCorrectionGateway(),
+    now: Date.parse('2026-07-20T04:00:00.000Z'),
+  }), (error) => {
+    julyToken = error.details?.replaceDataConfirmationToken || '';
+    return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
+      && error.details?.replaceDataImpact?.reportingMonth === '2026-07';
+  });
+
+  await assert.rejects(importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    confirmReplaceData: true,
+    replaceDataConfirmationToken: julyToken,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: mockDailyCorrectionGateway(),
+    now: Date.parse('2026-08-20T04:00:00.000Z'),
+  }), (error) => error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
+    && error.details?.replaceDataImpact?.reportingMonth === '2026-08'
+    && error.details?.replaceDataConfirmationToken !== julyToken);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
+test('non-plan facts participate in the state-bound full-import replacement confirmation', async () => {
+  const tableRowCounts = { fact_revenue_daily: 7 };
+  const connection = mockConnection({ tableRowCounts });
+  const workbook = nonEmptyImportWorkbook();
+  let staleToken = '';
+  await assert.rejects(importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: mockDailyCorrectionGateway(),
+  }), (error) => {
+    staleToken = error.details?.replaceDataConfirmationToken || '';
+    const dailyImpact = error.details?.replaceDataImpact?.items?.find((item) => item.sheet === '22_回款日报');
+    return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
+      && error.details?.replaceDataImpact?.items?.length === 15
+      && error.details?.replaceDataImpact?.existingRows === 7
+      && dailyImpact?.existingRows === 7
+      && dailyImpact?.incomingRows === 0;
+  });
+  assert.match(staleToken, /^[0-9a-f]{64}$/);
+  const openingCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM `fact_opening_account_daily`'));
+  assert.match(openingCount.sql, /opening_metric_type <> \?/);
+  assert.deepEqual(openingCount.params, ['external_compute_new_customer']);
+  const orderCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM `fact_revenue_order`'));
+  assert.match(orderCount.sql, /source_sheet IS NULL OR source_sheet <> \?/);
+
+  tableRowCounts.fact_revenue_daily = 8;
+  await assert.rejects(importAdminDataWorkbook(workbook, {
+    actorUserId: 7,
+    confirmReplaceData: true,
+    replaceDataConfirmationToken: staleToken,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: mockDailyCorrectionGateway(),
+  }), (error) => error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
+    && error.details?.replaceDataImpact?.existingRows === 8
+    && error.details?.replaceDataConfirmationToken !== staleToken);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
+});
+
 test('bulk import blocks before replacement when unsynchronized daily corrections are not confirmed', async () => {
   const connection = mockConnection();
   const impact = {
@@ -790,7 +1022,7 @@ test('bulk import blocks before replacement when unsynchronized daily correction
   assert.deepEqual(gateway.calls.map((call) => call.method), ['getPendingCorrectionImpact']);
 });
 
-test('empty plan sheets require an independent state-bound confirmation before daily-correction confirmation', async () => {
+test('empty replace sheets require an independent state-bound confirmation before daily-correction confirmation', async () => {
   const connection = mockConnection({
     planRowsByTable: {
       biz_target_monthly: [
@@ -815,7 +1047,7 @@ test('empty plan sheets require an independent state-bound confirmation before d
     },
   });
   const workbook = nonEmptyImportWorkbook();
-  let planDataClearConfirmationToken = '';
+  let replaceDataConfirmationToken = '';
   await assert.rejects(
     importAdminDataWorkbook(workbook, {
       actorUserId: 7,
@@ -824,18 +1056,18 @@ test('empty plan sheets require an independent state-bound confirmation before d
       now: Date.parse('2026-07-20T04:00:00.000Z'),
     }),
     (error) => {
-      planDataClearConfirmationToken = error.details?.planDataClearConfirmationToken || '';
-      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED'
+      replaceDataConfirmationToken = error.details?.replaceDataConfirmationToken || '';
+      return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
         && error.statusCode === 409
-        && error.details?.requiresPlanDataClearConfirmation === true
-        && error.details?.planDataImpact?.existingRows === 4
-        && error.details?.planDataImpact?.futureRows === 2
-        && error.details?.planDataImpact?.incomingRows === 0
-        && error.details?.planDataImpact?.incomingFutureRows === 0
-        && error.details?.planDataImpact?.items?.length === 3;
+        && error.details?.requiresReplaceDataConfirmation === true
+        && error.details?.replaceDataImpact?.existingRows === 4
+        && error.details?.replaceDataImpact?.futureRows === 2
+        && error.details?.replaceDataImpact?.incomingRows === 1
+        && error.details?.replaceDataImpact?.incomingFutureRows === 0
+        && error.details?.replaceDataImpact?.items?.length === 15;
     },
   );
-  assert.match(planDataClearConfirmationToken, /^[0-9a-f]{64}$/);
+  assert.match(replaceDataConfirmationToken, /^[0-9a-f]{64}$/);
   assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
   assert.deepEqual(gateway.calls, []);
 
@@ -843,8 +1075,8 @@ test('empty plan sheets require an independent state-bound confirmation before d
   await assert.rejects(
     importAdminDataWorkbook(workbook, {
       actorUserId: 7,
-      confirmPlanDataClear: true,
-      planDataClearConfirmationToken,
+      confirmReplaceData: true,
+      replaceDataConfirmationToken,
       connectionFactory: async () => connection,
       dailyCorrectionGateway: gateway,
       now: Date.parse('2026-07-20T04:00:00.000Z'),
@@ -859,8 +1091,8 @@ test('empty plan sheets require an independent state-bound confirmation before d
 
   const result = await importAdminDataWorkbook(workbook, {
     actorUserId: 7,
-    confirmPlanDataClear: true,
-    planDataClearConfirmationToken,
+    confirmReplaceData: true,
+    replaceDataConfirmationToken,
     confirmOverwriteCorrections: true,
     overwriteConfirmationToken,
     connectionFactory: async () => connection,
@@ -868,9 +1100,9 @@ test('empty plan sheets require an independent state-bound confirmation before d
     now: Date.parse('2026-07-20T04:00:00.000Z'),
   });
   assert.equal(result.ok, true);
-  assert.equal(result.planDataImpact.existingRows, 4);
-  assert.equal(result.planDataImpact.futureRows, 2);
-  assert.equal(result.planDataClearConfirmed, true);
+  assert.equal(result.replaceDataImpact.existingRows, 4);
+  assert.equal(result.replaceDataImpact.futureRows, 2);
+  assert.equal(result.replaceDataConfirmed, true);
   assert.equal(result.correctionOverwriteConfirmed, true);
   assert.deepEqual(gateway.calls.map((call) => call.method), [
     'getPendingCorrectionImpact',
@@ -879,7 +1111,7 @@ test('empty plan sheets require an independent state-bound confirmation before d
   ]);
 });
 
-test('non-empty partial plan sheets still require confirmation before replacing all stored plans', async () => {
+test('non-empty partial plan sheets still require confirmation before replacing all stored data', async () => {
   const connection = mockConnection({
     planRowsByTable: {
       biz_target_monthly: [
@@ -906,13 +1138,13 @@ test('non-empty partial plan sheets still require confirmation before replacing 
       now: Date.parse('2026-07-20T04:00:00.000Z'),
     }),
     (error) => {
-      confirmationToken = error.details?.planDataClearConfirmationToken || '';
-      const targetImpact = error.details?.planDataImpact?.items?.find((item) => item.key === 'organizationTargets');
-      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED'
-        && error.details?.planDataImpact?.existingRows === 5
-        && error.details?.planDataImpact?.futureRows === 3
-        && error.details?.planDataImpact?.incomingRows === 3
-        && error.details?.planDataImpact?.incomingFutureRows === 3
+      confirmationToken = error.details?.replaceDataConfirmationToken || '';
+      const targetImpact = error.details?.replaceDataImpact?.items?.find((item) => item.key === 'organizationTargets');
+      return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
+        && error.details?.replaceDataImpact?.existingRows === 5
+        && error.details?.replaceDataImpact?.futureRows === 3
+        && error.details?.replaceDataImpact?.incomingRows === 3
+        && error.details?.replaceDataImpact?.incomingFutureRows === 3
         && targetImpact?.existingRows === 3
         && targetImpact?.incomingRows === 1;
     },
@@ -920,19 +1152,19 @@ test('non-empty partial plan sheets still require confirmation before replacing 
   assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
   const result = await importAdminDataWorkbook(workbook, {
     actorUserId: 7,
-    confirmPlanDataClear: true,
-    planDataClearConfirmationToken: confirmationToken,
+    confirmReplaceData: true,
+    replaceDataConfirmationToken: confirmationToken,
     connectionFactory: async () => connection,
     dailyCorrectionGateway: gateway,
     now: Date.parse('2026-07-20T04:00:00.000Z'),
   });
   assert.equal(result.ok, true);
-  assert.equal(result.planDataClearConfirmed, true);
-  assert.equal(result.planDataImpact.incomingRows, 3);
+  assert.equal(result.replaceDataConfirmed, true);
+  assert.equal(result.replaceDataImpact.incomingRows, 3);
   assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM `biz_target_monthly`'), true);
 });
 
-test('plan-data clear confirmation token expires when a same-sized plan changes', async () => {
+test('import replace confirmation token expires when a same-sized plan changes', async () => {
   const targetRows = [
     { target_id: 1, year_month: '2026-08', department_id: 10, target_amount_yuan: '100.00', target_opening_count: 1, target_order_count: 2 },
   ];
@@ -947,28 +1179,28 @@ test('plan-data clear confirmation token expires when a same-sized plan changes'
       now: Date.parse('2026-07-20T04:00:00.000Z'),
     }),
     (error) => {
-      staleToken = error.details?.planDataClearConfirmationToken || '';
-      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+      staleToken = error.details?.replaceDataConfirmationToken || '';
+      return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED';
     },
   );
   targetRows[0] = { ...targetRows[0], target_amount_yuan: '101.00' };
   await assert.rejects(
     importAdminDataWorkbook(workbook, {
       actorUserId: 7,
-      confirmPlanDataClear: true,
-      planDataClearConfirmationToken: staleToken,
+      confirmReplaceData: true,
+      replaceDataConfirmationToken: staleToken,
       connectionFactory: async () => connection,
       dailyCorrectionGateway: mockDailyCorrectionGateway(),
       now: Date.parse('2026-07-20T04:00:00.000Z'),
     }),
-    (error) => error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED'
-      && error.details?.planDataImpact?.existingRows === 1
-      && error.details?.planDataClearConfirmationToken !== staleToken,
+    (error) => error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
+      && error.details?.replaceDataImpact?.existingRows === 1
+      && error.details?.replaceDataConfirmationToken !== staleToken,
   );
   assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
 });
 
-test('plan-data clear confirmation token is bound to the actor and workbook hash', async () => {
+test('import replace confirmation token is bound to the actor and workbook hash', async () => {
   const connection = mockConnection({
     planRowsByTable: {
       biz_target_monthly: [
@@ -985,42 +1217,38 @@ test('plan-data clear confirmation token is bound to the actor and workbook hash
       dailyCorrectionGateway: mockDailyCorrectionGateway(),
     }),
     (error) => {
-      originalToken = error.details?.planDataClearConfirmationToken || '';
-      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+      originalToken = error.details?.replaceDataConfirmationToken || '';
+      return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED';
     },
   );
   let actorToken = '';
   await assert.rejects(
     importAdminDataWorkbook(workbook, {
       actorUserId: 8,
-      confirmPlanDataClear: true,
-      planDataClearConfirmationToken: originalToken,
+      confirmReplaceData: true,
+      replaceDataConfirmationToken: originalToken,
       connectionFactory: async () => connection,
       dailyCorrectionGateway: mockDailyCorrectionGateway(),
     }),
     (error) => {
-      actorToken = error.details?.planDataClearConfirmationToken || '';
-      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+      actorToken = error.details?.replaceDataConfirmationToken || '';
+      return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED';
     },
   );
   assert.notEqual(actorToken, originalToken);
 
-  const differentMatrices = validMatrices();
-  differentMatrices['01_组织'].push(rowFor('01_组织', {
-    department_code: 'branch', department_name: '分部', sort_order: 1, is_enabled: 1,
-  }));
   let workbookToken = '';
   await assert.rejects(
-    importAdminDataWorkbook(workbookFromMatrices(differentMatrices), {
+    importAdminDataWorkbook(nonEmptyImportWorkbook(2), {
       actorUserId: 7,
-      confirmPlanDataClear: true,
-      planDataClearConfirmationToken: originalToken,
+      confirmReplaceData: true,
+      replaceDataConfirmationToken: originalToken,
       connectionFactory: async () => connection,
       dailyCorrectionGateway: mockDailyCorrectionGateway(),
     }),
     (error) => {
-      workbookToken = error.details?.planDataClearConfirmationToken || '';
-      return error.code === 'PLAN_DATA_CLEAR_CONFIRMATION_REQUIRED';
+      workbookToken = error.details?.replaceDataConfirmationToken || '';
+      return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED';
     },
   );
   assert.notEqual(workbookToken, originalToken);
@@ -1227,6 +1455,21 @@ test('scoped clear validates scope, verifies password, holds one lock and audits
   const dailyCorrectionGateway = mockDailyCorrectionGateway();
   let receivedScope = null;
   let verifiedInput = null;
+  const scopePreviewer = async (_connection, scope) => ({
+    scope: { startDate: scope.startDate, endDate: scope.endDate, groupKeys: scope.groupKeys },
+    months: ['2026-07'],
+    groups: [{ key: 'revenue', rows: 12 }],
+    cleared: [{ groupKey: 'revenue', table: 'fact_revenue_daily', rows: 12 }],
+    totalRows: 12,
+  });
+  const preview = await previewAdminDataClear({
+    actorUserId: 9,
+    startDate: '2026-07-01',
+    endDate: '2026-07-15',
+    groupKeys: ['revenue'],
+    connectionFactory: async () => connection,
+    scopePreviewer,
+  });
   const result = await clearAdminData({
     actorUserId: 9,
     password: 'Secret-123',
@@ -1234,12 +1477,14 @@ test('scoped clear validates scope, verifies password, holds one lock and audits
     startDate: '2026-07-01',
     endDate: '2026-07-15',
     groupKeys: ['revenue'],
+    previewToken: preview.previewToken,
     connectionFactory: async () => connection,
     passwordVerifier: async (password, stored) => {
       verifiedInput = { password, stored };
       return true;
     },
     dailyCorrectionGateway,
+    scopePreviewer,
     scopeDeleter: async (_connection, scope) => {
       assert.deepEqual(verifiedInput, { password: 'Secret-123', stored: 'stored' });
       receivedScope = scope;
@@ -1290,6 +1535,19 @@ test('scoped clear validates scope, verifies password, holds one lock and audits
 test('scoped clear rolls back the range delete when daily correction invalidation fails', async () => {
   const connection = mockConnection();
   let deleted = false;
+  const scopePreviewer = async (_connection, scope) => ({
+    scope: { startDate: scope.startDate, endDate: scope.endDate, groupKeys: scope.groupKeys },
+    months: ['2026-07'],
+    groups: [{ key: 'revenue', rows: 1 }],
+    cleared: [{ groupKey: 'revenue', table: 'fact_revenue_daily', rows: 1 }],
+    totalRows: 1,
+  });
+  const preview = await previewAdminDataClear({
+    actorUserId: 9,
+    startDate: '2026-07-01', endDate: '2026-07-15', groupKeys: ['revenue'],
+    connectionFactory: async () => connection,
+    scopePreviewer,
+  });
   await assert.rejects(clearAdminData({
     actorUserId: 9,
     password: 'Secret-123',
@@ -1297,9 +1555,11 @@ test('scoped clear rolls back the range delete when daily correction invalidatio
     startDate: '2026-07-01',
     endDate: '2026-07-15',
     groupKeys: ['revenue'],
+    previewToken: preview.previewToken,
     connectionFactory: async () => connection,
     passwordVerifier: async () => true,
     dailyCorrectionGateway: mockDailyCorrectionGateway({ failSupersede: true }),
+    scopePreviewer,
     scopeDeleter: async () => {
       deleted = true;
       return {
@@ -1368,6 +1628,7 @@ test('clear requires the fixed confirmation phrase before opening a database con
 test('preview is read-only and returns the shared scope summary', async () => {
   const connection = mockConnection();
   const result = await previewAdminDataClear({
+    actorUserId: 9,
     startDate: '2026-07-01',
     endDate: '2026-07-15',
     groupKeys: ['cost'],
@@ -1381,12 +1642,62 @@ test('preview is read-only and returns the shared scope summary', async () => {
     }),
   });
   assert.equal(result.totalRows, 3);
+  assert.match(result.previewToken, /^[0-9a-f]{64}$/);
   assert.equal(connection.state.began, 0);
   assert.equal(connection.state.committed, 0);
   assert.equal(connection.state.rolledBack, 0);
   assert.equal(connection.state.ended, 1);
   assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
   assert.equal(connection.calls.some((call) => call.sql.includes('admin_audit_log')), false);
+});
+
+test('scoped clear rejects a stale or cross-actor preview before deletion', async () => {
+  const connection = mockConnection();
+  let rows = 2;
+  let deleted = false;
+  const scopePreviewer = async (_connection, scope) => ({
+    scope: { startDate: scope.startDate, endDate: scope.endDate, groupKeys: scope.groupKeys },
+    months: scope.months,
+    groups: [{ key: 'cost', rows }],
+    cleared: [{ groupKey: 'cost', table: 'biz_channel_cost_monthly', rows }],
+    totalRows: rows,
+  });
+  const preview = await previewAdminDataClear({
+    actorUserId: 9,
+    startDate: '2026-07-01', endDate: '2026-07-15', groupKeys: ['cost'],
+    connectionFactory: async () => connection,
+    scopePreviewer,
+  });
+  rows = 3;
+  await assert.rejects(clearAdminData({
+    actorUserId: 9,
+    password: 'Secret-123',
+    confirmation: CLEAR_CONFIRMATION_TEXT,
+    previewToken: preview.previewToken,
+    startDate: '2026-07-01', endDate: '2026-07-15', groupKeys: ['cost'],
+    connectionFactory: async () => connection,
+    passwordVerifier: async () => true,
+    scopePreviewer,
+    scopeDeleter: async () => { deleted = true; },
+  }), (error) => error.code === 'CLEAR_PREVIEW_STALE'
+    && error.statusCode === 409
+    && error.details?.clearPreview?.totalRows === 3);
+  assert.equal(deleted, false);
+  assert.equal(connection.state.rolledBack, 1);
+
+  const currentActorPreview = await previewAdminDataClear({
+    actorUserId: 9,
+    startDate: '2026-07-01', endDate: '2026-07-15', groupKeys: ['cost'],
+    connectionFactory: async () => connection,
+    scopePreviewer,
+  });
+  const otherActorPreview = await previewAdminDataClear({
+    actorUserId: 8,
+    startDate: '2026-07-01', endDate: '2026-07-15', groupKeys: ['cost'],
+    connectionFactory: async () => connection,
+    scopePreviewer,
+  });
+  assert.notEqual(otherActorPreview.previewToken, currentActorPreview.previewToken);
 });
 
 test('preview always closes its connection when the shared preview engine fails', async () => {
@@ -1485,6 +1796,19 @@ test('scoped clear revalidates the current password before calling the delete en
 
 test('scoped clear rolls back and audits normalized scope when deletion fails', async () => {
   const connection = mockConnection();
+  const scopePreviewer = async (_connection, scope) => ({
+    scope: { startDate: scope.startDate, endDate: scope.endDate, groupKeys: scope.groupKeys },
+    months: ['2026-07'],
+    groups: [{ key: 'revenue', rows: 1 }],
+    cleared: [{ groupKey: 'revenue', table: 'fact_revenue_daily', rows: 1 }],
+    totalRows: 1,
+  });
+  const preview = await previewAdminDataClear({
+    actorUserId: 9,
+    startDate: '2026-07-01', endDate: '2026-07-15', groupKeys: ['revenue'],
+    connectionFactory: async () => connection,
+    scopePreviewer,
+  });
   await assert.rejects(clearAdminData({
     actorUserId: 9,
     password: 'Secret-123',
@@ -1492,8 +1816,10 @@ test('scoped clear rolls back and audits normalized scope when deletion fails', 
     startDate: '2026-07-01',
     endDate: '2026-07-15',
     groupKeys: ['revenue'],
+    previewToken: preview.previewToken,
     connectionFactory: async () => connection,
     passwordVerifier: async () => true,
+    scopePreviewer,
     scopeDeleter: async () => {
       throw new Error('forced scoped delete failure');
     },
