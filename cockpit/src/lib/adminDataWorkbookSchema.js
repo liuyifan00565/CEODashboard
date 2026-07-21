@@ -1,7 +1,7 @@
 import { EXTERNAL_COMPUTE_OPENING, isProtectedToken } from './businessDataProtection.js';
 import { chinaReportingDateKey } from './reportingDate.js';
 
-export const WORKBOOK_TEMPLATE_VERSION = '2026.07.20-v3';
+export const WORKBOOK_TEMPLATE_VERSION = '2026.07.21-v4';
 
 const column = (field, header, type = 'string', options = {}) => ({ field, header, type, ...options });
 const INT_MAX = 2147483647;
@@ -123,6 +123,32 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
       column('cost_type', '成本类型', 'enum', { required: true, values: ['sales', 'marketing', 'delivery'] }),
       column('department_code', '组织编码', 'string', { maxLength: 50 }),
       column('amount_yuan', '成本金额(元)', 'number', money({ required: true, min: 0 })),
+    ],
+  },
+  {
+    name: '14_算力用量日报',
+    naturalKey: ['stat_date'],
+    columns: [
+      column('stat_date', '统计日期', 'date', { required: true }),
+      column('usage_points', '算力用量', 'integer', { min: 0, max: INT_MAX }),
+      column('added_points', '新增算力', 'integer', { min: 0, max: INT_MAX }),
+      column('capacity_points', '容量池', 'integer', { min: 0, max: INT_MAX }),
+      column('deduct_points', '总消耗', 'integer', { min: 0, max: INT_MAX }),
+      column('incr_points', '新增', 'integer', { min: 0, max: INT_MAX }),
+      column('pool_points', '容量池/余额', 'integer', { min: 0, max: INT_MAX }),
+      column('ocr_deduct_points', 'OCR消耗', 'integer', { min: 0, max: INT_MAX }),
+      column('voc_deduct_points', 'VOC消耗', 'integer', { min: 0, max: INT_MAX }),
+      column('video_deduct_points', '视频识别消耗', 'integer', { min: 0, max: INT_MAX }),
+      column('reply_intercept_deduct_points', '回复拦截消耗', 'integer', { min: 0, max: INT_MAX }),
+      column('dialogue_test_deduct_points', '对话测试消耗', 'integer', { min: 0, max: INT_MAX }),
+    ],
+  },
+  {
+    name: '15_算力开户回补',
+    naturalKey: ['stat_date'],
+    columns: [
+      column('stat_date', '统计日期', 'date', { required: true }),
+      column('opening_count', '开户数', 'integer', { required: true, min: 0, max: INT_MAX }),
     ],
   },
   {
@@ -300,6 +326,8 @@ export const ADMIN_DATA_REPLACE_SHEET_NAMES = Object.freeze([
   '11_组织实际',
   '12_渠道成本',
   '13_人力成本',
+  '14_算力用量日报',
+  '15_算力开户回补',
   '20_公司月回款',
   '21_自营订单',
   '22_回款日报',

@@ -263,14 +263,16 @@ function mockJsonResponse() {
   };
 }
 
-test('template contains exactly 21 required sheets with a valid version marker and empty headers', () => {
+test('template contains exactly 23 required sheets with a valid version marker and empty headers', () => {
   const buffer = createAdminDataTemplateBuffer({ generatedAt: '2026-07-17T00:00:00.000Z' });
   const workbook = XLSX.read(buffer, { type: 'buffer' });
   assert.deepEqual(workbook.SheetNames, ADMIN_DATA_SHEET_NAMES);
-  assert.equal(workbook.SheetNames.length, 21);
+  assert.equal(workbook.SheetNames.length, 23);
   assert.ok(workbook.SheetNames.includes('26_交付订单'));
+  assert.ok(workbook.SheetNames.includes('14_算力用量日报'));
+  assert.ok(workbook.SheetNames.includes('15_算力开户回补'));
   const infoRows = XLSX.utils.sheet_to_json(workbook.Sheets['00_说明'], { header: 1, defval: null });
-  assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /所有 21 个工作表/);
+  assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /所有 23 个工作表/);
   assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /01_组织、03_渠道、04_渠道来源仅用于引用/);
   assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /02_人员、05_产品版本按稳定编码维护，工作簿缺失项会停用/);
 
@@ -800,6 +802,61 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
       auditId: 99,
     },
   });
+});
+
+test('compute usage daily sheet backfills only the dates it lists', async () => {
+  const connection = mockConnection();
+  const gateway = mockDailyCorrectionGateway({ supersession: { generation: 1 } });
+  const matrices = validMatrices();
+  matrices['14_算力用量日报'].push(
+    rowFor('14_算力用量日报', { stat_date: '2026-06-01', usage_points: 100 }),
+    rowFor('14_算力用量日报', { stat_date: '2026-06-02', usage_points: 200 }),
+  );
+  const result = await importAdminDataWorkbook(workbookFromMatrices(matrices), {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: gateway,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.skippedSheets.includes('14_算力用量日报'), false);
+  const usageDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_compute_usage_daily`'));
+  assert.ok(usageDelete);
+  assert.match(usageDelete.sql, /stat_date IN \(\?, \?\)/);
+  assert.deepEqual(usageDelete.params, ['2026-06-01', '2026-06-02']);
+  assert.equal(connection.calls.filter((call) => call.sql.startsWith('INSERT INTO fact_compute_usage_daily')).length, 2);
+});
+
+test('compute usage daily and opening backfill sheets are skipped entirely when blank', async () => {
+  const connection = mockConnection();
+  const gateway = mockDailyCorrectionGateway({ supersession: { generation: 1 } });
+  const result = await importAdminDataWorkbook(nonEmptyImportWorkbook(), {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: gateway,
+  });
+  assert.equal(result.ok, true);
+  assert.ok(result.skippedSheets.includes('14_算力用量日报'));
+  assert.ok(result.skippedSheets.includes('15_算力开户回补'));
+  assert.equal(connection.calls.some((call) => call.sql.includes('fact_compute')), false);
+});
+
+test('compute opening backfill sheet scopes its delete to external_compute_new_customer and the given dates', async () => {
+  const connection = mockConnection();
+  const gateway = mockDailyCorrectionGateway({ supersession: { generation: 1 } });
+  const matrices = validMatrices();
+  matrices['15_算力开户回补'].push(rowFor('15_算力开户回补', { stat_date: '2026-06-01', opening_count: 5 }));
+  const result = await importAdminDataWorkbook(workbookFromMatrices(matrices), {
+    actorUserId: 7,
+    connectionFactory: async () => connection,
+    dailyCorrectionGateway: gateway,
+  });
+  assert.equal(result.ok, true);
+  const backfillDelete = connection.calls.find((call) => call.sql.includes("opening_metric_type = 'external_compute_new_customer'") && call.sql.includes('stat_date IN'));
+  assert.ok(backfillDelete);
+  assert.deepEqual(backfillDelete.params, ['2026-06-01']);
+  const insertCall = connection.calls.find((call) => call.sql.startsWith('INSERT INTO fact_opening_account_daily'));
+  assert.ok(insertCall);
+  assert.deepEqual(insertCall.params, ['2026-06-01', 5]);
 });
 
 test('full import only reads protected organization and channel references', async () => {
@@ -1434,8 +1491,13 @@ test('workbook cannot impersonate externally synchronized opening rows', () => {
 
 test('bulk import rolls back all writes and records failure when any table write fails', async () => {
   const connection = mockConnection({ failOn: 'DELETE FROM `fact_revenue_order`' });
+  const matrices = validMatrices();
+  matrices['21_自营订单'].push(rowFor('21_自营订单', {
+    stat_date: '2026-07-01', order_no: 'ORDER-1',
+    sales_amount_yuan: 100, price_amount_yuan: 100, refund_amount_yuan: 0, order_type: 'new',
+  }));
   await assert.rejects(
-    importAdminDataWorkbook(nonEmptyImportWorkbook(), {
+    importAdminDataWorkbook(workbookFromMatrices(matrices), {
       actorUserId: 7,
       connectionFactory: async () => connection,
       dailyCorrectionGateway: mockDailyCorrectionGateway(),
