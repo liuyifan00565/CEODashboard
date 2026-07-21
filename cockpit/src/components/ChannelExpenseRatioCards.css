@@ -152,6 +152,7 @@
 }
 
 .channel-cost-card__main {
+  min-width: 0;
   display: flex;
   align-items: baseline;
   gap: 4px;
@@ -159,7 +160,7 @@
 
 .channel-cost-card__value {
   color: var(--txt);
-  font-size: clamp(26px, 2.2vw, 32px);
+  font-size: clamp(18px, 1.6vw, 24px);
   font-weight: 850;
   line-height: 1;
   font-variant-numeric: tabular-nums;

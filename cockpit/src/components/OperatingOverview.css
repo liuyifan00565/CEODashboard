@@ -6,7 +6,7 @@
   grid-template-areas:
     "annual"
     "progress";
-  gap: 12px;
+  gap: 14px;
 }
 
 .op-panel {
@@ -42,48 +42,10 @@
 
 .op-panel--progress {
   grid-area: progress;
-  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  background: transparent;
-  border-color: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: none;
-  padding-block: clamp(10px, .75vw, 12px) clamp(7px, .55vw, 9px);
-}
-
-.op-panel--progress::before {
-  content: '';
-  position: absolute;
-  inset: 14px 0 0;
-  z-index: 0;
-  pointer-events: none;
-  border: 1px solid var(--dashboard-card-border);
-  border-radius: 16px;
-  background: var(--dashboard-card-bg);
-  -webkit-backdrop-filter: var(--dashboard-card-blur);
-  backdrop-filter: var(--dashboard-card-blur);
-  box-shadow: var(--dashboard-card-shadow);
-  transition: border-color .22s ease, box-shadow .22s ease;
-}
-
-.op-panel--progress > * {
-  position: relative;
-  z-index: 1;
-}
-
-.op-panel--progress:hover,
-.op-panel--progress:focus-within {
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.op-panel--progress:hover::before,
-.op-panel--progress:focus-within::before {
-  border-color: var(--card-hover-border);
-  box-shadow: var(--glass-shadow);
+  padding: 14px clamp(18px, 1.7vw, 24px);
 }
 
 .op-panel--annual {
@@ -139,7 +101,6 @@
   font-size: 16px;
   font-weight: 720;
   line-height: 1.18;
-  transform: translateY(18px);
 }
 
 .op-annual-summary h2,
@@ -240,8 +201,6 @@
   align-items: stretch;
   column-gap: var(--op-grid-column-gap);
   row-gap: clamp(1px, .25vw, 3px);
-  border-top: 0;
-  border-bottom: 1px solid var(--line);
   padding: clamp(4px, .35vw, 6px) 0;
 }
 
@@ -252,8 +211,6 @@
   align-items: stretch;
   column-gap: var(--op-grid-column-gap);
   row-gap: clamp(1px, .25vw, 3px);
-  border-top: 0;
-  border-bottom: 1px solid var(--line);
   padding: clamp(4px, .35vw, 6px) 0;
 }
 
@@ -455,12 +412,12 @@
   position: relative;
   min-width: 0;
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) minmax(74px, auto) auto;
+  grid-template-columns: 10px minmax(0, 1fr) minmax(74px, auto);
   align-items: center;
   gap: 10px;
-  min-height: 30px;
-  padding: 2px 7px;
-  border: 1px solid transparent;
+  min-height: 38px;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: transparent;
   width: 100%;
@@ -504,11 +461,13 @@
 
 .op-channel-item-copy {
   min-width: 0;
-  display: grid;
-  gap: 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .op-channel-name {
+  flex: none;
   min-width: 0;
   color: var(--txt);
   font-size: 13px;
@@ -547,24 +506,15 @@
   white-space: nowrap;
 }
 
-.op-channel-result span {
+.op-channel-gap {
+  min-width: 0;
   color: rgba(var(--warn-rgb), .86);
   font-size: 11px;
   font-weight: 720;
-  line-height: 1;
+  line-height: 1.2;
   white-space: nowrap;
-}
-
-.op-channel-risk {
-  flex: none;
-  padding: 4px 7px;
-  border: 1px solid rgba(var(--warn-rgb), .28);
-  border-radius: 999px;
-  background: rgba(var(--warn-rgb), .08);
-  color: var(--warn);
-  font-size: 11px;
-  font-weight: 780;
-  line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .op-month-grid .op-recovery-structure {
@@ -869,11 +819,6 @@
     display: flex;
     justify-content: flex-start;
     gap: 8px;
-  }
-
-  .op-channel-risk {
-    grid-column: 3;
-    grid-row: 1;
   }
 
   .op-channel-meta {

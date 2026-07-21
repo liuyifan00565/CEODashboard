@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 
 const componentSource = readFileSync(new URL('./ChannelExpenseRatioCards.jsx', import.meta.url), 'utf8');
 const cssSource = readFileSync(new URL('./ChannelExpenseRatioCards.css', import.meta.url), 'utf8');
-const openingMetricCss = readFileSync(new URL('./OpeningMetricCards.css', import.meta.url), 'utf8');
+const adRoiSource = readFileSync(new URL('./AdRoiCard.jsx', import.meta.url), 'utf8');
 const channelSourceCss = readFileSync(new URL('./ChannelSourcePanel.css', import.meta.url), 'utf8');
 const appSource = readFileSync(new URL('../App.jsx', import.meta.url), 'utf8');
 
@@ -54,9 +54,9 @@ test('keeps separate total cost and ad ROI cards after moving channel ratios', (
   assert.match(cssSource, /\.channel-cost-summary-card\s*{[^}]*display:\s*grid/s);
   assert.match(cssSource, /\.channel-cost-summary-card:hover,\s*[\s\S]*?\.channel-cost-summary-card:focus-visible\s*\{[\s\S]*?transform:\s*translateY\(-2px\)/);
   assert.doesNotMatch(cssRuleBody(cssSource, '.channel-cost-card:hover'), /transform:/);
-  assert.match(openingMetricCss, /\.opening-metric-card--roi\s*{[^}]*grid-template-rows:\s*auto\s+1\.45fr\s+auto/s);
-  assert.match(openingMetricCss, /\.opening-metric-card--roi\s+\.opening-metric-card__main\s*{[^}]*transform:\s*translateY\(-15px\)/s);
-  assert.match(openingMetricCss, /\.opening-metric-card--roi\s+\.opening-metric-card__trend\s*{[^}]*flex-direction:\s*row/s);
+  // ROI 卡复用总投入费比卡的样式类，保持两卡格式一致。
+  assert.match(adRoiSource, /className="channel-cost-card channel-cost-summary-card"/);
+  assert.match(adRoiSource, /<span className="channel-cost-card__unit">x<\/span>/);
 });
 
 test('lays out two opening cards, total cost and ad ROI as four equal overview columns', () => {

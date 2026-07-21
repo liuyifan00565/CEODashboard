@@ -313,16 +313,12 @@ function channelStructureOption(structure, periodMeta, tokens) {
               fontSize: 11,
               fontWeight: 850,
               lineHeight: 17,
-              textShadowColor: 'rgba(0,0,0,.36)',
-              textShadowBlur: 7,
             },
             percent: {
               color: tokens.chartText,
               fontSize: 10,
               fontWeight: 850,
               lineHeight: 15,
-              textShadowColor: 'rgba(0,0,0,.38)',
-              textShadowBlur: 7,
             },
           },
         },
@@ -437,14 +433,13 @@ function OperatingSituation({ structure, subLabel = '实际回款 / 目标回款
             <div className="op-channel-item-copy">
               <span className="op-channel-name">{row.name}</span>
               <span className="op-channel-meta">
-                实际 {formatWan(row.recovered)}万 / 目标 {formatWan(row.target)}万
+                {formatWan(row.recovered)} / {formatWan(row.target)}万
               </span>
+              {row.risk && row.gap > 0 && <span className="op-channel-gap">缺口 {formatWan(row.gap)}万</span>}
             </div>
             <div className="op-channel-result">
               <b>{formatPct(row.completion)}</b>
-              {row.gap > 0 && <span>缺口 {formatWan(row.gap)}万</span>}
             </div>
-            {row.risk && <span className="op-channel-risk">风险</span>}
           </button>
         ))}
       </div>

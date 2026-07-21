@@ -2,7 +2,7 @@ import { getAdRoiMetric } from '../data/mock';
 import { fmtDelta } from '../lib/format';
 import { matchesSearchTerm } from '../lib/searchMatch';
 import SearchResultBorder from './SearchResultBorder';
-import './OpeningMetricCards.css';
+import './ChannelExpenseRatioCards.css';
 
 function formatRoiValue(value) {
   return Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -14,22 +14,19 @@ export default function AdRoiCard({ searchTerm = '', onOpen, costCard }) {
   return (
     <SearchResultBorder active={matchesSearchTerm(metric.keywords, searchTerm)}>
       <button
-        className="opening-metric-card opening-metric-card--roi"
+        className="channel-cost-card channel-cost-summary-card"
         type="button"
         onClick={() => onOpen?.(costCard)}
         aria-label={`${metric.title}，点击展开二级`}
       >
-        <div className="opening-metric-card__title">{metric.title}</div>
-        <div className="opening-metric-card__main">
-          <span className="opening-metric-card__value">{formatRoiValue(metric.value)}</span>
+        <div className="channel-cost-card__title">{metric.title}</div>
+        <div className="channel-cost-card__main">
+          <span className="channel-cost-card__value">{formatRoiValue(metric.value)}</span>
+          <span className="channel-cost-card__unit">x</span>
         </div>
-        <div className="opening-metric-card__trend">
-          <span className="opening-metric-card__compare">{metric.compareLabel}</span>
-          <span className={`opening-metric-card__delta ${Number(metric.delta) >= 0 ? 'up' : 'down'}`}>
-            {fmtDelta(metric.delta)}
-          </span>
+        <div className="channel-cost-summary-card__sub">
+          {metric.compareLabel} {fmtDelta(metric.delta)}
         </div>
-        <div className="opening-metric-card__hint">点击展开二级 ▸</div>
       </button>
     </SearchResultBorder>
   );

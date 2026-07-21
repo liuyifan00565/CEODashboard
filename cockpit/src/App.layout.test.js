@@ -994,8 +994,8 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewCss, /\.op-operating-head\s*\{[\s\S]*?transform:\s*translateY\(-6px\);/);
   assert.match(operatingOverviewCss, /\.op-operating-head > div\s*\{[\s\S]*?display:\s*flex;[\s\S]*?align-items:\s*baseline;[\s\S]*?gap:\s*6px;/);
   assert.match(operatingOverviewCss, /\.op-operating-head span\s*\{[\s\S]*?display:\s*inline;[\s\S]*?margin-top:\s*0;[\s\S]*?white-space:\s*nowrap;/);
-  assert.match(operatingOverviewSource, /实际 \{formatWan\(row\.recovered\)\}万 \/ 目标 \{formatWan\(row\.target\)\}万/);
-  assert.match(operatingOverviewSource, /row\.gap > 0 && <span>缺口 \{formatWan\(row\.gap\)\}万<\/span>/);
+  assert.match(operatingOverviewSource, /\{formatWan\(row\.recovered\)\} \/ \{formatWan\(row\.target\)\}万/);
+  assert.match(operatingOverviewSource, /row\.risk && row\.gap > 0 && <span className="op-channel-gap">缺口 \{formatWan\(row\.gap\)\}万<\/span>/);
   assert.doesNotMatch(operatingOverviewSource, /className="op-channel-center"/);
   assert.doesNotMatch(operatingOverviewSource, /<b>\{formatPct\(structure\.completion\)\}<\/b>/);
   assert.doesNotMatch(operatingOverviewSource, /riskChannel\?\.name/);
@@ -1084,7 +1084,8 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /图上占比 <strong>\$\{share\}%<\/strong> · 目标 \$\{formatWan\(target\)\} 万 · 完成率 \$\{formatPct\(completion\)\}/);
   assert.match(operatingOverviewSource, /const riskBaseline = Math\.min\(100, completion\);/);
   assert.match(operatingOverviewSource, /risk: row\.warn \|\| rowCompletion < riskBaseline,/);
-  assert.match(operatingOverviewSource, /\{row\.risk && <span className="op-channel-risk">风险<\/span>\}/);
+  assert.doesNotMatch(operatingOverviewSource, /op-channel-risk/);
+  assert.match(operatingOverviewSource, /\{row\.risk && row\.gap > 0 && <span className="op-channel-gap">缺口 \{formatWan\(row\.gap\)\}万<\/span>\}/);
   assert.match(operatingOverviewSource, /online: \{ color: '#8A63F5', swatch: '#8A63F5' \}/);
   assert.match(operatingOverviewSource, /south: \{ color: '#2E9BDE', swatch: '#2E9BDE' \}/);
   assert.match(operatingOverviewSource, /east: \{ color: '#C93FA5', swatch: '#C93FA5' \}/);
@@ -1093,8 +1094,9 @@ test('uses one fused operating story instead of duplicated monthly and yearly re
   assert.match(operatingOverviewSource, /radius:\s*\['45%', '76%'\]/);
   assert.match(operatingOverviewSource, /center:\s*\['49\.5%', '68%'\]/);
   assert.match(operatingOverviewSource, /overflow:\s*'none'/);
-  assert.match(operatingOverviewSource, /name:\s*\{[\s\S]*?fontSize:\s*11,[\s\S]*?fontWeight:\s*850[\s\S]*?textShadowBlur:\s*7/);
-  assert.match(operatingOverviewSource, /percent:\s*\{[\s\S]*?fontSize:\s*10,[\s\S]*?fontWeight:\s*850[\s\S]*?textShadowBlur:\s*7/);
+  assert.match(operatingOverviewSource, /name:\s*\{[\s\S]*?fontSize:\s*11,[\s\S]*?fontWeight:\s*850,/);
+  assert.match(operatingOverviewSource, /percent:\s*\{[\s\S]*?fontSize:\s*10,[\s\S]*?fontWeight:\s*850,/);
+  assert.doesNotMatch(operatingOverviewSource, /textShadowColor:\s*'rgba\(0,0,0,\.3[68]\)'/);
   assert.match(operatingOverviewSource, /borderRadius:\s*8,/);
   assert.match(operatingOverviewSource, /borderColor:\s*'rgba\(255, 255, 255, \.11\)'/);
   assert.match(operatingOverviewSource, /shadowColor:\s*'rgba\(155, 123, 255, \.08\)'/);

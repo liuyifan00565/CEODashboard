@@ -244,7 +244,7 @@ export function getChannelCompletionRows(period = 'month', channelKey = 'all') {
     const yearGap = Math.max(0, yearTarget - yearRecovered);
     const recovered = safePeriod === 'year' ? yearRecovered : monthRecovered;
     const target = safePeriod === 'year' ? yearTarget : monthTarget;
-    const warn = group.salesKeys.some((key) => Boolean(findChannel(key)?.warn));
+    const warn = safePeriod === 'year' ? yearCompletion < 80 : monthCompletion < 80;
 
     return withCompletion({
       key: group.key,
@@ -266,10 +266,7 @@ export function getChannelCompletionRows(period = 'month', channelKey = 'all') {
     });
   });
 
-  const normalRows = rows.filter((row) => !row.warn).sort((a, b) => b.completion - a.completion);
-  const warnRows = rows.filter((row) => row.warn).sort((a, b) => b.completion - a.completion);
-
-  return [...normalRows, ...warnRows];
+  return sortByCompletionDesc(rows);
 }
 
 export function getOperatingOverviewMetrics() {
