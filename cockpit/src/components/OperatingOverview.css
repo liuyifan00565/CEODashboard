@@ -415,10 +415,10 @@
   grid-template-columns: 10px minmax(0, 1fr) minmax(74px, auto);
   align-items: center;
   gap: 10px;
-  min-height: 38px;
+  min-height: 44px;
   padding: 4px 7px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 8px;
   background: transparent;
   width: 100%;
   color: inherit;
@@ -523,7 +523,7 @@
 }
 
 .op-month-grid .op-channel-chart {
-  transform: translate(clamp(-28px, -1.7vw, -22px), clamp(30px, 2.1vw, 36px)) scale(1.3);
+  transform: translate(clamp(-32px, -2vw, -26px), clamp(30px, 2.1vw, 36px)) scale(1.18);
   transform-origin: 50% 50%;
 }
 
@@ -540,18 +540,13 @@
 }
 
 .op-annual-grid .op-channel-chart {
-  transform: translate(clamp(-28px, -1.7vw, -22px), clamp(30px, 2.1vw, 36px)) scale(1.3);
+  transform: translate(clamp(-32px, -2vw, -26px), clamp(30px, 2.1vw, 36px)) scale(1.18);
   transform-origin: 50% 50%;
 }
 
 .op-annual-grid .op-operating-side {
   grid-column: 3;
   grid-row: 1 / span 2;
-}
-
-.op-annual-grid .op-channel-item {
-  min-height: 30px;
-  padding-block: 2px;
 }
 
 .op-annual-progress-track {
@@ -664,18 +659,12 @@
     gap: 8px;
   }
 
-  .op-panel--progress {
-    padding-block: 10px 7px;
-  }
-
   .op-recovery-structure {
     grid-template-rows: 190px;
   }
 
   .op-annual-grid .op-recovery-structure {
     grid-template-rows: 190px;
-    margin-left: clamp(-62px, -4vw, -40px);
-    margin-right: clamp(16px, 1.2vw, 22px);
   }
 
   .op-channel-chart-wrap {
