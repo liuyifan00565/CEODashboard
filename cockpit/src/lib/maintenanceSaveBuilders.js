@@ -72,7 +72,8 @@ export function buildTargetSaveRows(rows, draft, year) {
 }
 
 /**
- * 成本维护：把同一渠道月份的运营、人力和收入调整 draft 合并为一条渠道成本行。
+ * 成本维护：把同一渠道月份的运营与人力 draft 合并为一条渠道成本行。
+ * 退款冲减是只读事实（统一退款统计），成本保存不再产出 refund 字段。
  * @returns {{ rows: Array, laborRows: Array }}
  */
 export function buildCostSaveRows(snapshot, draft, year) {
@@ -87,6 +88,7 @@ export function buildCostSaveRows(snapshot, draft, year) {
     const { rowId, monthKey, valueField } = splitCostDraftKey(key);
     const mm = monthKeyToMM(monthKey);
     if (!mm) continue;
+    if (!['operations', 'labor'].includes(valueField)) continue;
     const yearMonth = `${year}-${mm}`;
     const chRow = channelRows.get(rowId);
     if (!chRow) continue;
@@ -98,11 +100,8 @@ export function buildCostSaveRows(snapshot, draft, year) {
       year_month: yearMonth,
       operations_amount_wan: Number(sourcePeriod?.operations) || 0,
       labor_amount_wan: sourcePeriod?.laborConfigured === false ? null : Number(sourcePeriod?.labor) || 0,
-      refund_amount_wan: sourcePeriod?.refundConfigured === false ? null : Number(sourcePeriod?.refund) || 0,
     };
-    if (valueField === 'refund') {
-      existing.refund_amount_wan = Number(value) || 0;
-    } else if (valueField === 'labor') {
+    if (valueField === 'labor') {
       existing.labor_amount_wan = Number(value) || 0;
     } else {
       existing.operations_amount_wan = Number(value) || 0;

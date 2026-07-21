@@ -360,12 +360,13 @@ export async function saveCost(connection, rows, groups = [], deletions = [], ye
     }
     const amountYuan = WAN_TO_YUAN(row.operations_amount_wan);
     const laborYuan = row.labor_amount_wan == null ? null : WAN_TO_YUAN(row.labor_amount_wan);
-    const refundYuan = row.refund_amount_wan == null ? null : WAN_TO_YUAN(row.refund_amount_wan);
+    // 退款冲减改由统一退款事实（v_revenue_refund_canonical）驱动，成本保存不再写 refund_amount_yuan，
+    // 也不清除历史值——该列已不参与展示与计算。
     await connection.execute(
-      `INSERT INTO biz_channel_cost_monthly (\`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan)
-       VALUES (?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE operations_amount_yuan = VALUES(operations_amount_yuan), labor_amount_yuan = VALUES(labor_amount_yuan), refund_amount_yuan = VALUES(refund_amount_yuan)`,
-      [yearMonth, channelId, amountYuan, laborYuan, refundYuan],
+      `INSERT INTO biz_channel_cost_monthly (\`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE operations_amount_yuan = VALUES(operations_amount_yuan), labor_amount_yuan = VALUES(labor_amount_yuan)`,
+      [yearMonth, channelId, amountYuan, laborYuan],
     );
     written += 1;
   }

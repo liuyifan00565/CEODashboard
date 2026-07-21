@@ -89,6 +89,16 @@ function formatRoi(value) {
   return Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// 成本为 0（未投入）显示 —，避免"0 万"误读为已配置。
+function formatWanOrDash(value) {
+  return Number(value) ? formatWan(value) : '—';
+}
+
+// ROI = 净回款 ÷ 总成本，显示 3.00x；无成本时无从计算，显示 —。
+function formatRoiDisplay(period) {
+  return Number(period?.totalCost) ? `${formatRoi(period.roi)}x` : '—';
+}
+
 function nowLabel() {
   return new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 }
@@ -1179,24 +1189,29 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
     const key = `${rowId}|${monthKey}|${field}`;
     const amount = Number(value) || 0;
     draftRef.current[key] = amount;
-    if (field === 'labor') {
-      setAllRows((current) => current.map((row) => {
-        if (String(row.id) !== String(rowId)) return row;
-        const period = row.periods?.[monthKey] || {};
-        return {
-          ...row,
-          periods: {
-            ...row.periods,
-            [monthKey]: {
-              ...period,
-              labor: amount,
-              laborConfigured: true,
-              totalCost: (Number(period.operations) || 0) + amount,
-            },
+    // 运营/人力任一变动立即重算 合计成本 与 ROI（净回款来自事实，不随成本变化）。
+    setAllRows((current) => current.map((row) => {
+      if (String(row.id) !== String(rowId)) return row;
+      const period = row.periods?.[monthKey] || {};
+      const operations = field === 'operations' ? amount : Number(period.operations) || 0;
+      const labor = field === 'labor' ? amount : Number(period.labor) || 0;
+      const totalCost = Math.round((operations + labor) * 100) / 100;
+      const netRecovered = Number(period.netRecovered) || 0;
+      return {
+        ...row,
+        periods: {
+          ...row.periods,
+          [monthKey]: {
+            ...period,
+            operations,
+            labor,
+            ...(field === 'labor' ? { laborConfigured: true } : {}),
+            totalCost,
+            roi: totalCost ? Math.round((netRecovered / totalCost) * 100) / 100 : 0,
           },
-        };
-      }));
-    }
+        },
+      };
+    }));
     markDirty();
   }
 
@@ -1258,7 +1273,7 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
                               </div>
                             </label>
                           ) : (
-                            <div className="mnt-mini-line">运营 {formatWan(period.operations)}</div>
+                            <div className="mnt-mini-line">运营 {formatWanOrDash(period.operations)}</div>
                           )}
                           {editable ? (
                             <label className="mnt-inline-field">
@@ -1276,31 +1291,14 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
                               </div>
                             </label>
                           ) : (
-                            <>
-                              <div className="mnt-mini-line">人力 {formatWan(period.labor)}</div>
-                              <div className="mnt-mini-line mnt-mini-line--strong">合计 {formatWan(period.totalCost)}</div>
-                            </>
+                            <div className="mnt-mini-line">人力 {formatWanOrDash(period.labor)}</div>
                           )}
-                          <div className="mnt-mini-line">成交 {period.deals} 单</div>
-                          {editable ? (
-                            <label className="mnt-inline-field">
-                              <span>收入调整</span>
-                              <div className="mnt-cost-unit-input-wrap">
-                                <input
-                                  className="mnt-number-input mnt-cost-unit-input"
-                                  type="number"
-                                  min="0"
-                                  defaultValue={period.refund || 0}
-                                  onChange={(e) => handleCostFieldEdit(row.id, column.key, 'refund', e.target.value)}
-                                  aria-label={`${row.name}${column.label}收入调整`}
-                                />
-                                <span className="mnt-cost-unit-input-unit">万</span>
-                              </div>
-                            </label>
-                          ) : (
-                            <div className="mnt-mini-line">收入调整 {formatWan(period.refund)}</div>
-                          )}
-                          <div className="mnt-mini-line mnt-mini-line--strong">ROI {formatRoi(period.roi)}</div>
+                          {/* 只读事实：合计成本即时重算；毛回款/退款冲减/净回款来自统一回款与退款事实，不在成本页编辑。 */}
+                          <div className="mnt-mini-line mnt-mini-line--strong">合计 {formatWanOrDash(period.totalCost)}</div>
+                          <div className="mnt-mini-line">毛回款 {formatWan(period.actual)}</div>
+                          <div className="mnt-mini-line">退款冲减 {formatWanOrDash(period.refund)}</div>
+                          <div className="mnt-mini-line">净回款 {formatWan(period.netRecovered)}</div>
+                          <div className="mnt-mini-line mnt-mini-line--strong">ROI {formatRoiDisplay(period)}</div>
                         </td>
                       );
                     })}

@@ -610,9 +610,12 @@ test('builds the target and cost maintenance pages from reference matrix content
   assert.match(maintenancePageSource, /保存成本/);
 });
 
-test('keeps channel operations, labor, deals, revenue adjustment and ROI in cost maintenance periods', () => {
+test('cost maintenance cells: editable costs plus readonly revenue facts, no deals count', () => {
   assert.doesNotMatch(maintenancePageSource, /<div className="mnt-mini-line">赢单 \{formatWan\(period\.actual\)\}<\/div>/);
-  assert.match(maintenancePageSource, /<span>运营<\/span>[\s\S]*?<span>人力<\/span>[\s\S]*?<div className="mnt-mini-line">成交 \{period\.deals\} 单<\/div>[\s\S]*?<span>收入调整<\/span>[\s\S]*?<div className="mnt-mini-line mnt-mini-line--strong">ROI \{formatRoi\(period\.roi\)\}<\/div>/);
+  // 成交单数已从成本主矩阵移除；退款冲减/毛回款/净回款为只读事实；合计与 ROI 随成本编辑即时重算。
+  assert.doesNotMatch(maintenancePageSource, /成交 \{period\.deals\} 单/);
+  assert.doesNotMatch(maintenancePageSource, /<span>收入调整<\/span>/);
+  assert.match(maintenancePageSource, /<span>运营<\/span>[\s\S]*?<span>人力<\/span>[\s\S]*?合计 \{formatWanOrDash\(period\.totalCost\)\}[\s\S]*?毛回款 \{formatWan\(period\.actual\)\}[\s\S]*?退款冲减 \{formatWanOrDash\(period\.refund\)\}[\s\S]*?净回款 \{formatWan\(period\.netRecovered\)\}[\s\S]*?ROI \{formatRoiDisplay\(period\)\}/);
 });
 
 test('omits template download controls from the import dialog', () => {

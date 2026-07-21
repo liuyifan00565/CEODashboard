@@ -36,6 +36,13 @@ const CALENDAR_DATASET_SHORT_LABELS = Object.freeze({
   delivery_order: '交',
 });
 
+const OWNERSHIP_LEVEL_OPTIONS = [
+  { value: 'personal', label: '归个人' },
+  { value: 'dept_public', label: '部门公共' },
+  { value: 'company_public', label: '公司公共' },
+  { value: 'pending', label: '待归属' },
+];
+
 const FALLBACK_DATASETS = [
   {
     key: 'revenue_daily',
@@ -53,6 +60,8 @@ const FALLBACK_DATASETS = [
       { key: 'recovered_amount_yuan', label: '回款金额（元）', type: 'decimal', required: true },
       { key: 'actual_opening_count', label: '实际开户数', type: 'integer', min: 0, required: true, default: 0 },
       { key: 'order_count', label: '订单数', type: 'integer', min: 0, required: true, default: 0 },
+      { key: 'ownership_level', label: '业绩归属', type: 'enum', options: OWNERSHIP_LEVEL_OPTIONS },
+      { key: 'attribution_note', label: '归属说明', type: 'string', maxLength: 255 },
     ],
   },
   {
@@ -73,6 +82,9 @@ const FALLBACK_DATASETS = [
       { key: 'price_amount_yuan', label: '订单价格（元）', type: 'decimal', min: 0, required: true },
       { key: 'refund_amount_yuan', label: '退款（元）', type: 'decimal', min: 0, required: true, default: '0.00' },
       { key: 'order_type', label: '订单类型', type: 'enum', required: true, options: ['self_operated', 'new', 'renewal', 'refund', 'trial', 'recharge'] },
+      { key: 'department_code', label: '归属组织', type: 'dimension', optionsSource: 'departments' },
+      { key: 'ownership_level', label: '业绩归属', type: 'enum', options: OWNERSHIP_LEVEL_OPTIONS },
+      { key: 'attribution_note', label: '归属说明', type: 'string', maxLength: 255 },
       { key: 'remark', label: '备注', type: 'string', maxLength: 16000 },
     ],
   },
@@ -215,6 +227,8 @@ function normalizeDatasets(meta) {
         immutable: fallbackField.immutable === true || serviceField.immutable === true,
         editable: fallbackField.editable !== false && serviceField.editable !== false,
         maxLength: serviceField.maxLength ?? fallbackField.maxLength,
+        // 产品白名单可为枚举提供带中文 label 的选项；服务端仅回传合法值列表时不覆盖显示文案。
+        options: fallbackField.options?.length ? fallbackField.options : serviceField.options,
       });
     });
     return {

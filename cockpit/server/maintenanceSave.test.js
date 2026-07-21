@@ -321,16 +321,18 @@ test('saveCost: 按 (year_month, channel_id) 原子 upsert 运营和人力成本
   const r = await saveCost(conn, [{ channel_id: 3001, year_month: '2026-03', operations_amount_wan: 50, labor_amount_wan: 20 }]);
   assert.equal(r.written, 1);
   const upsert = execs.find((e) => e.sql.startsWith('INSERT INTO biz_channel_cost_monthly'));
-  assert.match(upsert.sql, /operations_amount_yuan, labor_amount_yuan, refund_amount_yuan/);
+  // 退款冲减由统一退款事实驱动，成本保存不再触碰 refund_amount_yuan。
+  assert.match(upsert.sql, /operations_amount_yuan, labor_amount_yuan\)/);
+  assert.doesNotMatch(upsert.sql, /refund_amount_yuan/);
   assert.match(upsert.sql, /ON DUPLICATE KEY UPDATE operations_amount_yuan = VALUES\(operations_amount_yuan\)/);
-  assert.deepEqual(upsert.params, ['2026-03', 3001, 500000, 200000, null]);
+  assert.deepEqual(upsert.params, ['2026-03', 3001, 500000, 200000]);
 });
 
 test('saveCost: 仅编辑运营成本时保留尚未配置的人力成本 NULL', async () => {
   const { conn, execs } = makeConn(() => []);
   await saveCost(conn, [{ channel_id: 3003, year_month: '2026-07', operations_amount_wan: 18, labor_amount_wan: null }]);
   const upsert = execs.find((entry) => /INSERT INTO biz_channel_cost_monthly/.test(entry.sql));
-  assert.deepEqual(upsert.params, ['2026-07', 3003, 180000, null, null]);
+  assert.deepEqual(upsert.params, ['2026-07', 3003, 180000, null]);
 });
 
 test('saveCost: 新增渠道后映射临时 channel_id 再写成本', async () => {
@@ -349,7 +351,8 @@ test('saveCost: 新增渠道后映射临时 channel_id 再写成本', async () =
   assert.deepEqual(channelInsert.params, ['新增渠道 5', null, 1]);
   const costInsert = execs.find((e) => e.sql.startsWith('INSERT INTO biz_channel_cost_monthly'));
   assert.ok(costInsert);
-  assert.deepEqual(costInsert.params, ['2026-03', 3100, 120000, 40000, 20000]);
+  // 传入的 refund_amount_wan 被忽略：退款冲减不再经成本保存落库。
+  assert.deepEqual(costInsert.params, ['2026-03', 3100, 120000, 40000]);
 });
 
 test('saveCost: 删除渠道会停用渠道并清理当前年份成本', async () => {

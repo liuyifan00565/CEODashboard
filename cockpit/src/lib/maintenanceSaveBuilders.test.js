@@ -146,29 +146,26 @@ test('buildCostSaveRows: editing operations preserves unconfigured labor as null
   assert.equal(rows[0].labor_amount_wan, null);
 });
 
-test('buildCostSaveRows: editing operations preserves source-fallback refund as null', () => {
+test('buildCostSaveRows: 不再产出 refund 字段（退款冲减为只读事实）', () => {
   const snapshot = {
     rows: [
       { id: '3003', type: 'channel', name: '华东线下', periods: { m07: { operations: 17.81, labor: 0, laborConfigured: false, refund: 3, refundConfigured: false } } },
     ],
   };
   const { rows } = buildCostSaveRows(snapshot, { '3003|m07|operations': 18 }, 2026);
-  assert.equal(rows[0].refund_amount_wan, null);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].operations_amount_wan, 18);
+  assert.ok(!Object.hasOwn(rows[0], 'refund_amount_wan'));
 });
 
-test('buildCostSaveRows: refund draft merges with existing operations amount', () => {
+test('buildCostSaveRows: 历史 refund draft 被忽略，不再生成成本行', () => {
   const snapshot = {
     rows: [
       { id: '3001', type: 'channel', name: 'online', periods: { m03: { operations: 50, labor: 20, refund: 3 } } },
     ],
   };
   const { rows } = buildCostSaveRows(snapshot, { '3001|m03|refund': 8 }, 2026);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].channel_id, '3001');
-  assert.equal(rows[0].year_month, '2026-03');
-  assert.equal(rows[0].operations_amount_wan, 50);
-  assert.equal(rows[0].labor_amount_wan, 20);
-  assert.equal(rows[0].refund_amount_wan, 8);
+  assert.equal(rows.length, 0);
 });
 
 const ORG_USERS = [

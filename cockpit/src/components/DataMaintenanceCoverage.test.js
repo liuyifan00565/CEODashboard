@@ -35,7 +35,10 @@ test('maintenance navigation exposes each data responsibility in the intended gr
 test('cost maintenance owns cost facts but delegates channel master data', () => {
   assert.doesNotMatch(costSource, /addCostChannel|新增渠道|deleteCostChannel/);
   assert.match(costSource, /新增、改名或停用渠道请到“渠道维护”/);
-  assert.match(costSource, /收入调整/);
+  // "收入调整"已更名"退款冲减"并转为只读事实（统一退款统计），成本页不再提供编辑。
+  assert.doesNotMatch(costSource, /收入调整/);
+  assert.match(costSource, /退款冲减 \{formatWanOrDash\(period\.refund\)\}/);
+  assert.doesNotMatch(costSource, /'refund', e\.target\.value/);
   assert.match(maintenanceSource, /costType: 'delivery'/);
   assert.match(costSource, /channelRows\.every\(\(costRow\) => costRow\.periods\?\.\[monthKey\]\?\.laborConfigured\)/);
 });
