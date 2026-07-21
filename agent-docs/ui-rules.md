@@ -4,7 +4,7 @@ Read when touching frontend visual styling — colors, cards, buttons, panels, t
 
 ## Color semantics (enforced by tests)
 
-- Status colors are reserved (`cockpit/src/lib/format.js` `COLOR`): green `good`/`up` = healthy/rising only; rose `warn`/`down` = risk/falling only; champagne gold `gold` = goal reached. Never reuse green or the red family for categorical series — categories use violet/blue/magenta/slate.
+- Status colors are reserved (`cockpit/src/lib/format.js` `COLOR`): green `good`/`up` = healthy/rising only; rose `warn`/`down` = risk/falling only; champagne gold `gold` = goal reached. Never use green or the red family in categorical series — the existing ring palettes (violet/blue/magenta/indigo/muted amber/slate, e.g. `VERSION_RING_COLORS`, `SOURCE_RING_COLORS`) are the reference.
 - Progress semantics: <80% risk rose, 80–99% flat brand violet fill, ≥100% champagne gold. No color-by-percentage schemes beyond these bands; changes here must keep `RiskColorSemantics` and `HighFruitPalette` tests passing.
 - Accents are flat brand violet (`--brand-purple` family) — no gradient fills on components.
 

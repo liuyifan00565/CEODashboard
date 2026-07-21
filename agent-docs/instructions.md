@@ -2,8 +2,8 @@
 
 - CEO 经营驾驶舱 — an operating dashboard for the CEO: revenue/KPI overview (经营), compute usage (算力), presale delivery (交付), plus data-maintenance and account-admin modules. Data enters via Excel imports and a nightly external compute-API sync into MySQL.
 - Stack: React 19 + Vite + ECharts frontend (`cockpit/src/`), Express API (`cockpit/server/`), MySQL 8.4. Two Docker services: `ceodashboard-cockpit`, `ceodashboard-db`.
-- Run: `docker compose up -d --build`, then open http://127.0.0.1:5174. First start on an existing data volume: `docker compose exec cockpit npm run db:migrate`. Full setup: `ONBOARDING.md`.
-- Frontend edits hot-reload via Vite; backend (`cockpit/server/`) edits need `docker compose restart cockpit`.
+- Run: `docker compose up -d --build`, then open http://127.0.0.1:5174. A fresh DB volume auto-seeds; an existing volume needs `docker compose exec cockpit npm run db:migrate` after code updates. Full setup: `ONBOARDING.md`.
+- Frontend edits hot-reload via Vite; backend (`cockpit/server/`) edits need `docker compose restart cockpit` (for a worktree preview server: restart its `npm run dev` process).
 - Verify: `cd cockpit && npm run verify` (lint + tests + build); `npm test` for tests alone.
 - Production deploy (Aliyun): `DEPLOY_ALIYUN_AMD64.md`.
 
