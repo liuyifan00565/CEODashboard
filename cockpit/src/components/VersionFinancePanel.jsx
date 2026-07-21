@@ -9,7 +9,7 @@ import MultiSegmented from './MultiSegmented';
 import Segmented from './Segmented';
 import { getChannelRows, getVersionDetailSeries, getVersionRows, META } from '../data/mock';
 import { fmtDelta, fmtMoney } from '../lib/format';
-import { useThemeTokens } from '../lib/theme';
+import { CATEGORICAL, CATEGORICAL_LIGHT, useThemeTokens } from '../lib/theme';
 import './KpiModal.css';
 import './VersionFinancePanel.css';
 
@@ -22,9 +22,9 @@ const VERSION_DETAIL_MODES = [
   { value: 'amount', label: '金额', field: 'recovered', unit: '万' },
   { value: 'count', label: '套数', field: 'units', unit: '套' },
 ];
-// 平涂系列色：品牌紫/青/品红/琥珀，固定顺序（双主题各配一档，已过 CVD 校验）
-const VERSION_RING_COLORS = ['#8A63F5', '#2E9BDE', '#C93FA5', '#C9822E'];
-const VERSION_RING_COLORS_LIGHT = ['#6D3AE3', '#0C74AB', '#B72E92', '#A56A16'];
+// 平涂系列色：品牌紫/青/品红/琥珀，固定顺序（取自 lib/theme.js 统一分类色板）
+const VERSION_RING_COLORS = [CATEGORICAL.violet, CATEGORICAL.cyan, CATEGORICAL.magenta, CATEGORICAL.amber];
+const VERSION_RING_COLORS_LIGHT = [CATEGORICAL_LIGHT.violet, CATEGORICAL_LIGHT.cyan, CATEGORICAL_LIGHT.magenta, CATEGORICAL_LIGHT.amber];
 
 function versionPalette(tokens) {
   return tokens.theme === 'light' ? VERSION_RING_COLORS_LIGHT : VERSION_RING_COLORS;

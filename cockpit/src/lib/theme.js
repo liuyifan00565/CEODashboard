@@ -39,6 +39,32 @@ const FALLBACK_TOKENS = {
   chartGoalLine: '#E0A45C',
 };
 
+// 统一平涂分类色板：图表分类系列专用（品牌紫/青/品红/靛蓝/琥珀/蓝/中性灰），双主题各配一档，已过 CVD 校验。
+// 绿色与风险玫红保留给健康/风险语义（见 format.js COLOR），禁止进入分类系列；新增分类色先在此登记再使用。
+export const CATEGORICAL = {
+  violet: '#8A63F5',
+  cyan: '#2E9BDE',
+  magenta: '#C93FA5',
+  indigo: '#4F5BE8',
+  amber: '#C9822E',
+  blue: '#3B82F6',
+  slate: '#8B93A7',
+  slateDim: '#68748A',
+  violetSoft: '#9B7BFF',
+  slateFaint: 'rgba(148, 163, 184, .18)',
+};
+
+export const CATEGORICAL_LIGHT = {
+  violet: '#6D3AE3',
+  cyan: '#0C74AB',
+  magenta: '#B72E92',
+  indigo: '#4338CA',
+  amber: '#A56A16',
+  blue: '#1D4ED8',
+  slate: '#64748B',
+  slateDim: '#94A3B8',
+};
+
 function cssVar(styles, name, fallback) {
   return styles.getPropertyValue(name).trim() || fallback;
 }
