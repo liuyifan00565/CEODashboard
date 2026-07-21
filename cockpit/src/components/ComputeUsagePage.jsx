@@ -20,7 +20,7 @@ import {
   getComputeUsageTrend,
   getComputeVersionConsumption,
 } from '../data/mock';
-import { useThemeTokens } from '../lib/theme';
+import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
 
 const SEARCH_KEYWORDS = {
@@ -53,16 +53,16 @@ const CUSTOMER_COLUMN_FILTERS = [
 ];
 const CUSTOMER_PAGE_SIZE_OPTIONS = [10, 20, 50, 100, 200, 500];
 const DEFAULT_CUSTOMER_PAGE_SIZE = 20;
-// 平涂系列色：品牌紫/青/品红/琥珀 + 低透明中性槽位 + 靛蓝/绿/玫红（固定顺序，已过 CVD 校验）
+// 平涂系列色：品牌紫/青/品红/琥珀 + 低透明中性槽位 + 浅紫/蓝/中性灰（固定顺序，取自 lib/theme.js 统一分类色板）
 const COMPUTE_RING_COLORS = [
-  '#8A63F5',
-  '#2E9BDE',
-  '#C93FA5',
-  '#C9822E',
-  'rgba(148, 163, 184, .18)',
-  '#9B7BFF',
-  '#3B82F6',
-  '#8B93A7',
+  CATEGORICAL.violet,
+  CATEGORICAL.cyan,
+  CATEGORICAL.magenta,
+  CATEGORICAL.amber,
+  CATEGORICAL.slateFaint,
+  CATEGORICAL.violetSoft,
+  CATEGORICAL.blue,
+  CATEGORICAL.slate,
 ];
 const COMPUTE_PIE_LABEL_SLOTS = {
   '试用版': { side: 'right', y: -82, align: 'left' },

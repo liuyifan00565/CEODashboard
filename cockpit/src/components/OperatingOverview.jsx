@@ -10,7 +10,7 @@ import {
 } from '../data/mock';
 import { channelCompletionBarBackground } from '../lib/channelCompletionBar';
 import { matchesSearchTerm } from '../lib/searchMatch';
-import { useThemeTokens } from '../lib/theme';
+import { CATEGORICAL, CATEGORICAL_LIGHT, useThemeTokens } from '../lib/theme';
 import './OperatingOverview.css';
 
 const PROGRESS_KEYWORDS_BASE = [
@@ -51,20 +51,20 @@ const ANNUAL_STRUCTURE_META = {
   targetLabel: '年度目标',
   centerLabel: '年目标完成率',
 };
-// 平涂系列色：品牌紫/青/品红/琥珀 + 中性灰（固定顺序，双主题各配一档，已过 CVD 校验）
+// 平涂系列色：品牌紫/青/品红/琥珀 + 中性灰（固定顺序，取自 lib/theme.js 统一分类色板）
 const CHANNEL_STRUCTURE_STYLES = {
-  online: { color: '#8A63F5', swatch: '#8A63F5' },
-  south: { color: '#2E9BDE', swatch: '#2E9BDE' },
-  east: { color: '#C93FA5', swatch: '#C93FA5' },
-  agent: { color: '#C9822E', swatch: '#C9822E' },
-  special: { color: '#8B93A7', swatch: '#8B93A7' },
+  online: { color: CATEGORICAL.violet, swatch: CATEGORICAL.violet },
+  south: { color: CATEGORICAL.cyan, swatch: CATEGORICAL.cyan },
+  east: { color: CATEGORICAL.magenta, swatch: CATEGORICAL.magenta },
+  agent: { color: CATEGORICAL.amber, swatch: CATEGORICAL.amber },
+  special: { color: CATEGORICAL.slate, swatch: CATEGORICAL.slate },
 };
 const CHANNEL_STRUCTURE_STYLES_LIGHT = {
-  online: { color: '#6D3AE3', swatch: '#6D3AE3' },
-  south: { color: '#0C74AB', swatch: '#0C74AB' },
-  east: { color: '#B72E92', swatch: '#B72E92' },
-  agent: { color: '#A56A16', swatch: '#A56A16' },
-  special: { color: '#64748B', swatch: '#64748B' },
+  online: { color: CATEGORICAL_LIGHT.violet, swatch: CATEGORICAL_LIGHT.violet },
+  south: { color: CATEGORICAL_LIGHT.cyan, swatch: CATEGORICAL_LIGHT.cyan },
+  east: { color: CATEGORICAL_LIGHT.magenta, swatch: CATEGORICAL_LIGHT.magenta },
+  agent: { color: CATEGORICAL_LIGHT.amber, swatch: CATEGORICAL_LIGHT.amber },
+  special: { color: CATEGORICAL_LIGHT.slate, swatch: CATEGORICAL_LIGHT.slate },
 };
 const INCOMPLETE_STRUCTURE_STYLE = {
   color: 'rgba(255,255,255,.055)',
