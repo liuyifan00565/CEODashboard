@@ -404,8 +404,8 @@ function makeChannelRoi({ channelRows, channelCosts }) {
       investment,
       roi,
       costRatio: pct(investment, channel.recovered),
-      warn: roi > 0 && roi < 2.5,
-      strong: roi >= 4,
+      warn: roi > 0 && roi < 2,
+      strong: roi >= 3,
     };
   }).sort((a, b) => b.roi - a.roi);
 }
@@ -428,8 +428,8 @@ function makeChannelExpenseRatio({ channelRows, channelCosts }) {
       costRatio: pct(cost, channel.recovered),
       roi,
       basis: 'fee',
-      warn: roi > 0 && roi < 2.5,
-      strong: roi >= 4,
+      warn: roi > 0 && roi < 2,
+      strong: roi >= 3,
     };
   });
 }
