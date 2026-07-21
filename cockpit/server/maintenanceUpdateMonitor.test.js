@@ -38,7 +38,7 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
     { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据' },
     { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据' },
     { key: 'computeTarget', name: '算力目标', structureLabel: '业务表 · 月度数据' },
-    { key: 'computeSync', name: '算力同步数据', structureLabel: '5 张事实表 · 日级数据' },
+    { key: 'computeSync', name: '算力同步数据', structureLabel: '2 张事实表 · 日级数据' },
     { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据' },
     { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据' },
     { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · 生命周期数据' },
@@ -48,7 +48,7 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
   ]);
 
   const calledTables = new Set(connection.calls.map((call) => call.table));
-  assert.equal(calledTables.size, 22);
+  assert.equal(calledTables.size, 19);
   assert.equal(calledTables.has('fact_revenue_monthly_override'), false);
   assert.equal(calledTables.has('fact_sales_member_monthly'), false);
 });
@@ -58,10 +58,7 @@ test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source
     biz_channel_cost_monthly: { latest_value: '2026-07', row_count: 3 },
     biz_labor_cost_monthly: { latest_value: '2026-06', row_count: 4 },
     fact_compute_usage_daily: { latest_value: '2026-07-14', row_count: 10 },
-    fact_compute_customer_snapshot: { latest_value: '2026-07-14', row_count: 8 },
-    fact_compute_resource_health_daily: { latest_value: '2026-07-14', row_count: 6 },
-    fact_compute_usage_distribution_daily: { latest_value: null, row_count: 0 },
-    fact_compute_version_consumption_daily: { latest_value: '2026-07-14', row_count: 5 },
+    fact_compute_customer_snapshot: { latest_value: null, row_count: 0 },
   });
 
   const snapshot = await buildUpdateMonitorSnapshot(connection, {
@@ -74,7 +71,7 @@ test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source
   assert.equal(cost.rowCount, 7);
   assert.equal(cost.latestValue, '2026-06');
   assert.equal(cost.status, 'stale');
-  assert.equal(compute.rowCount, 29);
+  assert.equal(compute.rowCount, 10);
   assert.equal(compute.latestValue, '');
   assert.equal(compute.status, 'empty');
   const customerSnapshotCall = connection.calls.find((call) => call.table === 'fact_compute_customer_snapshot');

@@ -1540,10 +1540,6 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
         SELECT MAX(stat_date) AS stat_date
         FROM fact_compute_usage_daily
         WHERE stat_date < (SELECT today FROM reporting_boundary)
-      ), latest_customer_day AS (
-        SELECT MAX(stat_date) AS stat_date
-        FROM fact_compute_customer_daily
-        WHERE stat_date < (SELECT today FROM reporting_boundary)
       )
       SELECT
         COALESCE(
@@ -1567,67 +1563,27 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
           (SELECT COALESCE(SUM(u.usage_points), 0) FROM fact_compute_usage_daily u
            WHERE u.stat_date < (SELECT today FROM reporting_boundary))
         ) AS consumed_capacity,
-        COALESCE(
-          (SELECT s.customer_num FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COUNT(DISTINCT customer_phone_masked) FROM fact_compute_customer_daily
-           WHERE stat_date = (SELECT stat_date FROM latest_customer_day))
-        ) AS customer_count,
-        COALESCE(
-          (SELECT s.deduct_points FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COALESCE(SUM(usage_points), 0) FROM fact_compute_customer_daily
-           WHERE stat_date = (SELECT stat_date FROM latest_customer_day))
-        ) AS customer_usage,
-        COALESCE(
-          (SELECT s.pool_points FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COALESCE(SUM(balance_points), 0) FROM fact_compute_customer_daily
-           WHERE stat_date = (SELECT stat_date FROM latest_customer_day))
-        ) AS customer_balance,
-        COALESCE(
-          (SELECT s.customer_total FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COUNT(DISTINCT customer_phone_masked) FROM fact_compute_customer_daily
-           WHERE stat_date < (SELECT today FROM reporting_boundary))
-        ) AS total_customers,
-        COALESCE(
-          (SELECT s.new_customer_num FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COUNT(*) FROM fact_compute_customer_daily latest
-         WHERE latest.stat_date = (SELECT stat_date FROM latest_customer_day)
-           AND latest.customer_phone_masked IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM fact_compute_customer_daily earlier
-             WHERE earlier.customer_phone_masked = latest.customer_phone_masked
-               AND earlier.stat_date < latest.stat_date
-            ))
-        ) AS new_customers,
-        COALESCE(
-          (SELECT s.new_shop_num FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT COUNT(DISTINCT latest.customer_name) FROM fact_compute_customer_daily latest
-         WHERE latest.stat_date = (SELECT stat_date FROM latest_customer_day)
-           AND latest.customer_name IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM fact_compute_customer_daily earlier
-             WHERE earlier.customer_name = latest.customer_name
-               AND earlier.stat_date < latest.stat_date
-            ))
-        ) AS new_stores,
-        COALESCE(
-          (SELECT s.avg_ai_reply_rate FROM fact_compute_customer_summary_period s
-           WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-           ORDER BY s.end_time DESC LIMIT 1),
-          (SELECT ROUND(AVG(average_reply_rate), 1) FROM fact_compute_customer_daily
-           WHERE stat_date = (SELECT stat_date FROM latest_customer_day))
-        ) AS average_reply_rate
+        (SELECT s.customer_num FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS customer_count,
+        (SELECT s.deduct_points FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS customer_usage,
+        (SELECT s.pool_points FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS customer_balance,
+        (SELECT s.customer_total FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS total_customers,
+        (SELECT s.new_customer_num FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS new_customers,
+        (SELECT s.new_shop_num FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS new_stores,
+        (SELECT s.avg_ai_reply_rate FROM fact_compute_customer_summary_period s
+         WHERE s.end_time < (SELECT end_time_exclusive FROM reporting_boundary)
+         ORDER BY s.end_time DESC LIMIT 1) AS average_reply_rate
     `, [computeEndTimeExclusive, computeDates.today]),
     queryRows(connection, `
       SELECT stat_date, usage_points, added_points, capacity_points, target_points
@@ -1637,51 +1593,32 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
     `, [computeDates.today]),
     queryRows(connection, `
       WITH reporting_boundary AS (
-        SELECT ? AS end_time_exclusive, CAST(? AS DATE) AS today
+        SELECT ? AS end_time_exclusive
       ), latest_period AS (
         SELECT MAX(end_time) AS end_time
         FROM fact_compute_level_deduct_period
         WHERE end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-      ), latest_daily AS (
-        SELECT MAX(stat_date) AS stat_date
-        FROM fact_compute_version_consumption_daily
-        WHERE stat_date < (SELECT today FROM reporting_boundary)
       )
       SELECT l.level_name AS name, d.deduct_points AS value
       FROM fact_compute_level_deduct_period d
       JOIN dim_compute_level l ON l.level = d.level
       WHERE d.end_time = (SELECT end_time FROM latest_period)
         AND d.level <> 1
-      UNION ALL
-      SELECT version_name AS name, consumption_weight AS value
-      FROM fact_compute_version_consumption_daily
-      WHERE stat_date = (SELECT stat_date FROM latest_daily)
-        AND NOT EXISTS (SELECT 1 FROM latest_period WHERE end_time IS NOT NULL)
       ORDER BY value DESC
-    `, [computeEndTimeExclusive, computeDates.today]),
+    `, [computeEndTimeExclusive]),
     queryRows(connection, `
       WITH reporting_boundary AS (
-        SELECT ? AS end_time_exclusive, CAST(? AS DATE) AS today
+        SELECT ? AS end_time_exclusive
       ), latest_period AS (
         SELECT MAX(end_time) AS end_time
         FROM fact_compute_usage_range_period
         WHERE end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-      ), latest_daily AS (
-        SELECT MAX(stat_date) AS stat_date
-        FROM fact_compute_usage_distribution_daily
-        WHERE stat_date < (SELECT today FROM reporting_boundary)
       )
       SELECT usage_range AS name, customer_count AS value
       FROM fact_compute_usage_range_period
       WHERE end_time = (SELECT end_time FROM latest_period)
-      UNION ALL
-      SELECT b.bucket_name AS name, d.customer_weight AS value
-      FROM fact_compute_usage_distribution_daily d
-      JOIN dim_compute_usage_bucket b ON b.bucket_key = d.bucket_key
-      WHERE d.stat_date = (SELECT stat_date FROM latest_daily)
-        AND NOT EXISTS (SELECT 1 FROM latest_period WHERE end_time IS NOT NULL)
       ORDER BY name
-    `, [computeEndTimeExclusive, computeDates.today]),
+    `, [computeEndTimeExclusive]),
     queryRows(connection, `
       WITH reporting_boundary AS (
         SELECT CAST(? AS DATE) AS today
@@ -1689,10 +1626,6 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
         SELECT MAX(snapshot_date) AS snapshot_date
         FROM fact_compute_customer_snapshot
         WHERE snapshot_date < (SELECT today FROM reporting_boundary)
-      ), latest_daily AS (
-        SELECT MAX(stat_date) AS stat_date
-        FROM fact_compute_customer_daily
-        WHERE stat_date < (SELECT today FROM reporting_boundary)
       )
       SELECT s.phone AS phone, s.nick_name AS owner,
              COALESCE(l.level_name, '') AS accountType,
@@ -1702,13 +1635,6 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       FROM fact_compute_customer_snapshot s
       LEFT JOIN dim_compute_level l ON l.level = s.level
       WHERE s.snapshot_date = (SELECT snapshot_date FROM latest_snapshot)
-      UNION ALL
-      SELECT customer_phone_masked AS phone, customer_name AS owner, account_type AS accountType,
-             usage_points AS \`usage\`, balance_points AS balance, average_reply_rate AS averageReplyRate,
-             '' AS salesOwner, '' AS successOwner, 0 AS videoUsage, 0 AS vocUsage
-      FROM fact_compute_customer_daily
-      WHERE stat_date = (SELECT stat_date FROM latest_daily)
-        AND NOT EXISTS (SELECT 1 FROM latest_snapshot WHERE snapshot_date IS NOT NULL)
       ORDER BY \`usage\` DESC
       LIMIT 20
     `, [computeDates.today]),

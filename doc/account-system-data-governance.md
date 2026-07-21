@@ -1,11 +1,13 @@
 <!-- Update time: 2026-07-20 CST | Update content: Document strict system roles, snapshot/future-target semantics, and the state-bound date-range clear contract. -->
+<!-- Update time: 2026-07-21 | Update content: Note that the historical sys_account permission stack has been dropped by migration 20260721_drop_dead_tables. -->
+<!-- Update time: 2026-07-20 16:20 CST | Update content: Document the super-admin date-range clear contract, nine business groups, preserved data, confirmation, transaction, and audit behavior. -->
 <!-- Update time: 2026-07-20 15:50 CST | Update content: Add backup-based selective monthly rollback and narrow permanent clear so external compute and master data are always preserved. -->
 
 # 账号系统与超级管理员数据治理
 
 ## 角色与权限
 
-运行时账号继续使用 `dim_user`、`dim_role` 和 `user_session`，不切换到历史 `sys_account` 体系。固定角色如下：
+运行时账号使用 `dim_user`、`dim_role` 和 `user_session`；历史 `sys_account` 权限体系已于 2026-07-21 随迁移 `20260721_drop_dead_tables` 从数据库删除。固定角色如下：
 
 | 能力 | 超级管理员 `super_admin` | 管理员 `admin` | 员工 `employee` |
 | --- | --- | --- | --- |

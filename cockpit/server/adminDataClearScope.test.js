@@ -49,9 +49,9 @@ test('preview uses inclusive daily, whole-month, and compute-overlap predicates'
     startDate: '2026-06-28', endDate: '2026-07-03', groupKeys: ['revenue', 'compute'],
   });
   assert.deepEqual(result.months, ['2026-06', '2026-07']);
-  assert.deepEqual(result.groups, [{ key: 'revenue', rows: 6 }, { key: 'compute', rows: 11 }]);
-  assert.equal(result.cleared.length, 17);
-  assert.equal(result.totalRows, 17);
+  assert.deepEqual(result.groups, [{ key: 'revenue', rows: 6 }, { key: 'compute', rows: 7 }]);
+  assert.equal(result.cleared.length, 13);
+  assert.equal(result.totalRows, 13);
 });
 
 test('opening scope excludes external compute openings while compute owns that protected slice', async () => {
