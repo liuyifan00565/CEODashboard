@@ -301,16 +301,37 @@ save_image_gzip() {
 write_server_script() {
   local target="$1"
   local mode="$2"
+  local flow="${3:-normal}"
   cat > "$target" <<SCRIPT
 #!/usr/bin/env bash
-# 更新时间: 2026-07-17 11:00:00 CST
-# 更新内容: 阿里云 AMD64 ${mode}脚本先建立迁移台账，再按共享 manifest 的依赖顺序升级；迁移前停止旧 cockpit，成功后重新启动并等待 /api/health 就绪。
+# 更新时间: 2026-07-22 14:10:00 CST
+# 更新内容: 阿里云 AMD64 ${mode}脚本先建立迁移台账，再按共享 manifest 的依赖顺序升级；迁移清单改用 fd 3 读取，避免只执行第一条迁移；迁移前停止旧 cockpit，成功后重新启动并等待 /api/health 就绪。
+FLOW="${flow}"
 SCRIPT
   cat >> "$target" <<'SCRIPT'
 
 set -euo pipefail
 
-DEPLOY_DIR="${1:-/opt/ceodashboard}"
+DEPLOY_DIR="/opt/ceodashboard"
+WIPE_DATA=0
+for arg in "$@"; do
+  case "$arg" in
+    --wipe-data)
+      if [[ "$FLOW" != "reinstall" ]]; then
+        echo "--wipe-data 只能用于 reinstall.sh。" >&2
+        exit 1
+      fi
+      WIPE_DATA=1
+      ;;
+    -*)
+      echo "Unknown option: $arg" >&2
+      exit 1
+      ;;
+    *)
+      DEPLOY_DIR="$arg"
+      ;;
+  esac
+done
 PACKAGE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 compose() {
@@ -492,7 +513,8 @@ run_migrations() {
   ensure_migration_table
   local previous_phase_rank=-1
   local version filename phase required migration current_phase_rank
-  while IFS='|' read -r version filename phase required; do
+  # 用 fd 3 读清单：循环内的 docker compose exec 会吞掉标准输入，导致只执行第一条迁移。
+  while IFS='|' read -r version filename phase required <&3; do
     [[ -z "$version" || "$version" == \#* ]] && continue
     if [[ ! "$version" =~ ^[0-9]{8}_[a-z0-9_]+$ || ! "$filename" =~ ^[A-Za-z0-9_.-]+\.sql$ ]]; then
       echo "Invalid migration manifest row: $version|$filename|$phase|$required" >&2
@@ -523,7 +545,7 @@ run_migrations() {
     echo "Running migration [$phase]: $filename"
     psql_exec < "$migration"
     record_migration "$version" "$filename"
-  done < "$manifest"
+  done 3< "$manifest"
 }
 
 wait_database() {
@@ -570,6 +592,71 @@ wait_health() {
   exit 1
 }
 
+SCRIPT
+
+  if [[ "$flow" == "reinstall" ]]; then
+    cat >> "$target" <<'SCRIPT'
+require_wipe_flag() {
+  if [[ "$WIPE_DATA" -ne 1 ]]; then
+    echo "reinstall.sh 会清空数据库卷 ceodashboard_db_data，并用交付包内的快照重新初始化。" >&2
+    echo "该操作只影响本 compose 项目声明的容器与卷，不会触碰服务器上的其他数据。" >&2
+    echo "确认后请重新执行：bash reinstall.sh $DEPLOY_DIR --wipe-data" >&2
+    exit 1
+  fi
+}
+
+backup_database() {
+  mkdir -p "$DEPLOY_DIR/backups"
+  local backup="$DEPLOY_DIR/backups/pre-wipe-$(date +%Y%m%d-%H%M%S).sql.gz"
+  echo "Backing up current database to $backup ..."
+  if ! compose -f docker-compose.yml exec -T db sh -c 'exec pg_dump --no-owner --no-privileges -U "${POSTGRES_USER:-postgres}" "$POSTGRES_DB"' </dev/null | gzip -c > "$backup"; then
+    echo "Database backup failed; aborting before any data is wiped." >&2
+    exit 1
+  fi
+  if [[ ! -s "$backup" ]]; then
+    echo "Database backup is empty; aborting before any data is wiped." >&2
+    exit 1
+  fi
+  echo "Backup complete: $backup"
+}
+
+wipe_database_volume() {
+  echo "Removing this project's containers and database volume ..."
+  compose -f docker-compose.yml down -v
+}
+
+assert_seeded() {
+  local manifest="$DEPLOY_DIR/docker/migrations/manifest.tsv"
+  local expected applied
+  expected="$(awk 'NF && $0 !~ /^[[:space:]]*#/' "$manifest" | wc -l | tr -d '[:space:]')"
+  applied="$(psql_exec -tA -c "SELECT COUNT(*) FROM schema_migrations" </dev/null | tr -d '[:space:]')"
+  if [[ -z "$applied" ]] || (( applied < expected )); then
+    echo "Seed check failed: schema_migrations has ${applied:-0} rows, expected at least $expected." >&2
+    echo "交付包快照 docker/db-init-pg/ceo_dashboard_full.sql 未能正确导入。" >&2
+    exit 1
+  fi
+  echo "Seed check OK: schema_migrations has $applied rows."
+}
+
+require_wipe_flag
+load_images
+copy_runtime_files
+cd "$DEPLOY_DIR"
+validate_runtime_env
+compose -f docker-compose.yml up -d db
+wait_database
+backup_database
+wipe_database_volume
+compose -f docker-compose.yml up -d db
+wait_database
+assert_seeded
+run_migrations
+compose -f docker-compose.yml up -d cockpit
+wait_health
+compose -f docker-compose.yml ps
+SCRIPT
+  else
+    cat >> "$target" <<'SCRIPT'
 load_images
 copy_runtime_files
 cd "$DEPLOY_DIR"
@@ -582,6 +669,7 @@ compose -f docker-compose.yml up -d cockpit
 wait_health
 compose -f docker-compose.yml ps
 SCRIPT
+  fi
   chmod +x "$target"
 }
 
@@ -647,6 +735,7 @@ write_version_file "$WORK_DIR/VERSION.txt"
 
 write_server_script "$WORK_DIR/install.sh" "首次安装"
 write_server_script "$WORK_DIR/update.sh" "更新"
+write_server_script "$WORK_DIR/reinstall.sh" "重装（备份并清空数据库卷，用交付包快照重新初始化）" "reinstall"
 
 (
   cd "$ARTIFACT_ROOT"
