@@ -3,6 +3,11 @@
 services:
   db:
     image: pgvector/pgvector:pg17
+    # JIT 关闭：本库数据量小（万行级），而 v_revenue_gross_canonical 等视图的
+    # 估算代价超过 jit_above_cost(100000)，会为只返回个位数行的查询 JIT 编译 300+
+    # 个函数，实测单次多花约 900ms（关闭后 930ms -> 5ms）。此负载没有任何查询能从
+    # JIT 获益，统一关闭。
+    command: ["postgres", "-c", "jit=off"]
     container_name: ceodashboard-db
     restart: unless-stopped
     env_file:
