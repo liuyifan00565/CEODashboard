@@ -5,7 +5,7 @@ import {
   acquireBusinessWriteLock,
   releaseBusinessWriteLock,
 } from './businessWriteLock.js';
-import { verifyPassword } from './auth.js';
+import { SYSTEM_ADMIN_ROLES, verifyPassword } from './auth.js';
 import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
@@ -939,10 +939,10 @@ async function requireCorrectionActor(connection, actorUserId, { lock = false } 
     [actorUserId]);
   const actor = rows[0];
   if (!actor || Number(actor.is_enabled) !== 1
-    || String(actor.role_key) !== 'super_admin'
+    || !SYSTEM_ADMIN_ROLES.includes(String(actor.role_key))
     || Number(actor.can_access_maintenance) !== 1
     || Number(actor.can_write_business_data) !== 1) {
-    throw new DailyDataCorrectionError('仅超级管理员可修改日级原始业务数据', 'DAILY_DATA_FORBIDDEN', 403);
+    throw new DailyDataCorrectionError('仅超级管理员或 CEO 可修改日级原始业务数据', 'DAILY_DATA_FORBIDDEN', 403);
   }
   return {
     userId: String(actor.user_id),

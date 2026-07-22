@@ -64,6 +64,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'account:20260717_account_system',
       'account:20260721_user_staff_identity',
       'account:20260722_ceo_role',
+      'account:20260722_ceo_admin_parity',
       'customer:20260717_customer_name_matching',
       'customer:20260721_customer_master_identity',
       'daily:20260720_daily_data_correction',

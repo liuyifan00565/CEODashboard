@@ -19,6 +19,10 @@ const PASSWORD_MAX_LENGTH = 128;
 
 export const ACCOUNT_ROLES = Object.freeze(['super_admin', 'admin', 'ceo', 'employee']);
 
+// CEO 是超级管理员的经营视角变体：系统管理（全量数据/日数据修正/账户管理）与超管一致，
+// 仅数据维护中的主数据与业务导入页对其隐藏（见 src/lib/permissions.js 的 CEO 限制清单）。
+export const SYSTEM_ADMIN_ROLES = Object.freeze(['super_admin', 'ceo']);
+
 const EMPTY_PERMISSIONS = Object.freeze({
   canWriteBusinessData: false,
   canAccessMaintenance: false,
@@ -489,8 +493,8 @@ function requirePermission(permissionKey, message, handler, dependencies) {
 
 function requireSuperAdminPermission(permissionKey, message, handler, dependencies) {
   return requireAuth((req, res) => {
-    if (req.user?.role !== 'super_admin') {
-      sendJson(res, 403, { error: '当前功能仅限超级管理员使用' });
+    if (!SYSTEM_ADMIN_ROLES.includes(req.user?.role)) {
+      sendJson(res, 403, { error: '当前功能仅限超级管理员或 CEO 使用' });
       return undefined;
     }
     if (!hasPermission(req.user, permissionKey)) {
@@ -525,8 +529,8 @@ export function requireMaintenanceWriteAccess(handler, dependencies) {
 
 export function requireSuperAdminMaintenanceWriteAccess(handler, dependencies) {
   return requireAuth((req, res) => {
-    if (req.user?.role !== 'super_admin') {
-      sendJson(res, 403, { error: '当前账号仅限超级管理员使用日数据修正' });
+    if (!SYSTEM_ADMIN_ROLES.includes(req.user?.role)) {
+      sendJson(res, 403, { error: '日数据修正仅限超级管理员或 CEO 使用' });
       return undefined;
     }
     if (!hasPermission(req.user, 'canAccessMaintenance')) {

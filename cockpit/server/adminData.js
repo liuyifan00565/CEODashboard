@@ -11,7 +11,7 @@ import {
   countAdminDataWritableRows,
 } from '../src/lib/adminDataWorkbookSchema.js';
 import { CUSTOMER_WORKBOOK_PAYMENT_SHEET } from '../src/lib/businessDataProtection.js';
-import { verifyPassword } from './auth.js';
+import { SYSTEM_ADMIN_ROLES, verifyPassword } from './auth.js';
 import {
   deleteAdminDataClearScope,
   previewAdminDataClearScope,
@@ -495,7 +495,7 @@ async function lockAndRequireActorPermission(connection, actorUserId, permission
     !actor
     || actor.is_enabled !== 1
     || actor.must_change_password !== 0
-    || actor.role_key !== 'super_admin'
+    || !SYSTEM_ADMIN_ROLES.includes(actor.role_key)
     || hasPermission !== true
   ) {
     throw new AdminDataOperationError('当前账号无此操作权限', 'ADMIN_PERMISSION_REVOKED', 403);
@@ -1582,7 +1582,7 @@ function requirePermission(req, res, permission) {
 }
 
 function requireClearPermission(req, res) {
-  if (req.user?.role === 'super_admin') return requirePermission(req, res, 'canClearData');
+  if (SYSTEM_ADMIN_ROLES.includes(req.user?.role)) return requirePermission(req, res, 'canClearData');
   sendJson(res, 403, { error: '当前账号无此操作权限', code: 'FORBIDDEN' });
   return false;
 }

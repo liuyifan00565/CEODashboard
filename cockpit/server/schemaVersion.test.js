@@ -118,7 +118,7 @@ test('structure check rejects a complete migration ledger with a missing runtime
   }));
   const roles = [
     { role_key: 'admin', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 0, can_bulk_import: 0, can_clear_data: 0 },
-    { role_key: 'ceo', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 0, can_bulk_import: 0, can_clear_data: 0 },
+    { role_key: 'ceo', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 1, can_bulk_import: 1, can_clear_data: 1 },
     { role_key: 'employee', can_write_business_data: 0, can_access_maintenance: 0, can_manage_accounts: 0, can_bulk_import: 0, can_clear_data: 0 },
     { role_key: 'super_admin', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 1, can_bulk_import: 1, can_clear_data: 1 },
   ];
@@ -165,7 +165,7 @@ function completeStructureConnection({ alterColumns, alterIndexes } = {}) {
   ]) => ({ TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME }));
   const roles = [
     { role_key: 'admin', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 0, can_bulk_import: 0, can_clear_data: 0 },
-    { role_key: 'ceo', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 0, can_bulk_import: 0, can_clear_data: 0 },
+    { role_key: 'ceo', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 1, can_bulk_import: 1, can_clear_data: 1 },
     { role_key: 'employee', can_write_business_data: 0, can_access_maintenance: 0, can_manage_accounts: 0, can_bulk_import: 0, can_clear_data: 0 },
     { role_key: 'super_admin', can_write_business_data: 1, can_access_maintenance: 1, can_manage_accounts: 1, can_bulk_import: 1, can_clear_data: 1 },
   ];

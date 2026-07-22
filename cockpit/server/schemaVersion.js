@@ -289,7 +289,7 @@ export async function assertRequiredSchemaStructure(connection) {
   const expectedRoles = {
     super_admin: [1, 1, 1, 1, 1],
     admin: [1, 1, 0, 0, 0],
-    ceo: [1, 1, 0, 0, 0],
+    ceo: [1, 1, 1, 1, 1],
     employee: [0, 0, 0, 0, 0],
   };
   const invalidRoles = [];

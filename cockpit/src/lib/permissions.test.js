@@ -121,8 +121,14 @@ test('日数据修正只允许同时具备维护写入权限的超级管理员',
   assert.equal(canUseSystemManagement(superAdminWriter), true);
 });
 
-test('CEO 角色：主看板全开，维护台隐藏主数据与业务导入页', () => {
-  const ceo = user('ceo', { canAccessMaintenance: true, canWriteBusinessData: true });
+test('CEO 角色：超管变体——系统管理全开，仅维护台隐藏主数据与业务导入页', () => {
+  const ceo = user('ceo', {
+    canAccessMaintenance: true,
+    canWriteBusinessData: true,
+    canManageAccounts: true,
+    canBulkImport: true,
+    canClearData: true,
+  });
   const fullMaintenanceMenu = [
     { key: 'update-monitor-maintenance', name: '数据更新看板' },
     { key: 'org-maintenance', name: '组织与人员' },
@@ -133,10 +139,10 @@ test('CEO 角色：主看板全开，维护台隐藏主数据与业务导入页'
     { key: 'presale-trial-maintenance', name: '试用数据导入' },
   ];
 
-  // 主看板：CEO 与其他有维护权限的角色一样看到数据维护入口。
+  // 主看板：CEO 与超管一样看到数据维护和系统管理两个入口。
   assert.deepEqual(
     buildDashboardMenu(dashboardMenu, ceo).map((item) => item.key),
-    ['overview', 'delivery', 'data-maintenance'],
+    ['overview', 'delivery', 'data-maintenance', 'system-management'],
   );
   // 维护台：组织与人员/渠道维护/客户数据导入/试用数据导入 对 CEO 隐藏。
   assert.deepEqual(
@@ -150,8 +156,14 @@ test('CEO 角色：主看板全开，维护台隐藏主数据与业务导入页'
   assert.equal(canOpenMaintenancePage(ceo, 'presale-trial-maintenance'), false);
   assert.equal(canOpenMaintenancePage(ceo, 'target-maintenance'), true);
   assert.equal(canOpenMaintenancePage(ceo, 'cost-maintenance'), true);
-  // 系统管理仍是超管专属。
-  assert.equal(canUseSystemManagement(ceo), false);
+  // 系统管理：CEO 与超管一致（全量数据/日数据修正/账户管理全开）。
+  assert.equal(canUseSystemManagement(ceo), true);
+  assert.deepEqual(
+    buildSystemMenu(ceo).map((item) => item.key),
+    ['dashboard-home', 'admin-data', 'daily-data-correction', 'admin-accounts'],
+  );
+  assert.equal(canOpenMaintenancePage(ceo, 'admin-data'), true);
+  assert.equal(canOpenMaintenancePage(ceo, 'admin-accounts'), true);
   assert.equal(getRoleLabel('ceo'), 'CEO');
 });
 

@@ -5,7 +5,9 @@ export const ROLE_LABELS = Object.freeze({
   employee: '员工',
 });
 
-// CEO 是经营视角：主看板与目标/成本/数据更新看板全开，但不接触主数据与业务导入页。
+// CEO 是超级管理员的经营视角变体：系统管理与超管一致，仅以下数据维护页对其隐藏。
+export const SYSTEM_ADMIN_ROLES = Object.freeze(['super_admin', 'ceo']);
+
 export const CEO_RESTRICTED_MAINTENANCE_PAGES = Object.freeze([
   'org-maintenance',
   'channel-maintenance',
@@ -38,7 +40,7 @@ export function getRoleLabel(role) {
 
 export function canOpenSystemPage(user, pageKey) {
   const required = SYSTEM_PAGE_PERMISSIONS[pageKey];
-  if (!Array.isArray(required) || user?.role !== 'super_admin') return false;
+  if (!Array.isArray(required) || !SYSTEM_ADMIN_ROLES.includes(user?.role)) return false;
   if (pageKey === 'daily-data-correction') {
     return required.every((permission) => hasPermission(user, permission));
   }

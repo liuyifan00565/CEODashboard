@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 
 import {
   ACCOUNT_ROLES,
+  SYSTEM_ADMIN_ROLES,
   authenticationGateError,
   hashPassword,
   readJsonBody,
@@ -156,7 +157,7 @@ async function lockAndVerifyAccountManager(connection, actorUserId) {
   const actor = actorRows[0];
   const canManageAccounts = actor?.can_manage_accounts === 1;
   if (!actor
-      || actor.role !== 'super_admin'
+      || !SYSTEM_ADMIN_ROLES.includes(actor.role)
       || Number(actor.is_enabled) !== 1
       || Number(actor.must_change_password) !== 0
       || canManageAccounts !== true) {
