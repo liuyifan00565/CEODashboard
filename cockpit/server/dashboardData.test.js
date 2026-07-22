@@ -383,7 +383,7 @@ test('historical June snapshot caps every business window at June month-end whil
     async execute(sql, params = []) {
       calls.push({ sql, params });
       if (sql.includes('SELECT MAX(actual_month) AS latestMonth')) return [[{ latestMonth: '2026-07' }]];
-      if (sql.includes('INFORMATION_SCHEMA.TABLES')) return [[]];
+      if (sql.includes('information_schema.tables')) return [[]];
       if (sql.includes('SELECT stat_date, usage_points, added_points, capacity_points, target_points')) {
         return [computeCandidates.filter((row) => row.stat_date < params[0])];
       }
@@ -412,7 +412,7 @@ test('historical June snapshot caps every business window at June month-end whil
   });
   assert.deepEqual(snapshot.computeUsageTrend.map((row) => row.range), ['2026-07-31']);
 
-  const yearlyRevenue = calls.find(({ sql }) => sql.includes('SELECT YEAR(r.stat_date)'));
+  const yearlyRevenue = calls.find(({ sql }) => sql.includes("SELECT to_char(r.stat_date, 'YYYY')"));
   assert.deepEqual(yearlyRevenue?.params, ['2026-07-01']);
 
   const delivery = calls.find(({ sql }) => sql.includes('FROM fact_delivery_order d'));
@@ -447,7 +447,7 @@ test('an explicit empty business month never falls back, while an omitted month 
   const connection = {
     async execute(sql) {
       if (sql.includes('SELECT MAX(actual_month) AS latestMonth')) return [[{ latestMonth: '2026-07' }]];
-      if (sql.includes('INFORMATION_SCHEMA.TABLES')) return [[]];
+      if (sql.includes('information_schema.tables')) return [[]];
       return [[]];
     },
   };
@@ -475,7 +475,7 @@ test('order and authoritative monthly branches bind the same selected-month caps
     async execute(sql, params = []) {
       calls.push({ sql, params });
       if (sql.includes('SELECT MAX(actual_month) AS latestMonth')) return [[{ latestMonth: '2026-07' }]];
-      if (sql.includes('INFORMATION_SCHEMA.TABLES')) return [[{ exists: 1 }]];
+      if (sql.includes('information_schema.tables')) return [[{ exists: 1 }]];
       if (sql.startsWith('SELECT 1 FROM fact_revenue_order')) return [[{ exists: 1 }]];
       if (sql.startsWith('SELECT 1 FROM v_revenue_company_monthly_allocated')) return [[{ exists: 1 }]];
       return [[]];
@@ -823,7 +823,7 @@ test('filters maintained targets to department-level dashboard rows', () => {
   assert.match(source, /FROM v_target_monthly_effective t[\s\S]*AND t\.staff_id IS NULL/);
   assert.match(source, /JOIN dim_department d ON d\.department_id = t\.department_id/);
   assert.match(source, /LEFT JOIN dim_channel c ON c\.channel_id = t\.channel_id/);
-  assert.ok(source.includes('GROUP BY t.\\`year_month\\`, d.department_id, d.department_name, c.channel_key'));
+  assert.ok(source.includes('GROUP BY t.year_month, d.department_id, d.department_name, c.channel_key'));
 });
 
 test('reads every legacy dashboard recovered aggregation from the canonical gross revenue view', () => {
@@ -868,16 +868,16 @@ test('selects dashboard business month only from completed facts through the Bei
   assert.match(source, /const businessMonth = requestedMonth == null[\s\S]*latestAvailableMonth[\s\S]*validateDashboardMonth\(requestedMonth, now\)/);
   assert.doesNotMatch(source, /DASHBOARD_MONTH_OVERRIDE|TEMP_DASHBOARD_MONTH_OVERRIDE/);
   assert.match(source, /async function loadLatestActualMonth/);
-  assert.match(source, /DATE_FORMAT\(MAX\(stat_date\), '%Y-%m'\) AS actual_month[\s\S]*FROM v_revenue_gross_canonical[\s\S]*WHERE stat_date < \?/);
-  assert.ok(source.includes('MAX(\\`year_month\\`) AS actual_month'));
-  assert.match(source, /FROM v_revenue_refund_canonical[\s\S]*refund_amount_yuan <> 0[\s\S]*\\`year_month\\` <= \?/);
+  assert.match(source, /to_char\(MAX\(stat_date\), 'YYYY-MM'\) AS actual_month[\s\S]*FROM v_revenue_gross_canonical[\s\S]*WHERE stat_date < \?/);
+  assert.ok(source.includes('MAX(year_month) AS actual_month'));
+  assert.match(source, /FROM v_revenue_refund_canonical[\s\S]*refund_amount_yuan <> 0[\s\S]*year_month <= \?/);
   assert.match(source, /latestRows\[0\]\?\.latestMonth \|\| dates\.reportingDate\.slice\(0, 7\)/);
-  assert.doesNotMatch(source, /SELECT MAX\(\\`year_month\\`\) AS actual_month[\s\S]*FROM fact_sales_member_monthly/);
+  assert.doesNotMatch(source, /SELECT MAX\(year_month\) AS actual_month[\s\S]*FROM fact_sales_member_monthly/);
   assert.match(source, /FROM fact_revenue_order/);
   assert.match(source, /LEFT JOIN dim_channel_source cs ON cs\.source_id = o\.channel_source_id/);
-  assert.match(source, /GROUP BY sourceKey, sourceName, channelKey[\s\S]*?\[factWindow\.monthStart, factWindow\.monthEndExclusive\]\) : Promise\.resolve\(\[\]\)/);
+  assert.match(source, /GROUP BY "sourceKey", "sourceName", "channelKey"[\s\S]*?\[factWindow\.monthStart, factWindow\.monthEndExclusive\]\) : Promise\.resolve\(\[\]\)/);
   assert.match(source, /businessMonth: latestMonth, latestAvailableMonth[\s\S]*selectDashboardBusinessMonth\(connection, \{ requestedMonth, now \}\)/);
-  assert.doesNotMatch(source, /SELECT MAX\(`year_month`\) AS latestMonth FROM fact_sales_member_monthly/);
+  assert.doesNotMatch(source, /SELECT MAX\(year_month\) AS latestMonth FROM fact_sales_member_monthly/);
 });
 
 test('queries self-operated order revenue when the real Excel detail table is available', () => {
@@ -895,7 +895,7 @@ test('queries self-operated order revenue when the real Excel detail table is av
   assert.match(source, /orderNo/);
   assert.match(source, /SUM\(o\.sales_amount_yuan\)/);
   assert.doesNotMatch(source, /LEFT JOIN fact_sales_member_monthly/);
-  assert.doesNotMatch(source, /WHERE staff_id IS NOT NULL[\s\S]*GROUP BY \\`year_month\\`, staff_id/);
+  assert.doesNotMatch(source, /WHERE staff_id IS NOT NULL[\s\S]*GROUP BY year_month, staff_id/);
   assert.match(source, /FROM v_revenue_refund_canonical/);
   assert.match(source, /salesAmount/);
   assert.match(source, /otherNote/);
@@ -918,7 +918,7 @@ test('keeps persisted fact channel ahead of the staff current assignment', () =>
 test('keeps daily revenue trend on true daily facts only', () => {
   const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
 
-  assert.match(source, /useRevenueOrders \? queryRows\(connection, `[\s\S]*FROM fact_revenue_order o[\s\S]*DATE_FORMAT\(o\.stat_date, '%Y-%m-%d'\) AS day_key[\s\S]*SUM\(o\.net_amount_yuan\)/);
+  assert.match(source, /useRevenueOrders \? queryRows\(connection, `[\s\S]*FROM fact_revenue_order o[\s\S]*to_char\(o\.stat_date, 'YYYY-MM-DD'\) AS day_key[\s\S]*SUM\(o\.net_amount_yuan\)/);
   assert.match(source, /\) : useRevenueMonthly \? Promise\.resolve\(\[\]\) : queryRows\(connection, `[\s\S]*FROM v_revenue_gross_canonical r/);
   assert.doesNotMatch(source, /公司月度模式以当月校准渠道汇总作为月初点/);
 });
@@ -927,5 +927,5 @@ test('returns net recovered values in legacy revenue detail rows', () => {
   const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
   assert.match(source, /WITH revenue_detail AS[\s\S]*FROM v_revenue_gross_canonical/);
   assert.match(source, /allocated_refund_yuan[\s\S]*gross_yuan - allocated_refund_yuan/);
-  assert.match(source, /AS grossValue[\s\S]*AS refund/);
+  assert.match(source, /AS "grossValue"[\s\S]*AS refund/);
 });

@@ -198,8 +198,8 @@ async function ensureTrialVersion(connection, rawName) {
     `INSERT INTO dim_product_version
        (version_key, version_name, standard_price_yuan, version_type, sort_order, is_trial, is_enabled)
      VALUES (?, ?, 299, 'trial', 998, 1, 1)
-     ON DUPLICATE KEY UPDATE
-       version_name = VALUES(version_name), is_trial = 1, is_enabled = 1`,
+     ON CONFLICT (version_key) DO UPDATE SET
+       version_name = EXCLUDED.version_name, is_trial = 1, is_enabled = 1`,
     [versionKey, versionName],
   );
   return result.insertId;
@@ -237,13 +237,13 @@ export async function persistMayTrialDetails(connection, trials) {
             expected_version_id, expected_price_yuan, trial_start_date, base_expiry_date,
             current_expiry_date, total_extension_days, cancelled_at, status, data_origin
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
-          ON DUPLICATE KEY UPDATE
-            customer_code = VALUES(customer_code), customer_name = VALUES(customer_name),
-            channel_id = VALUES(channel_id), account_opened_date = VALUES(account_opened_date),
-            expected_version_id = VALUES(expected_version_id), expected_price_yuan = VALUES(expected_price_yuan),
-            trial_start_date = VALUES(trial_start_date), base_expiry_date = VALUES(base_expiry_date),
-            current_expiry_date = VALUES(current_expiry_date), cancelled_at = VALUES(cancelled_at),
-            status = VALUES(status), data_origin = VALUES(data_origin)
+          ON CONFLICT (trial_code) DO UPDATE SET
+            customer_code = EXCLUDED.customer_code, customer_name = EXCLUDED.customer_name,
+            channel_id = EXCLUDED.channel_id, account_opened_date = EXCLUDED.account_opened_date,
+            expected_version_id = EXCLUDED.expected_version_id, expected_price_yuan = EXCLUDED.expected_price_yuan,
+            trial_start_date = EXCLUDED.trial_start_date, base_expiry_date = EXCLUDED.base_expiry_date,
+            current_expiry_date = EXCLUDED.current_expiry_date, cancelled_at = EXCLUDED.cancelled_at,
+            status = EXCLUDED.status, data_origin = EXCLUDED.data_origin
         `, [
           trial.trial_code, trial.customer_code, trial.customer_name, channelMap.get(trial.channel_key),
           trial.trial_start_date, versionMap.get(trial.expected_version_name) ?? null, trial.expected_price_yuan,
@@ -263,7 +263,7 @@ export async function persistMayTrialDetails(connection, trials) {
         await connection.execute(`
           INSERT INTO fact_presale_trial_behavior (trial_id, behavior_type, behavior_at, source, payload_json)
           VALUES (?, 'trial_usage', ?, ?, CAST(? AS JSON))
-          ON DUPLICATE KEY UPDATE source = VALUES(source), payload_json = VALUES(payload_json)
+          ON CONFLICT (trial_id, behavior_type, behavior_at) DO UPDATE SET source = EXCLUDED.source, payload_json = EXCLUDED.payload_json
         `, [trialId, trial.behavior_at, DATA_ORIGIN, trial.payload_json]);
       }
       await connection.commit();

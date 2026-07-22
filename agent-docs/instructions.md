@@ -1,8 +1,8 @@
 ## Project & How to Run
 
-- CEO 经营驾驶舱 — an operating dashboard for the CEO: revenue/KPI overview (经营), compute usage (算力), presale delivery (交付), plus data-maintenance and account-admin modules. Data enters via Excel imports and a nightly external compute-API sync into MySQL.
-- Stack: React 19 + Vite + ECharts frontend (`cockpit/src/`), Express API (`cockpit/server/`), MySQL 8.4. Two Docker services: `ceodashboard-cockpit`, `ceodashboard-db`.
-- Run: `docker compose up -d --build`, then open http://127.0.0.1:5174. A fresh DB volume auto-seeds; an existing volume needs `docker compose exec cockpit npm run db:migrate` after code updates. Full setup: `ONBOARDING.md`.
+- CEO 经营驾驶舱 — an operating dashboard for the CEO: revenue/KPI overview (经营), compute usage (算力), presale delivery (交付), plus data-maintenance and account-admin modules. Data enters via Excel imports and a nightly external compute-API sync into PostgreSQL.
+- Stack: React 19 + Vite + ECharts frontend (`cockpit/src/`), Express API (`cockpit/server/`), PostgreSQL 17 (image `pgvector/pgvector:pg17`; pgvector is preinstalled for a future RAG layer but unused today). Two Docker services: `ceodashboard-cockpit`, `ceodashboard-db`. `DB_CLIENT=postgres` selects the driver in `cockpit/server/db.js`.
+- Run: `docker compose up -d --build`, then open http://127.0.0.1:5174. A fresh DB volume auto-seeds from `docker/db-init-pg/ceo_dashboard_full.sql`. Schema is baselined at `scripts/postgres/baseline.sql` with `schema_migrations` carried over from MySQL, so `docker compose exec cockpit npm run db:migrate` no-ops on a migrated database. DB shell: `docker compose exec db psql -U postgres -d ceo_dashboard`. Full setup: `ONBOARDING.md`.
 - Frontend edits hot-reload via Vite; backend (`cockpit/server/`) edits need `docker compose restart cockpit` (for a worktree preview server: restart its `npm run dev` process).
 - Verify: `cd cockpit && npm run verify` (lint + tests + build); `npm test` for tests alone.
 - Production deploy (Aliyun): `DEPLOY_ALIYUN_AMD64.md`.
@@ -25,7 +25,7 @@
 ### Worktrees — one per task
 
 - Start each task in its own sibling worktree (`git worktree add ../<name> -b <branch>`); this repo has concurrent agent sessions (Claude Code, Codex), and worktrees isolate each session's edits and branches.
-- Branch preview: once a branch has visible changes, run its own dev server so the user can compare against the primary preview on 5174 — copy `cockpit/.env.local` from the primary checkout into the worktree, `npm install` in `<worktree>/cockpit`, then `npm run dev -- --port 5175 --strictPort` (next free port if 5175 is taken). The host-run server reaches the Docker MySQL at `127.0.0.1:3306` and serves the API as Vite middleware — no extra containers.
+- Branch preview: once a branch has visible changes, run its own dev server so the user can compare against the primary preview on 5174 — copy `cockpit/.env.local` from the primary checkout into the worktree, `npm install` in `<worktree>/cockpit`, then `npm run dev -- --port 5175 --strictPort` (next free port if 5175 is taken). The host-run server reaches the Docker PostgreSQL at `127.0.0.1:5432` and serves the API as Vite middleware — no extra containers.
 - Stop the branch's preview server when the user decides to merge or abandon the branch, before removing the worktree.
 - After merge and push: remove the worktree and delete the merged branch locally and remotely.
 - If a task is abandoned or superseded, remove its clean worktree immediately; delete its branch only after confirming no needed work remains.

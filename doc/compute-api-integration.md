@@ -1,5 +1,9 @@
 # Compute API Integration
 
+更新时间: 2026-07-22 CST
+更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17，算力事实表与同步脚本落库改为读写本地 Postgres；
+          外部算力接口调用方式不变。
+
 更新时间: 2026-07-20 10:45:00 CST
 更新内容: `/api/compute-data` 新增本地终态快照完整性校验：平台汇总、客户汇总、日趋势必须齐全，
           有客户时必须存在客户快照，各来源最新窗口必须一致且不得落后北京时间两天以上；不满足时
@@ -123,7 +127,7 @@
 
 ## 接入方式
 
-算力页默认仍可使用本地 MySQL 的算力事实表聚合结果。若服务端环境同时提供以下变量，则服务端会调用外部算力看板接口，并用外部返回覆盖快照中的算力模块：
+算力页默认仍可使用本地 Postgres 的算力事实表聚合结果。若服务端环境同时提供以下变量，则服务端会调用外部算力看板接口，并用外部返回覆盖快照中的算力模块：
 
 ```text
 COMPUTE_API_BASE_URL
@@ -137,7 +141,7 @@ COMPUTE_CUSTOMER_BOARD_PATH
 
 算力数据读取路径（2026-07-16 起全部改为直读本地库，外部接口仅由同步脚本调用）：
 
-- `/api/dashboard-data`：只生成本地 MySQL 经营快照，不再实时调用外部算力接口；这是前端首屏的优先读取入口。
+- `/api/dashboard-data`：只生成本地 Postgres 经营快照，不再实时调用外部算力接口；这是前端首屏的优先读取入口。
 - `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的算力表（`fact_compute_platform_period`、`fact_compute_customer_summary_period`、`fact_compute_usage_daily`、`fact_compute_level_deduct_period`、`fact_compute_usage_range_period`、`fact_compute_customer_snapshot`、`fact_opening_account_daily`），返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）、`computeResourceHealth`，SQL 与 `/api/dashboard-data` 的算力段互为镜像，口径一致。首页开户卡使用的 `computeOverview.monthOpeningCustomers`（北京时间 D-1 所在报告月内 `SUM(opening_count)`）与 `yesterdayOpeningCustomers`（严格取 D-1）来自 `fact_opening_account_daily`。前端在 `/api/dashboard-data` 成功后后台调用该接口。接口返回 200 前会校验平台汇总、客户汇总和日趋势均存在；客户总数大于 0 时还要求客户快照存在；四类来源的最新日期必须一致，且最新日不得早于北京时间 D-2。缺失、错窗或过期时返回 503 和 `syncStatus`，提示运行同步脚本，不向前端发送半残指标。
 - `/api/compute-customers?page=&pageSize=`（`server/computeDb.js`）：直读 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日并分页，返回 `{ rows, total, page, pageSize }`（含 `salesOwner`/`successOwner` 真实负责人）。`App` 在 `/api/compute-data` 就绪后，于后台按 `pageSize=200` 从 `page=1` 开始循环调用该接口，每页到达后立即按手机号合并进客户表（不整体替换、不阻塞其它区块渲染），直到某页返回的行数少于 `pageSize` 或已合并数量达到 `total` 为止。该流程不依赖算力页是否已经打开；算力页只展示同步状态和已合并结果。
 - `POST /api/compute-sync`（`server/computeSyncScheduler.js` 的 `handleComputeSyncRequest`，需要 `canWriteBusinessData` 权限）：手动触发一次与每日定时任务相同的外部算力 API 拉取 + 落库（`runScheduledComputeSync`）。未配置外部算力接口时返回 503；已有同步在进行中时返回 409（模块级变量防止并发重复拉取/写入）；成功后返回落库结果 JSON。系统管理 → 全量数据管理页的“手动同步 token 用量”按钮（`AdminDataPage.jsx`）调用该接口，成功后通过 `onComputeSyncComplete` 回调 `App.jsx` 重新加载 `/api/compute-data` 并重置算力页客户分页同步状态。
@@ -173,7 +177,7 @@ GET /api/v1/customer-management/getCustomerBoardList
 npm run sync:compute -- --page-size=500
 ```
 
-脚本默认读取北京时间报告月首日至 D-1 23:59:59 的完整窗口；每月 1 日会把上月作为报告月，避免产生起点晚于终点的空窗口。它分页拉取 `getCustomerBoardList` 客户明细并写入本地 MySQL，还会单独请求 D-1 00:00:00-23:59:59 的 `new_customer_num`，写入 `fact_opening_account_daily`，供开户数二级弹窗按真实日粒度展示。写入使用 upsert/替换同日同来源，重复执行不会重复造数；同一报告日再次执行时，周期汇总表会先清理旧 `end_time` 快照，只保留最终版本。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 MySQL 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
+脚本默认读取北京时间报告月首日至 D-1 23:59:59 的完整窗口；每月 1 日会把上月作为报告月，避免产生起点晚于终点的空窗口。它分页拉取 `getCustomerBoardList` 客户明细并写入本地 Postgres，还会单独请求 D-1 00:00:00-23:59:59 的 `new_customer_num`，写入 `fact_opening_account_daily`，供开户数二级弹窗按真实日粒度展示。写入使用 upsert/替换同日同来源，重复执行不会重复造数；同一报告日再次执行时，周期汇总表会先清理旧 `end_time` 快照，只保留最终版本。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 Postgres 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
 
 一次性回填当前月逐日开户数：
 
@@ -205,7 +209,7 @@ computeResourceHealth
 `computeOverview` 在外部接口模式下还会包含 `yesterdayOpeningCustomers` 和 `monthOpeningCustomers`，用于覆盖经营总览首页的“昨日开户数”和“本月开户数”。`todayOpeningCustomers` 只作为滚动升级兼容字段暂时保留，值与昨日字段相同。
 
 因此前端 `ComputeUsagePage` 不需要直接知道外部接口；它读取 `App` 后台同步后写入的运行时快照，并接收同步状态用于展示进度。
-当前合并版本中，本地 MySQL dashboard 快照失败时应用仍显示 dashboard 数据错误态；`/api/compute-data` 可单独用于排查外部算力接口配置。
+当前合并版本中，本地 Postgres dashboard 快照失败时应用仍显示 dashboard 数据错误态；`/api/compute-data` 可单独用于排查外部算力接口配置。
 
 算力页前端客户卡片口径：账号类型筛选展示接口返回的全部版本。高用量、低用量、零用量、低余额和低回复经营判断均排除免费版、个人版和试用版。高用量客户 = 可纳入经营判断账号中算力用量不低于 40 万点；低用量客户 = 可纳入经营判断账号中算力用量不高于 1 万点，仅用于经营判断和表格标签，不再展示为顶部 KPI 卡片；低余额客户 = 可纳入经营判断账号中有实际用量，且算力余额不高于 100 万点，或余额/当前用量不高于 3。顶部 KPI 不再展示低余额客户；经营判断区保留供需差、日峰值、低用量客户、零用量分布，并新增高用量客户与低余额客户小卡，六个小卡按三列两行展示；低余额小卡支持点击后跳到客户明细并自动筛选低余额客户；经营判断的健康/不健康改用低用量客户数量和占比判断。
 

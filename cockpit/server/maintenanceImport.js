@@ -51,7 +51,7 @@ export const WAN_TO_YUAN = (wan) => Math.round(Number(wan || 0) * 10000);
 
 async function resolveByName(connection, table, nameCol, nameValue, idCol) {
   if (!nameValue) return null;
-  const rows = await queryRows(connection, `SELECT \`${idCol}\` AS id FROM \`${table}\` WHERE \`${nameCol}\` = ? LIMIT 1`, [nameValue]);
+  const rows = await queryRows(connection, `SELECT ${idCol} AS id FROM ${table} WHERE ${nameCol} = ? LIMIT 1`, [nameValue]);
   return rows[0]?.id ?? null;
 }
 
@@ -93,12 +93,12 @@ async function assertChannelSalesRecoveryFloor(connection, {
   recoveredAmountYuan,
 }) {
   const rows = await queryRows(connection, `
-    SELECT CAST(COALESCE(SUM(daily.recovered_amount_yuan), 0) AS CHAR) AS sales_recovery_floor_yuan
+    SELECT CAST(COALESCE(SUM(daily.recovered_amount_yuan), 0) AS TEXT) AS sales_recovery_floor_yuan
     FROM fact_revenue_daily daily
     JOIN dim_staff staff ON staff.staff_id = daily.staff_id
     LEFT JOIN dim_channel staff_channel ON staff_channel.channel_key = staff.channel_key
-    WHERE daily.stat_date >= STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d')
-      AND daily.stat_date < DATE_ADD(STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+    WHERE daily.stat_date >= to_date(CONCAT(?, '-01'), 'YYYY-MM-DD')
+      AND daily.stat_date < (to_date(CONCAT(?, '-01'), 'YYYY-MM-DD') + INTERVAL '1 month')
       AND staff.is_sales = 1
       AND COALESCE(daily.channel_id, staff_channel.channel_id) = ?
   `, [yearMonth, yearMonth, channelId]);
@@ -147,11 +147,11 @@ export async function upsertDepartmentMonthlyActual(connection, {
 
   const existingRows = await queryRows(connection, `
     SELECT override_id,
-           CAST(recovered_amount_yuan AS CHAR) AS recovered_amount_yuan,
+           CAST(recovered_amount_yuan AS TEXT) AS recovered_amount_yuan,
            actual_opening_count,
            order_count
     FROM fact_revenue_monthly_override
-    WHERE \`year_month\` = ? AND department_id = ?
+    WHERE year_month = ? AND department_id = ?
     LIMIT 1
     FOR UPDATE
   `, [yearMonth, departmentId]);
@@ -160,15 +160,15 @@ export async function upsertDepartmentMonthlyActual(connection, {
   if (!completeValues && requestedColumns.length < MONTHLY_ACTUAL_COLUMNS.size) {
     const baselineRows = await queryRows(connection, `
       SELECT COUNT(*) AS source_row_count,
-             CAST(COALESCE(SUM(revenue.recovered_amount_yuan), 0) AS CHAR) AS recovered_amount_yuan,
+             CAST(COALESCE(SUM(revenue.recovered_amount_yuan), 0) AS TEXT) AS recovered_amount_yuan,
              COALESCE(SUM(revenue.actual_opening_count), 0) AS actual_opening_count,
              COALESCE(SUM(revenue.order_count), 0) AS order_count
       FROM v_revenue_gross_canonical revenue
       JOIN v_department_closure closure
         ON closure.descendant_id = revenue.department_id
        AND closure.ancestor_id = ?
-      WHERE revenue.stat_date >= STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d')
-        AND revenue.stat_date < DATE_ADD(STR_TO_DATE(CONCAT(?, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+      WHERE revenue.stat_date >= to_date(CONCAT(?, '-01'), 'YYYY-MM-DD')
+        AND revenue.stat_date < (to_date(CONCAT(?, '-01'), 'YYYY-MM-DD') + INTERVAL '1 month')
     `, [departmentId, yearMonth, yearMonth]);
     const baseline = baselineRows[0];
     if (Number(baseline?.source_row_count || 0) === 0) {
@@ -185,11 +185,11 @@ export async function upsertDepartmentMonthlyActual(connection, {
   };
   await connection.execute(
     `INSERT INTO fact_revenue_monthly_override
-       (\`year_month\`, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
+       (year_month, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
      VALUES (?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       channel_id = VALUES(channel_id),
-       ${requestedColumns.map((column) => `${column} = VALUES(${column})`).join(',\n       ')}`,
+     ON CONFLICT (year_month, department_id) DO UPDATE SET
+       channel_id = EXCLUDED.channel_id,
+       ${requestedColumns.map((column) => `${column} = EXCLUDED.${column}`).join(',\n       ')}`,
     [
       yearMonth,
       departmentId,
@@ -224,11 +224,11 @@ export async function persistTarget(connection, rows) {
     const values = fields.map(({ value }) => value());
     await connection.execute(
       `INSERT INTO biz_target_monthly
-         (\`year_month\`, department_id, staff_id, channel_id, ${columns.join(', ')})
+         (year_month, department_id, staff_id, channel_id, ${columns.join(', ')})
        VALUES (?, ?, NULL, ?, ${columns.map(() => '?').join(', ')})
-       ON DUPLICATE KEY UPDATE
-         channel_id = VALUES(channel_id),
-         ${columns.map((column) => `${column} = VALUES(${column})`).join(',\n         ')}`,
+       ON CONFLICT (year_month, department_target_scope_id) DO UPDATE SET
+         channel_id = EXCLUDED.channel_id,
+         ${columns.map((column) => `${column} = EXCLUDED.${column}`).join(',\n         ')}`,
       [row.target_month, department.id, channelId, ...values],
     );
     written += 1;
@@ -342,9 +342,9 @@ async function persistCost(connection, rows) {
       ? null
       : WAN_TO_YUAN(row.refund_amount_yuan);
     await connection.execute(
-      `INSERT INTO biz_channel_cost_monthly (\`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan)
+      `INSERT INTO biz_channel_cost_monthly (year_month, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan)
        VALUES (?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE operations_amount_yuan = VALUES(operations_amount_yuan), labor_amount_yuan = VALUES(labor_amount_yuan), refund_amount_yuan = VALUES(refund_amount_yuan)`,
+       ON CONFLICT (year_month, channel_id) DO UPDATE SET operations_amount_yuan = EXCLUDED.operations_amount_yuan, labor_amount_yuan = EXCLUDED.labor_amount_yuan, refund_amount_yuan = EXCLUDED.refund_amount_yuan`,
       [row.cost_month, channelId, amountYuan, laborYuan, refundYuan],
     );
     written += 1;
@@ -375,7 +375,7 @@ async function persistOrg(connection, rows) {
       );
     } else {
       await connection.execute(
-        "INSERT INTO dim_staff (staff_code, staff_name, department_id, channel_key, external_bi_user_id, is_sales, is_delivery, is_success, is_enabled) VALUES (COALESCE(NULLIF(?, ''), CONCAT('staff_', REPLACE(UUID(), '-', ''))), ?, ?, ?, ?, ?, 0, 0, ?)",
+        "INSERT INTO dim_staff (staff_code, staff_name, department_id, channel_key, external_bi_user_id, is_sales, is_delivery, is_success, is_enabled) VALUES (COALESCE(NULLIF(?, ''), CONCAT('staff_', REPLACE(gen_random_uuid()::text, '-', ''))), ?, ?, ?, ?, ?, 0, 0, ?)",
         [row.external_bi_user_id || null, row.staff_name, deptId, channelKey, row.external_bi_user_id || null, isSales, isEnabled],
       );
     }
@@ -399,10 +399,10 @@ async function persistChannel(connection, rows) {
     await connection.execute(
       `INSERT INTO dim_channel_source (source_code, source_name, channel_id, is_excluded)
        VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         source_name = VALUES(source_name),
-         channel_id = VALUES(channel_id),
-         is_excluded = VALUES(is_excluded)`,
+       ON CONFLICT (source_code) DO UPDATE SET
+         source_name = EXCLUDED.source_name,
+         channel_id = EXCLUDED.channel_id,
+         is_excluded = EXCLUDED.is_excluded`,
       [row.source_code, row.source_name, channelId, excluded],
     );
     written += 1;

@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-22 CST | Update content: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17，看板快照改为读取本地 Postgres 库 `ceo_dashboard`。 -->
 <!-- Update time: 2026-07-20 CST | Update content: Clarify that future targets are explicit business plans and are never inferred from operational stock-data imports. -->
 <!-- Update time: 2026-07-20 22:00 CST | Update content: 目标维护完成金额新增渠道销售人员回款下限，页内保存与 Excel 导入统一校验。 -->
 <!-- Update time: 2026-07-21 CST | Update content: Separate formal delivery from presale/trial, drop the retired staff monthly fact, preserve historical fact attribution, and include delivery labor in company cost. -->
@@ -38,7 +39,7 @@
 
 <!-- Update time: 2026-07-17 23:40 CST | Update content: 渠道人员下钻改为只展示人员回款；人员级目标导入和人员目标 SQL 口径移除，目标继续只维护组织/渠道口径。 -->
 
-`/api/dashboard-data` 读取本地 MySQL 兼容库 `ceo_dashboard`，返回前端运行时快照。前端通过 `src/data/liveData.js` 拉取接口，再由 `src/data/mock.js` 的 `applyBusinessDashboardSnapshot` 只覆盖经营数据。接口支持两种调用：
+`/api/dashboard-data` 读取本地 Postgres 兼容库 `ceo_dashboard`，返回前端运行时快照。前端通过 `src/data/liveData.js` 拉取接口，再由 `src/data/mock.js` 的 `applyBusinessDashboardSnapshot` 只覆盖经营数据。接口支持两种调用：
 
 - `GET /api/dashboard-data`：自动选择 D-1 之前数据库中最新的真实业务月。
 - `GET /api/dashboard-data?month=YYYY-MM`：严格查看指定经营月份；参数必须唯一且符合 `YYYY-MM`，空值、重复值、非法月份或晚于北京时间 D-1 所在月均返回 `400`。合法但没有业务事实的月份返回该月零值快照，不静默跳回其他月份。

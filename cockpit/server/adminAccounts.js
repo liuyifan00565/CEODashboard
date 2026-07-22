@@ -13,10 +13,10 @@ import {
   sendJson,
   validatePassword,
 } from './auth.js';
-import { createDbConnection, queryRows } from './db.js';
+import { createDbConnection, isDeadlock, isLockTimeout, isUniqueViolation, queryRows } from './db.js';
 
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/;
-const ACCOUNT_WRITE_CONFLICT_CODES = new Set(['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT']);
+
 
 function accountError(message, statusCode = 400, code = 'INVALID_ACCOUNT_INPUT') {
   return Object.assign(new Error(message), { statusCode, code });
@@ -120,7 +120,7 @@ async function writeAudit(connection, { actorUserId, targetUserId, action, detai
 }
 
 function mapAccountWriteError(error) {
-  if (ACCOUNT_WRITE_CONFLICT_CODES.has(error?.code)) {
+  if (isDeadlock(error) || isLockTimeout(error)) {
     return accountError(
       '账户信息正在被其他管理员修改，请稍后重试',
       409,
@@ -176,9 +176,9 @@ export async function listAccounts(connection) {
 export async function listAccountStaff(connection) {
   const rows = await queryRows(connection, `
     SELECT staff.staff_id, staff.staff_code, staff.staff_name, staff.is_enabled,
-           user.user_id AS linked_user_id, user.username AS linked_username
+           u.user_id AS linked_user_id, u.username AS linked_username
     FROM dim_staff staff
-    LEFT JOIN dim_user user ON user.staff_id = staff.staff_id
+    LEFT JOIN dim_user u ON u.staff_id = staff.staff_id
     ORDER BY staff.is_enabled DESC, staff.staff_name, staff.staff_id
   `);
   return rows.map((row) => ({
@@ -194,11 +194,11 @@ export async function listAccountStaff(connection) {
 async function lockAndValidateStaffLink(connection, staffId, targetUserId = null) {
   if (staffId == null) return;
   const rows = await queryRows(connection, `
-    SELECT staff.staff_id, staff.is_enabled, user.user_id AS linked_user_id
+    SELECT staff.staff_id, staff.is_enabled, u.user_id AS linked_user_id
     FROM dim_staff staff
-    LEFT JOIN dim_user user ON user.staff_id = staff.staff_id
+    LEFT JOIN dim_user u ON u.staff_id = staff.staff_id
     WHERE staff.staff_id = ?
-    FOR UPDATE
+    FOR UPDATE OF staff
   `, [staffId]);
   const staff = rows[0];
   if (!staff || Number(staff.is_enabled) !== 1) {
@@ -238,7 +238,7 @@ export async function createAccount(connection, actorUserId, body, options = {})
     return { account: mapAccountRow(created), temporaryPassword };
   } catch (error) {
     await connection.rollback();
-    if (error?.code === 'ER_DUP_ENTRY') {
+    if (isUniqueViolation(error)) {
       throw input.staffId == null
         ? accountError('用户名已存在', 409, 'USERNAME_EXISTS')
         : accountError('用户名已存在或人员已关联其他账号', 409, 'ACCOUNT_IDENTITY_EXISTS');
@@ -352,7 +352,7 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
     return mapAccountRow(updated);
   } catch (error) {
     await connection.rollback();
-    if (error?.code === 'ER_DUP_ENTRY') {
+    if (isUniqueViolation(error)) {
       throw accountError('该人员已关联其他登录账号', 409, 'STAFF_ACCOUNT_EXISTS');
     }
     throw mapAccountWriteError(error);

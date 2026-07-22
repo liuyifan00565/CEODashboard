@@ -58,32 +58,32 @@ function mockConnection({
         events.push('release-lock');
         return [[{ released: 1 }]];
       }
-      if (normalized.includes('INFORMATION_SCHEMA.COLUMNS')) {
+      if (normalized.includes('information_schema.columns')) {
         return [[
-          { COLUMN_NAME: 'record_uid' },
-          { COLUMN_NAME: 'order_no', IS_NULLABLE: 'NO' },
-          { COLUMN_NAME: 'source_row_hash' },
-          { COLUMN_NAME: 'source_workbook' },
-          { COLUMN_NAME: 'source_sheet' },
-          { COLUMN_NAME: 'import_batch_id' },
+          { column_name: 'record_uid' },
+          { column_name: 'order_no', is_nullable: 'NO' },
+          { column_name: 'source_row_hash' },
+          { column_name: 'source_workbook' },
+          { column_name: 'source_sheet' },
+          { column_name: 'import_batch_id' },
         ]];
       }
-      if (normalized.includes('INFORMATION_SCHEMA.STATISTICS')) {
-        return [[{ INDEX_NAME: 'uq_fact_revenue_order_order_no', NON_UNIQUE: 0 }]];
+      if (normalized.includes('FROM pg_indexes')) {
+        return [[{ indexname: 'uq_fact_revenue_order_order_no', indexdef: 'CREATE UNIQUE INDEX uq_fact_revenue_order_order_no ON public.fact_revenue_order USING btree (order_no)' }]];
       }
-      if (normalized.includes('FROM JSON_TABLE') && normalized.includes('HAVING COUNT(*) > 1')) {
+      if (normalized.includes('jsonb_array_elements_text') && normalized.includes('HAVING COUNT(*) > 1')) {
         return [duplicateOrder ? [{ order_no: duplicateOrder }] : []];
       }
-      if (normalized.startsWith('SELECT CAST(existing.order_id AS CHAR)')) {
+      if (normalized.startsWith('SELECT CAST(existing.order_id AS TEXT)')) {
         return [existingOrder ? [{ order_no_matches: 1, ...existingOrder }] : []];
       }
       if (normalized.startsWith('SELECT item.record_uid')) {
         return [correctionRecordUids.map((record_uid) => ({ record_uid }))];
       }
-      if (normalized.startsWith('SELECT CAST(channel_id AS CHAR)')) return [[{ channel_id: '9007199254740901' }]];
-      if (normalized.startsWith('SELECT CAST(department_id AS CHAR)')) return [[{ department_id: '9007199254740902' }]];
-      if (normalized.startsWith('SELECT CAST(staff_id AS CHAR)')) return [[{ staff_id: '9007199254740903' }]];
-      if (normalized.startsWith('SELECT CAST(version_id AS CHAR)')) return [[{ version_id: '9007199254740904' }]];
+      if (normalized.startsWith('SELECT CAST(channel_id AS TEXT)')) return [[{ channel_id: '9007199254740901' }]];
+      if (normalized.startsWith('SELECT CAST(department_id AS TEXT)')) return [[{ department_id: '9007199254740902' }]];
+      if (normalized.startsWith('SELECT CAST(staff_id AS TEXT)')) return [[{ staff_id: '9007199254740903' }]];
+      if (normalized.startsWith('SELECT CAST(version_id AS TEXT)')) return [[{ version_id: '9007199254740904' }]];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: '9007199254740995' }];
       if (normalized.startsWith('INSERT INTO fact_revenue_order') && failInsert) {
         const error = new Error('duplicate');
@@ -93,7 +93,7 @@ function mockConnection({
       if (normalized.startsWith('SELECT record_uid FROM fact_revenue_order')) {
         return [[{ record_uid: existingOrder?.record_uid || EXISTING_UID }]];
       }
-      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) {
+      if (normalized.startsWith('SELECT CAST(item.item_id AS TEXT)')) {
         return [[{
           item_id: '9007199254741001',
           change_set_id: '9007199254741002',
@@ -197,10 +197,10 @@ test('incremental May import updates only its own locked row and supersedes exac
   assert.ok(update);
   assert.equal(update.params.at(-1), '9007199254740993');
   assert.equal(connection.calls.some((call) => (
-    call.sql.startsWith('INSERT INTO fact_revenue_order') && call.sql.includes('ON DUPLICATE KEY UPDATE')
+    call.sql.startsWith('INSERT INTO fact_revenue_order') && call.sql.includes('ON CONFLICT')
   )), false);
   assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM fact_revenue_order')), false);
-  const supersedeRead = connection.calls.find((call) => call.sql.startsWith('SELECT CAST(item.item_id AS CHAR)'));
+  const supersedeRead = connection.calls.find((call) => call.sql.startsWith('SELECT CAST(item.item_id AS TEXT)'));
   assert.ok(supersedeRead.params.includes(EXISTING_UID));
   assert.ok(supersedeRead.params.includes(DELETED_UID));
   assert.ok(supersedeRead.params.includes('2025-01-01'));
@@ -225,7 +225,7 @@ test('duplicate workbook order numbers and final unique-key races rollback witho
     ]),
     (error) => error.code === 'MAY_ORDER_NO_CONFLICT' && /重复订单号/.test(error.message),
   );
-  assert.equal(duplicateConnection.calls.some((call) => call.sql.startsWith('SELECT CAST(existing.order_id AS CHAR)')), false);
+  assert.equal(duplicateConnection.calls.some((call) => call.sql.startsWith('SELECT CAST(existing.order_id AS TEXT)')), false);
   assert.deepEqual(duplicateConnection.events, ['get-lock', 'begin', 'rollback', 'release-lock']);
 
   const raceConnection = mockConnection({ failInsert: true });
@@ -250,6 +250,6 @@ test('May import source remains explicitly incremental and contains no replaceme
   const source = fs.readFileSync(new URL('./importMayOrderDetails.js', import.meta.url), 'utf8');
   assert.match(source, /const IMPORT_MODE = 'incremental'/);
   assert.doesNotMatch(source, /DELETE FROM fact_revenue_order/);
-  assert.doesNotMatch(source, /ON DUPLICATE KEY UPDATE/);
-  assert.match(source, /CAST\(existing\.order_id AS CHAR\) AS order_id/);
+  assert.doesNotMatch(source, /ON CONFLICT/);
+  assert.match(source, /CAST\(existing\.order_id AS TEXT\) AS order_id/);
 });

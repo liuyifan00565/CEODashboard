@@ -18,10 +18,10 @@ const DATA_GROUPS = [
   ] },
   { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_delivery_order', dateColumn: 'delivery_date' }] },
   { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_delivery_target_monthly', dateColumn: 'year_month' }] },
-  { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial', dateColumn: 'updated_at', seedFilter: "`data_origin` <> 'local_seed'" }] },
-  { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_behavior', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
-  { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_assignment', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
-  { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_extension', dateColumn: 'created_at', seedFilter: "`trial_id` IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
+  { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial', dateColumn: 'updated_at', seedFilter: "data_origin <> 'local_seed'" }] },
+  { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_behavior', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
+  { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_assignment', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
+  { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_extension', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
 ];
 
 const STATUS_LABELS = {
@@ -116,7 +116,7 @@ async function readDailySource(connection, source, expectation) {
   const seedFilter = source.seedFilter ? `${source.seedFilter} AND ` : '';
   const rows = await queryRows(
     connection,
-    `SELECT DATE_FORMAT(MAX(\`${source.dateColumn}\`), '%Y-%m-%d') AS latest_value, COUNT(*) AS row_count FROM \`${source.table}\` WHERE ${seedFilter}\`${source.dateColumn}\` >= ? AND \`${source.dateColumn}\` < ?`,
+    `SELECT to_char(MAX(${source.dateColumn}), 'YYYY-MM-DD') AS latest_value, COUNT(*) AS row_count FROM ${source.table} WHERE ${seedFilter}${source.dateColumn} >= ? AND ${source.dateColumn} < ?`,
     [expectation.periodStart, expectation.periodEnd],
   );
   return rows[0] ?? {};
@@ -125,9 +125,9 @@ async function readDailySource(connection, source, expectation) {
 async function readCanonicalRevenueGroup(connection, expectation) {
   const [rows, aheadRows] = await Promise.all([
     queryRows(connection, `
-      SELECT DATE_FORMAT(MAX(stat_date), '%Y-%m-%d') AS latest_value,
+      SELECT to_char(MAX(stat_date), 'YYYY-MM-DD') AS latest_value,
              COUNT(*) AS row_count,
-             GROUP_CONCAT(DISTINCT source_kind ORDER BY source_kind SEPARATOR ',') AS source_kind
+             string_agg(DISTINCT source_kind, ',' ORDER BY source_kind) AS source_kind
       FROM v_revenue_gross_canonical
       WHERE stat_date >= ? AND stat_date < ?
     `, [expectation.periodStart, expectation.periodEnd]),
@@ -135,8 +135,8 @@ async function readCanonicalRevenueGroup(connection, expectation) {
       SELECT
         (SELECT COUNT(*) FROM fact_revenue_daily WHERE stat_date >= ? AND stat_date < ?)
         + (SELECT COUNT(*) FROM fact_revenue_order WHERE stat_date >= ? AND stat_date < ?)
-        + (SELECT COUNT(*) FROM fact_revenue_channel_monthly WHERE \`year_month\` >= ? AND \`year_month\` < ?)
-        + (SELECT COUNT(*) FROM fact_revenue_monthly_override WHERE \`year_month\` >= ? AND \`year_month\` < ?)
+        + (SELECT COUNT(*) FROM fact_revenue_channel_monthly WHERE year_month >= ? AND year_month < ?)
+        + (SELECT COUNT(*) FROM fact_revenue_monthly_override WHERE year_month >= ? AND year_month < ?)
         AS ahead_count
     `, [
       expectation.aheadDailyStart,
@@ -155,11 +155,11 @@ async function readCanonicalRevenueGroup(connection, expectation) {
 async function readMonthlySource(connection, source, year, expectation) {
   const rows = await queryRows(
     connection,
-    `SELECT MAX(\`${source.dateColumn}\`) AS latest_value,
+    `SELECT MAX(${source.dateColumn}) AS latest_value,
             COUNT(*) AS row_count,
-            SUM(\`${source.dateColumn}\` = ?) AS expected_count
-     FROM \`${source.table}\`
-     WHERE \`${source.dateColumn}\` LIKE ?`,
+            SUM(CASE WHEN ${source.dateColumn} = ? THEN 1 ELSE 0 END) AS expected_count
+     FROM ${source.table}
+     WHERE ${source.dateColumn} LIKE ?`,
     [expectation.expectedMonth || `${year}-01`, `${year}-%`],
   );
   return rows[0] ?? {};

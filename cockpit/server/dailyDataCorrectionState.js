@@ -22,7 +22,7 @@ export async function invalidateDailyDatasetPreviews(connection, { datasets } = 
       `INSERT INTO business_daily_dataset_state
        (dataset_key, authority_scope, generation, updated_at)
        VALUES (?, ?, 1, CURRENT_TIMESTAMP(6))
-       ON DUPLICATE KEY UPDATE generation = generation + 1,
+       ON CONFLICT (dataset_key, authority_scope) DO UPDATE SET generation = business_daily_dataset_state.generation + 1,
          last_change_set_id = NULL, updated_at = CURRENT_TIMESTAMP(6)`,
       [key, 'business'],
     );

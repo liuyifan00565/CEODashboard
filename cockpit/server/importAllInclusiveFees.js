@@ -76,11 +76,11 @@ export async function persistAllInclusiveFees(connection, facts) {
       for (const row of facts) {
         await connection.execute(`
           INSERT INTO biz_channel_cost_monthly
-            (\`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan)
+            (year_month, channel_id, operations_amount_yuan, labor_amount_yuan)
           VALUES (?, ?, ?, 0)
-          ON DUPLICATE KEY UPDATE
-            operations_amount_yuan = VALUES(operations_amount_yuan),
-            labor_amount_yuan = VALUES(labor_amount_yuan)
+          ON CONFLICT (year_month, channel_id) DO UPDATE SET
+            operations_amount_yuan = EXCLUDED.operations_amount_yuan,
+            labor_amount_yuan = EXCLUDED.labor_amount_yuan
         `, [row.year_month, channelMap.get(row.channel_key), row.fee_amount_yuan]);
       }
       await connection.commit();

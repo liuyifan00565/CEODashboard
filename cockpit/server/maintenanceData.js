@@ -41,9 +41,9 @@ async function readTarget(connection, year, now = Date.now()) {
   const [departments, staff, targets, revenue, openingFacts, orderFacts, actualWritePolicy, financeTotals, detailTotals] = await Promise.all([
     queryRows(connection, 'SELECT department_id, department_name, parent_id, is_enabled FROM dim_department'),
     queryRows(connection, 'SELECT staff_id, staff_name, department_id, is_sales, is_delivery, is_success, is_enabled, external_bi_user_id FROM dim_staff WHERE is_sales = 1 AND department_id IS NOT NULL AND is_enabled = 1'),
-    queryRows(connection, "SELECT `year_month`, department_id, staff_id, target_amount_yuan, target_opening_count, target_order_count FROM v_target_monthly_effective WHERE `year_month` LIKE ?", [`${year}-%`]),
+    queryRows(connection, 'SELECT year_month, department_id, staff_id, target_amount_yuan, target_opening_count, target_order_count FROM v_target_monthly_effective WHERE year_month LIKE ?', [`${year}-%`]),
     queryRows(connection, `
-      SELECT DATE_FORMAT(r.stat_date, '%Y-%m') AS ym,
+      SELECT to_char(r.stat_date, 'YYYY-MM') AS ym,
              r.source_kind,
              r.department_id,
              r.staff_id,
@@ -56,7 +56,7 @@ async function readTarget(connection, year, now = Date.now()) {
       GROUP BY r.source_kind, r.department_id, r.staff_id, r.ownership_level, ym
     `, [reportingRange.start, reportingRange.endExclusive]),
     queryRows(connection, `
-      SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS ym,
+      SELECT to_char(o.stat_date, 'YYYY-MM') AS ym,
              'opening_fact' AS source_kind,
              COALESCE(channel_department.department_id, channel_department_alias.department_id, staff.department_id) AS department_id,
              o.staff_id,
@@ -82,10 +82,10 @@ async function readTarget(connection, year, now = Date.now()) {
           ELSE NULL
         END
       WHERE o.stat_date >= ? AND o.stat_date < ?
-      GROUP BY ym, department_id, o.staff_id
+      GROUP BY ym, COALESCE(channel_department.department_id, channel_department_alias.department_id, staff.department_id), o.staff_id
     `, [reportingRange.start, reportingRange.endExclusive]),
     queryRows(connection, `
-      SELECT DATE_FORMAT(o.stat_date, '%Y-%m') AS ym,
+      SELECT to_char(o.stat_date, 'YYYY-MM') AS ym,
              'order_fact' AS source_kind,
              COALESCE(o.department_id, channel_department.department_id, channel_department_alias.department_id, staff.department_id) AS department_id,
              o.staff_id,
@@ -111,20 +111,20 @@ async function readTarget(connection, year, now = Date.now()) {
           ELSE NULL
         END
       WHERE o.stat_date >= ? AND o.stat_date < ?
-      GROUP BY ym, department_id, o.staff_id
+      GROUP BY ym, COALESCE(o.department_id, channel_department.department_id, channel_department_alias.department_id, staff.department_id), o.staff_id
     `, [reportingRange.start, reportingRange.endExclusive]),
     getRevenueActualWritePolicy(connection, year),
     // 财务对账基准：公司月度业绩导入的财务确认总额（record_level='total'），只对账、不覆盖明细。
     queryRows(connection, `
-      SELECT \`year_month\` AS ym, ROUND(SUM(gross_amount_yuan), 2) AS finance_total_yuan
+      SELECT year_month AS ym, ROUND(SUM(gross_amount_yuan), 2) AS finance_total_yuan
       FROM fact_revenue_channel_monthly
-      WHERE record_level = 'total' AND \`year_month\` LIKE ?
-      GROUP BY \`year_month\`
-      ORDER BY \`year_month\`
+      WHERE record_level = 'total' AND year_month LIKE ?
+      GROUP BY year_month
+      ORDER BY year_month
     `, [`${year}-%`]),
     // 已登记回款明细：订单明细 + 日报事实的逐笔登记合计（不含部门月度手填），用于计算待解释差额。
     queryRows(connection, `
-      SELECT DATE_FORMAT(t.stat_date, '%Y-%m') AS ym, ROUND(SUM(t.amount_yuan), 2) AS detail_total_yuan
+      SELECT to_char(t.stat_date, 'YYYY-MM') AS ym, ROUND(SUM(t.amount_yuan), 2) AS detail_total_yuan
       FROM (
         SELECT stat_date, sales_amount_yuan AS amount_yuan FROM fact_revenue_order
         WHERE stat_date >= ? AND stat_date < ?
@@ -132,7 +132,7 @@ async function readTarget(connection, year, now = Date.now()) {
         SELECT stat_date, recovered_amount_yuan FROM fact_revenue_daily
         WHERE stat_date >= ? AND stat_date < ? AND order_type <> 'manual_department'
       ) t
-      GROUP BY DATE_FORMAT(t.stat_date, '%Y-%m')
+      GROUP BY to_char(t.stat_date, 'YYYY-MM')
     `, [reportingRange.start, reportingRange.endExclusive, reportingRange.start, reportingRange.endExclusive]),
   ]);
   const hasCanonicalOrderRevenue = revenue.some((row) => row.source_kind === 'order');
@@ -177,31 +177,31 @@ async function readCost(connection, year) {
     queryRows(connection, 'SELECT channel_id, channel_name, parent_id, is_enabled FROM dim_channel WHERE is_enabled = 1'),
     queryRows(connection, `
       WITH refund_by_channel AS (
-        SELECT \`year_month\`, channel_id, SUM(refund_amount_yuan) AS refund_amount_yuan
+        SELECT year_month, channel_id, SUM(refund_amount_yuan) AS refund_amount_yuan
         FROM v_revenue_refund_canonical
-        WHERE \`year_month\` LIKE ?
-        GROUP BY \`year_month\`, channel_id
+        WHERE year_month LIKE ?
+        GROUP BY year_month, channel_id
       ), cost_refund_keys AS (
-        SELECT \`year_month\`, channel_id
+        SELECT year_month, channel_id
         FROM biz_channel_cost_monthly
-        WHERE \`year_month\` LIKE ?
+        WHERE year_month LIKE ?
         UNION
-        SELECT \`year_month\`, channel_id
+        SELECT year_month, channel_id
         FROM refund_by_channel
       )
-      SELECT k.\`year_month\`, k.channel_id,
+      SELECT k.year_month, k.channel_id,
              c.operations_amount_yuan,
              c.labor_amount_yuan,
-             c.refund_amount_yuan IS NOT NULL AS refund_configured,
+             (c.refund_amount_yuan IS NOT NULL)::int AS refund_configured,
              COALESCE(r.refund_amount_yuan, 0) AS refund_amount_yuan
       FROM cost_refund_keys k
       LEFT JOIN biz_channel_cost_monthly c
-        ON c.\`year_month\` = k.\`year_month\` AND c.channel_id <=> k.channel_id
+        ON c.year_month = k.year_month AND c.channel_id IS NOT DISTINCT FROM k.channel_id
       LEFT JOIN refund_by_channel r
-        ON r.\`year_month\` = k.\`year_month\` AND r.channel_id <=> k.channel_id
+        ON r.year_month = k.year_month AND r.channel_id IS NOT DISTINCT FROM k.channel_id
     `, [`${year}-%`, `${year}-%`]),
-    queryRows(connection, "SELECT DATE_FORMAT(stat_date, '%Y-%m') AS ym, channel_id, SUM(recovered_amount_yuan) AS amt, SUM(order_count) AS deals FROM v_revenue_gross_canonical WHERE stat_date >= ? AND stat_date < ? GROUP BY channel_id, ym", [reportingRange.start, reportingRange.endExclusive]),
-    queryRows(connection, "SELECT `year_month`, cost_type, amount_yuan FROM biz_labor_cost_monthly WHERE `year_month` LIKE ? AND cost_type IN ('sales', 'marketing', 'delivery')", [`${year}-%`]),
+    queryRows(connection, "SELECT to_char(stat_date, 'YYYY-MM') AS ym, channel_id, SUM(recovered_amount_yuan) AS amt, SUM(order_count) AS deals FROM v_revenue_gross_canonical WHERE stat_date >= ? AND stat_date < ? GROUP BY channel_id, ym", [reportingRange.start, reportingRange.endExclusive]),
+    queryRows(connection, "SELECT year_month, cost_type, amount_yuan FROM biz_labor_cost_monthly WHERE year_month LIKE ? AND cost_type IN ('sales', 'marketing', 'delivery')", [`${year}-%`]),
   ]);
   return buildCostSnapshot({ channels, costs, revenue, labor });
 }
@@ -248,14 +248,14 @@ export async function readDeliveryMaintenance(connection, year) {
     `, [`${year}-01-01`, `${year + 1}-01-01`]),
     queryRows(connection, `
       SELECT target.delivery_target_id,
-             target.\`year_month\`,
+             target.year_month,
              target.engineer_id,
              staff.staff_name AS engineer_name,
              target.target_count
       FROM biz_delivery_target_monthly target
       LEFT JOIN dim_staff staff ON staff.staff_id = target.engineer_id
-      WHERE target.\`year_month\` LIKE ?
-      ORDER BY target.\`year_month\` DESC, target.engineer_id
+      WHERE target.year_month LIKE ?
+      ORDER BY target.year_month DESC, target.engineer_id
     `, [`${year}-%`]),
     queryRows(connection, `
       SELECT staff_id, staff_name
@@ -279,8 +279,8 @@ async function readPresaleTrialMaintenance(connection) {
   const [trialRows, behaviorRows, assignmentRows, extensionRows] = await Promise.all([
     queryRows(connection, `
       SELECT COUNT(*) AS row_count,
-             SUM(data_origin <> 'local_seed') AS business_count,
-             SUM(data_origin = 'local_seed') AS seed_count,
+             SUM(CASE WHEN data_origin <> 'local_seed' THEN 1 ELSE 0 END) AS business_count,
+             SUM(CASE WHEN data_origin = 'local_seed' THEN 1 ELSE 0 END) AS seed_count,
              MAX(updated_at) AS latest_value
       FROM fact_presale_trial
     `),

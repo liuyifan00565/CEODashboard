@@ -323,10 +323,10 @@ test('calendar distinguishes explicit zero rows from nulls and preserves total c
       },
     ],
   });
-  assert.match(sqlByTable.get('opening_daily'), /opening_count` IS NOT NULL AND t\.`opening_count` = 0/);
-  assert.match(sqlByTable.get('revenue_daily'), /recovered_amount_yuan` IS NOT NULL/);
-  assert.match(sqlByTable.get('revenue_daily'), /actual_opening_count` IS NOT NULL/);
-  assert.match(sqlByTable.get('revenue_daily'), /order_count` IS NOT NULL/);
+  assert.match(sqlByTable.get('opening_daily'), /t\.opening_count IS NOT NULL AND t\.opening_count = 0/);
+  assert.match(sqlByTable.get('revenue_daily'), /t\.recovered_amount_yuan IS NOT NULL/);
+  assert.match(sqlByTable.get('revenue_daily'), /t\.actual_opening_count IS NOT NULL/);
+  assert.match(sqlByTable.get('revenue_daily'), /t\.order_count IS NOT NULL/);
 });
 
 test('If-Match parser requires one positive exact integer version', () => {
@@ -479,7 +479,7 @@ test('30-day cleanup expires previews, purges row payloads, and retains only aud
     deletedRequestCount: 3,
   });
   const itemPurge = calls.find((call) => /UPDATE business_daily_change_item item/.test(call.sql));
-  assert.match(itemPurge.sql, /before_json = NULL, item\.after_json = NULL/);
+  assert.match(itemPurge.sql, /SET before_json = NULL, after_json = NULL[\s\S]*FROM business_daily_change_set cs/);
   const setPurge = calls.find((call) => /UPDATE business_daily_change_set SET payload_purged_at/.test(call.sql));
   assert.match(setPurge.sql, /reason = '修改原因已按30天保留策略清除'/);
   assert.ok(calls.findIndex((call) => call.sql === 'COMMIT') < calls.findIndex((call) => /RELEASE_LOCK/.test(call.sql)));
@@ -490,7 +490,7 @@ test('superseding corrections stays inside the caller transaction and advances e
   const connection = {
     async execute(sql, params) {
       calls.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
-      if (/SELECT CAST\(item\.item_id AS CHAR\)/.test(sql)) {
+      if (/SELECT CAST\(item\.item_id AS TEXT\)/.test(sql)) {
         assert.match(sql, /manual_batch/);
         return [[
           { item_id: '401', change_set_id: '41' },
@@ -519,7 +519,7 @@ test('superseding corrections stays inside the caller transaction and advances e
   assert.equal(calls.filter((call) => /UPDATE business_daily_record_head h/.test(call.sql)).length, 2);
   assert.equal(calls.every((call) => !/UPDATE business_daily_record_head h/.test(call.sql)
     || /current_hash = NULL/.test(call.sql)), true);
-  assert.equal(calls.some((call) => /COMMIT|ROLLBACK|RELEASE_LOCK/.test(call.sql)), false);
+  assert.equal(calls.some((call) => /COMMIT|ROLLBACK|pg_advisory_unlock/.test(call.sql)), false);
 });
 
 test('specialized import supersession can target one year without covering unrelated corrections', async () => {
@@ -529,9 +529,9 @@ test('specialized import supersession can target one year without covering unrel
     async execute(sql, params = []) {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       calls.push({ sql: normalized, params });
-      if (/SELECT CAST\(item\.item_id AS CHAR\)/.test(sql)) {
+      if (/SELECT CAST\(item\.item_id AS TEXT\)/.test(sql)) {
         assert.match(normalized, /item\.record_date >= \? AND item\.record_date < \?/);
-        assert.match(normalized, /JSON_EXTRACT\(item\.before_json, '\$\.stat_date'\)/);
+        assert.match(normalized, /item\.before_json ->> 'stat_date'/);
         assert.deepEqual(params, [
           'revenue_order',
           '2026-01-01', '2027-01-01',
@@ -565,9 +565,9 @@ test('range clear supersession can target one inclusive business-date range', as
     async execute(sql, params = []) {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       calls.push({ sql: normalized, params });
-      if (/SELECT CAST\(item\.item_id AS CHAR\)/.test(sql)) {
+      if (/SELECT CAST\(item\.item_id AS TEXT\)/.test(sql)) {
         assert.match(normalized, /item\.record_date >= \? AND item\.record_date < \?/);
-        assert.match(normalized, /JSON_EXTRACT\(item\.before_json, '\$\.stat_date'\)/);
+        assert.match(normalized, /item\.before_json ->> 'stat_date'/);
         assert.deepEqual(params, [
           'opening_daily',
           '2026-07-01', '2026-07-16',

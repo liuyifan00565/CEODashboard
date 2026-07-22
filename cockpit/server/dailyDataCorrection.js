@@ -6,7 +6,7 @@ import {
   releaseBusinessWriteLock,
 } from './businessWriteLock.js';
 import { SYSTEM_ADMIN_ROLES, verifyPassword } from './auth.js';
-import { createDbConnection, queryRows } from './db.js';
+import { createDbConnection, isUniqueViolation, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 import {
@@ -390,7 +390,7 @@ function decodeCursor(value) {
 
 function selectParts(config) {
   const joins = [];
-  const selects = [`CAST(t.${config.primaryKey} AS CHAR) AS _primary_key`, 't.record_uid AS _record_uid'];
+  const selects = [`CAST(t.${config.primaryKey} AS TEXT) AS _primary_key`, 't.record_uid AS _record_uid'];
   config.fields.forEach((spec, index) => {
     if (spec.relation) {
       const alias = `d${index}`;
@@ -428,7 +428,7 @@ async function withConnection(connectionFactory, work) {
 
 async function datasetGeneration(connection, datasetKey, authorityScope = 'business') {
   const rows = await queryRows(connection,
-    `SELECT CAST(generation AS CHAR) AS generation
+    `SELECT CAST(generation AS TEXT) AS generation
        FROM business_daily_dataset_state
       WHERE dataset_key = ? AND authority_scope = ?`,
     [datasetKey, authorityScope]);
@@ -496,10 +496,10 @@ export async function getDailyDataMeta({ connectionFactory = createDbConnection 
       });
     }
     const authorityRows = await queryRows(connection,
-      `SELECT YEAR(stat_date) AS authority_year, source_kind
+      `SELECT EXTRACT(YEAR FROM stat_date) AS authority_year, source_kind
          FROM v_revenue_gross_canonical
         WHERE stat_date IS NOT NULL
-        GROUP BY YEAR(stat_date), source_kind
+        GROUP BY EXTRACT(YEAR FROM stat_date), source_kind
         ORDER BY authority_year, source_kind`);
     const authoritySources = new Map();
     for (const row of authorityRows) {
@@ -552,10 +552,10 @@ export async function getDailyDataCalendar({
       const params = [range.endExclusive];
       if (range.from) { clauses.push(`t.${config.dateColumn} >= ?`); params.push(range.from); }
       const explicitZeroPredicate = config.explicitZeroFields
-        .map((fieldName) => `t.\`${fieldName}\` IS NOT NULL AND t.\`${fieldName}\` = 0`)
+        .map((fieldName) => `t.${fieldName} IS NOT NULL AND t.${fieldName} = 0`)
         .join(' AND ');
       const rows = await queryRows(connection,
-        `SELECT DATE_FORMAT(t.${config.dateColumn}, '%Y-%m-%d') AS record_date,
+        `SELECT to_char(t.${config.dateColumn}, 'YYYY-MM-DD') AS record_date,
                 COUNT(*) AS row_count,
                 SUM(CASE WHEN (${explicitZeroPredicate}) THEN 1 ELSE 0 END) AS explicit_zero_count
            FROM ${config.table} t
@@ -639,12 +639,12 @@ export async function listDailyDataRows({
     dateRange.push(`t.${config.dateColumn} < ?`); params.push(range.endExclusive);
     clauses.push(includeUndated ? `(t.${config.dateColumn} IS NULL OR (${dateRange.join(' AND ')}))` : dateRange.join(' AND '));
     if (decodedCursor) {
-      clauses.push(`(COALESCE(t.${config.dateColumn}, '0000-00-00') < ? OR (COALESCE(t.${config.dateColumn}, '0000-00-00') = ? AND t.${config.primaryKey} < ?))`);
+      clauses.push(`(COALESCE(t.${config.dateColumn}, '0001-01-01') < ? OR (COALESCE(t.${config.dateColumn}, '0001-01-01') = ? AND t.${config.primaryKey} < ?))`);
       params.push(decodedCursor[0], decodedCursor[0], decodedCursor[1]);
     }
     const rows = await queryRows(connection,
       `SELECT ${selects.join(', ')},
-              CAST(h.version AS CHAR) AS _version, h.last_source AS _source,
+              CAST(h.version AS TEXT) AS _version, h.last_source AS _source,
               h.updated_at AS _changed_at, u.display_name AS _changed_by,
               CASE WHEN h.last_source = 'manual'
                      AND cs.kind IN ('manual_insert', 'manual_update', 'manual_delete', 'manual_batch')
@@ -660,7 +660,7 @@ export async function listDailyDataRows({
           AND ci.dataset_key = h.dataset_key AND ci.record_uid = h.record_uid
          LEFT JOIN dim_user u ON u.user_id = cs.actor_user_id
         WHERE ${clauses.join(' AND ')}
-        ORDER BY COALESCE(t.${config.dateColumn}, '0000-00-00') DESC, t.${config.primaryKey} DESC
+        ORDER BY COALESCE(t.${config.dateColumn}, '0001-01-01') DESC, t.${config.primaryKey} DESC
         LIMIT ${pageSize + 1}`,
       [config.key, ...params]);
     const hasMore = rows.length > pageSize;
@@ -716,7 +716,7 @@ export async function listDailyDataRows({
       authority: listAuthority,
       authorityYear: listAuthority ? policyYear : null,
       rows: mapped,
-      nextCursor: hasMore && tail ? encodeCursor([String(tail[config.dateColumn] || '0000-00-00').slice(0, 10), String(tail._primary_key)]) : null,
+      nextCursor: hasMore && tail ? encodeCursor([String(tail[config.dateColumn] || '0001-01-01').slice(0, 10), String(tail._primary_key)]) : null,
     };
   });
 }
@@ -831,8 +831,8 @@ function supersedeCoverageSql(keys, coverage, alias = 'item') {
       matches.push(`(
         (${alias}.record_date >= ? AND ${alias}.record_date < ?)
         OR (
-          JSON_UNQUOTE(JSON_EXTRACT(${alias}.before_json, '$.${dateColumn}')) >= ?
-          AND JSON_UNQUOTE(JSON_EXTRACT(${alias}.before_json, '$.${dateColumn}')) < ?
+          ${alias}.before_json ->> '${dateColumn}' >= ?
+          AND ${alias}.before_json ->> '${dateColumn}' < ?
         )
       )`);
     }
@@ -856,7 +856,7 @@ export async function supersedeCorrectionsForDatasets(connection, {
   const coverage = normalizeSupersedeCoverage(keys, coverageByDataset);
   const itemCoverage = supersedeCoverageSql(keys, coverage);
   const coveredItems = await queryRows(connection,
-    `SELECT CAST(item.item_id AS CHAR) AS item_id, CAST(cs.change_set_id AS CHAR) AS change_set_id,
+    `SELECT CAST(item.item_id AS TEXT) AS item_id, CAST(cs.change_set_id AS TEXT) AS change_set_id,
             item.dataset_key, item.record_uid
        FROM business_daily_change_set cs
        JOIN business_daily_change_item item ON item.change_set_id = cs.change_set_id
@@ -901,14 +901,15 @@ export async function supersedeCorrectionsForDatasets(connection, {
     if (fullCoverage || coveredRecordUids.length) {
       await connection.execute(
         `UPDATE business_daily_record_head h
-         LEFT JOIN ${config.table} t
-           ON t.record_uid = h.record_uid AND ${config.rowPredicate}
-            SET h.version = h.version + 1,
-                h.is_deleted = CASE WHEN t.record_uid IS NULL THEN 1 ELSE 0 END,
-                h.current_hash = NULL,
-                h.last_change_set_id = NULL,
-                h.last_source = 'import',
-                h.updated_at = CURRENT_TIMESTAMP(6)
+            SET version = h.version + 1,
+                is_deleted = CASE WHEN NOT EXISTS (
+                  SELECT 1 FROM ${config.table} t
+                   WHERE t.record_uid = h.record_uid AND ${config.rowPredicate}
+                ) THEN 1 ELSE 0 END,
+                current_hash = NULL,
+                last_change_set_id = NULL,
+                last_source = 'import',
+                updated_at = CURRENT_TIMESTAMP(6)
           WHERE h.dataset_key = ? AND h.authority_scope = ?
           ${fullCoverage ? '' : `AND h.record_uid IN (${coveredRecordUids.map(() => '?').join(', ')})`}`,
         [key, config.authorityScope, ...(fullCoverage ? [] : coveredRecordUids)],
@@ -918,7 +919,7 @@ export async function supersedeCorrectionsForDatasets(connection, {
       `INSERT INTO business_daily_dataset_state
          (dataset_key, authority_scope, generation, updated_at)
        VALUES (?, ?, 1, CURRENT_TIMESTAMP(6))
-       ON DUPLICATE KEY UPDATE generation = generation + 1, last_change_set_id = NULL,
+       ON CONFLICT (dataset_key, authority_scope) DO UPDATE SET generation = business_daily_dataset_state.generation + 1, last_change_set_id = NULL,
          updated_at = CURRENT_TIMESTAMP(6)`,
       [key, config.authorityScope]);
   }
@@ -996,7 +997,7 @@ async function loadRecord(connection, config, recordUid, { lock = false } = {}) 
        FROM ${config.table} t
        ${joins.join('\n')}
       WHERE t.record_uid = ? AND ${config.rowPredicate}
-      LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
+      LIMIT 1${lock ? ' FOR UPDATE OF t' : ''}`,
     [recordUid]);
   if (!rows[0]) return null;
   return {
@@ -1008,8 +1009,8 @@ async function loadRecord(connection, config, recordUid, { lock = false } = {}) 
 
 async function loadHead(connection, datasetKey, recordUid, { lock = false } = {}) {
   const rows = await queryRows(connection,
-    `SELECT dataset_key, record_uid, authority_scope, CAST(version AS CHAR) AS version,
-            is_deleted, current_hash, CAST(last_change_set_id AS CHAR) AS last_change_set_id,
+    `SELECT dataset_key, record_uid, authority_scope, CAST(version AS TEXT) AS version,
+            is_deleted, current_hash, CAST(last_change_set_id AS TEXT) AS last_change_set_id,
             last_source, updated_at
        FROM business_daily_record_head
       WHERE dataset_key = ? AND record_uid = ?${lock ? ' FOR UPDATE' : ''}`,
@@ -1257,8 +1258,8 @@ function requestResult(row) {
 async function findRequestByKey(connection, actorUserId, requestKey) {
   const rows = await queryRows(connection,
     `SELECT request_id, request_key, actor_user_id, dataset_key, operation, record_uid,
-            CAST(expected_version AS CHAR) AS expected_version, status, expires_at,
-            CAST(change_set_id AS CHAR) AS change_set_id, result_json
+            CAST(expected_version AS TEXT) AS expected_version, status, expires_at,
+            CAST(change_set_id AS TEXT) AS change_set_id, result_json
        FROM business_daily_change_request
       WHERE actor_user_id = ? AND request_key = ? LIMIT 1`,
     [actorUserId, requestKey]);
@@ -1421,7 +1422,7 @@ export async function previewDailyDataCorrection({
           null, JSON.stringify(payload), createHash('sha256').update(JSON.stringify(canonicalize(payload))).digest('hex'),
           JSON.stringify(preview), expiresAt]);
     } catch (error) {
-      if (error.code !== 'ER_DUP_ENTRY') throw error;
+      if (!isUniqueViolation(error)) throw error;
       const raced = normalizedRequestKey
         ? await findRequestByKey(connection, actorUserId, normalizedRequestKey)
         : null;
@@ -1435,8 +1436,8 @@ export async function previewDailyDataCorrection({
 async function loadRequestForUpdate(connection, requestId, actorUserId) {
   const rows = await queryRows(connection,
     `SELECT request_id, request_key, actor_user_id, dataset_key, operation, record_uid,
-            CAST(expected_version AS CHAR) AS expected_version, payload_json, state_hash,
-            status, expires_at, CAST(change_set_id AS CHAR) AS change_set_id, result_json
+            CAST(expected_version AS TEXT) AS expected_version, payload_json, state_hash,
+            status, expires_at, CAST(change_set_id AS TEXT) AS change_set_id, result_json
        FROM business_daily_change_request
       WHERE request_id = ? AND actor_user_id = ? LIMIT 1 FOR UPDATE`,
     [requestId, actorUserId]);
@@ -1452,7 +1453,7 @@ async function insertChangeSet(connection, {
     `INSERT INTO business_daily_change_set
        (request_id, request_key, actor_user_id, kind, reason, origin_change_set_id, row_count,
         created_at, undo_expires_at, metadata_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(6), ?, JSON_OBJECT())`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(6), ?, '{}'::jsonb)`,
     [requestId, requestKey, actorUserId, kind, reason, originChangeSetId, rowCount, undoExpiresAt]);
   const id = result?.insertId;
   if (!id) throw new DailyDataCorrectionError('无法创建变更日志', 'DAILY_DATA_CHANGESET_ID_MISSING', 500);
@@ -1479,13 +1480,13 @@ async function insertFact(connection, config, recordUid, values, options = {}) {
   const columns = ['record_uid', ...Object.keys(database)];
   const params = [recordUid, ...Object.values(database)];
   await connection.execute(
-    `INSERT INTO ${config.table} (${columns.map((column) => `\`${column}\``).join(', ')})
+    `INSERT INTO ${config.table} (${columns.join(', ')})
      VALUES (${columns.map(() => '?').join(', ')})`, params);
 }
 
 async function updateFact(connection, config, recordUid, values, options = {}) {
   const database = await resolveDatabaseValues(connection, config, values, options);
-  const assignments = Object.keys(database).map((column) => `\`${column}\` = ?`).join(', ');
+  const assignments = Object.keys(database).map((column) => `${column} = ?`).join(', ');
   const [result] = await connection.execute(
     `UPDATE ${config.table} t SET ${assignments}
       WHERE t.record_uid = ? AND ${config.rowPredicate}`,
@@ -1497,7 +1498,7 @@ async function updateFact(connection, config, recordUid, values, options = {}) {
 
 async function deleteFact(connection, config, recordUid) {
   const [result] = await connection.execute(
-    `DELETE t FROM ${config.table} t WHERE t.record_uid = ? AND ${config.rowPredicate}`,
+    `DELETE FROM ${config.table} t WHERE t.record_uid = ? AND ${config.rowPredicate}`,
     [recordUid]);
   if (Number(result?.affectedRows || 0) !== 1) {
     throw new DailyDataCorrectionError('记录已不存在或来源受保护', 'DAILY_DATA_RECORD_NOT_FOUND', 409);
@@ -1509,8 +1510,8 @@ async function advanceGeneration(connection, config, changeSetId) {
     `INSERT INTO business_daily_dataset_state
        (dataset_key, authority_scope, generation, last_change_set_id, updated_at)
      VALUES (?, ?, 1, ?, CURRENT_TIMESTAMP(6))
-     ON DUPLICATE KEY UPDATE generation = generation + 1,
-       last_change_set_id = VALUES(last_change_set_id), updated_at = CURRENT_TIMESTAMP(6)`,
+     ON CONFLICT (dataset_key, authority_scope) DO UPDATE SET generation = business_daily_dataset_state.generation + 1,
+       last_change_set_id = EXCLUDED.last_change_set_id, updated_at = CURRENT_TIMESTAMP(6)`,
     [config.key, config.authorityScope, changeSetId]);
   return datasetGeneration(connection, config.key, config.authorityScope);
 }
@@ -1658,7 +1659,7 @@ export async function executeDailyDataCorrection({
           await updateFact(connection, item.config, item.recordUid, item.after, { previousValues: item.before });
         } else await deleteFact(connection, item.config, item.recordUid);
       } catch (error) {
-        if (error?.code === 'ER_DUP_ENTRY') {
+        if (isUniqueViolation(error)) {
           throw new DailyDataCorrectionError(
             '业务键已被其他记录占用，请刷新后重试',
             'DAILY_DATA_NATURAL_KEY_CONFLICT',
@@ -1673,8 +1674,8 @@ export async function executeDailyDataCorrection({
            (dataset_key, record_uid, authority_scope, version, is_deleted, current_hash,
             last_change_set_id, last_source, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', CURRENT_TIMESTAMP(6))
-         ON DUPLICATE KEY UPDATE version = VALUES(version), is_deleted = VALUES(is_deleted),
-           current_hash = VALUES(current_hash), last_change_set_id = VALUES(last_change_set_id),
+         ON CONFLICT (dataset_key, record_uid) DO UPDATE SET version = EXCLUDED.version, is_deleted = EXCLUDED.is_deleted,
+           current_hash = EXCLUDED.current_hash, last_change_set_id = EXCLUDED.last_change_set_id,
            last_source = 'manual', updated_at = CURRENT_TIMESTAMP(6)`,
         [item.config.key, item.recordUid, item.config.authorityScope, item.afterVersion,
           item.operation === 'delete' ? 1 : 0, item.afterHash, changeSetId]);
@@ -1737,8 +1738,8 @@ export async function getDailyDataCorrectionRequest({
     await requireCorrectionActor(connection, actorUserId);
     const rows = await queryRows(connection,
       `SELECT request_id, request_key, actor_user_id, dataset_key, operation, record_uid,
-              CAST(expected_version AS CHAR) AS expected_version, status, expires_at,
-              CAST(change_set_id AS CHAR) AS change_set_id, result_json
+              CAST(expected_version AS TEXT) AS expected_version, status, expires_at,
+              CAST(change_set_id AS TEXT) AS change_set_id, result_json
          FROM business_daily_change_request
         WHERE request_id = ? AND actor_user_id = ? LIMIT 1`,
       [requestId, actorUserId]);
@@ -1774,22 +1775,22 @@ function toIso(value) {
 
 async function loadChangeSet(connection, changeSetId, { lock = false } = {}) {
   const rows = await queryRows(connection,
-    `SELECT CAST(cs.change_set_id AS CHAR) AS change_set_id, cs.request_id, cs.request_key,
-            CAST(cs.actor_user_id AS CHAR) AS actor_user_id, cs.kind, cs.reason,
-            CAST(cs.origin_change_set_id AS CHAR) AS origin_change_set_id,
+    `SELECT CAST(cs.change_set_id AS TEXT) AS change_set_id, cs.request_id, cs.request_key,
+            CAST(cs.actor_user_id AS TEXT) AS actor_user_id, cs.kind, cs.reason,
+            CAST(cs.origin_change_set_id AS TEXT) AS origin_change_set_id,
             cs.row_count, cs.created_at, cs.undo_expires_at,
-            CAST(cs.reverted_by_change_set_id AS CHAR) AS reverted_by_change_set_id,
+            CAST(cs.reverted_by_change_set_id AS TEXT) AS reverted_by_change_set_id,
             cs.reverted_at, cs.superseded_at, cs.superseded_source, cs.payload_purged_at,
             u.display_name AS actor_name
        FROM business_daily_change_set cs
        LEFT JOIN dim_user u ON u.user_id = cs.actor_user_id
-      WHERE cs.change_set_id = ?${lock ? ' FOR UPDATE' : ''}`,
+      WHERE cs.change_set_id = ?${lock ? ' FOR UPDATE OF cs' : ''}`,
     [changeSetId]);
   if (!rows[0]) return null;
   const itemRows = await queryRows(connection,
-      `SELECT CAST(item_id AS CHAR) AS item_id, dataset_key, record_uid, action, record_date,
-            CAST(before_version AS CHAR) AS before_version,
-            CAST(after_version AS CHAR) AS after_version,
+      `SELECT CAST(item_id AS TEXT) AS item_id, dataset_key, record_uid, action, record_date,
+            CAST(before_version AS TEXT) AS before_version,
+            CAST(after_version AS TEXT) AS after_version,
             before_hash, after_hash, before_json, after_json,
             superseded_at, superseded_source
        FROM business_daily_change_item
@@ -1938,10 +1939,10 @@ export async function listDailyDataHistory({
       params.push(String(decoded[0]));
     }
     const changeSets = await queryRows(connection,
-      `SELECT CAST(cs.change_set_id AS CHAR) AS change_set_id, cs.kind, cs.reason,
-              CAST(cs.actor_user_id AS CHAR) AS actor_user_id, u.display_name AS actor_name,
+      `SELECT CAST(cs.change_set_id AS TEXT) AS change_set_id, cs.kind, cs.reason,
+              CAST(cs.actor_user_id AS TEXT) AS actor_user_id, u.display_name AS actor_name,
               cs.row_count, cs.created_at, cs.undo_expires_at,
-              CAST(cs.reverted_by_change_set_id AS CHAR) AS reverted_by_change_set_id,
+              CAST(cs.reverted_by_change_set_id AS TEXT) AS reverted_by_change_set_id,
               cs.reverted_at, cs.superseded_at, cs.superseded_source, cs.payload_purged_at
          FROM business_daily_change_set cs
          LEFT JOIN dim_user u ON u.user_id = cs.actor_user_id
@@ -1952,7 +1953,7 @@ export async function listDailyDataHistory({
     const page = hasMore ? changeSets.slice(0, pageSize) : changeSets;
     const ids = page.map((row) => String(row.change_set_id));
     const itemRows = ids.length ? await queryRows(connection,
-      `SELECT CAST(change_set_id AS CHAR) AS change_set_id, dataset_key, record_uid, action,
+      `SELECT CAST(change_set_id AS TEXT) AS change_set_id, dataset_key, record_uid, action,
               record_date, before_json, after_json, superseded_at, superseded_source
          FROM business_daily_change_item
         WHERE change_set_id IN (${ids.map(() => '?').join(', ')})
@@ -2174,7 +2175,7 @@ export async function executeDailyDataUndo({
           await updateFact(connection, config, item.record_uid, after, { allowDisabled: true });
         }
       } catch (error) {
-        if (error?.code === 'ER_DUP_ENTRY') {
+        if (isUniqueViolation(error)) {
           throw new DailyDataCorrectionError('原业务键已被其他记录占用，不能撤销', 'DAILY_DATA_UNDO_NATURAL_KEY_CONFLICT', 409);
         }
         throw error;
@@ -2290,9 +2291,10 @@ export async function cleanupExpiredDailyDataCorrections({
     );
     const [purgedItems] = await connection.execute(
       `UPDATE business_daily_change_item item
-       JOIN business_daily_change_set cs ON cs.change_set_id = item.change_set_id
-          SET item.before_json = NULL, item.after_json = NULL
-        WHERE cs.undo_expires_at <= ? AND cs.payload_purged_at IS NULL`,
+          SET before_json = NULL, after_json = NULL
+         FROM business_daily_change_set cs
+        WHERE cs.change_set_id = item.change_set_id
+          AND cs.undo_expires_at <= ? AND cs.payload_purged_at IS NULL`,
       [cutoff],
     );
     const [purgedSets] = await connection.execute(

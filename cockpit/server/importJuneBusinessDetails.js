@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as XLSX from 'xlsx';
 
 import { withBusinessWriteLock } from './businessWriteLock.js';
-import { createDbConnection, queryRows } from './db.js';
+import { createDbConnection, isUniqueViolation, queryRows } from './db.js';
 import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
 import { loadLocalEnv } from './env.js';
 
@@ -582,7 +582,7 @@ export function parseJuneBusinessWorkbooks(agentBuffer, paymentBuffer) {
 }
 
 async function ensureChannel(connection, channelKey) {
-  const rows = await queryRows(connection, 'SELECT CAST(channel_id AS CHAR) AS channel_id FROM dim_channel WHERE channel_key = ? LIMIT 1', [channelKey]);
+  const rows = await queryRows(connection, 'SELECT CAST(channel_id AS TEXT) AS channel_id FROM dim_channel WHERE channel_key = ? LIMIT 1', [channelKey]);
   if (rows[0]) return decimalId(rows[0].channel_id, '渠道主键');
   const [result] = await connection.execute(
     'INSERT INTO dim_channel (channel_key, channel_name, parent_id, is_enabled) VALUES (?, ?, NULL, 1)',
@@ -592,7 +592,7 @@ async function ensureChannel(connection, channelKey) {
 }
 
 async function departmentId(connection, channelKey) {
-  const rows = await queryRows(connection, 'SELECT CAST(department_id AS CHAR) AS department_id FROM dim_department WHERE department_code = ? LIMIT 1', [DEPARTMENT_CODES[channelKey]]);
+  const rows = await queryRows(connection, 'SELECT CAST(department_id AS TEXT) AS department_id FROM dim_department WHERE department_code = ? LIMIT 1', [DEPARTMENT_CODES[channelKey]]);
   return rows[0] ? decimalId(rows[0].department_id, '部门主键') : null;
 }
 
@@ -600,7 +600,7 @@ async function ensureStaff(connection, namesByChannel) {
   const mapping = new Map();
   for (const [name, channelKey] of namesByChannel) {
     if (!name) continue;
-    const existing = await queryRows(connection, 'SELECT CAST(staff_id AS CHAR) AS staff_id FROM dim_staff WHERE staff_name = ? LIMIT 1', [name]);
+    const existing = await queryRows(connection, 'SELECT CAST(staff_id AS TEXT) AS staff_id FROM dim_staff WHERE staff_name = ? LIMIT 1', [name]);
     const deptId = await departmentId(connection, channelKey);
     if (existing[0]) {
       await connection.execute(
@@ -622,7 +622,7 @@ async function ensureStaff(connection, namesByChannel) {
 
 async function ensureVersion(connection, rawName, { trial = false } = {}) {
   if (!rawName) return null;
-  const existing = await queryRows(connection, 'SELECT CAST(version_id AS CHAR) AS version_id FROM dim_product_version WHERE version_name = ? LIMIT 1', [rawName]);
+  const existing = await queryRows(connection, 'SELECT CAST(version_id AS TEXT) AS version_id FROM dim_product_version WHERE version_name = ? LIMIT 1', [rawName]);
   if (existing[0]) {
     const versionId = decimalId(existing[0].version_id, '版本主键');
     if (trial) await connection.execute('UPDATE dim_product_version SET is_trial = 1, is_enabled = 1 WHERE version_id = ?', [versionId]);
@@ -714,9 +714,9 @@ async function assertJuneOrderNosAvailable(connection, rows) {
   const orderNos = rows.map((row) => row.order_no);
   const candidates = JSON.stringify(orderNos);
   const duplicates = await queryRows(connection, `
-    SELECT candidate.order_no COLLATE utf8mb4_0900_ai_ci AS order_no
-      FROM JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
-     GROUP BY candidate.order_no COLLATE utf8mb4_0900_ai_ci
+    SELECT MIN(candidate.order_no) AS order_no
+      FROM (SELECT jsonb_array_elements_text(?::jsonb) AS order_no) candidate
+     GROUP BY lower(candidate.order_no)
     HAVING COUNT(*) > 1
   `, [candidates]);
   if (duplicates.length) {
@@ -725,13 +725,13 @@ async function assertJuneOrderNosAvailable(connection, rows) {
 
   const existing = await queryRows(connection, `
     SELECT candidate.order_no AS candidate_order_no,
-           CAST(existing.order_id AS CHAR) AS order_id,
+           CAST(existing.order_id AS TEXT) AS order_id,
            existing.record_uid, existing.stat_date, existing.order_no,
            existing.source_workbook, existing.source_sheet, batch.module AS import_module
       FROM fact_revenue_order existing
       LEFT JOIN import_batch batch ON batch.batch_id = existing.import_batch_id
-      JOIN JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
-        ON candidate.order_no COLLATE utf8mb4_0900_ai_ci = existing.order_no
+      JOIN (SELECT jsonb_array_elements_text(?::jsonb) AS order_no) candidate
+        ON lower(candidate.order_no) = lower(existing.order_no)
        FOR UPDATE OF existing
   `, [candidates]);
   const conflict = existing.find((row) => !ownsJuneOrder(row) && !isWebCorrectionOrder(row));
@@ -747,25 +747,26 @@ async function assertJuneOrderNosAvailable(connection, rows) {
 
 async function juneOrderCorrectionCoverage(connection, orderNos) {
   return queryRows(connection, `
-    SELECT DISTINCT item.record_uid,
-           JSON_UNQUOTE(JSON_EXTRACT(item.before_json, '$.stat_date')) AS before_date,
-           JSON_UNQUOTE(JSON_EXTRACT(item.after_json, '$.stat_date')) AS after_date
+    SELECT item.record_uid,
+           item.before_json->>'stat_date' AS before_date,
+           item.after_json->>'stat_date' AS after_date
       FROM business_daily_change_set cs
       JOIN business_daily_change_item item ON item.change_set_id = cs.change_set_id
       LEFT JOIN import_batch before_batch
-        ON CAST(before_batch.batch_id AS CHAR) = JSON_UNQUOTE(JSON_EXTRACT(item.before_json, '$.import_batch_id'))
+        ON CAST(before_batch.batch_id AS TEXT) = item.before_json->>'import_batch_id'
       LEFT JOIN import_batch after_batch
-        ON CAST(after_batch.batch_id AS CHAR) = JSON_UNQUOTE(JSON_EXTRACT(item.after_json, '$.import_batch_id'))
-      LEFT JOIN JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
-        ON candidate.order_no COLLATE utf8mb4_0900_ai_ci
-           = JSON_UNQUOTE(JSON_EXTRACT(item.before_json, '$.order_no'))
-        OR candidate.order_no COLLATE utf8mb4_0900_ai_ci
-           = JSON_UNQUOTE(JSON_EXTRACT(item.after_json, '$.order_no'))
+        ON CAST(after_batch.batch_id AS TEXT) = item.after_json->>'import_batch_id'
      WHERE item.dataset_key = 'revenue_order'
        AND cs.kind IN ('manual_insert', 'manual_update', 'manual_delete', 'manual_batch')
        AND cs.reverted_by_change_set_id IS NULL
        AND item.superseded_at IS NULL
-       AND (before_batch.module = ? OR after_batch.module = ? OR candidate.order_no IS NOT NULL)
+       AND (EXISTS (
+             SELECT 1
+               FROM jsonb_array_elements_text(?::jsonb) AS candidate(order_no)
+              WHERE lower(candidate.order_no) = lower(item.before_json->>'order_no')
+                 OR lower(candidate.order_no) = lower(item.after_json->>'order_no')
+           )
+           OR before_batch.module = ? OR after_batch.module = ?)
        FOR UPDATE OF item, cs
   `, [
     JSON.stringify(orderNos), ORDER_BATCH_MODULE, ORDER_BATCH_MODULE,
@@ -779,17 +780,17 @@ function addRevenueYear(years, value) {
 
 async function assertJuneOrderSchemaSafe(connection) {
   const columns = await queryRows(connection, `
-    SELECT COLUMN_NAME, IS_NULLABLE
-      FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE()
-       AND TABLE_NAME = 'fact_revenue_order'
-       AND COLUMN_NAME IN ('order_no', 'record_uid', 'import_batch_id')
+    SELECT column_name, is_nullable
+      FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'fact_revenue_order'
+       AND column_name IN ('order_no', 'record_uid', 'import_batch_id')
   `);
-  const byName = new Map(columns.map((row) => [String(row.COLUMN_NAME ?? row.column_name), row]));
+  const byName = new Map(columns.map((row) => [String(row.column_name), row]));
   const orderNo = byName.get('order_no');
   const recordUid = byName.get('record_uid');
-  if (!orderNo || String(orderNo.IS_NULLABLE ?? orderNo.is_nullable).toUpperCase() !== 'NO'
-      || !recordUid || String(recordUid.IS_NULLABLE ?? recordUid.is_nullable).toUpperCase() !== 'NO'
+  if (!orderNo || String(orderNo.is_nullable).toUpperCase() !== 'NO'
+      || !recordUid || String(recordUid.is_nullable).toUpperCase() !== 'NO'
       || !byName.has('import_batch_id')) {
     throw new JuneBusinessImportError(
       '数据库尚未启用安全订单键迁移，拒绝执行 6 月业务明细替换',
@@ -797,17 +798,22 @@ async function assertJuneOrderSchemaSafe(connection) {
     );
   }
   const indexes = await queryRows(connection, `
-    SELECT NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME
-      FROM information_schema.STATISTICS
-     WHERE TABLE_SCHEMA = DATABASE()
-       AND TABLE_NAME = 'fact_revenue_order'
-       AND INDEX_NAME = 'uq_fact_revenue_order_order_no'
-     ORDER BY SEQ_IN_INDEX
+    SELECT idx.indisunique AS is_unique,
+           array_to_string(array_agg(att.attname ORDER BY col.ord), ',') AS column_names
+      FROM pg_index idx
+      JOIN pg_class ic ON ic.oid = idx.indexrelid
+      JOIN pg_namespace ns ON ns.oid = ic.relnamespace
+      JOIN pg_class tc ON tc.oid = idx.indrelid
+      JOIN LATERAL unnest(idx.indkey) WITH ORDINALITY AS col(attnum, ord) ON TRUE
+      JOIN pg_attribute att ON att.attrelid = idx.indrelid AND att.attnum = col.attnum
+     WHERE ns.nspname = current_schema()
+       AND tc.relname = 'fact_revenue_order'
+       AND ic.relname = 'uq_fact_revenue_order_order_no'
+     GROUP BY idx.indisunique
   `);
   const hasExactUniqueOrderNo = indexes.length === 1
-    && Number(indexes[0].NON_UNIQUE ?? indexes[0].non_unique) === 0
-    && Number(indexes[0].SEQ_IN_INDEX ?? indexes[0].seq_in_index) === 1
-    && String(indexes[0].COLUMN_NAME ?? indexes[0].column_name) === 'order_no';
+    && indexes[0].is_unique === true
+    && String(indexes[0].column_names) === 'order_no';
   if (!hasExactUniqueOrderNo) {
     throw new JuneBusinessImportError(
       '数据库缺少全局订单号唯一约束，拒绝执行 6 月业务明细替换',
@@ -849,7 +855,7 @@ async function persistOrders(connection, rows, staffMap, channelMap, versionMap,
         `, values);
       }
     } catch (error) {
-      if (error?.code !== 'ER_DUP_ENTRY') throw error;
+      if (!isUniqueViolation(error)) throw error;
       throw orderConflict(`订单号 ${row.order_no} 在预检后发生并发冲突，整批导入已回滚`);
     }
   }
@@ -864,15 +870,15 @@ async function persistTrials(connection, trials, behaviorRows, staffMap, channel
         trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
         trial_completed_at, deal_at, cancelled_at, lost_at, actual_deal_amount_yuan, status, data_origin
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        customer_code = VALUES(customer_code), customer_name = VALUES(customer_name),
-        channel_id = VALUES(channel_id), config_owner_id = VALUES(config_owner_id),
-        account_opened_date = VALUES(account_opened_date), expected_version_id = VALUES(expected_version_id),
-        purchased_version_id = VALUES(purchased_version_id), expected_price_yuan = VALUES(expected_price_yuan),
-        trial_start_date = VALUES(trial_start_date), base_expiry_date = VALUES(base_expiry_date),
-        current_expiry_date = VALUES(current_expiry_date), trial_completed_at = VALUES(trial_completed_at),
-        deal_at = VALUES(deal_at), cancelled_at = VALUES(cancelled_at), lost_at = VALUES(lost_at),
-        actual_deal_amount_yuan = VALUES(actual_deal_amount_yuan), status = VALUES(status), data_origin = VALUES(data_origin)
+      ON CONFLICT (trial_code) DO UPDATE SET
+        customer_code = EXCLUDED.customer_code, customer_name = EXCLUDED.customer_name,
+        channel_id = EXCLUDED.channel_id, config_owner_id = EXCLUDED.config_owner_id,
+        account_opened_date = EXCLUDED.account_opened_date, expected_version_id = EXCLUDED.expected_version_id,
+        purchased_version_id = EXCLUDED.purchased_version_id, expected_price_yuan = EXCLUDED.expected_price_yuan,
+        trial_start_date = EXCLUDED.trial_start_date, base_expiry_date = EXCLUDED.base_expiry_date,
+        current_expiry_date = EXCLUDED.current_expiry_date, trial_completed_at = EXCLUDED.trial_completed_at,
+        deal_at = EXCLUDED.deal_at, cancelled_at = EXCLUDED.cancelled_at, lost_at = EXCLUDED.lost_at,
+        actual_deal_amount_yuan = EXCLUDED.actual_deal_amount_yuan, status = EXCLUDED.status, data_origin = EXCLUDED.data_origin
     `, [
       trial.trial_code, trial.customer_code, trial.customer_name, channelMap.get(trial.channel_key) ?? null,
       staffMap.get(trial.config_owner_name) ?? null, trial.account_opened_date,
@@ -886,7 +892,7 @@ async function persistTrials(connection, trials, behaviorRows, staffMap, channel
   const trialCodes = [...new Set(behaviorRows.map((trial) => trial.trial_code))];
   if (!trialCodes.length) return;
   const ids = await queryRows(connection, `
-    SELECT CAST(trial_id AS CHAR) AS trial_id, trial_code FROM fact_presale_trial
+    SELECT CAST(trial_id AS TEXT) AS trial_id, trial_code FROM fact_presale_trial
     WHERE trial_code IN (${trialCodes.map(() => '?').join(', ')})
   `, trialCodes);
   const trialIds = new Map(ids.map((row) => [row.trial_code, decimalId(row.trial_id, '试用主键')]));
@@ -895,8 +901,8 @@ async function persistTrials(connection, trials, behaviorRows, staffMap, channel
     if (!trialId) continue;
     await connection.execute(`
       INSERT INTO fact_presale_trial_behavior (trial_id, behavior_type, behavior_at, source, payload_json)
-      VALUES (?, ?, ?, ?, CAST(? AS JSON))
-      ON DUPLICATE KEY UPDATE source = VALUES(source), payload_json = VALUES(payload_json)
+      VALUES (?, ?, ?, ?, ?::jsonb)
+      ON CONFLICT (trial_id, behavior_type, behavior_at) DO UPDATE SET source = EXCLUDED.source, payload_json = EXCLUDED.payload_json
     `, [trialId, trial.behavior_type, trial.behavior_at, TRIAL_DATA_ORIGIN, trial.payload_json]);
   }
 }
@@ -910,14 +916,14 @@ async function persistRefunds(connection, rows, staffMap) {
         sales_commission_deduction_yuan, manager_commission_deduction_yuan,
         data_origin, source_workbook, source_sheet, source_row_no, source_row_hash
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        customer_name = VALUES(customer_name), customer_name_normalized = VALUES(customer_name_normalized),
-        refund_at = VALUES(refund_at), payment_at = VALUES(payment_at), refund_amount_yuan = VALUES(refund_amount_yuan),
-        sales_staff_id = VALUES(sales_staff_id), sales_name_raw = VALUES(sales_name_raw),
-        manager_name_raw = VALUES(manager_name_raw),
-        sales_commission_deduction_yuan = VALUES(sales_commission_deduction_yuan),
-        manager_commission_deduction_yuan = VALUES(manager_commission_deduction_yuan),
-        source_row_no = VALUES(source_row_no)
+      ON CONFLICT (source_row_hash) DO UPDATE SET
+        customer_name = EXCLUDED.customer_name, customer_name_normalized = EXCLUDED.customer_name_normalized,
+        refund_at = EXCLUDED.refund_at, payment_at = EXCLUDED.payment_at, refund_amount_yuan = EXCLUDED.refund_amount_yuan,
+        sales_staff_id = EXCLUDED.sales_staff_id, sales_name_raw = EXCLUDED.sales_name_raw,
+        manager_name_raw = EXCLUDED.manager_name_raw,
+        sales_commission_deduction_yuan = EXCLUDED.sales_commission_deduction_yuan,
+        manager_commission_deduction_yuan = EXCLUDED.manager_commission_deduction_yuan,
+        source_row_no = EXCLUDED.source_row_no
     `, [
       row.customer_name, row.customer_name_normalized, row.refund_at, row.payment_at, row.refund_amount_yuan,
       staffMap.get(row.sales_name_raw) ?? null, row.sales_name_raw, row.manager_name_raw,
@@ -992,10 +998,10 @@ export async function persistJuneBusinessDetails(connection, parsed) {
       }
 
       await connection.execute(`
-        DELETE revenue_order
-          FROM fact_revenue_order revenue_order
-          JOIN import_batch batch ON batch.batch_id = revenue_order.import_batch_id
-         WHERE batch.module = ?
+        DELETE FROM fact_revenue_order revenue_order
+         USING import_batch batch
+         WHERE batch.batch_id = revenue_order.import_batch_id
+           AND batch.module = ?
            AND (
              revenue_order.source_workbook = ?
              OR (revenue_order.source_workbook = ? AND revenue_order.source_sheet = ?)

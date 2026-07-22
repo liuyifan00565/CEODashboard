@@ -1,5 +1,12 @@
 # 上月月末备份恢复源。必须与 docker-compose.yml 或 docker-compose.aliyun.yml 叠加使用。
 # 该服务不发布宿主端口，不复用生产库卷；应用只能通过只读账号访问独立内网。
+#
+# ⚠️ 恢复源刻意保持 mysql:8.4（端口 3306、/var/lib/mysql 卷）：它装载的是
+# 迁移前打包的 MySQL 备份，不是生产库的副本，所以不随主库迁移到 Postgres。
+# 主库已是 PostgreSQL 17，跨引擎差异比对尚未实现，因此
+# cockpit/server/adminDataRollback.js 的预览/执行接口当前返回
+# HTTP 501 ROLLBACK_NOT_SUPPORTED_ON_POSTGRES。这是临时闸门，
+# 待恢复源一并迁移到 Postgres 后解除。详见 doc/business-data-rollback.md。
 services:
   rollback-db:
     image: mysql:8.4

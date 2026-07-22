@@ -9,7 +9,7 @@ import {
   acquireBusinessWriteLock,
   releaseBusinessWriteLock,
 } from './businessWriteLock.js';
-import { dbConfigFromEnv, queryRows } from './db.js';
+import { createDbConnection, dbConfigFromEnv, isPostgres, queryRows } from './db.js';
 import { recordAdminAudit } from './adminData.js';
 import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
@@ -120,8 +120,8 @@ const TABLES = Object.freeze([
     table: 'fact_opening_account_daily',
     label: '业务开户日报',
     mappings: { channel_id: 'channel', staff_id: 'staff' },
-    businessPredicate: (alias) => `(${alias}.\`opening_metric_type\` IS NULL OR ${alias}.\`opening_metric_type\` <> '${EXTERNAL_OPENING_METRIC_TYPE}')`,
-    externalPredicate: (alias) => `${alias}.\`opening_metric_type\` = '${EXTERNAL_OPENING_METRIC_TYPE}'`,
+    businessPredicate: (alias) => `(${alias}.opening_metric_type IS NULL OR ${alias}.opening_metric_type <> '${EXTERNAL_OPENING_METRIC_TYPE}')`,
+    externalPredicate: (alias) => `${alias}.opening_metric_type = '${EXTERNAL_OPENING_METRIC_TYPE}'`,
     remapOpeningId: true,
   },
   {
@@ -321,6 +321,7 @@ function createRollbackSourceConnection(config) {
 }
 
 function createRollbackTargetConnection() {
+  if (isPostgres()) return createDbConnection();
   return mysql.createConnection({
     ...dbConfigFromEnv(),
     supportBigNumbers: true,
@@ -460,7 +461,7 @@ async function assertSourceMigrations(connection) {
   const placeholders = REQUIRED_SCHEMA_VERSIONS.map(() => '?').join(', ');
   const rows = await queryRows(
     connection,
-    `SELECT version FROM \`schema_migrations\` WHERE version IN (${placeholders})`,
+    `SELECT version FROM schema_migrations WHERE version IN (${placeholders})`,
     REQUIRED_SCHEMA_VERSIONS,
   );
   const applied = new Set(rows.map((row) => String(row.version)));
@@ -703,7 +704,7 @@ async function externalOpeningIds(connection, context) {
   const table = quoteIdentifier(config.table);
   const rows = await queryRows(
     connection,
-    `SELECT external_row.\`id\` AS id
+    `SELECT external_row.id AS id
        FROM ${live}.${table} external_row
       WHERE ${config.externalPredicate('external_row')}`,
   );
@@ -720,8 +721,8 @@ async function assertOpeningIdRemapSafety(liveConnection, sourceConnection, cont
     const chunk = candidates.slice(offset, offset + 500);
     const rows = await queryRows(
       sourceConnection,
-      `SELECT s.\`id\` AS id FROM ${quoteIdentifier(config.table)} s
-        WHERE ${tablePredicate(config, 's')} AND s.\`id\` IN (${chunk.map(() => '?').join(', ')})`,
+      `SELECT s.id AS id FROM ${quoteIdentifier(config.table)} s
+        WHERE ${tablePredicate(config, 's')} AND s.id IN (${chunk.map(() => '?').join(', ')})`,
       chunk,
     );
     for (const row of rows) sourceIds.add(String(row.id));
@@ -1386,8 +1387,25 @@ export async function handleAdminDataRollbackStatusRequest(req, res) {
   sendJson(res, 200, await getAdminDataRollbackStatus());
 }
 
+/*
+ * 业务数据回退尚未迁移到 Postgres：恢复源仍是打包的 MySQL 快照，本模块的 SQL
+ * （<=>/BINARY、CREATE TEMPORARY TABLE ... LIKE、跨库 db.table 限定、
+ * INFORMATION_SCHEMA 的 ENGINE/COLUMN_TYPE/REFERENCED_TABLE_NAME 读取等）仍是 MySQL 方言。
+ * 其中反向外键安全校验按“数据库名”传参，PG 需要的是 schema 名——机械改写会让它什么都匹配不到，
+ * 把安全闸门变成静默的空操作。因此在迁移完成前显式拒绝写入路径，宁可响亮失败。
+ */
+function rejectRollbackOnPostgres(res) {
+  if (!isPostgres()) return false;
+  sendJson(res, 501, {
+    code: 'ROLLBACK_NOT_SUPPORTED_ON_POSTGRES',
+    error: '业务数据回退尚未适配 Postgres（恢复源仍为 MySQL 快照），已暂停该功能以避免误恢复。',
+  });
+  return true;
+}
+
 export async function handleAdminDataRollbackPreviewRequest(req, res) {
   if (!requireRollbackPermission(req, res)) return;
+  if (rejectRollbackOnPostgres(res)) return;
   try {
     sendJson(res, 200, await previewAdminDataRollback({ actorUserId: req.user.id }));
   } catch (error) {
@@ -1397,6 +1415,7 @@ export async function handleAdminDataRollbackPreviewRequest(req, res) {
 
 export async function handleAdminDataRollbackExecuteRequest(req, res) {
   if (!requireRollbackPermission(req, res)) return;
+  if (rejectRollbackOnPostgres(res)) return;
   try {
     const body = await readJsonBody(req, 64 * 1024);
     sendJson(res, 200, await executeAdminDataRollback({

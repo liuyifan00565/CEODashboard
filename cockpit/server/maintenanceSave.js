@@ -29,7 +29,7 @@ function requiredInsertId(result, tableName) {
 
 async function insertChannelGroup(connection, { name, parentId, isEnabled }) {
   const [result] = await connection.execute(
-    "INSERT INTO dim_channel (channel_key, channel_name, parent_id, is_enabled) VALUES (CONCAT('pending_', REPLACE(UUID(), '-', '')), ?, ?, ?)",
+    "INSERT INTO dim_channel (channel_key, channel_name, parent_id, is_enabled) VALUES (CONCAT('pending_', REPLACE(gen_random_uuid()::text, '-', '')), ?, ?, ?)",
     [name, parentId, isEnabled],
   );
   const id = requiredInsertId(result, 'dim_channel');
@@ -117,11 +117,11 @@ async function saveDepartmentTargetAmount(connection, { departmentId, yearMonth,
   const amountYuan = WAN_TO_YUAN(amountWan);
   await connection.execute(
     `INSERT INTO biz_target_monthly
-       (\`year_month\`, department_id, staff_id, channel_id, target_amount_yuan, target_opening_count, target_order_count)
+       (year_month, department_id, staff_id, channel_id, target_amount_yuan, target_opening_count, target_order_count)
      VALUES (?, ?, NULL, ?, ?, 0, 0)
-     ON DUPLICATE KEY UPDATE
-       channel_id = VALUES(channel_id),
-       target_amount_yuan = VALUES(target_amount_yuan)`,
+     ON CONFLICT (year_month, department_target_scope_id) DO UPDATE SET
+       channel_id = EXCLUDED.channel_id,
+       target_amount_yuan = EXCLUDED.target_amount_yuan`,
     [yearMonth, departmentId, channelId, amountYuan],
   );
 }
@@ -133,11 +133,11 @@ async function saveDepartmentTargetCount(connection, { departmentId, yearMonth, 
   const orderCount = field === 'target_order_count' ? Math.round(Number(value || 0)) : 0;
   await connection.execute(
     `INSERT INTO biz_target_monthly
-       (\`year_month\`, department_id, staff_id, channel_id, target_amount_yuan, target_opening_count, target_order_count)
+       (year_month, department_id, staff_id, channel_id, target_amount_yuan, target_opening_count, target_order_count)
      VALUES (?, ?, NULL, ?, 0, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       channel_id = VALUES(channel_id),
-       ${field} = VALUES(${field})`,
+     ON CONFLICT (year_month, department_target_scope_id) DO UPDATE SET
+       channel_id = EXCLUDED.channel_id,
+       ${field} = EXCLUDED.${field}`,
     [yearMonth, departmentId, channelId, openingCount, orderCount],
   );
 }
@@ -298,7 +298,7 @@ async function deleteCostChannels(connection, deletions = [], year) {
     const [updateResult] = await connection.execute('UPDATE dim_channel SET is_enabled = 0 WHERE channel_id = ?', [channelId]);
     deleted += Number(updateResult?.affectedRows || 0);
     if (/^\d{4}$/.test(yearText)) {
-      const [costResult] = await connection.execute('DELETE FROM biz_channel_cost_monthly WHERE channel_id = ? AND `year_month` LIKE ?', [channelId, `${yearText}-%`]);
+      const [costResult] = await connection.execute('DELETE FROM biz_channel_cost_monthly WHERE channel_id = ? AND year_month LIKE ?', [channelId, `${yearText}-%`]);
       deleted += Number(costResult?.affectedRows || 0);
     }
   }
@@ -363,9 +363,9 @@ export async function saveCost(connection, rows, groups = [], deletions = [], ye
     // 退款冲减改由统一退款事实（v_revenue_refund_canonical）驱动，成本保存不再写 refund_amount_yuan，
     // 也不清除历史值——该列已不参与展示与计算。
     await connection.execute(
-      `INSERT INTO biz_channel_cost_monthly (\`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan)
+      `INSERT INTO biz_channel_cost_monthly (year_month, channel_id, operations_amount_yuan, labor_amount_yuan)
        VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE operations_amount_yuan = VALUES(operations_amount_yuan), labor_amount_yuan = VALUES(labor_amount_yuan)`,
+       ON CONFLICT (year_month, channel_id) DO UPDATE SET operations_amount_yuan = EXCLUDED.operations_amount_yuan, labor_amount_yuan = EXCLUDED.labor_amount_yuan`,
       [yearMonth, channelId, amountYuan, laborYuan],
     );
     written += 1;
@@ -389,9 +389,9 @@ export async function saveLabor(connection, rows) {
     }
     const amountYuan = WAN_TO_YUAN(row.amount_wan);
     await connection.execute(
-      `INSERT INTO biz_labor_cost_monthly (\`year_month\`, cost_type, amount_yuan)
+      `INSERT INTO biz_labor_cost_monthly (year_month, cost_type, amount_yuan)
        VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE amount_yuan = VALUES(amount_yuan)`,
+       ON CONFLICT (year_month, cost_type) DO UPDATE SET amount_yuan = EXCLUDED.amount_yuan`,
       [yearMonth, costType, amountYuan],
     );
     written += 1;
@@ -477,7 +477,7 @@ export async function saveOrg(connection, rows, departments = []) {
           [requestedCode, name, parentId, isEnabled],
         )
         : await connection.execute(
-          "INSERT INTO dim_department (department_code, department_name, parent_id, sort_order, is_enabled) VALUES (CONCAT('pending_', REPLACE(UUID(), '-', '')), ?, ?, 0, ?)",
+          "INSERT INTO dim_department (department_code, department_name, parent_id, sort_order, is_enabled) VALUES (CONCAT('pending_', REPLACE(gen_random_uuid()::text, '-', '')), ?, ?, 0, ?)",
           [name, parentId, isEnabled],
         );
       const id = requiredInsertId(insertResult, 'dim_department');
@@ -664,7 +664,7 @@ export async function saveOrg(connection, rows, departments = []) {
         `INSERT INTO dim_staff
            (staff_code, staff_name, department_id, channel_key, external_bi_user_id,
             is_sales, is_delivery, is_success, is_enabled)
-         VALUES (${autoGenerateCode ? "CONCAT('pending_', REPLACE(UUID(), '-', ''))" : '?'}, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+         VALUES (${autoGenerateCode ? "CONCAT('pending_', REPLACE(gen_random_uuid()::text, '-', ''))" : '?'}, ?, ?, ?, NULL, ?, ?, ?, ?)`,
         [
           ...(autoGenerateCode ? [] : [staffCode]),
           staffName, deptId, channelKey, roleValues.is_sales, roleValues.is_delivery, roleValues.is_success, roleValues.is_enabled,
@@ -797,10 +797,10 @@ export async function saveChannel(connection, rows, deletions = [], groups = [],
     await connection.execute(
       `INSERT INTO dim_channel_source (source_code, source_name, channel_id, is_excluded)
        VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         source_name = VALUES(source_name),
-         channel_id = VALUES(channel_id),
-         is_excluded = VALUES(is_excluded)`,
+       ON CONFLICT (source_code) DO UPDATE SET
+         source_name = EXCLUDED.source_name,
+         channel_id = EXCLUDED.channel_id,
+         is_excluded = EXCLUDED.is_excluded`,
       [sourceCode, row.source_name, channelId, excluded],
     );
     written += 1;
@@ -1011,7 +1011,7 @@ export async function saveDelivery(connection, payload = {}, {
     if (!isNewTarget) {
       const currentTargets = await queryRows(
         connection,
-        `SELECT delivery_target_id, \`year_month\`, engineer_id
+        `SELECT delivery_target_id, year_month, engineer_id
          FROM biz_delivery_target_monthly
          WHERE delivery_target_id = ?
          LIMIT 1 FOR UPDATE`,
@@ -1032,7 +1032,7 @@ export async function saveDelivery(connection, payload = {}, {
       connection,
       `SELECT delivery_target_id
        FROM biz_delivery_target_monthly
-       WHERE \`year_month\` = ? AND engineer_id = ?
+       WHERE year_month = ? AND engineer_id = ?
          ${isNewTarget ? '' : 'AND delivery_target_id <> ?'}
        LIMIT 1`,
       [yearMonth, engineerId, ...(isNewTarget ? [] : [rawTargetId])],
@@ -1044,14 +1044,14 @@ export async function saveDelivery(connection, payload = {}, {
     }
     if (isNewTarget) {
       await connection.execute(
-        `INSERT INTO biz_delivery_target_monthly (\`year_month\`, engineer_id, target_count)
+        `INSERT INTO biz_delivery_target_monthly (year_month, engineer_id, target_count)
          VALUES (?, ?, ?)`,
         [yearMonth, engineerId, targetOrders],
       );
     } else {
       await connection.execute(
         `UPDATE biz_delivery_target_monthly
-         SET \`year_month\` = ?, engineer_id = ?, target_count = ?
+         SET year_month = ?, engineer_id = ?, target_count = ?
          WHERE delivery_target_id = ?`,
         [yearMonth, engineerId, targetOrders, rawTargetId],
       );
