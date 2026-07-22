@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table while preserving external compute facts and the external_compute_new_customer opening slice. -->
 <!-- Update time: 2026-07-20 CST | Update content: Demote the backup-based rollback to super-admin disaster recovery at prior month-end; daily errors use row-level daily correction. -->
 
 # 恢复到上月月末的灾备能力
@@ -29,7 +30,7 @@ cutoff_exclusive   = 2026-07-01 00:00:00.000000 Asia/Shanghai
 
 恢复操作只处理经营、售前、交付、目标与成本事实。以下内容始终保留当前状态：
 
-- 外部算力数据、算力目标和算力同步结果；算力来自接口，不参与本次回退。
+- 外部算力事实和算力同步结果；算力来自接口，不参与本次回退。
 - 组织、人员、渠道、来源和产品版本等基础资料；恢复源通过稳定编码映射到当前 ID。
 - 账号、会话、权限、审计、导入记录、迁移台账和 AI 配置。
 - `fact_opening_account_daily` 中 `opening_metric_type = 'external_compute_new_customer'` 的外部算力开户切片。

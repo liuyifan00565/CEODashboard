@@ -45,7 +45,7 @@ test('keeps safer scoped clear separate and excludes all external compute data',
   assert.match(scopedPanelSource, /按范围清空业务数据/);
   assert.match(clearSchemaSource, /业务目标（不含算力）/);
   assert.doesNotMatch(clearSchemaSource, /key: 'compute'/);
-  assert.match(scopedPanelSource, /外部同步算力事实及算力目标始终保留/);
+  assert.match(scopedPanelSource, /外部同步算力事实始终保留/);
   assert.match(scopedPanelSource, /previewToken: currentPreview\.previewToken/);
   assert.match(scopedPanelSource, /CLEAR_PREVIEW_STALE[\s\S]*?setPassword\(''\)[\s\S]*?setPhrase\(''\)/);
   assert.match(adminDataSource, /withScopedClearPreviewToken/);

@@ -182,7 +182,7 @@ export default function AdminDataClearPanel({ onDataChanged }) {
               })}
             </div>
             <p className="adm-clear-groups__scope" role="note">
-              业务目标会按所跨月份整月处理；外部同步算力事实及算力目标始终保留，不进入任何范围清除。
+              业务目标会按所跨月份整月处理；外部同步算力事实始终保留，不进入任何范围清除。
             </p>
           </article>
         </div>

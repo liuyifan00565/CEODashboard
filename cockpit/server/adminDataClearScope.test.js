@@ -92,7 +92,7 @@ test('only selected fixed groups are queried and preserved tables never appear',
   assert.equal(JSON.stringify(connection.calls).includes('fact_ai_interaction'), false);
 });
 
-test('every allowed clear group excludes external compute facts and targets', async () => {
+test('every allowed clear group excludes external compute facts', async () => {
   const connection = mockScopeConnection();
   await deleteAdminDataClearScope(connection, normalizeAdminDataClearScope({
     startDate: '2026-07-01',
@@ -101,7 +101,6 @@ test('every allowed clear group excludes external compute facts and targets', as
   }));
   const sql = JSON.stringify(connection.calls);
   assert.equal(sql.includes('fact_compute_'), false);
-  assert.equal(sql.includes('biz_compute_target_monthly'), false);
   assert.equal(sql.includes('`opening_metric_type` = ?'), false);
   assert.match(sql, /external_compute_new_customer/);
 });

@@ -1,11 +1,12 @@
+<!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table; keep monitoring the synchronized compute fact group. -->
 <!-- Update time: 2026-07-21 CST | Update content: Align the monitor with 16 live groups and 18 tables, including four presale lifecycle freshness groups; clarify that formal delivery remains separately monitored. -->
 <!-- Update time: 2026-07-21 | Update content: computeSync group narrowed to 2 tables after legacy compute tables were dropped; removed dropped dead tables (sys_*, operation_log, import_error, AI config/interaction) from the exclusion notes. -->
 
 # 数据更新看板数据组设计
 
-更新时间: 2026-07-21 CST
+更新时间: 2026-07-22 CST
 
-更新内容: 按当前运行库的事实表与业务表整理数据更新看板，将 18 张需要检查更新时效的业务表归并为 16 个业务数据组，正式交付与售前生命周期分组监控，排除人工纠正表的独立告警。
+更新内容: 按当前运行库的事实表与业务表整理数据更新看板，将 17 张需要检查更新时效的业务表归并为 15 个业务数据组，正式交付与售前生命周期分组监控，排除人工纠正表的独立告警。
 
 ## 目标
 
@@ -36,7 +37,6 @@
 | 开户数 | 事实表 · 日级数据 | `fact_opening_account_daily.stat_date` |
 | 版本销售 | 事实表 · 日级数据 | `fact_version_sales_daily.stat_date` |
 | 续费数据 | 事实表 · 日级数据 | `fact_renewal_daily.stat_date` |
-| 算力目标 | 业务表 · 月度数据 | `biz_compute_target_monthly.year_month` |
 | 算力同步数据 | 2 张事实表 · 日级数据 | `fact_compute_usage_daily.stat_date`、`fact_compute_customer_snapshot.snapshot_date` |
 | 交付订单 | 事实表 · 日级数据 | `fact_delivery_order.delivery_date` |
 | 交付目标 | 业务表 · 月度数据 | `biz_delivery_target_monthly.year_month` |
@@ -80,7 +80,7 @@
 
 ## 测试与验证
 
-- 后端测试覆盖 16 个数据组的名称、结构说明和 18 张表映射，并确认已删除的旧版兼容表未成为独立数据组。
+- 后端测试覆盖 15 个数据组的名称、结构说明和 17 张表映射，并确认已删除的旧版兼容表未成为独立数据组。
 - 新增多表数据组测试，覆盖记录数求和、最早最新值、任一表为空、延迟和异常的最差状态合并规则。
 - 保留按年份查询、日级、月度、空数据和异常状态测试。
 - 前端回归测试确认数据组副标题读取后端结构说明，且“数据表”列仍然隐藏。

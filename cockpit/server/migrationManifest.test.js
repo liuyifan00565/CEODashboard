@@ -15,6 +15,8 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const localComposeSource = readFileSync(path.join(repositoryRoot, 'docker-compose.yml'), 'utf8');
 const fullInitSource = readFileSync(path.join(repositoryRoot, 'docker/db-init/ceo_dashboard_full.sql'), 'utf8');
 const aliyunPackageScriptSource = readFileSync(path.join(repositoryRoot, 'scripts/package_aliyun_amd64.sh'), 'utf8');
+const maintenanceUpdateMonitorSource = readFileSync(path.join(repositoryRoot, 'cockpit/server/maintenanceUpdateMonitor.js'), 'utf8');
+const adminDataSource = readFileSync(path.join(repositoryRoot, 'cockpit/server/adminData.js'), 'utf8');
 
 test('keeps migrations in explicit dependency phase order and every source file exists', () => {
   const phaseRanks = new Map(MIGRATION_PHASES.map((phase, index) => [phase, index]));
@@ -75,7 +77,33 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260721_drop_dead_tables',
     '20260721_drop_legacy_compute_tables',
     '20260721_data_maintenance_integrity',
+    '20260722_drop_compute_target_table',
   ]);
+});
+
+test('retires the unused compute monthly target table from current schema and runtime sources', () => {
+  const migrationVersion = '20260722_drop_compute_target_table';
+  const retiredTable = 'biz_compute_target_monthly';
+  const migration = MIGRATION_MANIFEST.find((entry) => entry.version === migrationVersion);
+  const migrationSource = migration && existsSync(path.join(repositoryRoot, migration.sourceFile))
+    ? readFileSync(path.join(repositoryRoot, migration.sourceFile), 'utf8')
+    : '';
+
+  assert.deepEqual({
+    migrationIsRequired: migration?.required === true,
+    requiredSchemaVersion: REQUIRED_SCHEMA_VERSIONS.includes(migrationVersion),
+    migrationDropsRetiredTable: new RegExp(`DROP TABLE IF EXISTS\\s+[\\x60]?${retiredTable}[\\x60]?\\b`, 'i').test(migrationSource),
+    fullInitializationDoesNotCreateOrSeedRetiredTable: !new RegExp(`(?:CREATE TABLE|INSERT INTO)\\s+(?:IF NOT EXISTS\\s+)?[\\x60]?${retiredTable}[\\x60]?\\b`, 'i').test(fullInitSource),
+    updateMonitorDoesNotConfigureRetiredTable: !new RegExp(`\\{\\s*key:\\s*'computeTarget'[\\s\\S]*?sources:\\s*\\[[\\s\\S]*?table:\\s*'${retiredTable}'`, 'i').test(maintenanceUpdateMonitorSource),
+    adminPreservedTablesDoNotContainRetiredTable: !new RegExp(`const CLEAR_ALL_EXTERNAL_COMPUTE_TABLES\\s*=\\s*Object\\.freeze\\(\\[[\\s\\S]*?'${retiredTable}'[\\s\\S]*?\\]\\);`, 'i').test(adminDataSource),
+  }, {
+    migrationIsRequired: true,
+    requiredSchemaVersion: true,
+    migrationDropsRetiredTable: true,
+    fullInitializationDoesNotCreateOrSeedRetiredTable: true,
+    updateMonitorDoesNotConfigureRetiredTable: true,
+    adminPreservedTablesDoNotContainRetiredTable: true,
+  });
 });
 
 test('rejects a manifest whose phases regress', () => {
@@ -105,6 +133,7 @@ test('local empty-volume initialization records every required schema phase', ()
   assert.match(fullInitSource, /20260721_drop_dead_tables/);
   assert.match(fullInitSource, /20260721_drop_legacy_compute_tables/);
   assert.match(fullInitSource, /20260721_data_maintenance_integrity/);
+  assert.match(fullInitSource, /20260722_drop_compute_target_table/);
   assert.doesNotMatch(fullInitSource, /CREATE TABLE `fact_sales_member_monthly`/);
   assert.match(fullInitSource, /DELETE FROM `biz_target_monthly`\s+WHERE `staff_id` IS NOT NULL;[\s\S]*20260717_remove_staff_targets/);
   assert.match(fullInitSource, /`delivery_target_id` bigint NOT NULL AUTO_INCREMENT/);

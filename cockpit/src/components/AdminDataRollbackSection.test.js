@@ -62,7 +62,7 @@ test('keeps scoped clear visible while disaster recovery and permanent clear sta
   assert.match(adminDataSource, /<AdminDataRollbackSection onDataChanged=\{onDataChanged\} \/>[\s\S]*?id="admin-clear-all-title"/);
   assert.match(adminDataSource, /永久清空经营事实、业务目标与成本/);
   assert.match(adminDataSource, />预览影响并永久清空<\/button>/);
-  assert.match(adminDataSource, /外部同步算力事实及算力目标、账号、基础资料和审计记录保留/);
+  assert.match(adminDataSource, /外部同步算力事实、账号、基础资料和审计记录保留/);
   assert.doesNotMatch(adminDataSource, />清空全部业务数据<\/button>/);
   assert.doesNotMatch(adminDataSource, /一键清空/);
 });
@@ -106,7 +106,7 @@ test('explains how full import, permanent clear, daily correction and future tar
   assert.match(adminDataSource, /日常原始事实错误请使用“日数据修正”/);
   assert.match(adminDataSource, /未来目标请在“目标与预期”维护/);
   assert.match(adminDataSource, /永久清空都可能造成大范围数据丢失/);
-  assert.match(adminDataSource, /外部同步算力事实及算力目标/);
+  assert.match(adminDataSource, /外部同步算力事实/);
 });
 
 test('blocks an empty full-import workbook and directs deletion to the scoped clear panel', () => {

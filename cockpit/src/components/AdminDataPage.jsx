@@ -373,7 +373,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
       setClearAllStatus('success');
       setClearAllPassword('');
       setClearAllPhrase('');
-      setClearAllMessage(`已永久清空 ${Number(body?.totalRows ?? 0).toLocaleString('zh-CN')} 行经营事实、业务目标与成本；外部同步算力事实及算力目标、基础资料、账号与审计记录已保留。`);
+      setClearAllMessage(`已永久清空 ${Number(body?.totalRows ?? 0).toLocaleString('zh-CN')} 行经营事实、业务目标与成本；外部同步算力事实、基础资料、账号与审计记录已保留。`);
       onDataChanged?.();
     } catch (error) {
       setClearAllStatus('error');
@@ -492,7 +492,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
                 <div className="adm-section-head">
                   <div>
                     <h3 id="admin-clear-all-title">永久清空经营事实、业务目标与成本</h3>
-                    <p>删除经营、售前和交付事实，组织与交付目标，以及渠道与人力成本；外部同步算力事实及算力目标、账号、基础资料和审计记录保留。</p>
+                    <p>删除经营、售前和交付事实，组织与交付目标，以及渠道与人力成本；外部同步算力事实、账号、基础资料和审计记录保留。</p>
                   </div>
                   <button className="adm-btn adm-btn--danger" type="button" onClick={openClearAllDialog}>预览影响并永久清空</button>
                 </div>

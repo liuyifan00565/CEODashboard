@@ -35,6 +35,7 @@ test('includes compute token usage tables and level-aware snapshot dedup migrati
       '20260716_compute_usage_daily_upsert_key',
       '20260716_compute_customer_snapshot_level_key',
       '20260721_drop_legacy_compute_tables',
+      '20260722_drop_compute_target_table',
     ],
   );
 });
@@ -68,6 +69,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'cleanup:20260721_drop_dead_tables',
       'cleanup:20260721_drop_legacy_compute_tables',
       'cleanup:20260721_data_maintenance_integrity',
+      'cleanup:20260722_drop_compute_target_table',
     ],
   );
 });

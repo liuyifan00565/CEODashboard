@@ -231,7 +231,7 @@ const CLEAR_ALL_FUTURE_PLAN_SPECS = Object.freeze([
 ]);
 
 const CLEAR_ALL_PRESERVED_ITEMS = Object.freeze([
-  Object.freeze({ key: 'externalCompute', label: '外部算力数据与目标', description: '算力同步事实、快照、分布、资源健康及算力月度目标均保留。' }),
+  Object.freeze({ key: 'externalCompute', label: '外部算力事实数据', description: '算力同步事实、快照、分布及资源健康数据均保留。' }),
   Object.freeze({ key: 'accounts', label: '账号、角色与会话', description: '登录账号、权限角色、有效会话与强制改密状态均保留。' }),
   Object.freeze({ key: 'masterData', label: '组织与基础资料', description: '组织、人员、渠道、渠道来源、产品版本及有效算力等级维表均保留。' }),
   Object.freeze({ key: 'systemRecords', label: '导入、审计与系统记录', description: '导入批次、管理员审计及迁移记录均保留。' }),
@@ -244,7 +244,6 @@ const CLEAR_ALL_EXTERNAL_COMPUTE_TABLES = Object.freeze([
   'fact_compute_platform_period',
   'fact_compute_usage_range_period',
   'fact_compute_usage_daily',
-  'biz_compute_target_monthly',
 ]);
 
 const CLEAR_ALL_PRESERVED_TABLES = Object.freeze([
