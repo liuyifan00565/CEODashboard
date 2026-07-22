@@ -1,5 +1,8 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
+更新时间: 2026-07-22 14:10:00 CST
+更新内容: 修复 `install.sh`/`update.sh` 迁移循环只执行第一条迁移的缺陷（循环内 `docker compose exec` 吞掉标准输入，清单改用 fd 3 读取）；新增 `reinstall.sh`（见 2.3）：先备份现有数据库，再清空数据卷并用交付包快照重新初始化。
+
 更新时间: 2026-07-22 13:20:00 CST
 更新内容: 补充“用当前生产数据库快照打包”变体（见 2.2）：打包后用实时 mysqldump 覆盖 db-init 样例种子，使 install.sh 首启即带真实数据（含客户、账号）。记录 Apple Silicon 打包机上 mysql:8.4 amd64 镜像需按 digest 预拉取，以及含密钥/账号哈希/客户数据的交付包安全边界。
 
@@ -80,6 +83,7 @@ deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 
 - `install.sh`：首次部署
 - `update.sh`：升级部署
+- `reinstall.sh`：重装部署；备份现有数据库后清空数据卷，用包内快照重新初始化（需显式 `--wipe-data`，见 2.3）
 - `docker-compose.yml`：生产编排文件
 - `docker-compose.aliyun.yml`：供恢复源准备脚本显式叠加的同版生产编排文件
 - `docker-compose.rollback.yml`：可选的独立只读备份恢复源编排；无宿主端口且使用独立数据卷
@@ -156,6 +160,31 @@ docker exec ceodashboard-db sh -c \
 - **安全边界**：该变体交付包内含真实密钥（`.env` 的 `COMPUTE_API_TOKEN`、`DB_PASSWORD`、`DASHSCOPE_API_KEY`）、账号密码哈希和客户数据，等同一份完整生产备份。只能通过安全渠道传输，不得提交 Git 或放入共享位置（`deploy_artifacts/` 已在 `.gitignore` 中）。
 - **Apple Silicon 打包机**：`docker pull --platform linux/amd64 mysql:8.4` 在 Docker Desktop 经典镜像库下可能仍拉取 arm64，导致平台校验失败。可先按 amd64 digest 预拉取镜像（`docker manifest inspect mysql:8.4` 取 amd64 digest → `docker pull mysql:8.4@<digest>` → 打标签 `mysql:8.4`）后再打包，打包结束记得把本机 `mysql:8.4` 还原为 arm64；或在 Docker Desktop 启用 containerd 镜像库。
 
+## 2.3) 用交付包快照替换服务器现有数据库（reinstall.sh）
+
+`update.sh` 只做结构迁移，不会覆盖已有 `ceodashboard_db_data` 卷里的业务数据。若要让服务器改用 2.2 打进包里的快照数据，用 `reinstall.sh`：
+
+```bash
+bash reinstall.sh /opt/ceodashboard --wipe-data
+```
+
+不带 `--wipe-data` 会直接退出并提示，避免误清空。执行顺序：
+
+1. 启动 `db`，把现有数据库完整导出到 `/opt/ceodashboard/backups/pre-wipe-<时间戳>.sql.gz`；导出失败或为空即中止，不会清空任何数据。
+2. `docker compose down -v` 删除本 compose 项目的容器与 `ceodashboard_db_data` 卷。该命令只作用于 `docker-compose.yml` 声明的容器和具名卷，不会影响服务器上的其他容器、卷或文件；恢复源卷 `ceodashboard_rollback_db_data` 未在该文件中声明，不受影响。
+3. 重新启动 `db`，空卷触发 `docker/db-init/ceo_dashboard_full.sql` 导入，并校验 `schema_migrations` 行数不少于 manifest 条目数；导入不完整即中止。
+4. 执行 `run_migrations`（快照已含全部版本，应全部输出 `Skipping applied migration`），启动 cockpit 并等待 `/api/health`。
+
+回退：如需恢复重装前的数据，用第 1 步生成的备份文件导入即可：
+
+```bash
+gzip -dc /opt/ceodashboard/backups/pre-wipe-<时间戳>.sql.gz \
+  | docker exec -i ceodashboard-db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
+docker restart ceodashboard-cockpit
+```
+
+日常升级仍用 `update.sh`，不要用 `reinstall.sh`。
+
 ## 3) 必填环境变量
 
 `.env` 至少包含：
@@ -206,6 +235,8 @@ tar -xzf ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 cd ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS
 bash update.sh /opt/ceodashboard
 ```
+
+若本次上线要用交付包快照替换服务器现有业务数据，改用 `reinstall.sh`，见 2.3。
 
 `install.sh` 和 `update.sh` 都会：
 
