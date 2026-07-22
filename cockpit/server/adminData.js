@@ -30,6 +30,7 @@ import {
   releaseBusinessWriteLock,
 } from './businessWriteLock.js';
 import { dailyCorrectionGateway as defaultDailyCorrectionGateway } from './dailyDataCorrection.js';
+import { buildDepartmentChannelKeyMap } from './departmentChannel.js';
 import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 import { chinaReportingMonth } from './reportingCutoff.js';
@@ -692,15 +693,28 @@ async function upsertImportManagedData(connection, sheets, protectedRefs) {
 }
 
 async function insertTargetsAndCosts(connection, sheets, refs) {
+  // 部门级目标的 channel_id 由部门解析，与目标维护 UI（resolveDepartmentChannelId）保持一致；
+  // 否则渠道级目标（首页“经营情况/渠道目标”）在导入后会丢失。
+  const departmentRows = await queryRows(connection, 'SELECT department_id, department_code, parent_id FROM dim_department');
+  const departmentChannelKeyById = buildDepartmentChannelKeyMap(departmentRows);
+  const enabledChannelIdByKey = idMap(
+    await queryRows(connection, 'SELECT channel_id, channel_key FROM dim_channel WHERE is_enabled = 1'),
+    'channel_key',
+    'channel_id',
+  );
   for (const row of sheets['10_组织目标']) {
+    const departmentId = refs.departments.get(row.department_code) ?? null;
+    const channelKey = departmentId == null ? null : departmentChannelKeyById.get(String(departmentId)) ?? null;
+    const channelId = channelKey ? enabledChannelIdByKey.get(channelKey) ?? null : null;
     await connection.execute(
       `INSERT INTO biz_target_monthly
          (\`year_month\`, department_id, staff_id, channel_id, version_id,
           target_amount_yuan, target_opening_count, target_order_count)
-       VALUES (?, ?, NULL, NULL, NULL, ?, ?, ?)`,
+       VALUES (?, ?, NULL, ?, NULL, ?, ?, ?)`,
       [
         row.year_month,
-        refs.departments.get(row.department_code),
+        departmentId,
+        channelId,
         row.target_amount_yuan,
         row.target_opening_count,
         row.target_order_count,
@@ -882,20 +896,28 @@ async function insertRevenueFacts(connection, sheets, refs, fileName) {
 }
 
 async function insertPresaleFacts(connection, sheets, refs) {
+  // customer_id 由 customer_code 解析为客户主数据 ID，与试用原始导入口径一致；
+  // dim_customer 不在完整工作簿内且导入时保留，故可稳定还原 试用↔客户 关联。
+  const customerIdByCode = idMap(
+    await queryRows(connection, 'SELECT customer_id, customer_code FROM dim_customer'),
+    'customer_code',
+    'customer_id',
+  );
   for (const row of sheets['30_售前试用']) {
     await connection.execute(
       `INSERT INTO fact_presale_trial
-         (trial_code, customer_code, customer_name, channel_id, config_owner_id,
+         (trial_code, customer_code, customer_name, customer_id, channel_id, config_owner_id,
           account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
           trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
           first_login_at, initialization_completed_at, product_sync_completed_at,
           script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at,
           actual_deal_amount_yuan, status, data_origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         row.trial_code,
         row.customer_code,
         row.customer_name,
+        customerIdByCode.get(row.customer_code) ?? null,
         refs.channels.get(row.channel_key),
         refs.staff.get(row.config_owner_staff_code) ?? null,
         row.account_opened_date,
