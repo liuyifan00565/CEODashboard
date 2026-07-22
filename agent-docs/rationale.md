@@ -69,6 +69,8 @@ Later revision: clean up superseded worktrees immediately and surface long-idle 
 
 The inherited version referenced services (`weilin-dashboard-api`, `weilin-dashboard-web`, `weilin-sync-worker`, `weilin-backend`) and a file (`view/app.py`) that don't exist anywhere in this codebase — confirmed via `grep -rl weilin` (zero hits) and no `view/app.py` file. Almost certainly copied from a different project's template and never adapted. Verified the actual services via `docker ps` and `docker-compose.yml`: `ceodashboard-cockpit` (one Node/Express + Vite service, API + frontend) and `ceodashboard-db` (MySQL). Rewrote the rule around the real names and the real mechanism — the Vite dev server's backend middleware is only evaluated at container startup, so backend edits need a restart while frontend edits hot-reload via Vite's file-watcher.
 
+Later revision: `ceodashboard-db` was migrated from MySQL 8.4 to PostgreSQL 17 (`pgvector/pgvector:pg17`, host port `5432`). Only the database identity changed — the service names and the restart mechanism above still hold.
+
 *Prompt:* same "verify everything is good practice" request above.
 
 ## Docker Packaging Rules — verified, unchanged
@@ -126,7 +128,7 @@ Note: the earlier "Gitignored, not tracked in git" section is historical — com
 
 ## Branch preview server per worktree
 
-The user wants to see a feature branch's changes running before approving a merge, without disturbing the primary preview on 5174. Mechanism verified end-to-end before writing the rule: the Express API runs as Vite middleware (all handlers imported in `cockpit/vite.config.js`), and compose maps MySQL to host `3306` — so a host-run `npm run dev -- --port 5175 --strictPort` from a worktree serves frontend + API against the same Docker database (`/api/health` returned `dbConfigured: true` on 5175 while Docker kept 5174). The worktree needs `cockpit/.env.local` copied from the primary checkout (gitignored, so absent in fresh worktrees) and its own `npm install`. `--strictPort` makes a port collision fail loudly instead of silently hopping; concurrent sessions take the next free port. The server is stopped at merge/abandon time, before worktree removal.
+The user wants to see a feature branch's changes running before approving a merge, without disturbing the primary preview on 5174. Mechanism verified end-to-end before writing the rule: the Express API runs as Vite middleware (all handlers imported in `cockpit/vite.config.js`), and compose maps the database to host `5432` (MySQL on `3306` when this rule was first verified; now PostgreSQL) — so a host-run `npm run dev -- --port 5175 --strictPort` from a worktree serves frontend + API against the same Docker database (`/api/health` returned `dbConfigured: true` on 5175 while Docker kept 5174). The worktree needs `cockpit/.env.local` copied from the primary checkout (gitignored, so absent in fresh worktrees) and its own `npm install`. `--strictPort` makes a port collision fail loudly instead of silently hopping; concurrent sessions take the next free port. The server is stopped at merge/abandon time, before worktree removal.
 
 Kept "Project & How to Run" always-read rather than splitting it into a conditional file: it's ~7 lines, the verify commands apply to any code change, and with this rule every feature branch runs a preview — so the section is relevant to nearly every task, unlike the Docker-packaging/UI detail files.
 

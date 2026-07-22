@@ -86,10 +86,10 @@ function beijingYearMonth(now = new Date()) {
 
 const CUSTOMER_ROW_SELECT = `
   SELECT s.phone AS phone, s.nick_name AS owner,
-         COALESCE(l.level_name, '') AS accountType,
-         s.deduct_points AS \`usage\`, s.pool_points AS balance, s.avg_ai_reply_rate AS averageReplyRate,
-         COALESCE(s.sales_manager, '') AS salesOwner, COALESCE(s.customer_manager, '') AS successOwner,
-         s.video_deduct_points AS videoUsage, s.voc_deduct_points AS vocUsage
+         COALESCE(l.level_name, '') AS "accountType",
+         s.deduct_points AS usage, s.pool_points AS balance, s.avg_ai_reply_rate AS "averageReplyRate",
+         COALESCE(s.sales_manager, '') AS "salesOwner", COALESCE(s.customer_manager, '') AS "successOwner",
+         s.video_deduct_points AS "videoUsage", s.voc_deduct_points AS "vocUsage"
   FROM fact_compute_customer_snapshot s
   LEFT JOIN dim_compute_level l ON l.level = s.level
   WHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
@@ -113,10 +113,10 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
     const [sourceStateRows, overviewRows, usageDaily, versionRows, distributionRows, customerRows, resourceAggRows, openingRows] = await Promise.all([
       queryRows(connection, `
         SELECT
-          (SELECT DATE(FROM_UNIXTIME(MAX(end_time))) FROM fact_compute_platform_period) AS platformDate,
-          (SELECT DATE(FROM_UNIXTIME(MAX(end_time))) FROM fact_compute_customer_summary_period) AS customerSummaryDate,
-          (SELECT MAX(stat_date) FROM fact_compute_usage_daily) AS usageDate,
-          (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot) AS customerSnapshotDate
+          (SELECT to_timestamp(MAX(end_time))::date FROM fact_compute_platform_period) AS "platformDate",
+          (SELECT to_timestamp(MAX(end_time))::date FROM fact_compute_customer_summary_period) AS "customerSummaryDate",
+          (SELECT MAX(stat_date) FROM fact_compute_usage_daily) AS "usageDate",
+          (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot) AS "customerSnapshotDate"
       `),
       queryRows(connection, `
         SELECT
@@ -151,7 +151,7 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
         SELECT usage_range AS name, customer_count AS value
         FROM fact_compute_usage_range_period
         WHERE end_time = (SELECT MAX(end_time) FROM fact_compute_usage_range_period)
-        ORDER BY usage_range
+        ORDER BY (substring(usage_range from '^[0-9]+'))::bigint NULLS LAST, usage_range
       `),
       queryRows(connection, `${CUSTOMER_ROW_SELECT} LIMIT 20`),
       queryRows(connection, `
@@ -168,12 +168,12 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
           SUM(d.reply_intercept_deduct_points) AS daily_reply_intercept_deduct,
           SUM(d.dialogue_test_deduct_points) AS daily_dialogue_test_deduct
         FROM fact_compute_usage_daily d
-        WHERE d.stat_date >= DATE_SUB((SELECT MAX(stat_date) FROM fact_compute_usage_daily), INTERVAL 29 DAY)
+        WHERE d.stat_date >= (SELECT MAX(stat_date) FROM fact_compute_usage_daily) - INTERVAL '29 day'
       `),
       queryRows(connection, `
         SELECT 'month' AS metric, COALESCE(SUM(opening_count), 0) AS value
         FROM fact_opening_account_daily
-        WHERE DATE_FORMAT(stat_date, '%Y-%m') = ?
+        WHERE to_char(stat_date, 'YYYY-MM') = ?
         UNION ALL
         SELECT 'yesterday' AS metric, COALESCE(SUM(opening_count), 0) AS value
         FROM fact_opening_account_daily

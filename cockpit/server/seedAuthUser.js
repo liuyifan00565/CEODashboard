@@ -33,13 +33,13 @@ async function seedRoles(connection) {
        ('admin', '管理员', 1, 1, 0, 0, 0),
        ('ceo', 'CEO', 1, 1, 1, 1, 1),
        ('employee', '员工', 0, 0, 0, 0, 0)
-     ON DUPLICATE KEY UPDATE
-       role_name = VALUES(role_name),
-       can_write_business_data = VALUES(can_write_business_data),
-       can_access_maintenance = VALUES(can_access_maintenance),
-       can_manage_accounts = VALUES(can_manage_accounts),
-       can_bulk_import = VALUES(can_bulk_import),
-       can_clear_data = VALUES(can_clear_data)`,
+     ON CONFLICT (role_key) DO UPDATE SET
+       role_name = EXCLUDED.role_name,
+       can_write_business_data = EXCLUDED.can_write_business_data,
+       can_access_maintenance = EXCLUDED.can_access_maintenance,
+       can_manage_accounts = EXCLUDED.can_manage_accounts,
+       can_bulk_import = EXCLUDED.can_bulk_import,
+       can_clear_data = EXCLUDED.can_clear_data`,
   );
 }
 
@@ -62,21 +62,21 @@ export async function seedAuthUser({
          username, password_hash, display_name, role, is_enabled,
          must_change_password, password_changed_at
        ) VALUES (?, ?, ?, ?, 1, ?, ${forceChange ? 'NULL' : 'NOW()'})
-       ON DUPLICATE KEY UPDATE
-         password_hash = VALUES(password_hash),
-         display_name = VALUES(display_name),
-         role = VALUES(role),
+       ON CONFLICT (username) DO UPDATE SET
+         password_hash = EXCLUDED.password_hash,
+         display_name = EXCLUDED.display_name,
+         role = EXCLUDED.role,
          is_enabled = 1,
-         must_change_password = VALUES(must_change_password),
+         must_change_password = EXCLUDED.must_change_password,
          password_changed_at = ${forceChange ? 'NULL' : 'NOW()'},
          updated_at = NOW()`,
       [username, passwordHash, displayName, roleKey, forceChange ? 1 : 0],
     );
     await connection.execute(
-      `DELETE session
-       FROM user_session session
-       JOIN dim_user user ON user.user_id = session.user_id
-       WHERE user.username = ?`,
+      `DELETE FROM user_session session
+       USING dim_user u
+       WHERE u.user_id = session.user_id
+         AND u.username = ?`,
       [username],
     );
   } finally {

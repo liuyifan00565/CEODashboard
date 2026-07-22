@@ -1,4 +1,4 @@
-import { createDbConnection, queryRows } from './db.js';
+import { createDbConnection, isPostgres, queryRows } from './db.js';
 import { REQUIRED_SCHEMA_VERSIONS } from './migrationManifest.js';
 
 export { REQUIRED_SCHEMA_VERSIONS };
@@ -323,7 +323,9 @@ export async function verifyDatabaseSchema() {
   const connection = await createDbConnection();
   try {
     await assertRequiredSchemaVersions(connection);
-    await assertRequiredSchemaStructure(connection);
+    // 结构自检依赖 MySQL 专有目录（information_schema.statistics、REFERENCED_TABLE_NAME 等），
+    // Postgres 下不可用；PG 结构由基线 DDL 保证，跳过运行期结构自检。
+    if (!isPostgres()) await assertRequiredSchemaStructure(connection);
   } finally {
     await connection.end();
   }

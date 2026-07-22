@@ -235,7 +235,7 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
   ]);
   assert.equal(customerInserts.length, 3);
   assert.match(customerInserts[0].sql, /snapshot_date, phone, nick_name, level/);
-  assert.match(customerInserts[0].sql, /ON DUPLICATE KEY UPDATE/);
+  assert.match(customerInserts[0].sql, /ON CONFLICT \(snapshot_date, phone, nick_name, level\) DO UPDATE SET/);
   assert.deepEqual(customerInserts.map((entry) => entry.params.slice(0, 4)), [
     ['2026-07-15', '138****0000', '同名客户', 2],
     ['2026-07-15', '138****0000', '同名客户', 9],

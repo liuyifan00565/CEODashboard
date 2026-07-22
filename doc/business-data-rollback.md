@@ -1,7 +1,19 @@
+<!-- 更新时间: 2026-07-22 CST；更新内容: 主库迁移到 PostgreSQL 17 后本能力暂时停用，恢复源仍为 MySQL 备份，预览/执行接口返回 501 ROLLBACK_NOT_SUPPORTED_ON_POSTGRES。 -->
 <!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table while preserving external compute facts and the external_compute_new_customer opening slice. -->
 <!-- Update time: 2026-07-20 CST | Update content: Demote the backup-based rollback to super-admin disaster recovery at prior month-end; daily errors use row-level daily correction. -->
 
 # 恢复到上月月末的灾备能力
+
+## ⚠️ 当前状态：暂时停用（Postgres 迁移遗留）
+
+主库已由 MySQL 8.4 迁移到 PostgreSQL 17，但本能力的**恢复源**仍是打包的 MySQL 备份（`docker-compose.rollback.yml` 里的 `mysql:8.4`、端口 3306），跨引擎差异比对尚未实现。因此 `cockpit/server/adminDataRollback.js` 的预览与执行接口统一返回 HTTP 501 `ROLLBACK_NOT_SUPPORTED_ON_POSTGRES`。
+
+这是一个刻意设置的临时闸门，不是故障：
+
+- `scripts/prepare_business_rollback_source.sh` 仍可照常校验备份、准备并复核独立只读恢复源，其中的 mysql/mysqldump 调用针对的是 MySQL 恢复源，属正确用法。
+- 页面上无法发起回退，直到恢复源一并迁移到 Postgres、差异比对按 Postgres 口径重写为止。
+
+下文描述的是该能力恢复启用后的完整口径与运维流程，其中的连接参数（3306、MySQL 客户端等）均指恢复源，不是生产库。
 
 ## 结论
 

@@ -310,12 +310,12 @@ async function upsertPlatformPeriod(connection, window, platformBoard) {
     INSERT INTO fact_compute_platform_period
       (start_time, end_time, total_points, incr_points, deduct_points, reply_intercept_deduct_points, dialogue_test_deduct_points)
     VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON DUPLICATE KEY UPDATE
-      total_points = VALUES(total_points),
-      incr_points = VALUES(incr_points),
-      deduct_points = VALUES(deduct_points),
-      reply_intercept_deduct_points = VALUES(reply_intercept_deduct_points),
-      dialogue_test_deduct_points = VALUES(dialogue_test_deduct_points),
+    ON CONFLICT (start_time, end_time) DO UPDATE SET
+      total_points = EXCLUDED.total_points,
+      incr_points = EXCLUDED.incr_points,
+      deduct_points = EXCLUDED.deduct_points,
+      reply_intercept_deduct_points = EXCLUDED.reply_intercept_deduct_points,
+      dialogue_test_deduct_points = EXCLUDED.dialogue_test_deduct_points,
       synced_at = CURRENT_TIMESTAMP
   `, [
     window.start_time,
@@ -341,18 +341,18 @@ async function upsertUsageDaily(connection, platformBoard) {
         (stat_date, usage_points, added_points, capacity_points, deduct_points, incr_points, pool_points,
          ocr_deduct_points, voc_deduct_points, video_deduct_points, reply_intercept_deduct_points, dialogue_test_deduct_points)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        usage_points = VALUES(usage_points),
-        added_points = VALUES(added_points),
-        capacity_points = VALUES(capacity_points),
-        deduct_points = VALUES(deduct_points),
-        incr_points = VALUES(incr_points),
-        pool_points = VALUES(pool_points),
-        ocr_deduct_points = VALUES(ocr_deduct_points),
-        voc_deduct_points = VALUES(voc_deduct_points),
-        video_deduct_points = VALUES(video_deduct_points),
-        reply_intercept_deduct_points = VALUES(reply_intercept_deduct_points),
-        dialogue_test_deduct_points = VALUES(dialogue_test_deduct_points),
+      ON CONFLICT (stat_date) DO UPDATE SET
+        usage_points = EXCLUDED.usage_points,
+        added_points = EXCLUDED.added_points,
+        capacity_points = EXCLUDED.capacity_points,
+        deduct_points = EXCLUDED.deduct_points,
+        incr_points = EXCLUDED.incr_points,
+        pool_points = EXCLUDED.pool_points,
+        ocr_deduct_points = EXCLUDED.ocr_deduct_points,
+        voc_deduct_points = EXCLUDED.voc_deduct_points,
+        video_deduct_points = EXCLUDED.video_deduct_points,
+        reply_intercept_deduct_points = EXCLUDED.reply_intercept_deduct_points,
+        dialogue_test_deduct_points = EXCLUDED.dialogue_test_deduct_points,
         synced_at = CURRENT_TIMESTAMP
     `, [
       statDate,
@@ -379,16 +379,16 @@ async function upsertCustomerSummary(connection, window, customerBoard) {
       (start_time, end_time, customer_num, customer_total, deduct_points, pool_points, avg_ai_reply_rate,
        new_customer_num, new_shop_num, video_deduct_points, voc_deduct_points)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON DUPLICATE KEY UPDATE
-      customer_num = VALUES(customer_num),
-      customer_total = VALUES(customer_total),
-      deduct_points = VALUES(deduct_points),
-      pool_points = VALUES(pool_points),
-      avg_ai_reply_rate = VALUES(avg_ai_reply_rate),
-      new_customer_num = VALUES(new_customer_num),
-      new_shop_num = VALUES(new_shop_num),
-      video_deduct_points = VALUES(video_deduct_points),
-      voc_deduct_points = VALUES(voc_deduct_points),
+    ON CONFLICT (start_time, end_time) DO UPDATE SET
+      customer_num = EXCLUDED.customer_num,
+      customer_total = EXCLUDED.customer_total,
+      deduct_points = EXCLUDED.deduct_points,
+      pool_points = EXCLUDED.pool_points,
+      avg_ai_reply_rate = EXCLUDED.avg_ai_reply_rate,
+      new_customer_num = EXCLUDED.new_customer_num,
+      new_shop_num = EXCLUDED.new_shop_num,
+      video_deduct_points = EXCLUDED.video_deduct_points,
+      voc_deduct_points = EXCLUDED.voc_deduct_points,
       synced_at = CURRENT_TIMESTAMP
   `, [
     window.start_time,
@@ -414,14 +414,14 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
         (snapshot_date, phone, nick_name, level, sales_manager, customer_manager, deduct_points, pool_points,
          avg_ai_reply_rate, video_deduct_points, voc_deduct_points)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        sales_manager = VALUES(sales_manager),
-        customer_manager = VALUES(customer_manager),
-        deduct_points = VALUES(deduct_points),
-        pool_points = VALUES(pool_points),
-        avg_ai_reply_rate = VALUES(avg_ai_reply_rate),
-        video_deduct_points = VALUES(video_deduct_points),
-        voc_deduct_points = VALUES(voc_deduct_points),
+      ON CONFLICT (snapshot_date, phone, nick_name, level) DO UPDATE SET
+        sales_manager = EXCLUDED.sales_manager,
+        customer_manager = EXCLUDED.customer_manager,
+        deduct_points = EXCLUDED.deduct_points,
+        pool_points = EXCLUDED.pool_points,
+        avg_ai_reply_rate = EXCLUDED.avg_ai_reply_rate,
+        video_deduct_points = EXCLUDED.video_deduct_points,
+        voc_deduct_points = EXCLUDED.voc_deduct_points,
         synced_at = CURRENT_TIMESTAMP
     `, [
       snapshotDate,
@@ -448,8 +448,8 @@ async function upsertLevelPeriods(connection, window, customerBoard) {
       INSERT INTO fact_compute_level_deduct_period
         (start_time, end_time, level, deduct_points)
       VALUES (?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        deduct_points = VALUES(deduct_points),
+      ON CONFLICT (start_time, end_time, level) DO UPDATE SET
+        deduct_points = EXCLUDED.deduct_points,
         synced_at = CURRENT_TIMESTAMP
     `, [window.start_time, window.end_time, intValue(row.level), intValue(row.deduct)]);
     written += 1;
@@ -464,8 +464,8 @@ async function upsertUsageRanges(connection, window, customerBoard) {
       INSERT INTO fact_compute_usage_range_period
         (start_time, end_time, usage_range, customer_count)
       VALUES (?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        customer_count = VALUES(customer_count),
+      ON CONFLICT (start_time, end_time, usage_range) DO UPDATE SET
+        customer_count = EXCLUDED.customer_count,
         synced_at = CURRENT_TIMESTAMP
     `, [window.start_time, window.end_time, stringValue(row.range), intValue(row.num)]);
     written += 1;

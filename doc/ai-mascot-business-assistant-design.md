@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-22 CST | Update content: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17，看板快照与事实简报的取数库改为 Postgres。 -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Marked this implemented design as a living feature reference while its completed plan moved to the archive. -->
 
 # 福小客首版经营助手设计
@@ -20,7 +21,7 @@
 
 ## 本次范围
 
-- 页面首次进入时，根据当前 MySQL 看板快照展示一次事实简报。
+- 页面首次进入时，根据当前 Postgres 看板快照展示一次事实简报。
 - 简报只陈述本月回款、目标完成率、渠道排名和主要版本构成，不自行定义风险等级。
 - 点击 KPI 后继续沿用当前页面上下文，并提供“分析原因”入口。
 - AI 对话框提供日度简报、月度经营报告、渠道与版本分析、业绩与算力对比四类快捷问题。
@@ -36,7 +37,7 @@
 
 ## 数据与职责
 
-1. `/api/dashboard-data` 继续负责从 MySQL 聚合看板数据。
+1. `/api/dashboard-data` 继续负责从 Postgres 聚合看板数据。
 2. 前端事实简报函数接收当前页面快照，生成可复核的短文案和定位目标。
 3. `/api/ai/analyze` 接收问题与扩展后的页面快照，由 Qwen 解释可能原因并生成报告。
 4. `AIAnalysisWidget` 负责展示简报、快捷操作和流式回答。

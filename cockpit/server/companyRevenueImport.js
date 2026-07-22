@@ -178,9 +178,8 @@ async function ensureChannel(connection, key, name) {
   const [result] = await connection.execute(
     `INSERT INTO dim_channel (channel_key, channel_name, parent_id, is_enabled)
      VALUES (?, ?, NULL, 1)
-     ON DUPLICATE KEY UPDATE
-       channel_id = LAST_INSERT_ID(channel_id),
-       channel_name = VALUES(channel_name),
+     ON CONFLICT (channel_key) DO UPDATE SET
+       channel_name = EXCLUDED.channel_name,
        is_enabled = 1`,
     [key, name],
   );
@@ -188,7 +187,7 @@ async function ensureChannel(connection, key, name) {
 }
 
 async function tableExists(connection, tableName) {
-  const rows = await queryRows(connection, 'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1', [tableName]);
+  const rows = await queryRows(connection, 'SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ? LIMIT 1', [tableName]);
   return rows.length > 0;
 }
 
@@ -218,7 +217,7 @@ export async function persistCompanyRevenue(connection, parsed, {
     const workbookName = parsed.facts[0]?.source_workbook ?? 'unknown.xlsx';
     if (replaceWorkbook) {
       const previousYears = await queryRows(connection,
-        `SELECT DISTINCT LEFT(\`year_month\`, 4) AS revenue_year
+        `SELECT DISTINCT LEFT(year_month, 4) AS revenue_year
            FROM fact_revenue_channel_monthly
           WHERE source_sheet = ?`,
         [DETAIL_SHEET]);
@@ -230,7 +229,7 @@ export async function persistCompanyRevenue(connection, parsed, {
     }
     if (clearOrderDetails && await tableExists(connection, 'fact_revenue_order')) {
       const clearedOrders = await queryRows(connection,
-        `SELECT record_uid, YEAR(stat_date) AS revenue_year
+        `SELECT record_uid, to_char(stat_date, 'YYYY') AS revenue_year
            FROM fact_revenue_order
           WHERE source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL`,
         [CUSTOMER_WORKBOOK_PAYMENT_SHEET]);
@@ -255,15 +254,15 @@ export async function persistCompanyRevenue(connection, parsed, {
     for (const row of parsed.facts) {
       await connection.execute(`
         INSERT INTO fact_revenue_channel_monthly (
-          \`year_month\`, record_level, channel_id, source_name_raw, gross_amount_yuan,
+          year_month, record_level, channel_id, source_name_raw, gross_amount_yuan,
           refund_amount_yuan, source_workbook, source_sheet, source_row_no, import_batch_id, source_row_hash
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-          channel_id = VALUES(channel_id), source_name_raw = VALUES(source_name_raw),
-          gross_amount_yuan = VALUES(gross_amount_yuan), refund_amount_yuan = VALUES(refund_amount_yuan),
-          source_workbook = VALUES(source_workbook), source_sheet = VALUES(source_sheet),
-          source_row_no = VALUES(source_row_no), import_batch_id = VALUES(import_batch_id),
-          source_row_hash = VALUES(source_row_hash)
+        ON CONFLICT (year_month, record_level, scope_channel_id) DO UPDATE SET
+          channel_id = EXCLUDED.channel_id, source_name_raw = EXCLUDED.source_name_raw,
+          gross_amount_yuan = EXCLUDED.gross_amount_yuan, refund_amount_yuan = EXCLUDED.refund_amount_yuan,
+          source_workbook = EXCLUDED.source_workbook, source_sheet = EXCLUDED.source_sheet,
+          source_row_no = EXCLUDED.source_row_no, import_batch_id = EXCLUDED.import_batch_id,
+          source_row_hash = EXCLUDED.source_row_hash
       `, [
         row.year_month, row.record_level, channelMap.get(row.channel_key) ?? null,
         row.source_name_raw, row.gross_amount_yuan, row.refund_amount_yuan,

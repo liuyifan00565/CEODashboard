@@ -1,4 +1,17 @@
 #!/usr/bin/env bash
+# 更新时间: 2026-07-22
+# 更新内容: 主库迁移到 PostgreSQL 17 后，业务数据回退功能暂时停用；本脚本逻辑未改动。
+#
+# ⚠️ 当前状态：功能已在应用层关闭
+#   本脚本准备的是独立只读**恢复源**，其数据来自打包的 MySQL 备份，
+#   因此恢复源容器（docker-compose.rollback.yml）仍是 mysql:8.4，本脚本也仍用
+#   mysql/mysqldump 客户端——这部分是正确的，不需要改成 psql。
+#   但回退的**目标库**已经是 Postgres，跨引擎差异比对尚未实现，所以
+#   cockpit/server/adminDataRollback.js 的预览/执行接口统一返回
+#   HTTP 501 ROLLBACK_NOT_SUPPORTED_ON_POSTGRES。
+#   这是一个刻意设置的临时闸门：在恢复源迁移到 Postgres 之前，本脚本可以照常
+#   准备并校验恢复源，但页面上无法发起回退。详见 doc/business-data-rollback.md。
+
 set -Eeuo pipefail
 
 umask 077

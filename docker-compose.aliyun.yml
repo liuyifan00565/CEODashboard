@@ -2,19 +2,21 @@
 
 services:
   db:
-    image: mysql:8.4
+    image: pgvector/pgvector:pg17
     container_name: ceodashboard-db
     restart: unless-stopped
     env_file:
       - ./.env
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
-      MYSQL_DATABASE: ${DB_NAME:-ceo_dashboard}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      POSTGRES_DB: ${DB_NAME:-ceo_dashboard}
+      TZ: UTC
+      PGTZ: UTC
     volumes:
-      - ceodashboard_db_data:/var/lib/mysql
-      - ./docker/db-init:/docker-entrypoint-initdb.d:ro
+      - ceodashboard_db_data:/var/lib/postgresql/data
+      - ./docker/db-init-pg:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-ceo_dashboard}"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -28,8 +30,9 @@ services:
       - ./.env
     environment:
       DB_HOST: ${DB_HOST:-db}
-      DB_PORT: ${DB_PORT:-3306}
-      DB_USERNAME: ${DB_USERNAME:-root}
+      DB_CLIENT: ${DB_CLIENT:-postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USERNAME: ${DB_USERNAME:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
       DB_NAME: ${DB_NAME:-ceo_dashboard}
       PORT: ${PORT:-5174}
