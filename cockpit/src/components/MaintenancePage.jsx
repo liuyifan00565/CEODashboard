@@ -1320,11 +1320,10 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
                           ) : (
                             <div className="mnt-mini-line">人力 {formatWanOrDash(period.labor)}</div>
                           )}
-                          {/* 只读事实：合计成本即时重算；毛回款/退款冲减/净回款来自统一回款与退款事实，不在成本页编辑。 */}
+                          {/* 只读事实：合计成本即时重算；退款冲减来自统一退款事实，不在成本页编辑。
+                              ROI 仍按 净回款/总成本 计算，毛回款与净回款不再单独展示。 */}
                           <div className="mnt-mini-line mnt-mini-line--strong">合计 {formatWanOrDash(period.totalCost)}</div>
-                          <div className="mnt-mini-line">毛回款 {formatWan(period.actual)}</div>
                           <div className="mnt-mini-line">退款冲减 {formatWanOrDash(period.refund)}</div>
-                          <div className="mnt-mini-line">净回款 {formatWan(period.netRecovered)}</div>
                           <div className="mnt-mini-line mnt-mini-line--strong">ROI {formatRoiDisplay(period)}</div>
                         </td>
                       );
