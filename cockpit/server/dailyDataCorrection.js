@@ -2283,10 +2283,11 @@ export async function cleanupExpiredDailyDataCorrections({
     );
     const [purgedRequests] = await connection.execute(
       `UPDATE business_daily_change_request request_row
-       JOIN business_daily_change_set cs ON cs.change_set_id = request_row.change_set_id
-          SET request_row.payload_json = NULL,
-              request_row.updated_at = CURRENT_TIMESTAMP(6)
-        WHERE cs.undo_expires_at <= ? AND request_row.payload_json IS NOT NULL`,
+          SET payload_json = NULL,
+              updated_at = CURRENT_TIMESTAMP(6)
+         FROM business_daily_change_set cs
+        WHERE cs.change_set_id = request_row.change_set_id
+          AND cs.undo_expires_at <= ? AND request_row.payload_json IS NOT NULL`,
       [cutoff],
     );
     const [purgedItems] = await connection.execute(

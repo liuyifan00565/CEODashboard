@@ -478,6 +478,10 @@ test('30-day cleanup expires previews, purges row payloads, and retains only aud
     purgedChangeSetCount: 1,
     deletedRequestCount: 3,
   });
+  const requestPurge = calls.find((call) => /UPDATE business_daily_change_request request_row/.test(call.sql));
+  // Postgres 无多表 UPDATE...JOIN；必须是 UPDATE...FROM 形态（曾回归为 JOIN 导致清理任务运行期报错）。
+  assert.match(requestPurge.sql, /SET payload_json = NULL[\s\S]*FROM business_daily_change_set cs WHERE/);
+  assert.doesNotMatch(requestPurge.sql, /change_request request_row\s+JOIN/);
   const itemPurge = calls.find((call) => /UPDATE business_daily_change_item item/.test(call.sql));
   assert.match(itemPurge.sql, /SET before_json = NULL, after_json = NULL[\s\S]*FROM business_daily_change_set cs/);
   const setPurge = calls.find((call) => /UPDATE business_daily_change_set SET payload_purged_at/.test(call.sql));
