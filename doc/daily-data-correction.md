@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table while preserving external compute facts and the external_compute_new_customer opening slice. -->
 <!-- Update time: 2026-07-20 CST | Update content: Restrict daily correction to super administrators and clarify its authority relationship with future targets, full Excel snapshots, and permanent clear. -->
 <!-- Update time: 2026-07-20 CST | Update content: Move daily correction into System Management and hide internal row provenance from the operational worksheet while retaining server-side audit evidence. -->
 <!-- Update time: 2026-07-20 18:40 CST | Update content: Harden the June business-detail import with module-based ownership, global order-number conflict checks, scoped correction supersede, and empty-input protection. -->
@@ -86,7 +87,7 @@ BIGINT 主键只以十进制字符串经过 API；金额始终使用十进制字
 
 下载后尚未填入任何业务 Sheet 的空模板不得执行完整导入；`00_说明` 中的版本和使用说明行不计为业务数据。前端在本地校验阶段禁用导入，服务端仍会独立返回 `EMPTY_FULL_IMPORT_WORKBOOK`，且在获取业务写锁或替换数据前终止。明确日期或类别时优先使用按范围清除；只有整批重新初始化才使用“高级危险操作”中的“永久清空全部业务数据”。
 
-完整导入只替换模板实际定义的数据表，不再因为模板没有相应 Sheet 而删除交付目标、算力目标等数据。其余 15 类可替换业务事实/计划以及 `02_人员`、`05_产品版本`，无论本次 Sheet 是否有数据行，都会先展示“现有 → 工作簿”影响（含将停用的人员/产品版本行数）并要求独立确认；确认后即使 Sheet 为空也会清空/停用对应类别——空 Sheet 会清空对应数据是既定行为，只是改由确认弹窗显式提示，不是静默发生。`14_算力用量日报`/`15_算力开户回补` 是这条规则的例外：留空即完全不触碰对应表，不进入这套确认流程；前端预览表和导入结果会把这两个 Sheet 单独标注为“未变更”，避免和校验通过/失败状态混淆。
+完整导入只替换模板实际定义的数据表，不再因为模板没有相应 Sheet 而删除交付目标或外部算力事实。其余 15 类可替换业务事实/计划以及 `02_人员`、`05_产品版本`，无论本次 Sheet 是否有数据行，都会先展示“现有 → 工作簿”影响（含将停用的人员/产品版本行数）并要求独立确认；确认后即使 Sheet 为空也会清空/停用对应类别——空 Sheet 会清空对应数据是既定行为，只是改由确认弹窗显式提示，不是静默发生。`14_算力用量日报`/`15_算力开户回补` 是这条规则的例外：留空即完全不触碰对应表，不进入这套确认流程；前端预览表和导入结果会把这两个 Sheet 单独标注为“未变更”，避免和校验通过/失败状态混淆。
 
 导入开始前查询尚未同步回 Excel 的页面修正：如果存在，返回涉及日期、数据类型、批次和行数，以及同时绑定工作簿哈希、操作者和当前数据集版本的确认令牌；用户第二次确认时必须提交同一令牌。确认后若又出现页面修正，旧令牌立即失效，导入不得越过新的影响确认。
 
@@ -122,7 +123,7 @@ BIGINT 主键只以十进制字符串经过 API；金额始终使用十进制字
 
 它会丢失上月月末之后的全部业务变更，包括正确录入的数据。日常错误必须使用日数据修正；永久清空全部业务数据继续作为另一个独立危险操作显示。
 
-永久清空会删除六类日事实，并使相应日数据修正的待同步状态和 30 天撤销失效；它还会删除业务目标和成本，但保留外部算力事实/目标、基础资料、账号和审计。完整关系与操作选择见 [`data-maintenance-responsibility-boundaries.md`](./data-maintenance-responsibility-boundaries.md)。
+永久清空会删除六类日事实，并使相应日数据修正的待同步状态和 30 天撤销失效；它还会删除业务目标和成本，但保留外部算力事实、`external_compute_new_customer` 开户受保护切片、基础资料、账号和审计。完整关系与操作选择见 [`data-maintenance-responsibility-boundaries.md`](./data-maintenance-responsibility-boundaries.md)。
 
 ## 验收重点
 

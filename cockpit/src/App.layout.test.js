@@ -470,7 +470,7 @@ test('admin data clear panel previews and submits an explicit scope', () => {
   assert.match(panel, /previewIsCurrent && currentPreview\.totalRows === 0/);
   assert.match(panel, /所选范围暂无数据/);
   assert.match(panel, /按范围清空业务数据/);
-  assert.match(panel, /外部同步算力事实及算力目标始终保留/);
+  assert.match(panel, /外部同步算力事实始终保留/);
   assert.match(panel, /previewToken: currentPreview\.previewToken/);
   assert.match(schema, /业务目标（不含算力）/);
   assert.doesNotMatch(schema, /key: 'compute'/);

@@ -37,7 +37,6 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
     { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据' },
     { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据' },
     { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据' },
-    { key: 'computeTarget', name: '算力目标', structureLabel: '业务表 · 月度数据' },
     { key: 'computeSync', name: '算力同步数据', structureLabel: '2 张事实表 · 日级数据' },
     { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据' },
     { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据' },
@@ -48,7 +47,7 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
   ]);
 
   const calledTables = new Set(connection.calls.map((call) => call.table));
-  assert.equal(calledTables.size, 19);
+  assert.equal(calledTables.size, 18);
   assert.equal(calledTables.has('fact_revenue_monthly_override'), false);
   assert.equal(calledTables.has('fact_sales_member_monthly'), false);
 });
@@ -109,7 +108,7 @@ test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', a
   assert.equal(snapshot.summary.updated, 1);
   assert.equal(snapshot.summary.currentMonth, 1);
   assert.equal(snapshot.summary.stale, 1);
-  assert.equal(snapshot.summary.empty, 12);
+  assert.equal(snapshot.summary.empty, 11);
   assert.equal(snapshot.summary.error, 1);
 });
 

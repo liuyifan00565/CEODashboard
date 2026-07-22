@@ -178,7 +178,7 @@ const TABLES = Object.freeze([
 
 export const BUSINESS_ROLLBACK_TABLES = Object.freeze(TABLES.map((item) => item.table));
 export const BUSINESS_ROLLBACK_PRESERVED = Object.freeze([
-  '外部算力数据及算力目标',
+  '外部算力事实数据',
   '组织、人员、渠道与产品版本基础资料',
   '账号、会话、权限与审计记录',
   '数据库迁移、导入记录与 AI 配置',

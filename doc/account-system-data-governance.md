@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table while preserving external compute facts and the external_compute_new_customer opening slice. -->
 <!-- Update time: 2026-07-21 CST | Update content: Add an explicit one-to-one account/staff link, stable customer identity and two-stage customer workbook impact confirmation; remove the retired staff monthly fact from clear semantics. -->
 <!-- Update time: 2026-07-21 CST | Update content: Make organization/channel references read-only, confirm all replaced sheets, and exclude compute from every clear path. -->
 <!-- Update time: 2026-07-21 | Update content: Note that the historical sys_account permission stack has been dropped by migration 20260721_drop_dead_tables. -->
@@ -87,6 +88,6 @@
 
 范围清除始终保留账号、角色、会话、迁移台账、系统配置与字典、导入历史、管理审计、组织、人员、渠道、渠道来源、产品版本和 AI 交互历史。审计记录操作者、结果、日期范围、业务类别、受影响月份及实际删除行数；失败审计保留请求范围与错误摘要，但不记录当前密码或其他密码明文。完整导入、范围清除、永久清空、维护保存、售前延期和同步任务共享同一业务写锁。
 
-月度回退、范围清除、永久清空、完整工作簿和日数据修正始终保留外部算力事实、外部算力开户切片及算力目标；后端范围类别白名单不包含算力，旧客户端传入 `compute` 会被拒绝。永久清空只删除经营、售前、交付事实、业务目标及渠道/人力成本。完整初始化 SQL 同步包含外部算力落库终态表；`npm run db:check` 同时检查算力、售前和账号系统的必需迁移版本与运行时列，保证清除后的看板可以直接渲染合法空态并等待后续同步恢复数据。
+月度回退、范围清除、永久清空、完整工作簿和日数据修正始终保留外部算力事实及外部算力开户切片；后端范围类别白名单不包含算力，旧客户端传入 `compute` 会被拒绝。永久清空只删除经营、售前、交付事实、业务目标及渠道/人力成本。完整初始化 SQL 同步包含外部算力落库终态表；`npm run db:check` 同时检查算力、售前和账号系统的必需迁移版本与运行时列，保证清除后的看板可以直接渲染合法空态并等待后续同步恢复数据。
 
 数据维护、完整导入、永久清空和日数据修正的使用选择与覆盖关系见 [`data-maintenance-responsibility-boundaries.md`](./data-maintenance-responsibility-boundaries.md)。

@@ -760,10 +760,7 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
   assert.ok(IMPORT_REPLACE_TABLES.includes('fact_delivery_order'));
   assert.ok(connection.calls.some((call) => call.sql === 'DELETE FROM `fact_delivery_order`'));
   assert.ok(connection.calls.some((call) => call.sql.startsWith('INSERT INTO fact_delivery_order')));
-  for (const tableWithoutSheet of [
-    'biz_delivery_target_monthly',
-    'biz_compute_target_monthly',
-  ]) {
+  for (const tableWithoutSheet of ['biz_delivery_target_monthly']) {
     assert.equal(IMPORT_REPLACE_TABLES.includes(tableWithoutSheet), false);
     assert.equal(connection.calls.some((call) => call.sql === `DELETE FROM \`${tableWithoutSheet}\``), false);
   }
@@ -1988,7 +1985,7 @@ test('permanent clear preview reports its explicit impact, future plans, preserv
   assert.equal(result.dailyCorrections.changeCount, 9);
   assert.ok(result.preservedItems.some((item) => /外部算力/.test(item.label)));
   assert.ok(result.preservedItems.some((item) => /账号/.test(item.label)));
-  assert.ok(result.preservedTableNames.includes('biz_compute_target_monthly'));
+  assert.equal(result.preservedTableNames.includes('biz_compute_target_monthly'), false);
   assert.ok(result.preservedTableNames.includes('dim_department'));
   assert.ok(result.preservedTableNames.includes('admin_audit_log'));
   assert.match(result.previewToken, /^[0-9a-f]{64}$/);
@@ -2005,7 +2002,6 @@ test('permanent clear deletes only the whitelist and invalidates all daily corre
     'fact_compute_usage_daily',
     'fact_opening_account_daily',
     'fact_revenue_daily',
-    'biz_compute_target_monthly',
     'dim_staff',
     'dim_department',
     'dim_user',
@@ -2048,7 +2044,6 @@ test('permanent clear deletes only the whitelist and invalidates all daily corre
     'fact_revenue_daily',
   ]);
   assert.equal(deletes.some((call) => call.sql.includes('fact_compute_usage_daily')), false);
-  assert.equal(deletes.some((call) => call.sql.includes('biz_compute_target_monthly')), false);
   assert.equal(deletes.some((call) => call.sql.includes('dim_staff')), false);
   assert.equal(deletes.some((call) => call.sql.includes('admin_audit_log')), false);
   assert.equal(deletes.some((call) => call.sql.includes('customer_private_table')), false);

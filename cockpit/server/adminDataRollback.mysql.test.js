@@ -85,7 +85,7 @@ test('MySQL 8.4 selective rollback is stale-safe, idempotent, transactional, and
   const initial = await previewAdminDataRollback({ actorUserId, now, env: process.env, connectionFactory: targetFactory, sourceConnectionFactory: sourceFactory });
   assert.equal(initial.summary.total, 0, 'integration target must initially match the normalized source');
 
-  const computeHash = await databaseHash(targetFactory, ['fact_compute_usage_daily', 'biz_compute_target_monthly']);
+  const computeHash = await databaseHash(targetFactory, ['fact_compute_usage_daily']);
   const accountHash = await databaseHash(targetFactory, ['dim_user', 'dim_role']);
   const connection = await targetFactory();
   const sourceReader = await mysql.createConnection(sourceConfig);
@@ -215,7 +215,7 @@ test('MySQL 8.4 selective rollback is stale-safe, idempotent, transactional, and
   } finally {
     await exactIdCheck.end();
   }
-  assert.equal(await databaseHash(targetFactory, ['fact_compute_usage_daily', 'biz_compute_target_monthly']), computeHash);
+  assert.equal(await databaseHash(targetFactory, ['fact_compute_usage_daily']), computeHash);
   assert.equal(await databaseHash(targetFactory, ['dim_user', 'dim_role']), accountHash);
 
   const idempotent = await executeAdminDataRollback({

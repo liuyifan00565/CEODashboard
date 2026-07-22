@@ -50,34 +50,6 @@ INSERT INTO `biz_channel_cost_monthly` (`cost_id`,`year_month`,`channel_id`,`ope
 UNLOCK TABLES;
 
 --
--- Table structure for table `biz_compute_target_monthly`
---
-
-DROP TABLE IF EXISTS `biz_compute_target_monthly`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `biz_compute_target_monthly` (
-  `compute_target_id` bigint NOT NULL COMMENT '算力目标ID',
-  `year_month` char(7) NOT NULL COMMENT '月份；目标月份',
-  `target_usage_points` bigint NOT NULL DEFAULT '0' COMMENT '目标用量；算力完成率分母',
-  `target_capacity_points` bigint NOT NULL DEFAULT '0' COMMENT '目标容量；容量目标',
-  `target_reply_rate` decimal(5,2) NOT NULL DEFAULT '0.00' COMMENT '目标回复率；回复率目标',
-  PRIMARY KEY (`compute_target_id`),
-  KEY `idx_year_month` (`year_month`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力目标表；算力用量、总容量、回复效率等目标；算力用量趋势、算力总容量趋势';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Dumping data for table `biz_compute_target_monthly`
---
-
-LOCK TABLES `biz_compute_target_monthly` WRITE;
-/*!40000 ALTER TABLE `biz_compute_target_monthly` DISABLE KEYS */;
-INSERT INTO `biz_compute_target_monthly` VALUES (911000,'2026-06',126000000,292000000,90.50);
-/*!40000 ALTER TABLE `biz_compute_target_monthly` ENABLE KEYS */;
-UNLOCK TABLES;
-
---
 -- Table structure for table `biz_delivery_target_monthly`
 --
 
@@ -1745,6 +1717,9 @@ VALUES ('20260721_drop_legacy_compute_tables', '删除旧版算力日表体系 6
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260721_data_maintenance_integrity', '清理旧人员目标与人员月表；交付目标增加自增主键和月份工程师唯一键');
+
+INSERT INTO `schema_migrations` (`version`, `description`)
+VALUES ('20260722_drop_compute_target_table', 'Drop retired compute monthly target table');
 
 INSERT INTO `schema_migrations` (`version`, `description`)
 VALUES ('20260721_customer_master_identity', '建立客户主数据与二进制精确全局唯一别名；收入、售前和退款事实增加可空客户外键并保守回填');

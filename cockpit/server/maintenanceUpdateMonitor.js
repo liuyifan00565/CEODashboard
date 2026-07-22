@@ -12,7 +12,6 @@ const DATA_GROUPS = [
   { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_opening_account_daily', dateColumn: 'stat_date' }] },
   { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_version_sales_daily', dateColumn: 'stat_date' }] },
   { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_renewal_daily', dateColumn: 'stat_date' }] },
-  { key: 'computeTarget', name: '算力目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_compute_target_monthly', dateColumn: 'year_month' }] },
   { key: 'computeSync', name: '算力同步数据', structureLabel: '2 张事实表 · 日级数据', type: 'daily', sources: [
     { table: 'fact_compute_usage_daily', dateColumn: 'stat_date' },
     { table: 'fact_compute_customer_snapshot', dateColumn: 'snapshot_date' },
