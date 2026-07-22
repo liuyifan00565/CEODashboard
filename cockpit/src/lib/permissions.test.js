@@ -7,6 +7,7 @@ import {
   buildSystemMenu,
   canOpenMaintenancePage,
   canUseSystemManagement,
+  getRoleLabel,
   hasPermission,
   isSystemPage,
   PERMISSIONS,
@@ -118,6 +119,40 @@ test('日数据修正只允许同时具备维护写入权限的超级管理员',
   assert.equal(canUseSystemManagement(adminWriter), false);
   assert.equal(canUseSystemManagement(readonlySuperAdmin), false);
   assert.equal(canUseSystemManagement(superAdminWriter), true);
+});
+
+test('CEO 角色：主看板全开，维护台隐藏主数据与业务导入页', () => {
+  const ceo = user('ceo', { canAccessMaintenance: true, canWriteBusinessData: true });
+  const fullMaintenanceMenu = [
+    { key: 'update-monitor-maintenance', name: '数据更新看板' },
+    { key: 'org-maintenance', name: '组织与人员' },
+    { key: 'channel-maintenance', name: '渠道维护' },
+    { key: 'target-maintenance', name: '目标与预期' },
+    { key: 'cost-maintenance', name: '成本维护' },
+    { key: 'customer-workbook-maintenance', name: '客户数据导入' },
+    { key: 'presale-trial-maintenance', name: '试用数据导入' },
+  ];
+
+  // 主看板：CEO 与其他有维护权限的角色一样看到数据维护入口。
+  assert.deepEqual(
+    buildDashboardMenu(dashboardMenu, ceo).map((item) => item.key),
+    ['overview', 'delivery', 'data-maintenance'],
+  );
+  // 维护台：组织与人员/渠道维护/客户数据导入/试用数据导入 对 CEO 隐藏。
+  assert.deepEqual(
+    buildMaintenanceMenu(fullMaintenanceMenu, ceo).map((item) => item.key),
+    ['dashboard-home', 'update-monitor-maintenance', 'target-maintenance', 'cost-maintenance'],
+  );
+  // 直接打开受限页也被拦截；可见页正常放行。
+  assert.equal(canOpenMaintenancePage(ceo, 'org-maintenance'), false);
+  assert.equal(canOpenMaintenancePage(ceo, 'channel-maintenance'), false);
+  assert.equal(canOpenMaintenancePage(ceo, 'customer-workbook-maintenance'), false);
+  assert.equal(canOpenMaintenancePage(ceo, 'presale-trial-maintenance'), false);
+  assert.equal(canOpenMaintenancePage(ceo, 'target-maintenance'), true);
+  assert.equal(canOpenMaintenancePage(ceo, 'cost-maintenance'), true);
+  // 系统管理仍是超管专属。
+  assert.equal(canUseSystemManagement(ceo), false);
+  assert.equal(getRoleLabel('ceo'), 'CEO');
 });
 
 test('isSystemPage 只认系统管理页面', () => {

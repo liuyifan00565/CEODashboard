@@ -62,6 +62,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'presale:20260717_presale_trial_customer_fields',
       'account:20260717_account_system',
       'account:20260721_user_staff_identity',
+      'account:20260722_ceo_role',
       'customer:20260717_customer_name_matching',
       'customer:20260721_customer_master_identity',
       'daily:20260720_daily_data_correction',

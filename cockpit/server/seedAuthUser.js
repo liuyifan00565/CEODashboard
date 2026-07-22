@@ -31,6 +31,7 @@ async function seedRoles(connection) {
      ) VALUES
        ('super_admin', '超级管理员', 1, 1, 1, 1, 1),
        ('admin', '管理员', 1, 1, 0, 0, 0),
+       ('ceo', 'CEO', 1, 1, 0, 0, 0),
        ('employee', '员工', 0, 0, 0, 0, 0)
      ON DUPLICATE KEY UPDATE
        role_name = VALUES(role_name),

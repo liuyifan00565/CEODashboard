@@ -17,7 +17,7 @@ const SCRYPT_KEYLEN = 64;
 const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_MAX_LENGTH = 128;
 
-export const ACCOUNT_ROLES = Object.freeze(['super_admin', 'admin', 'employee']);
+export const ACCOUNT_ROLES = Object.freeze(['super_admin', 'admin', 'ceo', 'employee']);
 
 const EMPTY_PERMISSIONS = Object.freeze({
   canWriteBusinessData: false,

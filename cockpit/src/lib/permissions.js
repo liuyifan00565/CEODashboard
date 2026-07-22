@@ -1,8 +1,17 @@
 export const ROLE_LABELS = Object.freeze({
   super_admin: '超级管理员',
   admin: '管理员',
+  ceo: 'CEO',
   employee: '员工',
 });
+
+// CEO 是经营视角：主看板与目标/成本/数据更新看板全开，但不接触主数据与业务导入页。
+export const CEO_RESTRICTED_MAINTENANCE_PAGES = Object.freeze([
+  'org-maintenance',
+  'channel-maintenance',
+  'customer-workbook-maintenance',
+  'presale-trial-maintenance',
+]);
 
 export const PERMISSIONS = Object.freeze({
   WRITE_BUSINESS_DATA: 'canWriteBusinessData',
@@ -38,6 +47,7 @@ export function canOpenSystemPage(user, pageKey) {
 
 export function canOpenMaintenancePage(user, pageKey) {
   if (Object.hasOwn(SYSTEM_PAGE_PERMISSIONS, pageKey)) return canOpenSystemPage(user, pageKey);
+  if (user?.role === 'ceo' && CEO_RESTRICTED_MAINTENANCE_PAGES.includes(pageKey)) return false;
   return hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE);
 }
 
@@ -84,6 +94,7 @@ export function buildMaintenanceMenu(menuItems, user) {
   if (hasPermission(user, PERMISSIONS.ACCESS_MAINTENANCE)) {
     items.push(...menuItems
       .filter((item) => !item.hidden)
+      .filter((item) => !(user?.role === 'ceo' && CEO_RESTRICTED_MAINTENANCE_PAGES.includes(item.key)))
       .filter((item) => !item.requiredPermission || hasPermission(user, item.requiredPermission))
       .map((item) => ({ ...item, section: item.section ?? '数据维护' })));
   }

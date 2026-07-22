@@ -14,6 +14,7 @@ import './AdminSystem.css';
 const ROLE_OPTIONS = [
   { value: 'super_admin', label: '超级管理员' },
   { value: 'admin', label: '管理员' },
+  { value: 'ceo', label: 'CEO' },
   { value: 'employee', label: '员工' },
 ];
 

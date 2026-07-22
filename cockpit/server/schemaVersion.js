@@ -289,10 +289,11 @@ export async function assertRequiredSchemaStructure(connection) {
   const expectedRoles = {
     super_admin: [1, 1, 1, 1, 1],
     admin: [1, 1, 0, 0, 0],
+    ceo: [1, 1, 0, 0, 0],
     employee: [0, 0, 0, 0, 0],
   };
   const invalidRoles = [];
-  if (roleRows.length !== 3) invalidRoles.push('角色行数必须恰好为 3');
+  if (roleRows.length !== 4) invalidRoles.push('角色行数必须恰好为 4');
   for (const row of roleRows) {
     const expected = expectedRoles[row.role_key];
     const actual = [
