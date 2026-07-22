@@ -1408,11 +1408,15 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
     draftRef.current = {};
     touchedDepartmentIdsRef.current = new Set();
   }, [propDepartments, propUsers]);
-  const departmentNavItems = useMemo(() => departments.map((dept) => ({
-    ...dept,
-    count: users.filter((user) => user.deptId === dept.id && user.enabled).length,
-    countText: '人',
-  })), [departments, users]);
+  // 侧栏人数按“本部门 + 全部下级部门”汇总，父级（如线下销售部、根组织）才不会显示 0 人。
+  const departmentNavItems = useMemo(() => departments.map((dept) => {
+    const deptIds = getDescendantIds(departments, dept.id);
+    return {
+      ...dept,
+      count: users.filter((user) => deptIds.has(user.deptId) && user.enabled).length,
+      countText: '人',
+    };
+  }), [departments, users]);
   const rootDepartmentId = useMemo(
     () => departments.find((dept) => !dept.parentId)?.id ?? departments[0]?.id ?? 'headquarters',
     [departments],
@@ -1546,7 +1550,6 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
                   {/* 编码由系统自动维护（staff_<ID>），页面不再展示或要求填写。 */}
                   <td className="mnt-name-cell">
                     <input className="mnt-control" value={user.name ?? ''} onChange={(event) => editField(user.id, 'name', event.target.value)} aria-label={`${user.name || '人员'}姓名`} />
-                    <span>{user.sourceName}</span>
                   </td>
                   <td>
                     <GlassSelect className="mnt-control" value={String(user.deptId ?? '')} onChange={(value) => editField(user.id, 'deptId', value)} aria-label={`${user.name}所属组织`} options={departmentChoices} />
