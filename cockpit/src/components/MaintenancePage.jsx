@@ -945,7 +945,11 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
       <div className="mnt-target-cell-main">
         {editable ? (
           future ? (
-            <div key="future-targets" className="mnt-target-edit-stack mnt-target-edit-stack--future">
+            // 与已发生月同构：第一行"实际 —"占位，输入框与左侧"目标"行垂直对齐。
+            <div key="future-targets" className="mnt-target-edit-stack">
+              <div className="mnt-target-readonly-value mnt-target-actual-fact">
+                <span>实际 <strong>—</strong></span>
+              </div>
               <TargetAmountInput label="回款" value={period.target} onChange={(value) => onEdit?.(row.id, column.key, 'target', value)} ariaLabel={`${row.name}${column.label}回款预期`} />
             </div>
           ) : (
@@ -967,7 +971,8 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
           )
         ) : (
           future ? (
-            <div className="mnt-target-readonly-value mnt-target-readonly-value--future">
+            <div className="mnt-target-readonly-value">
+              <span>实际 <strong>—</strong></span>
               <span>回款预期 <strong>{formatWanCompact(period.target)}</strong></span>
             </div>
           ) : (
