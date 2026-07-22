@@ -2067,3 +2067,22 @@
   color: #3f9d63;
   font-weight: 780;
 }
+
+/* ===== 成本格版式：行距放松，只读组行与可编辑渠道行逐行等高对齐 ===== */
+
+.mnt-period-cell--cost .mnt-inline-field {
+  margin-bottom: 0;
+  min-height: 34px;
+}
+
+.mnt-period-cell--cost .mnt-mini-line {
+  display: flex;
+  align-items: center;
+  margin-top: 0;
+  min-height: 26px;
+}
+
+/* 只读侧的运营/人力行占位与输入行同高，让 合计/退款冲减/ROI 三行左右对齐。 */
+.mnt-period-cell--cost .mnt-mini-line--slot {
+  min-height: 34px;
+}
