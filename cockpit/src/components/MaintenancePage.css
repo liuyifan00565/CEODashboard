@@ -1001,6 +1001,11 @@
   min-width: 230px;
 }
 
+.mnt-org-user-table td {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
 .mnt-role-checks {
   display: flex;
   align-items: center;
