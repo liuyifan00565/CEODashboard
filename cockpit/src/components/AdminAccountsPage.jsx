@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   createAccount,
+  deleteAccount,
   fetchAccountManagement,
   resetAccountPassword,
-  setAccountPassword,
   updateAccount,
 } from '../lib/auth';
 import { getRoleLabel } from '../lib/permissions';
@@ -40,8 +40,7 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
   const [busyId, setBusyId] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [createDraft, setCreateDraft] = useState({ username: '', displayName: '', staffId: '', role: 'employee' });
-  const [passwordAccount, setPasswordAccount] = useState(null);
-  const [passwordDraft, setPasswordDraft] = useState({ password: '', confirmation: '' });
+  const [deleteAccountTarget, setDeleteAccountTarget] = useState(null);
   const [resetAccount, setResetAccount] = useState(null);
   const [temporarySecret, setTemporarySecret] = useState(null);
   const [copyStatus, setCopyStatus] = useState('idle');
@@ -129,36 +128,19 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
     }
   }
 
-  function openPasswordDialog(account) {
-    setPasswordAccount(account);
-    setPasswordDraft({ password: '', confirmation: '' });
-    setMessage('');
-  }
-
-  async function handleSetPassword(event) {
-    event.preventDefault();
-    if (!passwordAccount || busyId) return;
-    if (passwordDraft.password.length < 8 || passwordDraft.password.length > 128) {
-      setStatus('error');
-      setMessage('新密码长度需为 8–128 位');
-      return;
-    }
-    if (passwordDraft.password !== passwordDraft.confirmation) {
-      setStatus('error');
-      setMessage('两次输入的密码不一致');
-      return;
-    }
-    const account = passwordAccount;
-    setBusyId(`password:${account.id}`);
+  async function handleDeleteAccount() {
+    if (!deleteAccountTarget || busyId) return;
+    const account = deleteAccountTarget;
+    setBusyId(`delete:${account.id}`);
     try {
-      await setAccountPassword(account.id, passwordDraft.password);
-      setPasswordAccount(null);
+      await deleteAccount(account.id);
+      setDeleteAccountTarget(null);
       setStatus('success');
-      setMessage(`${account.username} 的密码已更新，其现有会话已注销`);
+      setMessage(`${account.username} 的账号已删除，其现有会话已注销`);
       await loadAccounts({ quiet: true });
     } catch (error) {
       setStatus('error');
-      setMessage(error.message || '密码更新失败');
+      setMessage(error.message || '账号删除失败');
     } finally {
       setBusyId('');
     }
@@ -263,8 +245,8 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
                       <td data-label="操作">
                         <div className="adm-row-actions">
                           <button className="adm-btn adm-btn--small" type="button" onClick={() => handleSave(account)} disabled={busy}>保存</button>
-                          <button className="adm-btn adm-btn--small" type="button" onClick={() => openPasswordDialog(account)} disabled={busy || isCurrent} title={isCurrent ? '请使用侧栏的修改密码' : ''}>设定密码</button>
                           <button className="adm-btn adm-btn--small" type="button" onClick={() => { setMessage(''); setResetAccount(account); }} disabled={busy || isCurrent} title={isCurrent ? '不能将当前会话重置为临时密码' : ''}>重置</button>
+                          <button className="adm-btn adm-btn--small adm-btn--danger" type="button" onClick={() => { setMessage(''); setDeleteAccountTarget(account); }} disabled={busy || isCurrent} title={isCurrent ? '不能删除自己的账号' : ''}>删除用户</button>
                         </div>
                       </td>
                     </tr>
@@ -308,13 +290,9 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
         </form>
       </AccessibleDialog>
 
-      <AccessibleDialog open={Boolean(passwordAccount)} title={`设定 ${passwordAccount?.username || ''} 的密码`} description="此密码立即生效，不要在系统外留存明文。" onClose={() => setPasswordAccount(null)} lockClose={Boolean(passwordAccount && busyId === `password:${passwordAccount.id}`)} className="adm-dialog__panel--narrow">
-        <form className="adm-form" onSubmit={handleSetPassword}>
-          <label className="adm-field"><span>新密码</span><input data-autofocus className="adm-input" type="password" autoComplete="new-password" minLength={8} maxLength={128} value={passwordDraft.password} onChange={(event) => setPasswordDraft((current) => ({ ...current, password: event.target.value }))} disabled={Boolean(passwordAccount && busyId === `password:${passwordAccount.id}`)} required /></label>
-          <label className="adm-field"><span>确认新密码</span><input className="adm-input" type="password" autoComplete="new-password" minLength={8} maxLength={128} value={passwordDraft.confirmation} onChange={(event) => setPasswordDraft((current) => ({ ...current, confirmation: event.target.value }))} disabled={Boolean(passwordAccount && busyId === `password:${passwordAccount.id}`)} required /></label>
-          {message && status === 'error' && <p className="adm-message adm-message--error" role="alert">{message}</p>}
-          <footer className="adm-dialog__actions"><button className="adm-btn" type="button" onClick={() => setPasswordAccount(null)} disabled={Boolean(passwordAccount && busyId === `password:${passwordAccount.id}`)}>取消</button><button className="adm-btn adm-btn--primary" type="submit" disabled={Boolean(passwordAccount && busyId === `password:${passwordAccount.id}`)}>{passwordAccount && busyId === `password:${passwordAccount.id}` ? '保存中…' : '保存密码'}</button></footer>
-        </form>
+      <AccessibleDialog open={Boolean(deleteAccountTarget)} title="删除账号" description={`${deleteAccountTarget?.username || '该账号'} 将被永久删除，其现有会话立即失效，此操作不可撤销。`} onClose={() => setDeleteAccountTarget(null)} lockClose={Boolean(deleteAccountTarget && busyId === `delete:${deleteAccountTarget.id}`)}>
+        {message && status === 'error' && <p className="adm-message adm-message--error" role="alert">{message}</p>}
+        <footer className="adm-dialog__actions"><button className="adm-btn" type="button" onClick={() => setDeleteAccountTarget(null)} disabled={Boolean(deleteAccountTarget && busyId === `delete:${deleteAccountTarget.id}`)}>取消</button><button className="adm-btn adm-btn--danger" type="button" onClick={handleDeleteAccount} disabled={Boolean(deleteAccountTarget && busyId === `delete:${deleteAccountTarget.id}`)} data-autofocus>{deleteAccountTarget && busyId === `delete:${deleteAccountTarget.id}` ? '删除中…' : '确认删除'}</button></footer>
       </AccessibleDialog>
 
       <AccessibleDialog open={Boolean(resetAccount)} title="重置为临时密码" description={`${resetAccount?.username || '该账户'} 的现有会话将失效，下次登录必须改密。`} onClose={() => setResetAccount(null)} lockClose={Boolean(resetAccount && busyId === `reset:${resetAccount.id}`)}>

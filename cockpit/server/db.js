@@ -55,3 +55,10 @@ export function isDeadlock(error) {
 export function isLockTimeout(error) {
   return error?.code === '55P03' || error?.code === 'ER_LOCK_WAIT_TIMEOUT';
 }
+
+/** 外键约束违反（父行仍被引用）：PG 23503 / MySQL ER_ROW_IS_REFERENCED(_2)。 */
+export function isForeignKeyViolation(error) {
+  return error?.code === '23503'
+    || error?.code === 'ER_ROW_IS_REFERENCED'
+    || error?.code === 'ER_ROW_IS_REFERENCED_2';
+}

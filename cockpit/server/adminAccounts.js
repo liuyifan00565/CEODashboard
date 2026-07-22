@@ -13,7 +13,7 @@ import {
   sendJson,
   validatePassword,
 } from './auth.js';
-import { createDbConnection, isDeadlock, isLockTimeout, isUniqueViolation, queryRows } from './db.js';
+import { createDbConnection, isDeadlock, isForeignKeyViolation, isLockTimeout, isUniqueViolation, queryRows } from './db.js';
 
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/;
 
@@ -390,8 +390,39 @@ async function replaceAccountPassword(connection, actorUserId, accountIdValue, p
   }
 }
 
-export async function setAccountPassword(connection, actorUserId, accountId, password) {
-  return replaceAccountPassword(connection, actorUserId, accountId, password, false);
+export async function deleteAccount(connection, actorUserId, accountIdValue) {
+  const accountId = validAccountId(accountIdValue);
+  if (Number(actorUserId) === accountId) {
+    throw accountError('不能删除自己的账号', 403, 'SELF_DELETE_FORBIDDEN');
+  }
+
+  await connection.beginTransaction();
+  try {
+    await lockAndVerifyAccountManager(connection, actorUserId);
+    const current = await findAccountById(connection, accountId, { forUpdate: true });
+    if (!current) throw accountError('账号不存在', 404, 'ACCOUNT_NOT_FOUND');
+    // 删除等同于移除该账号，套用与停用/降权相同的最后一名超管保护。
+    await protectLastEnabledSuperAdmin(connection, current, { isEnabled: false });
+
+    // 审计先写、账号后删：target_user_id 外键为 ON DELETE SET NULL，删除后仅置空关联，
+    // 用户名等信息保留在 metadata 中，操作留痕不丢。
+    await writeAudit(connection, {
+      actorUserId,
+      targetUserId: accountId,
+      action: 'account_deleted',
+      details: { username: current.username, role: current.role, invalidatedSessions: true },
+    });
+    await connection.execute('DELETE FROM user_session WHERE user_id = ?', [accountId]);
+    await connection.execute('DELETE FROM dim_user WHERE user_id = ?', [accountId]);
+    await connection.commit();
+    return { ok: true, deletedId: accountId, username: current.username };
+  } catch (error) {
+    await connection.rollback();
+    if (isForeignKeyViolation(error)) {
+      throw accountError('该账号存在操作或审计记录，无法直接删除，请改用停用', 409, 'ACCOUNT_HAS_HISTORY');
+    }
+    throw mapAccountWriteError(error);
+  }
 }
 
 export async function resetAccountPassword(connection, actorUserId, accountId, options = {}) {
@@ -478,18 +509,11 @@ export async function handleAdminAccountUpdateRequest(req, res) {
   });
 }
 
-/** PUT /api/admin/accounts/:id/password */
-export async function handleAdminAccountPasswordRequest(req, res) {
+/** DELETE /api/admin/accounts/:id */
+export async function handleAdminAccountDeleteRequest(req, res) {
   if (!hasAccountManagementPermission(req, res)) return;
-  let body;
-  try {
-    body = await readJsonBody(req);
-  } catch (error) {
-    sendJson(res, error.statusCode || 400, { error: error.message, code: error.code });
-    return;
-  }
   await withAccountConnection(res, async (connection) => {
-    const result = await setAccountPassword(connection, req.user.id, accountIdFromRequest(req), body?.password);
+    const result = await deleteAccount(connection, req.user.id, accountIdFromRequest(req));
     sendJson(res, 200, result);
   });
 }

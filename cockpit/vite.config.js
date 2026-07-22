@@ -30,7 +30,7 @@ import {
 } from './server/auth.js'
 import {
   handleAdminAccountsRequest,
-  handleAdminAccountPasswordRequest,
+  handleAdminAccountDeleteRequest,
   handleAdminAccountResetPasswordRequest,
   handleAdminAccountUpdateRequest,
 } from './server/adminAccounts.js'
@@ -324,10 +324,10 @@ export default defineConfig({
             handler = handleAdminAccountUpdateRequest
             guard = requireAccountManagement
             label = '账户更新接口异常'
-          } else if (/^\/api\/admin\/accounts\/\d+\/password$/.test(pathname) && req.method === 'PUT') {
-            handler = handleAdminAccountPasswordRequest
+          } else if (/^\/api\/admin\/accounts\/\d+$/.test(pathname) && req.method === 'DELETE') {
+            handler = handleAdminAccountDeleteRequest
             guard = requireAccountManagement
-            label = '账户密码接口异常'
+            label = '账户删除接口异常'
           } else if (/^\/api\/admin\/accounts\/\d+\/reset-password$/.test(pathname) && req.method === 'POST') {
             handler = handleAdminAccountResetPasswordRequest
             guard = requireAccountManagement
