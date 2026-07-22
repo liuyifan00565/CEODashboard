@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
 
-import { queryRows } from './db.js';
+import { isUniqueViolation, queryRows } from './db.js';
 import { withBusinessWriteLock } from './businessWriteLock.js';
 import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
 import { backfillRevenueOrderOwnership } from './revenueOwnership.js';
@@ -217,26 +217,26 @@ export function parseSelfOperatedRevenueWorkbook(buffer, fileName = 'self-operat
 }
 
 async function tableExists(connection, tableName) {
-  const rows = await queryRows(connection, 'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1', [tableName]);
+  const rows = await queryRows(connection, 'SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ? LIMIT 1', [tableName]);
   return rows.length > 0;
 }
 
 async function assertImportSchema(connection) {
   const columns = await queryRows(
     connection,
-    "SELECT COLUMN_NAME, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'",
+    "SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'fact_revenue_order'",
   );
-  const names = new Set(columns.map((row) => row.COLUMN_NAME));
+  const names = new Set(columns.map((row) => row.column_name));
   const requiredColumns = ['stat_date', 'channel_source_id', 'net_amount_yuan', 'order_no', 'other_note', 'source_row_hash'];
   const missingColumns = requiredColumns.filter((name) => !names.has(name));
-  const statDate = columns.find((row) => row.COLUMN_NAME === 'stat_date');
-  const orderNo = columns.find((row) => row.COLUMN_NAME === 'order_no');
+  const statDate = columns.find((row) => row.column_name === 'stat_date');
+  const orderNo = columns.find((row) => row.column_name === 'order_no');
 
   const indexes = await queryRows(
     connection,
-    "SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'",
+    "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'fact_revenue_order'",
   );
-  const indexNames = new Set(indexes.map((row) => row.INDEX_NAME));
+  const indexNames = new Set(indexes.map((row) => row.indexname));
   const requiredIndexes = [
     'idx_revenue_order_channel_source',
     'uk_revenue_order_source_row_hash',
@@ -244,8 +244,8 @@ async function assertImportSchema(connection) {
   ];
   const missingIndexes = requiredIndexes.filter((name) => !indexNames.has(name));
 
-  if (!columns.length || missingColumns.length || statDate?.IS_NULLABLE !== 'YES'
-    || orderNo?.IS_NULLABLE !== 'NO' || missingIndexes.length) {
+  if (!columns.length || missingColumns.length || statDate?.is_nullable !== 'YES'
+    || orderNo?.is_nullable !== 'NO' || missingIndexes.length) {
     throw new Error('fact_revenue_order 结构未迁移，请先执行 npm run db:migrate');
   }
 }
@@ -274,9 +274,9 @@ async function importOrderNumbers(connection, rows) {
   }
   if (!orderNumbers.length) return orderNumbers;
   const duplicates = await queryRows(connection, `
-    SELECT candidate.order_no COLLATE utf8mb4_0900_ai_ci AS order_no
-    FROM JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
-    GROUP BY candidate.order_no COLLATE utf8mb4_0900_ai_ci
+    SELECT MIN(candidate.order_no) AS order_no
+    FROM (SELECT jsonb_array_elements_text(?::jsonb) AS order_no) candidate
+    GROUP BY lower(candidate.order_no)
     HAVING COUNT(*) > 1
   `, [JSON.stringify(orderNumbers)]);
   if (duplicates.length) {
@@ -301,8 +301,8 @@ async function appendOrderMatches(connection, rows, orderNumbers) {
   for (const [index, row] of rows.entries()) {
     const orderNo = orderNumbers[index];
     const existingRows = await queryRows(connection, `
-      SELECT CAST(order_id AS CHAR) AS order_id, record_uid, order_no,
-             YEAR(stat_date) AS revenue_year,
+      SELECT CAST(order_id AS TEXT) AS order_id, record_uid, order_no,
+             to_char(stat_date, 'YYYY') AS revenue_year,
              source_workbook, source_sheet, import_batch_id, source_row_hash,
              order_no = ? AS order_no_matches
       FROM fact_revenue_order
@@ -349,7 +349,7 @@ async function clearDemoData(connection) {
   for (const rule of DEMO_DATA_RULES) {
     if (!(await tableExists(connection, rule.table))) continue;
     const [result] = await connection.execute(
-      `DELETE FROM \`${rule.table}\`${rule.where ? ` WHERE ${rule.where}` : ''}`,
+      `DELETE FROM "${rule.table}"${rule.where ? ` WHERE ${rule.where}` : ''}`,
       rule.params || [],
     );
     cleared.push({ table: rule.table, rows: result.affectedRows });
@@ -468,7 +468,7 @@ export async function persistSelfOperatedRevenue(connection, parsed, {
     const replacedOrderRecordUids = [];
     if (replaceExisting) {
       const previousOrders = await queryRows(connection,
-        `SELECT record_uid, YEAR(stat_date) AS revenue_year
+        `SELECT record_uid, to_char(stat_date, 'YYYY') AS revenue_year
            FROM fact_revenue_order
           WHERE source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL`,
         [CUSTOMER_WORKBOOK_PAYMENT_SHEET]);
@@ -488,8 +488,7 @@ export async function persistSelfOperatedRevenue(connection, parsed, {
     const channelId = channelRows[0]?.channel_id ?? null;
     if (parsed.rows.length && channelId == null) throw new Error('缺少已启用的线上渠道，无法导入自营收入');
     await connection.execute(`
-      DELETE source
-      FROM dim_channel_source source
+      DELETE FROM dim_channel_source source
       WHERE source.source_name IN ('0', '#N/A')
         AND source.source_code LIKE 'self-%'
         AND NOT EXISTS (
@@ -543,7 +542,7 @@ export async function persistSelfOperatedRevenue(connection, parsed, {
           ]);
         }
       } catch (error) {
-        if (error?.code !== 'ER_DUP_ENTRY') throw error;
+        if (!isUniqueViolation(error)) throw error;
         throw selfOperatedOrderConflict(
           `订单号 ${orderNumbers[index]} 在预检后发生并发冲突，未写入任何数据`,
           { orderNo: orderNumbers[index], sourceRowHash: row.source_row_hash },

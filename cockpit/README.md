@@ -1,4 +1,7 @@
 更新时间: 2026-07-22 CST
+更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17；裸 npm 连接改为 `DB_CLIENT=postgres`、端口 5432、账号 postgres。
+
+更新时间: 2026-07-22 CST
 更新内容: 退役未使用的算力月度目标表；范围清除、永久清空和完整导入继续保护外部同步算力事实及 `external_compute_new_customer` 开户切片。
 
 更新时间: 2026-07-21 CST
@@ -222,7 +225,7 @@
 
 ## 本地运行
 
-> **新同事首选 Docker 联调方式**（自带 MySQL + 数据，环境与线上一致），见仓库根目录 [`ONBOARDING.md`](../ONBOARDING.md)。下面是裸 npm 备选方式，需自备 MySQL 并手动导数据。
+> **新同事首选 Docker 联调方式**（自带 PostgreSQL + 数据，环境与线上一致），见仓库根目录 [`ONBOARDING.md`](../ONBOARDING.md)。下面是裸 npm 备选方式，需自备 PostgreSQL 并手动导数据。
 
 先安装依赖：
 
@@ -258,15 +261,16 @@ npm run lint
 
 ## 真实数据库口径
 
-驾驶舱启动后会先请求 `/api/dashboard-data`，Node 服务读取 MySQL `ceo_dashboard` 并返回经营快照。接口成功前前端只显示数据库加载状态，不渲染旧 mock；接口失败时显示错误，不自动回退演示数据。
+驾驶舱启动后会先请求 `/api/dashboard-data`，Node 服务读取 PostgreSQL `ceo_dashboard` 并返回经营快照。接口成功前前端只显示数据库加载状态，不渲染旧 mock；接口失败时显示错误，不自动回退演示数据。
 
 本地创建 `cockpit/.env.local`，不要提交真实密码：
 
 ```bash
+DB_CLIENT=postgres
 DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_USERNAME=root
-DB_PASSWORD=your-mysql-password
+DB_PORT=5432
+DB_USERNAME=postgres
+DB_PASSWORD=your-postgres-password
 DB_NAME=ceo_dashboard
 AUTH_DEV_AUTO_LOGIN=false
 ```
@@ -309,7 +313,7 @@ KPI 二级弹窗、月度经营趋势和版本情况继续在经营总览下方�
 
 版本、开户数、月度趋势和 KPI 二级弹窗组件保留在经营总览首页下方，供用户在看完顶部经营结论后继续下钻业务原因。
 
-“售前与试用”看板通过 `GET /api/presale-trials?month=YYYY-MM` 读取 MySQL 客户级试用记录，统一计算核心指标、月度比较、当前试用分布、意向版本、试用阶段和按渠道转化。输入延期天数后通过 `POST /api/presale-trial-extensions` 写入延期流水，并按新的到期日重算风险、阶段和预计金额。页面不再读取前端演示快照或回退正式交付 `deliveryRows`。
+“售前与试用”看板通过 `GET /api/presale-trials?month=YYYY-MM` 读取 PostgreSQL 客户级试用记录，统一计算核心指标、月度比较、当前试用分布、意向版本、试用阶段和按渠道转化。输入延期天数后通过 `POST /api/presale-trial-extensions` 写入延期流水，并按新的到期日重算风险、阶段和预计金额。页面不再读取前端演示快照或回退正式交付 `deliveryRows`。
 
 当前试用不限制开始月份，只要统计日前已开始、统计日仍在办且有效到期日不早于统计日即可纳入；已超期但未关闭的用户继续进入风险管理，但不进入当前试用 KPI。试用转化率以所选月月初至统计日有试用行为的去重用户为分母，以完成试用并成功成交的用户为分子，渠道表使用同一口径拆分。预计金额按本月到期、距离到期至少 5 天、未超期且仍在试用的用户意向版本锁定价格汇总，锁定价格为空时回退版本标准价，未选择可计价版本时记 0。配置人员负载以 14 单为建议上限：低于 80% 为正常、80% 至 100% 为偏高、超过 100% 为超负荷。完整字段映射、计算和接口约定见 [`../doc/presale-trial-delivery-dashboard.md`](../doc/presale-trial-delivery-dashboard.md)。
 

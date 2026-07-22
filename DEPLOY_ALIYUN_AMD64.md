@@ -1,7 +1,7 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
-更新时间: 2026-07-22 14:10:00 CST
-更新内容: 修复 `install.sh`/`update.sh` 迁移循环只执行第一条迁移的缺陷（循环内 `docker compose exec` 吞掉标准输入，清单改用 fd 3 读取）；新增 `reinstall.sh`（见 2.3）：先备份现有数据库，再清空数据卷并用交付包快照重新初始化。
+更新时间: 2026-07-22 CST
+更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17（`pgvector/pgvector:pg17`）。离线镜像、空卷种子（`docker/db-init-pg/`）、就绪等待（`pg_isready`）、备份（`pg_dump`）和验收 SQL 全部改为 Postgres 口径；`.env` 增加 `DB_CLIENT=postgres`，端口 5432、账号 postgres；Postgres 关闭 JIT。同时合入 `install.sh`/`update.sh` 迁移循环只执行第一条迁移的修复（清单改用 fd 3 读取）与新增的 `reinstall.sh`（见 2.3），两者的数据库操作已改为 `pg_dump`/`psql`。业务数据回退暂不可用，恢复源仍是 MySQL 备份。
 
 更新时间: 2026-07-22 13:20:00 CST
 更新内容: 补充“用当前生产数据库快照打包”变体（见 2.2）：打包后用实时 mysqldump 覆盖 db-init 样例种子，使 install.sh 首启即带真实数据（含客户、账号）。记录 Apple Silicon 打包机上 mysql:8.4 amd64 镜像需按 digest 预拉取，以及含密钥/账号哈希/客户数据的交付包安全边界。
@@ -66,7 +66,7 @@ bash scripts/package_aliyun_amd64.sh --env-file deploy_artifacts/ceodashboard-al
 脚本会：
 
 - 交叉构建 `linux/amd64` 应用镜像，镜像 tag 为本次包唯一值。
-- 拉取并导出 `mysql:8.4` 的 `linux/amd64` 镜像。
+- 拉取并导出 `pgvector/pgvector:pg17` 的 `linux/amd64` 镜像。
 - 校验 `.env` 必填项，不打印密钥明文。
 - 生成安装、升级、迁移、版本和密钥状态文件。
 
@@ -92,8 +92,8 @@ deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 - `ENV_KEY_STATUS.txt`：关键环境变量是否为 `SET`
 - `VERSION.txt`：包名、镜像、平台、Git 提交和打包时工作区状态
 - `images/ceodashboard-cockpit-*.tar.gz`：应用镜像，`linux/amd64`
-- `images/mysql-8.4-amd64.tar.gz`：MySQL 镜像，`linux/amd64`
-- `docker/db-init/ceo_dashboard_full.sql`：MySQL 空卷首次初始化数据
+- `images/pgvector-pgvector-pg17-amd64.tar.gz`：PostgreSQL 镜像，`linux/amd64`
+- `docker/db-init-pg/ceo_dashboard_full.sql`：PostgreSQL 空卷首次初始化数据
 - `docker/rollback-source.env.example`：恢复源 reader 连接及 root/reader Docker secret 文件路径示例
 - `scripts/prepare_business_rollback_source.sh`：校验既有备份、准备/复核/清理独立恢复源的 fail-closed 脚本
 - `scripts/rollback-migration-manifest.tsv`：恢复源升级使用的原始迁移清单及校验哈希来源
@@ -142,23 +142,22 @@ curl -fsS http://127.0.0.1:5174/api/dashboard-data
 
 ## 2.2) 用当前生产数据库快照打包（可选）
 
-默认交付包内 `docker/db-init/ceo_dashboard_full.sql` 是演示种子，空卷首次启动只会得到演示数据。如需 `install.sh` 首启即带真实生产数据（订单、目标、售前试用、客户主数据、账号等），在打包完成后用实时快照覆盖该文件，再重新压缩交付包：
+默认交付包内 `docker/db-init-pg/ceo_dashboard_full.sql` 是演示种子，空卷首次启动只会得到演示数据。如需 `install.sh` 首启即带真实生产数据（订单、目标、售前试用、客户主数据、账号等），在打包完成后用实时快照覆盖该文件，再重新压缩交付包：
 
 ```bash
 PKG=deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS
 docker exec ceodashboard-db sh -c \
-  'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --triggers \
-   --default-character-set=utf8mb4 --set-gtid-purged=OFF "$MYSQL_DATABASE"' \
-  > "$PKG/docker/db-init/ceo_dashboard_full.sql"
+  'pg_dump -U "${POSTGRES_USER:-postgres}" -d "$POSTGRES_DB" --no-owner --no-privileges' \
+  > "$PKG/docker/db-init-pg/ceo_dashboard_full.sql"
 ( cd deploy_artifacts && rm -f "$(basename "$PKG").tar.gz" && tar -czf "$(basename "$PKG").tar.gz" "$(basename "$PKG")" )
 ```
 
-快照已记录 `schema_migrations`，`install.sh`/`update.sh` 的 `run_migrations` 会跳过已应用版本。快照仅在**空 MySQL 卷**首次初始化时执行；对已有 `ceodashboard_db_data` 卷升级不会覆盖现有数据。
+快照已记录 `schema_migrations`，`install.sh`/`update.sh` 的 `run_migrations` 会跳过已应用版本；迁移到 Postgres 后结构以 `scripts/postgres/baseline.sql` 为基线，`docker/migrations/*.sql` 属于 MySQL 时期的历史脚本，已迁移库上不会有实际动作。快照仅在**空 PostgreSQL 卷**首次初始化时执行；对已有 `ceodashboard_db_data` 卷升级不会覆盖现有数据。
 
 注意：
 
 - **安全边界**：该变体交付包内含真实密钥（`.env` 的 `COMPUTE_API_TOKEN`、`DB_PASSWORD`、`DASHSCOPE_API_KEY`）、账号密码哈希和客户数据，等同一份完整生产备份。只能通过安全渠道传输，不得提交 Git 或放入共享位置（`deploy_artifacts/` 已在 `.gitignore` 中）。
-- **Apple Silicon 打包机**：`docker pull --platform linux/amd64 mysql:8.4` 在 Docker Desktop 经典镜像库下可能仍拉取 arm64，导致平台校验失败。可先按 amd64 digest 预拉取镜像（`docker manifest inspect mysql:8.4` 取 amd64 digest → `docker pull mysql:8.4@<digest>` → 打标签 `mysql:8.4`）后再打包，打包结束记得把本机 `mysql:8.4` 还原为 arm64；或在 Docker Desktop 启用 containerd 镜像库。
+- **Apple Silicon 打包机**：`docker pull --platform linux/amd64 pgvector/pgvector:pg17` 在 Docker Desktop 经典镜像库下可能仍拉取 arm64，导致平台校验失败。可先按 amd64 digest 预拉取镜像（`docker manifest inspect pgvector/pgvector:pg17` 取 amd64 digest → `docker pull pgvector/pgvector:pg17@<digest>` → 打标签 `pgvector/pgvector:pg17`）后再打包，打包结束记得把本机 `pgvector/pgvector:pg17` 还原为 arm64；或在 Docker Desktop 启用 containerd 镜像库。
 
 ## 2.3) 用交付包快照替换服务器现有数据库（reinstall.sh）
 
@@ -172,14 +171,14 @@ bash reinstall.sh /opt/ceodashboard --wipe-data
 
 1. 启动 `db`，把现有数据库完整导出到 `/opt/ceodashboard/backups/pre-wipe-<时间戳>.sql.gz`；导出失败或为空即中止，不会清空任何数据。
 2. `docker compose down -v` 删除本 compose 项目的容器与 `ceodashboard_db_data` 卷。该命令只作用于 `docker-compose.yml` 声明的容器和具名卷，不会影响服务器上的其他容器、卷或文件；恢复源卷 `ceodashboard_rollback_db_data` 未在该文件中声明，不受影响。
-3. 重新启动 `db`，空卷触发 `docker/db-init/ceo_dashboard_full.sql` 导入，并校验 `schema_migrations` 行数不少于 manifest 条目数；导入不完整即中止。
+3. 重新启动 `db`，空卷触发 `docker/db-init-pg/ceo_dashboard_full.sql` 导入，并校验 `schema_migrations` 行数不少于 manifest 条目数；导入不完整即中止。
 4. 执行 `run_migrations`（快照已含全部版本，应全部输出 `Skipping applied migration`），启动 cockpit 并等待 `/api/health`。
 
 回退：如需恢复重装前的数据，用第 1 步生成的备份文件导入即可：
 
 ```bash
 gzip -dc /opt/ceodashboard/backups/pre-wipe-<时间戳>.sql.gz \
-  | docker exec -i ceodashboard-db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
+  | docker exec -i ceodashboard-db sh -c 'psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "$POSTGRES_DB"'
 docker restart ceodashboard-cockpit
 ```
 
@@ -190,10 +189,11 @@ docker restart ceodashboard-cockpit
 `.env` 至少包含：
 
 ```env
+DB_CLIENT=postgres
 DB_HOST=db
-DB_PORT=3306
-DB_USERNAME=root
-DB_PASSWORD=your-production-mysql-password
+DB_PORT=5432
+DB_USERNAME=postgres
+DB_PASSWORD=your-production-postgres-password
 DB_NAME=ceo_dashboard
 PORT=5174
 COCKPIT_PORT=5174
@@ -230,7 +230,7 @@ bash install.sh /opt/ceodashboard
 后续升级：
 
 ```bash
-docker exec ceodashboard-db sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction "$MYSQL_DATABASE"' > ceo_dashboard-before-update-$(date +%Y%m%d-%H%M%S).sql
+docker exec ceodashboard-db sh -c 'pg_dump -U "${POSTGRES_USER:-postgres}" -d "$POSTGRES_DB" --no-owner --no-privileges' > ceo_dashboard-before-update-$(date +%Y%m%d-%H%M%S).sql
 tar -xzf ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 cd ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS
 bash update.sh /opt/ceodashboard
@@ -244,7 +244,7 @@ bash update.sh /opt/ceodashboard
 - 复制 `docker-compose.yml`、`.env.example`、初始化 SQL、迁移 manifest 和迁移 SQL；部署目录中旧的迁移 SQL 会先清理，避免已移除文件继续执行。
 - 如果包内带 `.env`，先备份服务器旧 `.env` 再覆盖。
 - 校验 `.env` 必填项，禁止示例密码上线。
-- 只启动 MySQL，并等待 `mysqladmin ping` 就绪。
+- 只启动 PostgreSQL，并等待 `pg_isready` 就绪。
 - 停止旧 `cockpit` 容器，确保迁移期间没有本项目应用继续写库。
 - 在读取任何历史版本前先执行 `CREATE TABLE IF NOT EXISTS schema_migrations`，兼容没有迁移台账的旧数据卷。
 - 严格按 `docker/migrations/manifest.tsv` 执行“基础表 → 完整性 → runtime → 经营维护 → 算力唯一键 → 售前 → account → customer”依赖顺序；已存在的版本跳过，每个文件成功后才写入台账。
@@ -253,7 +253,7 @@ bash update.sh /opt/ceodashboard
 - 数据库迁移成功后再启动或切换到新版 `cockpit` 容器。
 - 等待 `http://127.0.0.1:${COCKPIT_PORT}/api/health` 最多 120 秒。
 
-MySQL 数据使用 Docker named volume `ceodashboard_db_data` 持久化；升级不会删除卷。
+PostgreSQL 数据使用 Docker named volume `ceodashboard_db_data`（容器内 `/var/lib/postgresql/data`）持久化；升级不会删除卷。
 
 外部算力 API 定时落库已内置在 `cockpit` 容器中：`server.js` 启动后每天北京时间 00:10 自动同步一次
 （含本月 1 日至昨日的逐日开户数回填，停机漏跑的日子会在下一次运行时自动补齐），无需配置宿主机 crontab。
@@ -272,11 +272,11 @@ docker exec ceodashboard-cockpit npm run sync:compute -- --page-size=500
 ```bash
 cd /opt/ceodashboard
 docker compose -f docker-compose.yml ps
-docker image inspect ceodashboard-cockpit:$(grep '^APP_IMAGE_TAG=' .env | cut -d= -f2) mysql:8.4 --format '{{join .RepoTags ","}} {{.Os}}/{{.Architecture}}'
+docker image inspect ceodashboard-cockpit:$(grep '^APP_IMAGE_TAG=' .env | cut -d= -f2) pgvector/pgvector:pg17 --format '{{join .RepoTags ","}} {{.Os}}/{{.Architecture}}'
 curl -fsS http://127.0.0.1:5174/api/health
 curl -fsS http://127.0.0.1:5174/
-docker exec ceodashboard-db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT version,applied_at FROM schema_migrations ORDER BY applied_at; SELECT TABLE_NAME,COLUMN_NAME,EXTRA FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND EXTRA LIKE '\''%auto_increment%'\'' ORDER BY TABLE_NAME;"'
-docker exec ceodashboard-db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT COLUMN_NAME,IS_NULLABLE,COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='\''fact_presale_trial'\'' AND COLUMN_NAME IN ('\''account_opened_date'\'','\''purchased_version_id'\'','\''actual_deal_amount_yuan'\'');"'
+docker exec ceodashboard-db sh -c 'psql -U "${POSTGRES_USER:-postgres}" -d "$POSTGRES_DB" -c "SELECT version, applied_at FROM schema_migrations ORDER BY applied_at;" -c "SELECT table_name, column_name, is_identity FROM information_schema.columns WHERE table_schema = current_schema() AND is_identity = '\''YES'\'' ORDER BY table_name;"'
+docker exec ceodashboard-db sh -c 'psql -U "${POSTGRES_USER:-postgres}" -d "$POSTGRES_DB" -c "SELECT column_name, is_nullable, data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '\''fact_presale_trial'\'' AND column_name IN ('\''account_opened_date'\'', '\''purchased_version_id'\'', '\''actual_deal_amount_yuan'\'');"'
 ```
 
 业务接口要求登录，不能再用匿名 `curl` 验证。浏览器中分别以超级管理员、管理员和员工登录并检查权限矩阵；首次迁移后先为存量账号完成强制改密。若数据库没有账号，在受控终端内执行：
@@ -297,9 +297,9 @@ http://服务器内网或本机:5174
 
 ## 6) 失败排查
 
-- `mysql:8.4` 找不到：确认包内存在 `images/mysql-8.4-amd64.tar.gz`，并检查 `install.sh` 镜像导入日志。
+- `pgvector/pgvector:pg17` 找不到：确认包内存在 `images/pgvector-pgvector-pg17-amd64.tar.gz`，并检查 `install.sh` 镜像导入日志。
 - `APP_IMAGE_TAG is required`：检查服务器 `/opt/ceodashboard/.env` 是否来自本次包。
 - `aiAvailable:false`：检查 `ENV_KEY_STATUS.txt` 和服务器 `.env` 的 `DASHSCOPE_API_KEY` 是否为 `SET`。
 - 健康检查超时：执行 `docker compose -f docker-compose.yml logs --tail 200 cockpit db`。
 - 日志提示数据库结构版本落后：回到本次交付包目录执行 `bash update.sh /opt/ceodashboard`；生产镜像内不执行源码迁移命令。
-- 业务数据为空：确认首次启动前 `docker/db-init/ceo_dashboard_full.sql` 已在包内，且 MySQL 卷首次初始化时不是旧空卷。
+- 业务数据为空：确认首次启动前 `docker/db-init-pg/ceo_dashboard_full.sql` 已在包内，且 PostgreSQL 卷首次初始化时不是旧空卷。

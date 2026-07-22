@@ -117,8 +117,8 @@ test('待归属明细列表只取 pending 且带部门/人员选项', async () =
   assert.deepEqual(data.departments, [{ id: '1002', name: '线上销售部' }]);
   assert.deepEqual(data.staff, [{ id: '2001', name: '王丽英', departmentId: '1002', departmentName: '线上销售部' }]);
   const listSql = executed.find((entry) => /FROM v_revenue_gross_canonical/.test(entry.sql));
-  // 显式 COLLATE：视图字面量（general_ci）与表列（0900_ai_ci）混合，比较处必须统一排序规则。
-  assert.match(listSql.sql, /ownership_level COLLATE utf8mb4_0900_ai_ci = 'pending'/);
-  assert.match(listSql.sql, /source_kind COLLATE utf8mb4_0900_ai_ci IN \('order', 'daily'\)/);
+  // 大小写无关比较：MySQL 时代用显式 COLLATE 统一排序规则，Postgres 下改用 lower() 归一化。
+  assert.match(listSql.sql, /lower\(v\.ownership_level\) = 'pending'/);
+  assert.match(listSql.sql, /lower\(v\.source_kind\) IN \('order', 'daily'\)/);
   assert.deepEqual(listSql.params, ['2026-01-01', '2027-01-01']);
 });

@@ -52,9 +52,9 @@ test('saveTarget: 原子 upsert 部门级目标，冲突更新不覆盖 opening/
   const r = await saveTarget(conn, [{ department_id: 1002, year_month: '2026-03', target_amount_wan: 150 }]);
   assert.equal(r.written, 1);
   const upsert = execs.find((e) => e.sql.startsWith('INSERT INTO biz_target_monthly'));
-  assert.ok(upsert, '应有 INSERT ... ON DUPLICATE KEY UPDATE');
-  assert.match(upsert.sql, /ON DUPLICATE KEY UPDATE[\s\S]*channel_id = VALUES\(channel_id\)[\s\S]*target_amount_yuan = VALUES\(target_amount_yuan\)/);
-  assert.doesNotMatch(upsert.sql.split('ON DUPLICATE KEY UPDATE')[1], /target_opening_count|target_order_count/);
+  assert.ok(upsert, '应有 INSERT ... ON CONFLICT DO UPDATE');
+  assert.match(upsert.sql, /ON CONFLICT \(year_month, department_target_scope_id\) DO UPDATE SET[\s\S]*channel_id = EXCLUDED\.channel_id[\s\S]*target_amount_yuan = EXCLUDED\.target_amount_yuan/);
+  assert.doesNotMatch(upsert.sql.split('DO UPDATE SET')[1], /target_opening_count|target_order_count/);
   assert.deepEqual(upsert.params, ['2026-03', 1002, 3001, 1500000]); // 150万 -> 1500000元
 });
 
@@ -73,7 +73,7 @@ test('saveTarget: 不存在则 INSERT，opening/order 默认 0', async () => {
   await saveTarget(conn, [{ department_id: 1002, year_month: '2026-03', target_amount_wan: 12 }]);
   const ins = execs.find((e) => e.sql.startsWith('INSERT'));
   assert.ok(ins);
-  assert.match(ins.sql, /ON DUPLICATE KEY UPDATE/);
+  assert.match(ins.sql, /ON CONFLICT \(year_month, department_target_scope_id\) DO UPDATE SET/);
   assert.match(ins.sql, /staff_id, channel_id, target_amount_yuan, target_opening_count, target_order_count\)[\s\S]*VALUES \(\?, \?, NULL, \?, \?, 0, 0\)/);
   assert.doesNotMatch(ins.sql, /target_id/);
   assert.deepEqual(ins.params, ['2026-03', 1002, 3001, 120000]);
@@ -122,8 +122,8 @@ test('saveTarget: actual amount atomically upserts monthly override without touc
   assert.equal(targetWrite, undefined);
   const insert = execs.find((e) => e.sql.startsWith('INSERT INTO fact_revenue_monthly_override'));
   assert.ok(insert);
-  assert.match(insert.sql, /ON DUPLICATE KEY UPDATE[\s\S]*recovered_amount_yuan = VALUES\(recovered_amount_yuan\)/);
-  assert.doesNotMatch(insert.sql.split('ON DUPLICATE KEY UPDATE')[1], /actual_opening_count|order_count/);
+  assert.match(insert.sql, /ON CONFLICT \(year_month, department_id\) DO UPDATE SET[\s\S]*recovered_amount_yuan = EXCLUDED\.recovered_amount_yuan/);
+  assert.doesNotMatch(insert.sql.split('DO UPDATE SET')[1], /actual_opening_count|order_count/);
   assert.deepEqual(insert.params, ['2026-03', 1002, 3001, 885000, 6, 9]);
   const invalidation = execs.find((entry) => entry.sql.startsWith('INSERT INTO business_daily_dataset_state'));
   assert.deepEqual(invalidation.params, ['revenue_daily', 'business']);
@@ -201,7 +201,7 @@ test('saveTarget: existing monthly override keeps sibling values on a single-fie
   assert.equal(result.written, 1);
   const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override'));
   assert.deepEqual(insert.params, ['2026-03', 1002, 3001, 885000, 7, 11]);
-  assert.doesNotMatch(insert.sql.split('ON DUPLICATE KEY UPDATE')[1], /actual_opening_count|order_count/);
+  assert.doesNotMatch(insert.sql.split('DO UPDATE SET')[1], /actual_opening_count|order_count/);
 });
 
 test('saveTarget: opening and order targets/actuals update their own columns without resetting siblings', async () => {
@@ -228,15 +228,15 @@ test('saveTarget: opening and order targets/actuals update their own columns wit
     order_count: 16,
   }]);
   assert.equal(result.written, 1);
-  const targetOpening = execs.find((entry) => /target_opening_count = VALUES\(target_opening_count\)/.test(entry.sql));
-  const targetOrder = execs.find((entry) => /target_order_count = VALUES\(target_order_count\)/.test(entry.sql));
+  const targetOpening = execs.find((entry) => /target_opening_count = EXCLUDED\.target_opening_count/.test(entry.sql));
+  const targetOrder = execs.find((entry) => /target_order_count = EXCLUDED\.target_order_count/.test(entry.sql));
   const actualWrite = execs.find((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override'));
   assert.deepEqual(targetOpening.params, ['2026-03', 1002, 3001, 12, 0]);
   assert.deepEqual(targetOrder.params, ['2026-03', 1002, 3001, 0, 20]);
   assert.deepEqual(actualWrite.params, ['2026-03', 1002, 3001, '500000.00', 9, 16]);
-  assert.match(actualWrite.sql, /actual_opening_count = VALUES\(actual_opening_count\)/);
-  assert.match(actualWrite.sql, /order_count = VALUES\(order_count\)/);
-  assert.doesNotMatch(actualWrite.sql.split('ON DUPLICATE KEY UPDATE')[1], /recovered_amount_yuan/);
+  assert.match(actualWrite.sql, /actual_opening_count = EXCLUDED\.actual_opening_count/);
+  assert.match(actualWrite.sql, /order_count = EXCLUDED\.order_count/);
+  assert.doesNotMatch(actualWrite.sql.split('DO UPDATE SET')[1], /recovered_amount_yuan/);
 });
 
 test('saveTarget: authoritative company source rejects actual override but still saves targets', async () => {
@@ -324,7 +324,7 @@ test('saveCost: 按 (year_month, channel_id) 原子 upsert 运营和人力成本
   // 退款冲减由统一退款事实驱动，成本保存不再触碰 refund_amount_yuan。
   assert.match(upsert.sql, /operations_amount_yuan, labor_amount_yuan\)/);
   assert.doesNotMatch(upsert.sql, /refund_amount_yuan/);
-  assert.match(upsert.sql, /ON DUPLICATE KEY UPDATE operations_amount_yuan = VALUES\(operations_amount_yuan\)/);
+  assert.match(upsert.sql, /ON CONFLICT \(year_month, channel_id\) DO UPDATE SET operations_amount_yuan = EXCLUDED\.operations_amount_yuan/);
   assert.deepEqual(upsert.params, ['2026-03', 3001, 500000, 200000]);
 });
 
@@ -381,7 +381,7 @@ test('saveLabor: 按 (year_month, cost_type) 原子 upsert amount_yuan', async (
   await saveLabor(conn, [{ cost_type: 'marketing', year_month: '2026-03', amount_wan: 53 }]);
   const upsert = execs.find((e) => e.sql.startsWith('INSERT INTO biz_labor_cost_monthly'));
   assert.ok(upsert);
-  assert.match(upsert.sql, /ON DUPLICATE KEY UPDATE amount_yuan = VALUES\(amount_yuan\)/);
+  assert.match(upsert.sql, /ON CONFLICT \(year_month, cost_type\) DO UPDATE SET amount_yuan = EXCLUDED\.amount_yuan/);
   assert.deepEqual(upsert.params, ['2026-03', 'marketing', 530000]);
 });
 
@@ -413,7 +413,7 @@ test('saveLabor: INSERT 依赖自增 labor_cost_id', async () => {
   await saveLabor(conn, [{ cost_type: 'marketing', year_month: '2026-04', amount_wan: 27 }]);
   const ins = execs.find((e) => e.sql.startsWith('INSERT'));
   assert.ok(ins);
-  assert.match(ins.sql, /INSERT INTO biz_labor_cost_monthly \(`year_month`, cost_type, amount_yuan\)/);
+  assert.match(ins.sql, /INSERT INTO biz_labor_cost_monthly \(year_month, cost_type, amount_yuan\)/);
 });
 
 test('saveOrg: 未改变部门与销售角色时不重算 channel_key，且不碰 external_bi_user_id', async () => {
@@ -687,7 +687,7 @@ test('saveOrg: 新增人员未提供编码时自动生成 staff_<ID> 稳定编�
   assert.equal(result.written, 1);
   assert.equal(result.skipped, 0);
   const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO dim_staff'));
-  assert.match(insert.sql, /CONCAT\('pending_', REPLACE\(UUID\(\), '-', ''\)\)/);
+  assert.match(insert.sql, /CONCAT\('pending_', REPLACE\(gen_random_uuid\(\)::text, '-', ''\)\)/);
   const codeUpdate = execs.find((entry) => entry.sql === 'UPDATE dim_staff SET staff_code = ? WHERE staff_id = ?');
   assert.ok(codeUpdate, '自动生成后应回写 staff_<ID> 稳定编码');
   assert.deepEqual(codeUpdate.params, ['staff_2100', '2100']);
@@ -739,7 +739,7 @@ test('saveDelivery: 更新/新增订单并新增工程师月目标', async () =>
   assert.doesNotMatch(target.sql, /ON DUPLICATE KEY UPDATE/);
   assert.deepEqual(target.params, ['2026-07', '2101', 18]);
   const headReset = execs.find((entry) => entry.sql.startsWith('UPDATE business_daily_record_head h'));
-  assert.match(headReset.sql, /h\.current_hash = NULL/);
+  assert.match(headReset.sql, /current_hash = NULL/);
   assert.deepEqual(headReset.params, [
     'delivery_order',
     'business',
@@ -758,7 +758,7 @@ test('saveDelivery: 正式维护写单后原子 supersede 待同步修正并重�
     if (sql.includes('WHERE delivery_order_id = ?')) {
       return [{ delivery_order_id: 910001, record_uid: recordUid, delivery_order_code: 'DEL-001', delivery_date: '2026-07-01', knowledge_base_configured: 1 }];
     }
-    if (sql.startsWith('SELECT CAST(item.item_id AS CHAR)')) {
+    if (sql.startsWith('SELECT CAST(item.item_id AS TEXT)')) {
       return [{ item_id: 7001, change_set_id: 701, dataset_key: 'delivery_order', record_uid: recordUid }];
     }
     return [];
@@ -780,9 +780,9 @@ test('saveDelivery: 正式维护写单后原子 supersede 待同步修正并重�
   const headIndex = execs.findIndex((entry) => entry.sql.startsWith('UPDATE business_daily_record_head h'));
   assert.ok(factIndex >= 0 && factIndex < itemIndex && itemIndex < headIndex);
   assert.deepEqual(execs[itemIndex].params, ['maintenance-delivery', '501', null, '7001']);
-  assert.match(execs[headIndex].sql, /h\.version = h\.version \+ 1/);
-  assert.match(execs[headIndex].sql, /h\.current_hash = NULL/);
-  assert.match(execs[headIndex].sql, /h\.last_change_set_id = NULL/);
+  assert.match(execs[headIndex].sql, /version = h\.version \+ 1/);
+  assert.match(execs[headIndex].sql, /current_hash = NULL/);
+  assert.match(execs[headIndex].sql, /last_change_set_id = NULL/);
 });
 
 test('saveDelivery: 已有月目标按 delivery_target_id 原位 UPDATE 月份与工程师', async () => {
@@ -820,7 +820,7 @@ test('saveDelivery: 月目标改键与其他稳定 ID 冲突时拒绝且不遗�
     if (sql.includes('FROM biz_delivery_target_monthly') && sql.includes('WHERE delivery_target_id = ?')) {
       return [{ delivery_target_id: 7001, year_month: '2026-06', engineer_id: 2101 }];
     }
-    if (sql.includes('WHERE `year_month` = ? AND engineer_id = ?')) {
+    if (sql.includes('WHERE year_month = ? AND engineer_id = ?')) {
       return [{ delivery_target_id: 7002 }];
     }
     return [];
@@ -950,7 +950,7 @@ test('saveChannel: 来源按 source_code 原子 upsert', async () => {
   assert.equal(r.written, 1);
   const upsert = execs.find((e) => e.sql.startsWith('INSERT INTO dim_channel_source'));
   assert.ok(upsert);
-  assert.match(upsert.sql, /ON DUPLICATE KEY UPDATE[\s\S]*source_name = VALUES\(source_name\)/);
+  assert.match(upsert.sql, /ON CONFLICT \(source_code\) DO UPDATE SET[\s\S]*source_name = EXCLUDED\.source_name/);
   assert.deepEqual(upsert.params, ['1001', '百度搜索改', '3001', 1]);
 });
 

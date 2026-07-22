@@ -9,7 +9,7 @@ WORK_DIR="$ARTIFACT_ROOT/$PACKAGE_NAME"
 IMAGE_REPO="${IMAGE_REPO:-ceodashboard-cockpit}"
 IMAGE_TAG="${IMAGE_TAG:-aliyun-amd64-$TIMESTAMP}"
 IMAGE_NAME="$IMAGE_REPO:$IMAGE_TAG"
-MYSQL_IMAGE="${MYSQL_IMAGE:-mysql:8.4}"
+DB_IMAGE="${DB_IMAGE:-pgvector/pgvector:pg17}"
 PLATFORM="${PLATFORM:-linux/amd64}"
 INCLUDE_ENV=1
 SKIP_BUILD=0
@@ -131,9 +131,10 @@ write_env_example() {
 # 更新内容: 增加可选的独立只读备份恢复源连接；真实密钥只写服务器 .env，不写源码。
 
 DB_HOST=db
-DB_PORT=3306
-DB_USERNAME=root
-DB_PASSWORD=change-this-mysql-password
+DB_CLIENT=postgres
+DB_PORT=5432
+DB_USERNAME=postgres
+DB_PASSWORD=change-this-postgres-password
 DB_NAME=ceo_dashboard
 PORT=5174
 COCKPIT_PORT=5174
@@ -162,14 +163,15 @@ ENV
 normalize_server_env() {
   local file="$1"
   set_env_value "$file" "DB_HOST" "db"
-  set_env_value "$file" "DB_PORT" "3306"
+  set_env_value "$file" "DB_CLIENT" "postgres"
+  set_env_value "$file" "DB_PORT" "5432"
   set_env_value "$file" "PORT" "5174"
   set_env_value "$file" "COCKPIT_PORT" "5174"
   set_env_value "$file" "APP_IMAGE_REPO" "$IMAGE_REPO"
   set_env_value "$file" "APP_IMAGE_TAG" "$IMAGE_TAG"
 
   if ! env_has_value "$file" "DB_USERNAME"; then
-    set_env_value "$file" "DB_USERNAME" "root"
+    set_env_value "$file" "DB_USERNAME" "postgres"
   fi
   if ! env_has_value "$file" "DB_NAME"; then
     set_env_value "$file" "DB_NAME" "ceo_dashboard"
@@ -268,7 +270,7 @@ write_version_file() {
     echo "built_at=$TIMESTAMP"
     echo "platform=$PLATFORM"
     echo "app_image=$IMAGE_NAME"
-    echo "mysql_image=$MYSQL_IMAGE"
+    echo "db_image=$DB_IMAGE"
     echo "git_branch=$git_branch"
     echo "git_commit=$git_commit"
     echo "git_dirty=$git_dirty"
@@ -394,7 +396,7 @@ load_images() {
 }
 
 copy_runtime_files() {
-  mkdir -p "$DEPLOY_DIR/docker/db-init" "$DEPLOY_DIR/docker/migrations" "$DEPLOY_DIR/scripts" "$DEPLOY_DIR/doc"
+  mkdir -p "$DEPLOY_DIR/docker/db-init-pg" "$DEPLOY_DIR/docker/migrations" "$DEPLOY_DIR/scripts" "$DEPLOY_DIR/doc"
   cp "$PACKAGE_DIR/docker-compose.yml" "$DEPLOY_DIR/docker-compose.yml"
   cp "$PACKAGE_DIR/docker-compose.aliyun.yml" "$DEPLOY_DIR/docker-compose.aliyun.yml"
   cp "$PACKAGE_DIR/docker-compose.rollback.yml" "$DEPLOY_DIR/docker-compose.rollback.yml"
@@ -404,7 +406,7 @@ copy_runtime_files() {
   chmod +x "$DEPLOY_DIR/scripts/prepare_business_rollback_source.sh"
   cp "$PACKAGE_DIR/scripts/rollback-migration-manifest.tsv" "$DEPLOY_DIR/scripts/rollback-migration-manifest.tsv"
   cp "$PACKAGE_DIR/doc/business-data-rollback.md" "$DEPLOY_DIR/doc/business-data-rollback.md"
-  cp "$PACKAGE_DIR/docker/db-init/ceo_dashboard_full.sql" "$DEPLOY_DIR/docker/db-init/ceo_dashboard_full.sql"
+  cp "$PACKAGE_DIR/docker/db-init-pg/ceo_dashboard_full.sql" "$DEPLOY_DIR/docker/db-init-pg/ceo_dashboard_full.sql"
   if [[ ! -f "$PACKAGE_DIR/docker/migrations/manifest.tsv" ]]; then
     echo "Missing migration manifest: $PACKAGE_DIR/docker/migrations/manifest.tsv" >&2
     exit 1
@@ -441,7 +443,7 @@ validate_runtime_env() {
     exit 1
   fi
 
-  if [[ "$(env_value "$env_file" DB_PASSWORD)" == "change-this-mysql-password" ]]; then
+  if [[ "$(env_value "$env_file" DB_PASSWORD)" == "change-this-postgres-password" ]]; then
     echo "Runtime env validation failed. DB_PASSWORD still uses the example placeholder." >&2
     exit 1
   fi
@@ -461,21 +463,28 @@ validate_runtime_env() {
   fi
 }
 
+# psql inside the db container. Extra args are forwarded to psql and stdin is
+# passed through, so both `psql_exec -c "SQL"` and `psql_exec < file.sql` work.
+psql_exec() {
+  compose -f docker-compose.yml exec -T db sh -c \
+    'exec psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "$POSTGRES_DB" "$@"' psql_exec "$@"
+}
+
 ensure_migration_table() {
-  compose -f docker-compose.yml exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(64) NOT NULL, description VARCHAR(255) NOT NULL, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (version)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci"'
+  psql_exec -c "CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(64) NOT NULL PRIMARY KEY, description VARCHAR(255) NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)"
 }
 
 migration_is_applied() {
   local version="$1"
-  compose -f docker-compose.yml exec -T db sh -c 'mysql -N -B -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT version FROM schema_migrations"' \
+  psql_exec -tA -c "SELECT version FROM schema_migrations" \
     | grep -Fxq "$version"
 }
 
 record_migration() {
   local version="$1"
   local filename="$2"
-  printf "INSERT INTO schema_migrations (version, description) VALUES ('%s', '%s') ON DUPLICATE KEY UPDATE description = VALUES(description);\n" "$version" "$filename" \
-    | compose -f docker-compose.yml exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
+  printf "INSERT INTO schema_migrations (version, description) VALUES ('%s', '%s') ON CONFLICT (version) DO UPDATE SET description = EXCLUDED.description;\n" "$version" "$filename" \
+    | psql_exec
 }
 
 phase_rank() {
@@ -534,22 +543,22 @@ run_migrations() {
       continue
     fi
     echo "Running migration [$phase]: $filename"
-    compose -f docker-compose.yml exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < "$migration"
+    psql_exec < "$migration"
     record_migration "$version" "$filename"
   done 3< "$manifest"
 }
 
 wait_database() {
-  echo "Waiting for MySQL ..."
+  echo "Waiting for PostgreSQL ..."
   for _ in $(seq 1 120); do
-    if compose -f docker-compose.yml exec -T db sh -c 'mysqladmin ping -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" --silent' >/dev/null 2>&1; then
-      echo "MySQL is ready."
+    if compose -f docker-compose.yml exec -T db sh -c 'pg_isready -U "${POSTGRES_USER:-postgres}" -d "$POSTGRES_DB"' >/dev/null 2>&1; then
+      echo "PostgreSQL is ready."
       return
     fi
     sleep 1
   done
 
-  echo "MySQL readiness check timed out after 120s. Recent logs:" >&2
+  echo "PostgreSQL readiness check timed out after 120s. Recent logs:" >&2
   compose -f docker-compose.yml logs --tail 120 db >&2 || true
   exit 1
 }
@@ -600,7 +609,7 @@ backup_database() {
   mkdir -p "$DEPLOY_DIR/backups"
   local backup="$DEPLOY_DIR/backups/pre-wipe-$(date +%Y%m%d-%H%M%S).sql.gz"
   echo "Backing up current database to $backup ..."
-  if ! compose -f docker-compose.yml exec -T db sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --events "$MYSQL_DATABASE"' </dev/null | gzip -c > "$backup"; then
+  if ! compose -f docker-compose.yml exec -T db sh -c 'exec pg_dump --no-owner --no-privileges -U "${POSTGRES_USER:-postgres}" "$POSTGRES_DB"' </dev/null | gzip -c > "$backup"; then
     echo "Database backup failed; aborting before any data is wiped." >&2
     exit 1
   fi
@@ -620,10 +629,10 @@ assert_seeded() {
   local manifest="$DEPLOY_DIR/docker/migrations/manifest.tsv"
   local expected applied
   expected="$(awk 'NF && $0 !~ /^[[:space:]]*#/' "$manifest" | wc -l | tr -d '[:space:]')"
-  applied="$(compose -f docker-compose.yml exec -T db sh -c 'mysql -N -B -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM schema_migrations"' </dev/null | tr -d '[:space:]')"
+  applied="$(psql_exec -tA -c "SELECT COUNT(*) FROM schema_migrations" </dev/null | tr -d '[:space:]')"
   if [[ -z "$applied" ]] || (( applied < expected )); then
     echo "Seed check failed: schema_migrations has ${applied:-0} rows, expected at least $expected." >&2
-    echo "交付包快照 docker/db-init/ceo_dashboard_full.sql 未能正确导入。" >&2
+    echo "交付包快照 docker/db-init-pg/ceo_dashboard_full.sql 未能正确导入。" >&2
     exit 1
   fi
   echo "Seed check OK: schema_migrations has $applied rows."
@@ -667,7 +676,7 @@ SCRIPT
 require_file "$ROOT_DIR/cockpit/Dockerfile.prod"
 require_file "$ROOT_DIR/docker-compose.aliyun.yml"
 require_file "$ROOT_DIR/docker-compose.rollback.yml"
-require_file "$ROOT_DIR/docker/db-init/ceo_dashboard_full.sql"
+require_file "$ROOT_DIR/docker/db-init-pg/ceo_dashboard_full.sql"
 require_file "$ROOT_DIR/docker/rollback-source.env.example"
 require_file "$ROOT_DIR/scripts/prepare_business_rollback_source.sh"
 require_file "$ROOT_DIR/doc/business-data-rollback.md"
@@ -679,7 +688,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 rm -rf "$WORK_DIR"
-mkdir -p "$WORK_DIR/images" "$WORK_DIR/docker/db-init" "$WORK_DIR/docker/migrations" "$WORK_DIR/scripts" "$WORK_DIR/doc"
+mkdir -p "$WORK_DIR/images" "$WORK_DIR/docker/db-init-pg" "$WORK_DIR/docker/migrations" "$WORK_DIR/scripts" "$WORK_DIR/doc"
 node "$ROOT_DIR/cockpit/scripts/prepare_migration_bundle.mjs" "$WORK_DIR/docker/migrations"
 
 if [[ "$INCLUDE_ENV" -eq 1 ]]; then
@@ -703,18 +712,18 @@ fi
 
 require_image_platform "$IMAGE_NAME" "$PLATFORM"
 
-docker pull --platform "$PLATFORM" "$MYSQL_IMAGE"
-require_image_platform "$MYSQL_IMAGE" "$PLATFORM"
+docker pull --platform "$PLATFORM" "$DB_IMAGE"
+require_image_platform "$DB_IMAGE" "$PLATFORM"
 
 APP_IMAGE_TAR_NAME="${IMAGE_REPO//\//_}-$IMAGE_TAG.tar.gz"
-MYSQL_IMAGE_TAR_NAME="${MYSQL_IMAGE//[:\/]/-}-amd64.tar.gz"
+DB_IMAGE_TAR_NAME="${DB_IMAGE//[:\/]/-}-amd64.tar.gz"
 save_image_gzip "$IMAGE_NAME" "$WORK_DIR/images/$APP_IMAGE_TAR_NAME"
-save_image_gzip "$MYSQL_IMAGE" "$WORK_DIR/images/$MYSQL_IMAGE_TAR_NAME"
+save_image_gzip "$DB_IMAGE" "$WORK_DIR/images/$DB_IMAGE_TAR_NAME"
 
 cp "$ROOT_DIR/docker-compose.aliyun.yml" "$WORK_DIR/docker-compose.yml"
 cp "$ROOT_DIR/docker-compose.aliyun.yml" "$WORK_DIR/docker-compose.aliyun.yml"
 cp "$ROOT_DIR/docker-compose.rollback.yml" "$WORK_DIR/docker-compose.rollback.yml"
-cp "$ROOT_DIR/docker/db-init/ceo_dashboard_full.sql" "$WORK_DIR/docker/db-init/ceo_dashboard_full.sql"
+cp "$ROOT_DIR/docker/db-init-pg/ceo_dashboard_full.sql" "$WORK_DIR/docker/db-init-pg/ceo_dashboard_full.sql"
 cp "$ROOT_DIR/docker/rollback-source.env.example" "$WORK_DIR/docker/rollback-source.env.example"
 cp "$ROOT_DIR/scripts/prepare_business_rollback_source.sh" "$WORK_DIR/scripts/prepare_business_rollback_source.sh"
 chmod +x "$WORK_DIR/scripts/prepare_business_rollback_source.sh"

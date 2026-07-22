@@ -14,7 +14,7 @@ test('optional order cleanup preserves customer-workbook rows and supersedes eve
   const source = fs.readFileSync(new URL('./companyRevenueImport.js', import.meta.url), 'utf8');
   assert.match(source, /DELETE FROM fact_revenue_order[\s\S]*source_sheet IS NULL OR source_sheet <> \?[\s\S]*import_batch_id IS NOT NULL/);
   assert.doesNotMatch(source, /execute\('DELETE FROM fact_revenue_order'\)/);
-  assert.match(source, /YEAR\(stat_date\) AS revenue_year/);
+  assert.match(source, /to_char\(stat_date, 'YYYY'\) AS revenue_year/);
   assert.match(source, /revenue_order: clearOrderDetails[\s\S]*\? \{ all: true \}/);
 });
 
@@ -101,10 +101,10 @@ test('uses database auto-increment IDs for company revenue channels and import b
       if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
       if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[]];
-      if (normalized.startsWith('SELECT DISTINCT LEFT(`year_month`')) return [[]];
+      if (normalized.startsWith('SELECT DISTINCT LEFT(year_month, 4)')) return [[]];
       if (normalized.startsWith('INSERT INTO dim_channel')) return [{ insertId: nextChannelId++ }];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9201 }];
-      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) {
+      if (normalized.startsWith('SELECT CAST(item.item_id AS TEXT)')) {
         return [[{ item_id: 7001, change_set_id: 701 }]];
       }
       if (normalized.startsWith('INSERT INTO business_daily_dataset_state')) events.push('supersede');
@@ -144,14 +144,15 @@ test('uses database auto-increment IDs for company revenue channels and import b
   assert.equal(statements.some((entry) => /nextId|COALESCE\(MAX/i.test(entry.sql)), false);
   const channelInsert = statements.find((entry) => entry.sql.startsWith('INSERT INTO dim_channel'));
   assert.doesNotMatch(channelInsert.sql, /\(channel_id,/);
-  assert.match(channelInsert.sql, /LAST_INSERT_ID\(channel_id\)/);
+  // PG 通过 RETURNING 回填 insertId；冲突时需 DO UPDATE（而非 DO NOTHING）才会返回既有 channel_id。
+  assert.match(channelInsert.sql, /ON CONFLICT \(channel_key\) DO UPDATE SET/);
   const batchInsert = statements.find((entry) => entry.sql.startsWith('INSERT INTO import_batch'));
   assert.doesNotMatch(batchInsert.sql, /\(batch_id,/);
   const channelFact = statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_channel_monthly'))[1];
   assert.equal(channelFact.params[2], '3101');
   assert.equal(channelFact.params[9], '9201');
-  assert.match(channelFact.sql, /source_workbook = VALUES\(source_workbook\)/);
-  assert.match(channelFact.sql, /source_row_hash = VALUES\(source_row_hash\)/);
+  assert.match(channelFact.sql, /source_workbook = EXCLUDED\.source_workbook/);
+  assert.match(channelFact.sql, /source_row_hash = EXCLUDED\.source_row_hash/);
   const refundUpserts = statements.filter((entry) => entry.sql.startsWith('INSERT INTO biz_channel_cost_monthly'));
   assert.equal(refundUpserts.length, 0);
   assert.equal(channelFact.params[5], 1000);
@@ -170,9 +171,9 @@ test('keeps imported refunds in monthly revenue facts without overwriting manual
       if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
       if (normalized.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: channelIds.shift() }]];
-      if (normalized.startsWith('SELECT DISTINCT LEFT(`year_month`')) return [[]];
+      if (normalized.startsWith('SELECT DISTINCT LEFT(year_month, 4)')) return [[]];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9301 }];
-      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) return [[]];
+      if (normalized.startsWith('SELECT CAST(item.item_id AS TEXT)')) return [[]];
       return [{ affectedRows: 1 }];
     },
   };
@@ -231,9 +232,9 @@ test('rolls back company revenue import when daily correction invalidation fails
         return [[{ released: 1 }]];
       }
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: 1 }]];
-      if (normalized.startsWith('SELECT DISTINCT LEFT(`year_month`')) return [[]];
+      if (normalized.startsWith('SELECT DISTINCT LEFT(year_month, 4)')) return [[]];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9501 }];
-      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) return [[]];
+      if (normalized.startsWith('SELECT CAST(item.item_id AS TEXT)')) return [[]];
       if (normalized.startsWith('INSERT INTO business_daily_dataset_state')) throw new Error('dataset state unavailable');
       return [{ affectedRows: 1 }];
     },

@@ -13,24 +13,24 @@ const workbookPath = process.env.SELF_OPERATED_REVENUE_TEST_XLSX;
 test('full replacement supersedes deleted order heads and append tracks both sides of a year move', () => {
   const source = fs.readFileSync(new URL('./selfOperatedRevenueImport.js', import.meta.url), 'utf8');
   assert.match(source, /revenue_order: replaceExisting[\s\S]*\? \{ all: true \}/);
-  assert.match(source, /YEAR\(stat_date\) AS revenue_year/);
+  assert.match(source, /to_char\(stat_date, 'YYYY'\) AS revenue_year/);
   assert.match(source, /matchedOrders\.forEach/);
   assert.match(source, /DELETE FROM fact_revenue_order[\s\S]*import_batch_id IS NOT NULL/);
 });
 
 const importSchemaColumns = [
-  { COLUMN_NAME: 'stat_date', IS_NULLABLE: 'YES' },
-  { COLUMN_NAME: 'channel_source_id' },
-  { COLUMN_NAME: 'net_amount_yuan' },
-  { COLUMN_NAME: 'order_no', IS_NULLABLE: 'NO' },
-  { COLUMN_NAME: 'other_note' },
-  { COLUMN_NAME: 'source_row_hash' },
+  { column_name: 'stat_date', is_nullable: 'YES' },
+  { column_name: 'channel_source_id' },
+  { column_name: 'net_amount_yuan' },
+  { column_name: 'order_no', is_nullable: 'NO' },
+  { column_name: 'other_note' },
+  { column_name: 'source_row_hash' },
 ];
 
 const importSchemaIndexes = [
-  { INDEX_NAME: 'idx_revenue_order_channel_source' },
-  { INDEX_NAME: 'uk_revenue_order_source_row_hash' },
-  { INDEX_NAME: 'uq_fact_revenue_order_order_no' },
+  { indexname: 'idx_revenue_order_channel_source' },
+  { indexname: 'uk_revenue_order_source_row_hash' },
+  { indexname: 'uq_fact_revenue_order_order_no' },
 ];
 
 function appendRevenueRow(overrides = {}) {
@@ -90,12 +90,12 @@ function appendImportConnection({ existingOrder = null, duplicateOrder = null, f
         events.push('release-lock');
         return [[{ released: 1 }]];
       }
-      if (normalized.includes('INFORMATION_SCHEMA.COLUMNS')) return [[...importSchemaColumns]];
-      if (normalized.includes('INFORMATION_SCHEMA.STATISTICS')) return [[...importSchemaIndexes]];
-      if (normalized.includes('FROM JSON_TABLE') && normalized.includes('HAVING COUNT(*) > 1')) {
+      if (normalized.includes('information_schema.columns')) return [[...importSchemaColumns]];
+      if (normalized.includes('FROM pg_indexes')) return [[...importSchemaIndexes]];
+      if (normalized.includes('jsonb_array_elements_text') && normalized.includes('HAVING COUNT(*) > 1')) {
         return [duplicateOrder ? [{ order_no: duplicateOrder }] : []];
       }
-      if (normalized.startsWith('SELECT CAST(order_id AS CHAR) AS order_id')) {
+      if (normalized.startsWith('SELECT CAST(order_id AS TEXT) AS order_id')) {
         return [existingOrder ? [{ order_no_matches: 1, ...existingOrder }] : []];
       }
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: '3001' }]];
@@ -109,7 +109,7 @@ function appendImportConnection({ existingOrder = null, duplicateOrder = null, f
       if (normalized.startsWith('SELECT record_uid FROM fact_revenue_order')) {
         return [[{ record_uid: existingOrder?.record_uid || '00000000-0000-4000-8000-000000009701' }]];
       }
-      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) return [[]];
+      if (normalized.startsWith('SELECT CAST(item.item_id AS TEXT)')) return [[]];
       return [{ affectedRows: 1 }];
     },
   };
@@ -215,36 +215,36 @@ test('keeps order refunds in revenue facts without overwriting maintained costs'
         events.push('release-lock');
         return [[{ released: 1 }]];
       }
-      if (normalized.includes("TABLE_NAME = 'fact_revenue_order'") && normalized.includes('INFORMATION_SCHEMA.COLUMNS')) {
+      if (normalized.includes("table_name = 'fact_revenue_order'") && normalized.includes('information_schema.columns')) {
         return [[
-          { COLUMN_NAME: 'stat_date', IS_NULLABLE: 'YES' },
-          { COLUMN_NAME: 'channel_source_id' },
-          { COLUMN_NAME: 'net_amount_yuan' },
-          { COLUMN_NAME: 'order_no', IS_NULLABLE: 'NO' },
-          { COLUMN_NAME: 'other_note' },
-          { COLUMN_NAME: 'source_row_hash' },
+          { column_name: 'stat_date', is_nullable: 'YES' },
+          { column_name: 'channel_source_id' },
+          { column_name: 'net_amount_yuan' },
+          { column_name: 'order_no', is_nullable: 'NO' },
+          { column_name: 'other_note' },
+          { column_name: 'source_row_hash' },
         ]];
       }
-      if (normalized.includes("TABLE_NAME = 'fact_revenue_order'") && normalized.includes('INFORMATION_SCHEMA.STATISTICS')) {
+      if (normalized.includes("tablename = 'fact_revenue_order'") && normalized.includes('FROM pg_indexes')) {
         return [[
-          { INDEX_NAME: 'idx_revenue_order_channel_source' },
-          { INDEX_NAME: 'uk_revenue_order_source_row_hash' },
-          { INDEX_NAME: 'uq_fact_revenue_order_order_no' },
+          { indexname: 'idx_revenue_order_channel_source' },
+          { indexname: 'uk_revenue_order_source_row_hash' },
+          { indexname: 'uq_fact_revenue_order_order_no' },
         ]];
       }
-      if (normalized.includes('FROM JSON_TABLE') && normalized.includes('HAVING COUNT(*) > 1')) return [[]];
-      if (normalized.startsWith('SELECT CAST(order_id AS CHAR) AS order_id')) return [[]];
+      if (normalized.includes('jsonb_array_elements_text') && normalized.includes('HAVING COUNT(*) > 1')) return [[]];
+      if (normalized.startsWith('SELECT CAST(order_id AS TEXT) AS order_id')) return [[]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: 3001 }]];
       if (normalized.startsWith('SELECT department_id FROM dim_department')) return [[{ department_id: 2001 }]];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9401 }];
       if (normalized.startsWith('SELECT record_uid FROM fact_revenue_order')) return [[
         { record_uid: '00000000-0000-4000-8000-000000009401' },
       ]];
-      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) {
+      if (normalized.startsWith('SELECT CAST(item.item_id AS TEXT)')) {
         return [[{ item_id: 8001, change_set_id: 801 }]];
       }
       if (normalized.startsWith('INSERT INTO business_daily_dataset_state')) events.push('supersede');
-      if (normalized.startsWith("SELECT DATE_FORMAT(stat_date, '%Y-%m')")) {
+      if (normalized.startsWith("SELECT to_char(stat_date, 'YYYY-MM')")) {
         return [[
           { year_month: '2026-01', channel_id: 3001, refund_amount_yuan: '12.34' },
           { year_month: '2027-02', channel_id: 3001, refund_amount_yuan: '56.78' },
@@ -301,7 +301,7 @@ test('keeps order refunds in revenue facts without overwriting maintained costs'
   assert.equal(statements.some((entry) => /nextId|COALESCE\(MAX/i.test(entry.sql)), false);
   assert.equal(statements.some((entry) => /CREATE TABLE|ALTER TABLE/i.test(entry.sql)), false);
   assert.equal(statements.some((entry) => entry.sql.startsWith('UPDATE biz_channel_cost_monthly')), false);
-  assert.equal(statements.some((entry) => entry.sql.startsWith("SELECT DATE_FORMAT(stat_date, '%Y-%m')")), false);
+  assert.equal(statements.some((entry) => entry.sql.startsWith("SELECT to_char(stat_date, 'YYYY-MM')")), false);
   const refundUpserts = statements.filter((entry) => entry.sql.startsWith('INSERT INTO biz_channel_cost_monthly'));
   assert.equal(refundUpserts.length, 0);
   const orderRefunds = statements
@@ -323,33 +323,33 @@ test('rolls back self-operated import when daily correction invalidation fails',
         events.push('release-lock');
         return [[{ released: 1 }]];
       }
-      if (normalized.includes('INFORMATION_SCHEMA.COLUMNS')) {
+      if (normalized.includes('information_schema.columns')) {
         return [[
-          { COLUMN_NAME: 'stat_date', IS_NULLABLE: 'YES' },
-          { COLUMN_NAME: 'channel_source_id' },
-          { COLUMN_NAME: 'net_amount_yuan' },
-          { COLUMN_NAME: 'order_no', IS_NULLABLE: 'NO' },
-          { COLUMN_NAME: 'other_note' },
-          { COLUMN_NAME: 'source_row_hash' },
+          { column_name: 'stat_date', is_nullable: 'YES' },
+          { column_name: 'channel_source_id' },
+          { column_name: 'net_amount_yuan' },
+          { column_name: 'order_no', is_nullable: 'NO' },
+          { column_name: 'other_note' },
+          { column_name: 'source_row_hash' },
         ]];
       }
-      if (normalized.includes('INFORMATION_SCHEMA.STATISTICS')) {
+      if (normalized.includes('FROM pg_indexes')) {
         return [[
-          { INDEX_NAME: 'idx_revenue_order_channel_source' },
-          { INDEX_NAME: 'uk_revenue_order_source_row_hash' },
-          { INDEX_NAME: 'uq_fact_revenue_order_order_no' },
+          { indexname: 'idx_revenue_order_channel_source' },
+          { indexname: 'uk_revenue_order_source_row_hash' },
+          { indexname: 'uq_fact_revenue_order_order_no' },
         ]];
       }
-      if (normalized.includes('FROM JSON_TABLE') && normalized.includes('HAVING COUNT(*) > 1')) return [[]];
-      if (normalized.startsWith('SELECT CAST(order_id AS CHAR) AS order_id')) return [[]];
+      if (normalized.includes('jsonb_array_elements_text') && normalized.includes('HAVING COUNT(*) > 1')) return [[]];
+      if (normalized.startsWith('SELECT CAST(order_id AS TEXT) AS order_id')) return [[]];
       if (normalized.startsWith('SELECT channel_id FROM dim_channel')) return [[{ channel_id: 3001 }]];
       if (normalized.startsWith('SELECT department_id FROM dim_department')) return [[]];
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: 9601 }];
-      if (normalized.startsWith('SELECT record_uid, YEAR(stat_date) AS revenue_year')) return [[]];
+      if (normalized.startsWith("SELECT record_uid, to_char(stat_date, 'YYYY') AS revenue_year")) return [[]];
       if (normalized.startsWith('SELECT record_uid FROM fact_revenue_order')) return [[{
         record_uid: '00000000-0000-4000-8000-000000009601',
       }]];
-      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) return [[]];
+      if (normalized.startsWith('SELECT CAST(item.item_id AS TEXT)')) return [[]];
       if (normalized.startsWith('INSERT INTO business_daily_dataset_state')) throw new Error('dataset state unavailable');
       return [{ affectedRows: 1 }];
     },
@@ -457,7 +457,7 @@ test('append explicitly updates existing self-operated and web-correction rows b
     assert.equal(update.params[18], '1月');
     assert.equal(update.params.at(-1), '9007199254740993');
     assert.equal(connection.calls.some((call) => call.sql.startsWith('INSERT INTO fact_revenue_order')), false);
-    const lockRead = connection.calls.find((call) => call.sql.startsWith('SELECT CAST(order_id AS CHAR) AS order_id'));
+    const lockRead = connection.calls.find((call) => call.sql.startsWith('SELECT CAST(order_id AS TEXT) AS order_id'));
     assert.match(lockRead.sql, /FOR UPDATE$/);
     assert.deepEqual(connection.events, ['begin', 'commit', 'release-lock']);
   }
@@ -476,7 +476,7 @@ test('append rejects duplicate workbook order numbers and maps final unique-key 
     }),
     (error) => error.code === 'SELF_OPERATED_ORDER_NO_CONFLICT' && /重复订单号/.test(error.message),
   );
-  assert.equal(duplicateConnection.calls.some((call) => call.sql.startsWith('SELECT CAST(order_id AS CHAR)')), false);
+  assert.equal(duplicateConnection.calls.some((call) => call.sql.startsWith('SELECT CAST(order_id AS TEXT)')), false);
   assert.deepEqual(duplicateConnection.events, ['begin', 'rollback', 'release-lock']);
 
   const raceConnection = appendImportConnection({ failInsert: true });

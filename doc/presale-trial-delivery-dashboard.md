@@ -1,3 +1,4 @@
+<!-- 更新时间: 2026-07-22 CST；更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17，售前生命周期明细改为存放并读取 Postgres。 -->
 <!-- 更新时间: 2026-07-21 CST；更新内容: 将页面明确命名为“售前与试用”，与正式交付订单/目标分离；售前客户写入稳定 customer_id，更新监控分别检查两条链路。 -->
 <!-- 更新时间: 2026-07-20 22:00:00 CST；更新内容: 风险及超期统计限定为有效到期日在所选月的试用，历史超期仅保留在到期明细。 -->
 <!-- 更新时间: 2026-07-20 18:40:00 CST；更新内容: 5 月试用专项导入在空解析结果时前置终止，避免无意义事务和空 IN 查询。 -->
@@ -22,9 +23,9 @@
 
 “售前与试用”看板不再读取前端生成快照，也不再使用浏览器 `localStorage` 保存延期。它描述签约前后的试用生命周期，不是正式交付订单看板。正式交付由 `fact_delivery_order`、`biz_delivery_target_monthly` 和数据维护的“正式交付维护”负责。售前与试用的唯一业务数据链路为：
 
-`维护层三表事务导入 / 业务系统同步 → MySQL 生命周期明细 → /api/presale-trials → 同一套统计日计算 → KPI / 当前分布 / 意向版本 / 成交版本 / 阶段 / 到期延期`
+`维护层三表事务导入 / 业务系统同步 → Postgres 生命周期明细 → /api/presale-trials → 同一套统计日计算 → KPI / 当前分布 / 意向版本 / 成交版本 / 阶段 / 到期延期`
 
-页面页头显示“MySQL 明细”。当前本地库包含 `local_seed` 数据时会额外显示“含本地种子”，避免将验收数据误认为真实业务数据。
+页面页头当前仍显示“MySQL 明细”（`DeliveryPanel.jsx` 的徽标文案尚未随数据库迁移更新，实际读取的是 Postgres）。当前本地库包含 `local_seed` 数据时会额外显示“含本地种子”，避免将验收数据误认为真实业务数据。
 
 数据库由四张表组成：
 
@@ -33,7 +34,7 @@
 - `fact_presale_trial_assignment`：配置人员接手与结束时间，支持按统计日还原人员归属和转交历史。
 - `fact_presale_trial_extension`：每次延期的天数、前后到期日、原因、操作人、批准时间和幂等键。
 
-空库建表脚本为 `scripts/create_presale_trial_tables.sql`。存量库通过 `scripts/migrate_presale_trial_customer_fields.sql` 幂等补充 `account_opened_date` 与 `purchased_version_id`，并将 `actual_deal_amount_yuan` 调整为可空；禁止用意向版本或预计金额自动回填实际购买信息。两项脚本均已纳入 `npm run db:migrate`、schema 启动门禁和阿里云共享 manifest，固定在 runtime 与算力唯一键之后执行。已完成版本由 `schema_migrations` 跳过。本地验收数据脚本为 `scripts/seed_presale_trial_local.sql`，只重建 `data_origin = local_seed` 的子流水，不改真实业务记录；阿里云交付包不会自动写入本地种子数据。
+空库建表脚本为 `scripts/create_presale_trial_tables.sql`（迁移到 Postgres 之前的 MySQL 脚本；Postgres 库的现行结构以 `scripts/postgres/baseline.sql` 为准）。存量库通过 `scripts/migrate_presale_trial_customer_fields.sql` 幂等补充 `account_opened_date` 与 `purchased_version_id`，并将 `actual_deal_amount_yuan` 调整为可空；禁止用意向版本或预计金额自动回填实际购买信息。两项脚本均已纳入 `npm run db:migrate`、schema 启动门禁和阿里云共享 manifest，固定在 runtime 与算力唯一键之后执行。已完成版本由 `schema_migrations` 跳过。本地验收数据脚本为 `scripts/seed_presale_trial_local.sql`，只重建 `data_origin = local_seed` 的子流水，不改真实业务记录；阿里云交付包不会自动写入本地种子数据。
 
 ## 统计日与历史回放
 

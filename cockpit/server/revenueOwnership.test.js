@@ -13,7 +13,9 @@ test('回填只处理未标注行，不覆盖人工标注', () => {
 });
 
 test('回填推导优先级与统一回款视图一致：事实渠道 → 渠道别名 → 人员部门', () => {
-  assert.match(OWNERSHIP_BACKFILL_SQL, /SET o\.department_id = COALESCE\(\s*channel_department\.department_id,\s*channel_department_alias\.department_id,\s*staff\.department_id\s*\)/);
+  // Postgres 用 UPDATE ... FROM (子查询) 保留 LEFT JOIN 语义，推导优先级仍逐字断言。
+  assert.match(OWNERSHIP_BACKFILL_SQL, /COALESCE\(\s*channel_department\.department_id,\s*channel_department_alias\.department_id,\s*staff\.department_id\s*\) AS department_id/);
+  assert.match(OWNERSHIP_BACKFILL_SQL, /SET department_id = src\.department_id/);
   assert.match(OWNERSHIP_BACKFILL_SQL, /CASE COALESCE\(channel_row\.channel_key, staff_channel\.channel_key\)/);
   assert.match(OWNERSHIP_BACKFILL_SQL, /WHEN 'online' THEN 'online-sales'/);
   assert.match(OWNERSHIP_BACKFILL_SQL, /WHEN 'south' THEN 'south-region'/);

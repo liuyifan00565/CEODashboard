@@ -51,7 +51,7 @@ test('persistTarget inserts organization target into biz_target_monthly', async 
 
   const insert = execs.find((e) => e.sql.startsWith('INSERT INTO biz_target_monthly'));
   assert.ok(insert);
-  assert.match(insert.sql, /ON DUPLICATE KEY UPDATE[\s\S]*target_opening_count = VALUES\(target_opening_count\)/);
+  assert.match(insert.sql, /ON CONFLICT \(year_month, department_target_scope_id\) DO UPDATE SET[\s\S]*target_opening_count = EXCLUDED\.target_opening_count/);
   assert.doesNotMatch(insert.sql, /target_id/);
   assert.deepEqual(insert.params, ['2026-07', 1002, 3001, 1000000, 10, 20]);
 });
@@ -77,7 +77,7 @@ test('persistTarget preserves optional opening/order targets when their Excel ce
   }]);
   const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO biz_target_monthly'));
   assert.deepEqual(insert.params, ['2026-07', 1002, 3001, 1000000]);
-  assert.doesNotMatch(insert.sql.split('ON DUPLICATE KEY UPDATE')[1], /target_opening_count|target_order_count/);
+  assert.doesNotMatch(insert.sql.split('DO UPDATE SET')[1], /target_opening_count|target_order_count/);
 });
 
 test('persistTarget rejects unknown organization', async () => {
@@ -119,7 +119,7 @@ test('persistActual atomically upserts organization actual completion into month
 
   const insert = execs.find((e) => e.sql.startsWith('INSERT INTO fact_revenue_monthly_override'));
   assert.ok(insert);
-  assert.match(insert.sql, /ON DUPLICATE KEY UPDATE/);
+  assert.match(insert.sql, /ON CONFLICT \(year_month, department_id\) DO UPDATE SET/);
   assert.deepEqual(insert.params, ['2026-07', 1002, 3001, 885000, 7, 12]);
   const invalidation = execs.find((entry) => entry.sql.startsWith('INSERT INTO business_daily_dataset_state'));
   assert.deepEqual(invalidation.params, ['revenue_daily', 'business']);
@@ -226,7 +226,7 @@ test('persistActual imports writable amount while preserving authoritative openi
   assert.match(result.errors[0].message, /真实订单明细/);
   const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override'));
   assert.deepEqual(insert.params, ['2026-07', 1002, 3001, 885000, 5, 6]);
-  assert.doesNotMatch(insert.sql.split('ON DUPLICATE KEY UPDATE')[1], /actual_opening_count|order_count/);
+  assert.doesNotMatch(insert.sql.split('DO UPDATE SET')[1], /actual_opening_count|order_count/);
 });
 
 test('persistActual rejects a first partial Excel actual row without an authoritative daily baseline', async () => {

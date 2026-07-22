@@ -21,8 +21,8 @@ test('cost maintenance full-key merges canonical refunds without coalescing labo
   assert.match(source, /FROM v_revenue_refund_canonical/);
   assert.match(source, /cost_refund_keys AS \([\s\S]*?FROM biz_channel_cost_monthly[\s\S]*?UNION[\s\S]*?FROM refund_by_channel/);
   assert.match(source, /c\.labor_amount_yuan/);
-  assert.match(source, /c\.channel_id <=> k\.channel_id/);
-  assert.match(source, /r\.channel_id <=> k\.channel_id/);
+  assert.match(source, /c\.channel_id IS NOT DISTINCT FROM k\.channel_id/);
+  assert.match(source, /r\.channel_id IS NOT DISTINCT FROM k\.channel_id/);
   assert.doesNotMatch(source, /COALESCE\(c\.labor_amount_yuan/);
   assert.doesNotMatch(source, /operations_amount_yuan, labor_amount_yuan, refund_amount_yuan FROM biz_channel_cost_monthly/);
 });

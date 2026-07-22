@@ -13,7 +13,7 @@ import {
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const localComposeSource = readFileSync(path.join(repositoryRoot, 'docker-compose.yml'), 'utf8');
-const fullInitSource = readFileSync(path.join(repositoryRoot, 'docker/db-init/ceo_dashboard_full.sql'), 'utf8');
+const fullInitSource = readFileSync(path.join(repositoryRoot, 'docker/db-init-pg/ceo_dashboard_full.sql'), 'utf8');
 const aliyunPackageScriptSource = readFileSync(path.join(repositoryRoot, 'scripts/package_aliyun_amd64.sh'), 'utf8');
 const maintenanceUpdateMonitorSource = readFileSync(path.join(repositoryRoot, 'cockpit/server/maintenanceUpdateMonitor.js'), 'utf8');
 const adminDataSource = readFileSync(path.join(repositoryRoot, 'cockpit/server/adminData.js'), 'utf8');
@@ -119,41 +119,29 @@ test('rejects a manifest whose phases regress', () => {
 });
 
 test('local empty-volume initialization records every required schema phase', () => {
-  assert.match(fullInitSource, /20260714_database_integrity/);
-  assert.match(fullInitSource, /20260715_runtime_schema/);
-  assert.match(fullInitSource, /20260717_revenue_reporting_cutoff/);
-  assert.match(fullInitSource, /20260721_revenue_fact_attribution/);
-  assert.match(localComposeSource, /20260717_operating_maintenance_health\.sql:\/docker-entrypoint-initdb\.d\/80_/);
-  assert.match(localComposeSource, /20260717_revenue_reporting_cutoff\.sql:\/docker-entrypoint-initdb\.d\/81_/);
-  assert.match(localComposeSource, /create_presale_trial_tables\.sql:\/docker-entrypoint-initdb\.d\/90_/);
-  assert.match(localComposeSource, /migrate_presale_trial_customer_fields\.sql:\/docker-entrypoint-initdb\.d\/91_/);
-  assert.match(fullInitSource, /20260717_account_system/);
-  assert.match(fullInitSource, /20260721_user_staff_identity/);
-  assert.match(fullInitSource, /20260717_customer_name_matching/);
-  assert.match(fullInitSource, /20260721_customer_master_identity/);
-  assert.match(fullInitSource, /20260720_daily_data_correction/);
-  assert.match(fullInitSource, /20260721_drop_dead_tables/);
-  assert.match(fullInitSource, /20260721_drop_legacy_compute_tables/);
-  assert.match(fullInitSource, /20260721_data_maintenance_integrity/);
-  assert.match(fullInitSource, /20260722_drop_compute_target_table/);
-  assert.doesNotMatch(fullInitSource, /CREATE TABLE `fact_sales_member_monthly`/);
-  assert.match(fullInitSource, /DELETE FROM `biz_target_monthly`\s+WHERE `staff_id` IS NOT NULL;[\s\S]*20260717_remove_staff_targets/);
-  assert.match(fullInitSource, /`delivery_target_id` bigint NOT NULL AUTO_INCREMENT/);
-  assert.match(fullInitSource, /UNIQUE KEY `uq_delivery_target_month_engineer` \(`year_month`,`engineer_id`\)/);
-  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `dim_customer`/);
-  assert.match(fullInitSource, /`normalized_name` varchar\(255\) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL/);
-  assert.match(fullInitSource, /UNIQUE KEY `uq_dim_customer_alias_normalized_name` \(`normalized_name`\)/);
-  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `fact_revenue_order`[\s\S]*`customer_id` bigint DEFAULT NULL/);
-  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `fact_customer_refund`[\s\S]*`customer_id` bigint DEFAULT NULL/);
-  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `fact_presale_trial`[\s\S]*`customer_id` bigint DEFAULT NULL/);
-  assert.match(fullInitSource, /CREATE TABLE IF NOT EXISTS `dim_user`[\s\S]*`staff_id` bigint DEFAULT NULL/);
-  assert.match(fullInitSource, /UNIQUE KEY `uq_dim_user_staff_id` \(`staff_id`\)/);
-  assert.match(fullInitSource, /COALESCE\(\s*`channel_department`\.`department_id`,\s*`channel_department_alias`\.`department_id`,\s*`staff`\.`department_id`\s*\) AS `department_id`/);
-  assert.match(fullInitSource, /uq_fact_revenue_daily_business_key/);
-  assert.match(fullInitSource, /uq_fact_revenue_order_order_no/);
-  assert.match(fullInitSource, /uq_fact_opening_daily_business_key/);
-  assert.match(fullInitSource, /uq_fact_version_sales_daily_business_key/);
-  assert.match(fullInitSource, /uq_fact_renewal_daily_business_key/);
+  // Postgres 初始化改为单份 pg_dump 全量种子：结构与 schema_migrations 台账一并落库，
+  // 不再逐个挂载增量迁移文件。断言口径同步为「种子自身覆盖全部必需阶段」。
+  for (const version of REQUIRED_SCHEMA_VERSIONS) {
+    assert.ok(fullInitSource.includes(version), `种子缺少必需迁移阶段: ${version}`);
+  }
+  assert.match(localComposeSource, /db-init-pg\/ceo_dashboard_full\.sql:\/docker-entrypoint-initdb\.d\//);
+
+  // 客户主数据身份链路
+  assert.match(fullInitSource, /CREATE TABLE public\.dim_customer/);
+  assert.match(fullInitSource, /CREATE TABLE public\.dim_customer_alias/);
+  assert.match(fullInitSource, /uq_dim_customer_alias_normalized_name/);
+  for (const table of ['fact_revenue_order', 'fact_customer_refund', 'fact_presale_trial']) {
+    assert.match(fullInitSource, new RegExp(`CREATE TABLE public\\.${table}[\\s\\S]*?customer_id bigint`));
+  }
+  // 账号与人员绑定
+  assert.match(fullInitSource, /uq_dim_user_staff_id/);
+  // 日级事实业务键唯一索引（Postgres 下为表名前缀的表达式唯一索引）
+  assert.match(fullInitSource, /fact_revenue_daily_uq_fact_revenue_daily_business_key/);
+  assert.match(fullInitSource, /fact_opening_account_daily_uq_fact_opening_daily_business_key/);
+  assert.match(fullInitSource, /fact_renewal_daily_uq_fact_renewal_daily_business_key/);
+  assert.match(fullInitSource, /fact_version_sales_daily_uq_business_key/);
   assert.match(fullInitSource, /idx_daily_change_item_pending/);
-  assert.match(fullInitSource, /FROM `fact_revenue_order`[\s\S]*`import_batch_id` IS NOT NULL/);
+  // 归属推导优先级（视图内）：事实渠道 → 渠道别名 → 人员部门
+  // pg_dump 会重排 COALESCE 的括号，这里只锁定推导优先级的先后顺序。
+  assert.match(fullInitSource, /channel_department\.department_id[\s\S]{0,120}channel_department_alias\.department_id[\s\S]{0,120}staff\.department_id/);
 });

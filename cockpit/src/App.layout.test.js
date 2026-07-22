@@ -1234,7 +1234,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.doesNotMatch(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = (?:async )?\(\) =>/);
   assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">售前与试用<\/h2>/);
   assert.match(deliveryPanelSource, /售前试用转化与配置负载/);
-  assert.match(deliveryPanelSource, /MySQL 明细/);
+  assert.match(deliveryPanelSource, /数据库明细/);
   assert.match(deliveryPanelSource, /选择售前与试用月份/);
   assert.match(deliveryPanelSource, /统计日 \{asOfDate \|\| '—'\} · 更新 \{updatedAt \|\| '—'\}/);
   assert.match(deliveryPanelSource, /历史延续\$\{formatInt\(snapshot\.kpis\.historicalCarryover\)\}/);
