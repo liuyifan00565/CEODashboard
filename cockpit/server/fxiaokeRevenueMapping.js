@@ -47,9 +47,10 @@ async function loadDimensionIndex(connection, sql, keyColumn, idColumn) {
  * 把 CRM 回款映射成订单级收入行。
  * 收入 = 回款金额（含税），归因（产品版本 / 渠道来源 / 销售 / 客户）取自关联销售合同。
  */
-export function buildRevenueOrderRows({ payments, contractsById, dimensions, cutoverDate }) {
+export function buildRevenueOrderRows({ payments, contractsById, dimensions, cutoverDate, departmentParents = new Map() }) {
   const rows = [];
   const skipped = [];
+  const unmappedDepartments = new Map();
 
   for (const payment of payments) {
     const payload = payment.payload;
@@ -79,10 +80,20 @@ export function buildRevenueOrderRows({ payments, contractsById, dimensions, cut
     const customerName = jsonText(contractPayload, 'customer_name__c__r')
       ?? jsonText(payload, 'account_id__r');
 
+    const deptRaw = contractPayload?.data_own_department ?? payload?.data_own_department;
+    const departmentId = Array.isArray(deptRaw) ? deptRaw[0] : deptRaw;
+    const channelKey = resolveChannelKey(departmentId, departmentParents);
+    if (departmentId && !channelKey) {
+      const label = contractPayload?.data_own_department__r?.deptName ?? String(departmentId);
+      unmappedDepartments.set(String(departmentId), label);
+    }
+
     rows.push({
       orderNo: jsonText(payload, 'name') ?? payment.record_id,
       statDate,
       amount,
+      channelKey,
+      channelId: channelKey ? dimensions.channels.get(channelKey) ?? null : null,
       customerName,
       customerId: customerName ? dimensions.customers.get(customerName) ?? null : null,
       versionId: versionName ? dimensions.versions.get(versionName) ?? null : null,
@@ -97,7 +108,67 @@ export function buildRevenueOrderRows({ payments, contractsById, dimensions, cut
     });
   }
 
-  return { rows, skipped };
+  return {
+    rows,
+    skipped,
+    unmappedDepartments: [...unmappedDepartments].map(([id, name]) => ({ id, name })),
+  };
+}
+
+/**
+ * CRM 部门树 → 看板渠道。取合同所属部门，沿 parent_id 上溯到四个渠道根部门之一。
+ * 未落到任何根部门的（如售前解决方案部、全国新业务营销部）保持未映射，由调用方显式暴露。
+ */
+export const DEPARTMENT_CHANNEL_ROOTS = Object.freeze({
+  1000: 'online', // 线上营销中心
+  1006: 'south',  // 华南销售组
+  1007: 'east',   // 华东销售组
+  1008: 'agent',  // 渠道部
+});
+
+export function resolveChannelKey(departmentId, parentById) {
+  let current = String(departmentId ?? '');
+  const seen = new Set();
+  while (current && !seen.has(current)) {
+    if (DEPARTMENT_CHANNEL_ROOTS[current]) return DEPARTMENT_CHANNEL_ROOTS[current];
+    seen.add(current);
+    current = String(parentById.get(current) ?? '');
+  }
+  return null;
+}
+
+/** 部门记录 → { deptId: parentId }。parent_id 在 payload 里是数组。 */
+export function buildDepartmentParentIndex(departments) {
+  const index = new Map();
+  for (const row of departments) {
+    const deptId = jsonText(row.payload, 'dept_id');
+    const parentRaw = row.payload?.parent_id;
+    const parentId = Array.isArray(parentRaw) ? parentRaw[0] : parentRaw;
+    if (deptId) index.set(String(deptId), parentId == null ? null : String(parentId));
+  }
+  return index;
+}
+
+/** 用 AccountObj.account_source 的选项集填充 dim_channel_source（该表原本为空）。 */
+async function seedChannelSources(connection) {
+  const rows = await queryRows(
+    connection,
+    "SELECT options FROM crm_object_schema WHERE object_api_name = 'AccountObj' AND field_api_name = 'account_source'",
+  );
+  const options = rows[0]?.options ?? [];
+  let seeded = 0;
+  for (const option of options) {
+    const label = String(option?.label ?? '').trim();
+    const value = String(option?.value ?? '').trim();
+    if (!label || !value) continue;
+    await connection.execute(`
+      INSERT INTO dim_channel_source (source_code, source_name)
+      VALUES (?, ?)
+      ON CONFLICT (source_code) DO UPDATE SET source_name = EXCLUDED.source_name
+    `, [`crm-account-source-${value}`, label]);
+    seeded += 1;
+  }
+  return seeded;
 }
 
 async function loadCrmRecords(connection, apiName) {
@@ -116,28 +187,35 @@ export async function mapCrmRevenueToOrders(connection, { cutoverDate = CRM_REVE
   ]);
 
   const contractsById = new Map(contracts.map((row) => [row.record_id, row]));
+  const seededSources = await seedChannelSources(connection);
+  const departmentParents = buildDepartmentParentIndex(await loadCrmRecords(connection, 'DepartmentObj'));
+
   const dimensions = {
     versions: await loadDimensionIndex(connection, 'SELECT version_id, version_name FROM dim_product_version', 'version_name', 'version_id'),
     channelSources: await loadDimensionIndex(connection, 'SELECT source_id, source_name FROM dim_channel_source', 'source_name', 'source_id'),
     staff: await loadDimensionIndex(connection, 'SELECT staff_id, staff_name FROM dim_staff', 'staff_name', 'staff_id'),
     customers: await loadDimensionIndex(connection, 'SELECT customer_id, canonical_name FROM dim_customer', 'canonical_name', 'customer_id'),
+    channels: await loadDimensionIndex(connection, 'SELECT channel_id, channel_key FROM dim_channel', 'channel_key', 'channel_id'),
   };
 
-  const { rows, skipped } = buildRevenueOrderRows({ payments, contractsById, dimensions, cutoverDate });
+  const { rows, skipped, unmappedDepartments } = buildRevenueOrderRows({
+    payments, contractsById, dimensions, cutoverDate, departmentParents,
+  });
 
   for (const row of rows) {
     await connection.execute(`
       INSERT INTO fact_revenue_order
         (stat_date, order_no, customer_name, customer_id, staff_id, sales_name_raw,
-         channel_source_id, channel_name_raw, version_id, version_name_raw,
+         channel_id, channel_source_id, channel_name_raw, version_id, version_name_raw,
          sales_amount_yuan, price_amount_yuan, refund_amount_yuan, source_row_hash)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.00, ?)
       ON CONFLICT (order_no) DO UPDATE SET
         stat_date = EXCLUDED.stat_date,
         customer_name = EXCLUDED.customer_name,
         customer_id = EXCLUDED.customer_id,
         staff_id = EXCLUDED.staff_id,
         sales_name_raw = EXCLUDED.sales_name_raw,
+        channel_id = EXCLUDED.channel_id,
         channel_source_id = EXCLUDED.channel_source_id,
         channel_name_raw = EXCLUDED.channel_name_raw,
         version_id = EXCLUDED.version_id,
@@ -146,16 +224,24 @@ export async function mapCrmRevenueToOrders(connection, { cutoverDate = CRM_REVE
         price_amount_yuan = EXCLUDED.price_amount_yuan
     `, [
       row.statDate, row.orderNo, row.customerName, row.customerId, row.staffId, row.salesNameRaw,
-      row.channelSourceId, row.channelNameRaw, row.versionId, row.versionNameRaw,
+      row.channelId, row.channelSourceId, row.channelNameRaw, row.versionId, row.versionNameRaw,
       row.amount, row.amount, row.sourceRowHash,
     ]);
   }
 
   const refunds = await loadCrmRecords(connection, 'RefundObj');
-  const monthly = await upsertMonthlyTotals(connection, rows, refunds, cutoverDate);
+  const monthly = await upsertMonthlyTotals(connection, rows, refunds, cutoverDate, dimensions.channels);
 
   const total = rows.reduce((sum, row) => sum + row.amount, 0);
-  return { cutoverDate, mapped: rows.length, skipped, totalAmountYuan: total, monthly };
+  return {
+    cutoverDate,
+    mapped: rows.length,
+    skipped,
+    totalAmountYuan: total,
+    monthly,
+    seededChannelSources: seededSources,
+    unmappedDepartments,
+  };
 }
 
 /** 按月汇总退款：同样只计 life_status=normal。 */
@@ -179,30 +265,63 @@ export function sumRefundsByMonth(refunds, cutoverDate) {
  * 看板的 v_revenue_gross_canonical 对同一年份优先取月度来源，订单级行会被整年屏蔽，
  * 因此 CRM 收入必须同时落到 fact_revenue_channel_monthly 才会在看板上出现。
  */
-async function upsertMonthlyTotals(connection, orderRows, refunds, cutoverDate) {
+async function upsertMonthlyTotals(connection, orderRows, refunds, cutoverDate, channelIndex) {
   const grossByMonth = new Map();
+  const grossByMonthChannel = new Map();
   for (const row of orderRows) {
     const month = row.statDate.slice(0, 7);
     grossByMonth.set(month, (grossByMonth.get(month) ?? 0) + row.amount);
+    if (!row.channelKey) continue;
+    const key = `${month}|${row.channelKey}`;
+    grossByMonthChannel.set(key, (grossByMonthChannel.get(key) ?? 0) + row.amount);
   }
   const refundByMonth = sumRefundsByMonth(refunds, cutoverDate);
 
-  const written = [];
-  for (const [yearMonth, gross] of grossByMonth) {
-    const refund = refundByMonth.get(yearMonth) ?? 0;
-    const hash = createHash('sha256').update(`crm:monthly:${yearMonth}:total`).digest('hex');
+  const writeRow = async (yearMonth, level, channelId, sourceName, gross, refund) => {
+    const hash = createHash('sha256')
+      .update(`crm:monthly:${yearMonth}:${level}:${channelId ?? 0}`)
+      .digest('hex');
     await connection.execute(`
       INSERT INTO fact_revenue_channel_monthly
         (year_month, record_level, channel_id, source_name_raw, gross_amount_yuan, refund_amount_yuan,
          source_workbook, source_sheet, source_row_no, source_row_hash)
-      VALUES (?, 'total', NULL, ?, ?, ?, ?, ?, 0, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
       ON CONFLICT ON CONSTRAINT fact_revenue_channel_monthly_uq_month_level_scope DO UPDATE SET
         gross_amount_yuan = EXCLUDED.gross_amount_yuan,
         refund_amount_yuan = EXCLUDED.refund_amount_yuan,
         source_name_raw = EXCLUDED.source_name_raw,
         updated_at = CURRENT_TIMESTAMP
-    `, [yearMonth, 'CRM', gross, refund, 'CRM:纷享销客', 'PaymentObj', hash]);
-    written.push({ yearMonth, gross, refund });
+    `, [yearMonth, level, channelId, sourceName, gross, refund, 'CRM:纷享销客', 'PaymentObj', hash]);
+  };
+
+  const written = [];
+  for (const [yearMonth, gross] of grossByMonth) {
+    const refund = refundByMonth.get(yearMonth) ?? 0;
+    await writeRow(yearMonth, 'total', null, 'CRM', gross, refund);
+    written.push({ yearMonth, level: 'total', gross, refund });
+  }
+  /*
+   * v_revenue_company_monthly_allocated 会把合计行金额按渠道行比例重新分摊：
+   * 若只有部分收入能归到渠道，剩余部分会被并进已有渠道，看板上该渠道会被虚增。
+   * 因此只有当某月渠道行金额之和等于合计时才写渠道行，否则整月只保留合计行。
+   */
+  const channelTotalByMonth = new Map();
+  for (const [key, gross] of grossByMonthChannel) {
+    const yearMonth = key.split('|')[0];
+    channelTotalByMonth.set(yearMonth, (channelTotalByMonth.get(yearMonth) ?? 0) + gross);
+  }
+
+  // 渠道级退款暂不拆分：退款对象没有可靠的渠道归属字段，只在合计行体现。
+  for (const [key, gross] of grossByMonthChannel) {
+    const [yearMonth, channelKey] = key.split('|');
+    const channelId = channelIndex.get(channelKey);
+    if (!channelId) continue;
+    if (channelTotalByMonth.get(yearMonth) !== grossByMonth.get(yearMonth)) {
+      written.push({ yearMonth, level: 'channel', channelKey, gross, skipped: '渠道归属不完整，未写入' });
+      continue;
+    }
+    await writeRow(yearMonth, 'channel', channelId, `CRM:${channelKey}`, gross, 0);
+    written.push({ yearMonth, level: 'channel', channelKey, gross });
   }
   return written;
 }
