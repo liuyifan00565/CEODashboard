@@ -6,8 +6,13 @@ import { createHash } from 'node:crypto';
 
 import { queryRows } from './db.js';
 
-/** CRM 成为收入口径来源的起始日期。此前的数据仍以 Excel 导入为准，不参与映射。 */
-export const CRM_REVENUE_CUTOVER_DATE = '2026-07-01';
+/*
+ * CRM 成为收入口径来源的起始日期。此前的数据仍以 Excel 导入为准，不参与映射。
+ * 暂定 2026-08-01：CRM 于 8 月全公司上线，7 月库内只有配置阶段的测试数据
+ * （合计 ¥414,000，仅 1 名销售、归属部门填错），驱动看板会显示成断崖式下跌。
+ * 上线后收入完整时改回实际切换日即可，无需改动其它逻辑。
+ */
+export const CRM_REVENUE_CUTOVER_DATE = '2026-08-01';
 
 /** CRM 毫秒时间戳 → YYYY-MM-DD。部分日期字段直接是 YYYY-MM-DD 字符串，原样返回。 */
 export function toStatDate(value) {
