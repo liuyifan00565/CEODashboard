@@ -6,7 +6,9 @@ import { describeObject, queryObjectRecords } from './fxiaokeApi.js';
 /** 默认同步对象。仅列已确认存在且当前有查询权限的对象。 */
 export const DEFAULT_CRM_OBJECTS = Object.freeze([
   'AccountObj',            // 客户
+  'LeadsObj',              // 线索
   'NewOpportunityObj',     // 商机
+  'NewOpportunityLinesObj',// 商机明细
   'SaleContractObj',       // 销售合同
   'SaleContractLineObj',   // 销售合同明细
   'SalesOrderObj',         // 销售订单
@@ -15,12 +17,15 @@ export const DEFAULT_CRM_OBJECTS = Object.freeze([
   'OrderPaymentObj',       // 回款明细
   'PaymentPlanObj',        // 回款计划
   'RefundObj',             // 退款
+  'InvoiceApplicationObj', // 开票申请
   'ProductObj',            // 产品
   'ContactObj',            // 联系人
+  'SupplierObj',           // 供应商
   'DepartmentObj',         // 部门
   'PersonnelObj',          // 人员
   'ProjectObj',            // 交付项目
   'ProjectStageObj',       // 交付阶段
+  'CasesObj',              // 工单
 ]);
 
 /** CRM 时间字段是毫秒时间戳，转成库内 TIMESTAMP 字符串（北京时区口径与其它同步一致）。 */

@@ -54,7 +54,7 @@ CRM 数据先落到独立的 `crm_*` 表，保留原始 JSON；再由映射步�
 
 `DEFAULT_CRM_OBJECTS`（见 `cockpit/server/fxiaokeSync.js`）：
 
-客户 `AccountObj`、商机 `NewOpportunityObj`、销售合同 `SaleContractObj`、销售合同明细 `SaleContractLineObj`、销售订单 `SalesOrderObj`、订单产品 `SalesOrderProductObj`、回款 `PaymentObj`、回款明细 `OrderPaymentObj`、回款计划 `PaymentPlanObj`、退款 `RefundObj`、产品 `ProductObj`、联系人 `ContactObj`、部门 `DepartmentObj`、人员 `PersonnelObj`、交付项目 `ProjectObj`、交付阶段 `ProjectStageObj`。
+客户 `AccountObj`、线索 `LeadsObj`、商机 `NewOpportunityObj`、商机明细 `NewOpportunityLinesObj`、销售合同 `SaleContractObj`、销售合同明细 `SaleContractLineObj`、销售订单 `SalesOrderObj`、订单产品 `SalesOrderProductObj`、回款 `PaymentObj`、回款明细 `OrderPaymentObj`、回款计划 `PaymentPlanObj`、退款 `RefundObj`、开票申请 `InvoiceApplicationObj`、产品 `ProductObj`、联系人 `ContactObj`、供应商 `SupplierObj`、部门 `DepartmentObj`、人员 `PersonnelObj`、交付项目 `ProjectObj`、交付阶段 `ProjectStageObj`、工单 `CasesObj`，共 21 个。
 
 对象选择说明：
 
@@ -92,7 +92,8 @@ CRM 自 **2026-07-01** 起成为收入口径来源；此前数据仍以 Excel �
 
 ## 待办
 
-- 未授权 `data/query` 的对象：线索 `LeadsObj`、商机明细 `NewOpportunityLinesObj`、工单 `CasesObj`、交付任务 `ProjectTaskObj`、目标规则 `GoalRuleObj`、开票申请 `InvoiceApplicationObj`、供应商 `SupplierObj`。
+- 仍不可用的对象：交付任务 `ProjectTaskObj`、老商机 `OpportunityObj`、合同 `ContractObj` 返回 `30002`（接口未授权）；费用明细 `FeeDetailObj` 返回 `-2 system error`。
+- 目标规则 `GoalRuleObj` 返回 `50009 没有目标规则配置对象[查看列表]操作的功能权限`——这是**调用身份（尤娜）在 CRM 里的功能权限不足**，不是接口授权问题，需在角色权限里调整，与「精准指定接口」无关。
 - 交付（`ProjectObj` / `ProjectStageObj` / `ProjectTaskObj`）与工单（`CasesObj`）仍是纷享预设配置，未按本公司交付流程定制，且暂无数据。
 - 合同的 `signing_subject__c` 有 6 个签约主体，现有库内无对应维度。
 - `fact_revenue_daily.recovered_amount_yuan` 的按日汇总尚未接入，目前只映射到订单级 `fact_revenue_order`。
