@@ -13,6 +13,7 @@
     "db:check": "node scripts/check_database_schema.mjs",
     "sync:compute": "node server/syncComputeTokenUsage.js",
     "sync:crm": "node server/syncFxiaokeCrm.js",
+    "docs:crm-schema": "node scripts/generate_crm_schema_docs.mjs",
     "preview": "vite preview",
     "start": "node server.js",
     "serve": "npm run build && node server.js",

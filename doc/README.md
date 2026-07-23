@@ -17,6 +17,7 @@ Documents directly under this directory describe the current application, data c
 - `compute-token-usage-schema.md`: compute usage data model.
 - `compute-api-integration.md`: external compute API integration.
 - `crm-fxiaoke-integration.md`: Fxiaoke CRM authentication convention, landing schema, and synced objects.
+- `crm-schema/`: generated per-object CRM field reference (no business data; financial option lists redacted).
 - `operating-overview-channel-structure.md`: operating overview channel definitions.
 - `presale-trial-delivery-dashboard.md`: presale delivery dashboard behavior.
 - `mascot-live2d.md`: active mascot runtime and assets.
