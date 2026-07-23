@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
 
 import * as XLSX from 'xlsx';
 
@@ -156,6 +157,8 @@ function mockConnection({
   },
   failOn = null,
   failAudit = false,
+  businessError = new Error('forced write failure'),
+  auditError = new Error('forced audit failure'),
   lockAcquired = 1,
   actor = {
     password_hash: 'stored',
@@ -173,7 +176,7 @@ function mockConnection({
     state,
     async execute(sql, params = []) {
       calls.push({ sql, params });
-      if (failOn && sql.includes(failOn)) throw new Error('forced write failure');
+      if (failOn && sql.includes(failOn)) throw businessError;
       if (sql.includes('GET_LOCK')) return [[{ acquired: lockAcquired }], []];
       if (sql.includes('RELEASE_LOCK')) return [[{ released: 1 }], []];
       if (/information_schema\.tables/i.test(sql)) {
@@ -203,7 +206,7 @@ function mockConnection({
       if (sql.includes('SELECT password_hash FROM dim_user')) return [[{ password_hash: 'stored' }], []];
       if (/^SELECT\s/i.test(sql.trim())) return [[], []];
       if (sql.includes('INSERT INTO admin_audit_log')) {
-        if (failAudit) throw new Error('forced audit failure');
+        if (failAudit) throw auditError;
         return [{ insertId: 99, affectedRows: 1 }, []];
       }
       return [{ affectedRows: 1, insertId: 1 }, []];
@@ -1507,9 +1510,15 @@ test('workbook cannot impersonate externally synchronized opening rows', () => {
 });
 
 test('bulk import preserves the business error and logs a failed audit write', async () => {
+  const businessError = new Error('forced write failure');
+  const auditError = new Error('forced audit failure');
+  auditError.sqlMessage = 'PASSWORD_SENTINEL WORKBOOK_SENTINEL METADATA_SENTINEL';
+  auditError.workbookPayload = 'WORKBOOK_SENTINEL';
   const connection = mockConnection({
     failOn: 'DELETE FROM fact_revenue_order',
     failAudit: true,
+    businessError,
+    auditError,
   });
   const matrices = validMatrices();
   matrices['21_自营订单'].push(rowFor('21_自营订单', {
@@ -1526,7 +1535,7 @@ test('bulk import preserves the business error and logs a failed audit write', a
         connectionFactory: async () => connection,
         dailyCorrectionGateway: mockDailyCorrectionGateway(),
       }),
-      /forced write failure/,
+      (error) => error === businessError,
     );
   } finally {
     console.error = originalConsoleError;
@@ -1538,8 +1547,12 @@ test('bulk import preserves the business error and logs a failed audit write', a
   assert.match(String(logged[0][0]), /admin-audit/);
   assert.deepEqual(logged[0][1].actionType, 'bulk_import');
   assert.deepEqual(logged[0][1].status, 'failed');
+  assert.ok(logged[0][1].error instanceof Error);
   assert.match(logged[0][1].error.message, /forced audit failure/);
-  assert.doesNotMatch(JSON.stringify(logged), /password|rowCounts|sha256/);
+  assert.doesNotMatch(
+    inspect(logged[0][1].error, { showHidden: true }),
+    /PASSWORD_SENTINEL|WORKBOOK_SENTINEL|METADATA_SENTINEL/,
+  );
 });
 
 test('scoped clear validates scope, verifies password, holds one lock and audits actual rows', async () => {
