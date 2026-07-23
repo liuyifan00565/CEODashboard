@@ -1,0 +1,155 @@
+// 更新时间: 2026-07-23 15:40:00 CST
+// 更新内容: 新增纷享销客 CRM 落库逻辑：对象字段结构与记录写入 crm_* 表，按 (对象, 记录ID) 幂等更新。
+
+import { describeObject, queryObjectRecords } from './fxiaokeApi.js';
+
+/** 默认同步对象。仅列已确认存在且当前有查询权限的对象。 */
+export const DEFAULT_CRM_OBJECTS = Object.freeze([
+  'AccountObj',            // 客户
+  'LeadsObj',              // 线索
+  'NewOpportunityObj',     // 商机
+  'NewOpportunityLinesObj',// 商机明细
+  'SaleContractObj',       // 销售合同
+  'SaleContractLineObj',   // 销售合同明细
+  'SalesOrderObj',         // 销售订单
+  'SalesOrderProductObj',  // 订单产品
+  'PaymentObj',            // 回款
+  'OrderPaymentObj',       // 回款明细
+  'PaymentPlanObj',        // 回款计划
+  'RefundObj',             // 退款
+  'InvoiceApplicationObj', // 开票申请
+  'InvoiceApplicationLinesObj', // 开票申请明细
+  'GoalValueObj',          // 目标值
+  'ProductObj',            // 产品
+  'ContactObj',            // 联系人
+  'DepartmentObj',         // 部门
+  'PersonnelObj',          // 人员
+  'ProjectObj',            // 交付项目
+  'ProjectStageObj',       // 交付阶段
+  'ProjectTaskObj',        // 交付任务
+  'CasesObj',              // 工单
+]);
+
+/** CRM 时间字段是毫秒时间戳，转成库内 TIMESTAMP 字符串（北京时区口径与其它同步一致）。 */
+function toTimestamp(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return null;
+  return new Date(numeric).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+function textValue(value) {
+  if (value == null) return null;
+  const text = String(value);
+  return text === '' ? null : text;
+}
+
+async function upsertSchema(connection, apiName, fields) {
+  let count = 0;
+  for (const [fieldApiName, field] of Object.entries(fields)) {
+    await connection.execute(`
+      INSERT INTO crm_object_schema
+        (object_api_name, field_api_name, label, field_type, is_custom, options, captured_at)
+      VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT (object_api_name, field_api_name) DO UPDATE SET
+        label = EXCLUDED.label,
+        field_type = EXCLUDED.field_type,
+        is_custom = EXCLUDED.is_custom,
+        options = EXCLUDED.options,
+        captured_at = CURRENT_TIMESTAMP
+    `, [
+      apiName,
+      fieldApiName,
+      textValue(field?.label),
+      textValue(field?.type),
+      fieldApiName.endsWith('__c'),
+      field?.options ? JSON.stringify(field.options) : null,
+    ]);
+    count += 1;
+  }
+  return count;
+}
+
+async function upsertRecords(connection, apiName, records) {
+  let count = 0;
+  for (const record of records) {
+    const recordId = textValue(record?._id);
+    if (!recordId) continue;
+
+    await connection.execute(`
+      INSERT INTO crm_object_record
+        (object_api_name, record_id, name, owner_id, owner_name, own_department_id,
+         life_status, is_deleted, crm_created_at, crm_modified_at, payload, synced_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT (object_api_name, record_id) DO UPDATE SET
+        name = EXCLUDED.name,
+        owner_id = EXCLUDED.owner_id,
+        owner_name = EXCLUDED.owner_name,
+        own_department_id = EXCLUDED.own_department_id,
+        life_status = EXCLUDED.life_status,
+        is_deleted = EXCLUDED.is_deleted,
+        crm_created_at = EXCLUDED.crm_created_at,
+        crm_modified_at = EXCLUDED.crm_modified_at,
+        payload = EXCLUDED.payload,
+        synced_at = CURRENT_TIMESTAMP
+    `, [
+      apiName,
+      recordId,
+      textValue(record?.name),
+      textValue(Array.isArray(record?.owner) ? record.owner[0] : record?.owner),
+      textValue(Array.isArray(record?.owner__r) ? record.owner__r[0] : record?.owner__r),
+      textValue(Array.isArray(record?.data_own_department) ? record.data_own_department[0] : record?.data_own_department),
+      textValue(record?.life_status),
+      Boolean(record?.is_deleted),
+      toTimestamp(record?.create_time),
+      toTimestamp(record?.last_modified_time),
+      JSON.stringify(record),
+    ]);
+    count += 1;
+  }
+  return count;
+}
+
+/**
+ * 同步一批 CRM 对象到本地库。
+ * 单个对象失败不中断整体，失败原因随结果返回，便于识别未授权接口。
+ */
+export async function syncFxiaokeObjects(connection, session, objects = DEFAULT_CRM_OBJECTS) {
+  const runRows = await connection.execute(
+    'INSERT INTO crm_sync_run (status) VALUES (?) RETURNING run_id',
+    ['running'],
+  );
+  const runId = runRows?.[0]?.[0]?.run_id ?? null;
+
+  const results = [];
+  let recordCount = 0;
+
+  for (const apiName of objects) {
+    const result = { apiName, fields: 0, records: 0, error: null };
+    try {
+      result.fields = await upsertSchema(connection, apiName, await describeObject(session, apiName));
+      const { records } = await queryObjectRecords(session, apiName);
+      result.records = await upsertRecords(connection, apiName, records);
+      recordCount += result.records;
+    } catch (error) {
+      result.error = error.message;
+    }
+    results.push(result);
+  }
+
+  if (runId != null) {
+    const failed = results.filter((item) => item.error);
+    await connection.execute(`
+      UPDATE crm_sync_run
+      SET finished_at = CURRENT_TIMESTAMP, status = ?, object_count = ?, record_count = ?, error_message = ?
+      WHERE run_id = ?
+    `, [
+      failed.length ? 'partial' : 'success',
+      results.length,
+      recordCount,
+      failed.length ? failed.map((item) => `${item.apiName}: ${item.error}`).join('; ') : null,
+      runId,
+    ]);
+  }
+
+  return { runId, recordCount, results };
+}
