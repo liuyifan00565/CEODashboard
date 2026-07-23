@@ -151,13 +151,13 @@ test('uses Beijing D-1 as the default range end and rolls month and year starts 
   assert.deepEqual(DEFAULT_FILTER_RANGE, resolveDefaultFilterRange(new Date()));
 });
 
-test('changes KPI card values when the calendar range changes', () => {
-  const defaultCards = getFilteredKpiCards({ dim: 'month', dateRange: ['2026-06-01', '2026-06-30'] });
-  const shortRangeCards = getFilteredKpiCards({ dim: 'month', dateRange: ['2026-06-01', '2026-06-10'] });
+test('keeps snapshot facts and targets unchanged for an in-month D-1 range', () => {
+  const fullMonth = getFilteredKpiCards({ dim: 'month', dateRange: ['2026-06-01', '2026-06-30'] });
+  const monthToDate = getFilteredKpiCards({ dim: 'month', dateRange: ['2026-06-01', '2026-06-22'] });
 
-  assert.notEqual(byKey(shortRangeCards, 'month').value, byKey(defaultCards, 'month').value);
-  assert.notEqual(byKey(shortRangeCards, 'cost').sub, byKey(defaultCards, 'cost').sub);
-  expectNoMainCardDateRange(shortRangeCards);
+  for (const key of ['month', 'year', 'cost', 'renewal']) {
+    assert.deepEqual(byKey(monthToDate, key), byKey(fullMonth, key));
+  }
 });
 
 test('changes KPI card values when the year-month-day granularity changes', () => {

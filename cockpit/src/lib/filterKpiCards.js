@@ -3,7 +3,6 @@
 import { CHANNEL_ROI, CHANNELS, COST_TREND, KPI, KPI_CARDS, KPI_DERIVED, getRenewalModalData } from '../data/mock.js';
 import { reportingMonthToDateRange } from './reportingDate.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const DIM_KEYS = new Set(['year', 'month', 'day']);
 
 export function resolveDefaultFilterRange(now = new Date()) {
@@ -48,20 +47,12 @@ function getDimConfig() {
   };
 }
 
-function clamp(value, min, max) {
-  return Math.min(Math.max(value, min), max);
-}
-
 function round0(value) {
   return Math.round(value);
 }
 
 function round1(value) {
   return Math.round(value * 10) / 10;
-}
-
-function round2(value) {
-  return Math.round(value * 100) / 100;
 }
 
 function formatDateKey(date) {
@@ -81,11 +72,6 @@ function toDateKey(input) {
   return null;
 }
 
-function parseDateKey(key) {
-  const [year, month, day] = key.split('-').map(Number);
-  return new Date(year, month - 1, day);
-}
-
 export function normalizeDateRange(dateRange) {
   const keys = Array.isArray(dateRange)
     ? dateRange.map(toDateKey).filter(Boolean).slice(0, 2)
@@ -99,27 +85,6 @@ export function formatDateRangeLabel(dateRange) {
   const range = normalizeDateRange(dateRange);
   if (range.length === 1) return range[0];
   return `${range[0]} 至 ${range[1]}`;
-}
-
-function isFullMonthRange(range) {
-  if (range.length !== 2) return false;
-  const [startYear, startMonth, startDay] = range[0].split('-').map(Number);
-  const [endYear, endMonth, endDay] = range[1].split('-').map(Number);
-  if (startYear !== endYear || startMonth !== endMonth || startDay !== 1) return false;
-  return endDay === new Date(Date.UTC(endYear, endMonth, 0)).getUTCDate();
-}
-
-function getDateRangeFactor(dateRange) {
-  const range = normalizeDateRange(dateRange);
-  if (isFullMonthRange(range)) return 1;
-
-  const start = parseDateKey(range[0]);
-  const end = parseDateKey(range[1] ?? range[0]);
-  const days = Math.max(1, Math.round((end - start) / DAY_MS) + 1);
-  const spanRatio = clamp(days / 30, 0.04, 1.25);
-  const phase = ((start.getDate() % 6) - 2) * 0.015 + ((end.getDate() % 5) - 2) * 0.012;
-
-  return round2(clamp(0.58 + spanRatio * 0.48 + phase, 0.28, 1.24));
 }
 
 function scaled(value, factor) {
@@ -197,15 +162,15 @@ function getScopedDimConfig(dim, context, dimConfig = getDimConfig()) {
   };
 }
 
-function createRenewalCard(baseCard, dim, factor, channelKey) {
+function createRenewalCard(baseCard, dim, channelKey) {
   const dimConfig = getDimConfig();
   const config = dimConfig[dim] ?? dimConfig.month;
   const overview = getRenewalModalData('all', config.renewalPeriod, channelKey).overview;
-  const adjustedRate = round1(clamp(overview.rate + (factor - 1) * 8, 0, 99));
-  const adjustedPrevRate = round1(clamp(overview.prevRate + (factor - 1) * 6, 0, 99));
-  const due = scaled(overview.due, factor);
-  const renewed = Math.min(due, round0(due * (adjustedRate / 100)));
-  const revenue = scaled(overview.revenue, factor);
+  const adjustedRate = overview.rate;
+  const adjustedPrevRate = overview.prevRate;
+  const due = overview.due;
+  const renewed = overview.renewed;
+  const revenue = overview.revenue;
 
   return {
     ...baseCard,
@@ -240,28 +205,25 @@ function recoverySectionKeywords(cardKey) {
 }
 
 export function getFilteredKpiCards({ dim = 'month', dateRange = DEFAULT_FILTER_RANGE, channel = 'all' } = {}) {
+  void dateRange;
   const dimConfig = getDimConfig();
   const safeDim = DIM_KEYS.has(dim) ? dim : 'month';
   const channelContext = getChannelContext(channel);
   const config = getScopedDimConfig(safeDim, channelContext, dimConfig);
-  const factor = getDateRangeFactor(dateRange);
 
-  const recovered = scaled(config.recovered, factor);
-  const target = scaled(config.target, factor);
-  const previous = scaled(config.previous, factor * (factor === 1 ? 1 : 0.96));
-  const cumulativeBase = safeDim === 'month'
+  const recovered = round0(config.recovered);
+  const target = round0(config.target);
+  const previous = round0(config.previous);
+  const cumulativeRecovered = safeDim === 'month'
     ? round0(KPI.yearRecovered * channelContext.recoveredRatio)
-    : config.recovered;
-  const cumulativeTargetBase = safeDim === 'month'
+    : round0(config.recovered);
+  const cumulativeTarget = safeDim === 'month'
     ? round0(KPI.yearTarget * channelContext.targetRatio)
-    : config.target;
-  const cumulativePrevBase = safeDim === 'month'
+    : round0(config.target);
+  const cumulativePrevious = safeDim === 'month'
     ? round0(KPI.lastYearSameRecovered * channelContext.recoveredRatio)
-    : config.previous;
-  const cumulativeRecovered = scaled(cumulativeBase, factor);
-  const cumulativeTarget = scaled(cumulativeTargetBase, factor);
-  const cumulativePrevious = scaled(cumulativePrevBase, factor * (factor === 1 ? 1 : 0.96));
-  const cost = scaled(config.cost, factor);
+    : round0(config.previous);
+  const cost = round0(config.cost);
   const costRatio = recovered ? round1((cost / recovered) * 100) : KPI_DERIVED.costRatio;
   const costSub = channelContext.channelKey === 'all'
     ? `全渠道费用 ${cost} 万 · 费比 ${costRatio}%`
@@ -318,6 +280,6 @@ export function getFilteredKpiCards({ dim = 'month', dateRange = DEFAULT_FILTER_
       channelKey: channelContext.channelKey,
       keywords: withVisibleKeywords(costCard.keywords, costTitle, costSub, `${cost} 万`, `${costRatio}%`),
     },
-    createRenewalCard(renewalCard, safeDim, factor, channelContext.channelKey),
+    createRenewalCard(renewalCard, safeDim, channelContext.channelKey),
   ];
 }
