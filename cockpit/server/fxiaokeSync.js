@@ -18,6 +18,8 @@ export const DEFAULT_CRM_OBJECTS = Object.freeze([
   'PaymentPlanObj',        // 回款计划
   'RefundObj',             // 退款
   'InvoiceApplicationObj', // 开票申请
+  'InvoiceApplicationLinesObj', // 开票申请明细
+  'GoalValueObj',          // 目标值
   'ProductObj',            // 产品
   'ContactObj',            // 联系人
   'SupplierObj',           // 供应商
