@@ -2302,6 +2302,7 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260717_revenue_reporting_cutoff	20260717_revenue_reporting_cutoff.sql	2026-07-17 09:47:52
 20260717_target_effective_nonzero_ancestor	20260717_target_effective_nonzero_ancestor.sql	2026-07-17 08:58:53
 20260720_daily_data_correction	20260720_daily_data_correction.sql	2026-07-20 16:13:48
+20260723_compute_customer_identity	20260723_compute_customer_identity.sql	2026-07-23 00:00:00
 20260721_customer_master_identity	20260721_customer_master_identity.sql	2026-07-22 02:06:23
 20260723_crm_fxiaoke_sync	20260723_crm_fxiaoke_sync.sql	2026-07-23 15:40:00
 20260721_data_maintenance_integrity	20260721_data_maintenance_integrity.sql	2026-07-22 02:06:23
@@ -4444,3 +4445,24 @@ CREATE TABLE IF NOT EXISTS public.crm_object_schema (
     captured_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     PRIMARY KEY (object_api_name, field_api_name)
 );
+
+
+--
+-- Name: fact_compute_customer_snapshot.customer_id; Type: COLUMN; Schema: public; Owner: -
+-- 算力客户快照挂接稳定客户主数据，与 scripts/migrations/20260723_compute_customer_identity.sql 保持一致。
+--
+
+ALTER TABLE public.fact_compute_customer_snapshot
+    ADD COLUMN IF NOT EXISTS customer_id bigint;
+
+COMMENT ON COLUMN public.fact_compute_customer_snapshot.customer_id IS
+    '客户主数据ID；同一客户的多个算力账号共享该ID，无法唯一匹配时保持为空';
+
+CREATE INDEX IF NOT EXISTS idx_compute_snapshot_customer
+    ON public.fact_compute_customer_snapshot (customer_id);
+
+ALTER TABLE public.fact_compute_customer_snapshot
+    DROP CONSTRAINT IF EXISTS fk_compute_snapshot_customer;
+
+ALTER TABLE public.fact_compute_customer_snapshot
+    ADD CONSTRAINT fk_compute_snapshot_customer FOREIGN KEY (customer_id) REFERENCES public.dim_customer(customer_id) ON UPDATE CASCADE ON DELETE SET NULL;

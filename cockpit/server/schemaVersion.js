@@ -33,7 +33,7 @@ export const REQUIRED_COLUMNS = Object.freeze({
     'video_deduct_points', 'voc_deduct_points', 'synced_at',
   ],
   fact_compute_customer_snapshot: [
-    'snapshot_date', 'phone', 'nick_name', 'level', 'sales_manager', 'customer_manager',
+    'snapshot_date', 'phone', 'nick_name', 'customer_id', 'level', 'sales_manager', 'customer_manager',
     'deduct_points', 'pool_points', 'avg_ai_reply_rate', 'video_deduct_points',
     'voc_deduct_points', 'synced_at',
   ],
@@ -96,6 +96,12 @@ export const REQUIRED_INDEXES = Object.freeze({
   }),
   fact_customer_refund: Object.freeze({
     idx_customer_refund_customer: Object.freeze({
+      unique: false,
+      parts: Object.freeze(['column:customer_id']),
+    }),
+  }),
+  fact_compute_customer_snapshot: Object.freeze({
+    idx_compute_snapshot_customer: Object.freeze({
       unique: false,
       parts: Object.freeze(['column:customer_id']),
     }),
@@ -176,6 +182,7 @@ export const REQUIRED_FOREIGN_KEYS = Object.freeze([
   ['fact_revenue_order', 'customer_id', 'dim_customer', 'customer_id'],
   ['fact_presale_trial', 'customer_id', 'dim_customer', 'customer_id'],
   ['fact_customer_refund', 'customer_id', 'dim_customer', 'customer_id'],
+  ['fact_compute_customer_snapshot', 'customer_id', 'dim_customer', 'customer_id'],
   ['fact_presale_trial_behavior', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_presale_trial_assignment', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_presale_trial_extension', 'trial_id', 'fact_presale_trial', 'trial_id'],

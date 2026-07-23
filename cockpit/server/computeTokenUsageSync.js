@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-23
+// 更新内容: 客户快照落库后按客户概览的稳定客户身份解析 customer_id。
 // 更新时间: 2026-07-17 11:30:00 CST
 // 更新内容: 外部算力 API 落库窗口固定截止到北京时间 D-1 完整日，月初自动回落到上月完整月。
 // 更新时间: 2026-07-16 20:21:37 CST
@@ -7,6 +9,7 @@
 // 更新时间: 2026-07-16 12:06:00 CST
 // 更新内容: 外部算力 API 落库窗口统一为本月自然月至当前时间。
 import { withBusinessWriteLock } from './businessWriteLock.js';
+import { resolveComputeCustomerIds } from './computeCustomerIdentity.js';
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -523,6 +526,7 @@ async function writeComputeTokenUsage(connection, snapshot) {
     levelPeriods: 0,
     usageRanges: 0,
     openingDays: 0,
+    linkedCustomers: 0,
   };
   await pruneSameDayPeriodSnapshots(connection, snapshot.window);
   result.platformPeriods = await upsertPlatformPeriod(connection, snapshot.window, snapshot.platformBoard ?? {});
@@ -532,6 +536,8 @@ async function writeComputeTokenUsage(connection, snapshot) {
   result.levelPeriods = await upsertLevelPeriods(connection, snapshot.window, snapshot.customerBoard ?? {});
   result.usageRanges = await upsertUsageRanges(connection, snapshot.window, snapshot.customerBoard ?? {});
   result.openingDays = await upsertOpeningDailyRows(connection, snapshot.openingDailyRows ?? []);
+  // 新快照落库后立即重算客户身份，算力页的客户 ID 始终跟随客户概览的主数据。
+  result.linkedCustomers = (await resolveComputeCustomerIds(connection)).linkedCustomers;
   return result;
 }
 

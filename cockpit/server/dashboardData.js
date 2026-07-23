@@ -1677,7 +1677,7 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
         FROM fact_compute_customer_snapshot
         WHERE snapshot_date < (SELECT today FROM reporting_boundary)
       )
-      SELECT s.phone AS phone, s.nick_name AS owner,
+      SELECT s.phone AS phone, s.nick_name AS owner, s.customer_id AS "customerId",
              COALESCE(l.level_name, '') AS "accountType",
              s.deduct_points AS usage, s.pool_points AS balance, s.avg_ai_reply_rate AS "averageReplyRate",
              COALESCE(s.sales_manager, '') AS "salesOwner", COALESCE(s.customer_manager, '') AS "successOwner",

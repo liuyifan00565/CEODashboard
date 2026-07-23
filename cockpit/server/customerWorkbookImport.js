@@ -7,6 +7,7 @@ import {
   parseCustomerWorkbook,
 } from '../src/lib/customerWorkbookSchema.js';
 import { acquireBusinessWriteLock, releaseBusinessWriteLock } from './businessWriteLock.js';
+import { resolveComputeCustomerIds } from './computeCustomerIdentity.js';
 import { createDbConnection, isUniqueViolation, queryRows } from './db.js';
 import { readBinaryRequest, requestWorkbookFileName } from './adminDataWorkbook.js';
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
@@ -830,6 +831,8 @@ export async function persistCustomerWorkbook(connection, parsed, { fileName }) 
   await insertRefunds(connection, parsed.refunds, refs, fileName);
   // 新写入的回款行归属未标注（ownership_level NULL），统一按事实渠道/人员部门冻结归属。
   await backfillRevenueOrderOwnership(connection);
+  // 本次导入可能新增或改名客户主档，重算算力快照的客户身份，保持两处客户 ID 一致。
+  await resolveComputeCustomerIds(connection);
 }
 
 export async function previewCustomerWorkbook(buffer, {
