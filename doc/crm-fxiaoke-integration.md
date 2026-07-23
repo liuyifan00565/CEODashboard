@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-23 CST | Update content: Recorded the measured field-coverage difference between data/query and data/get. -->
 <!-- Update time: 2026-07-23 16:35 CST | Update content: Added the payment-based revenue recognition rule and the 2026-07-01 cutover; corrected the numeric employee ID claim. -->
 <!-- Update time: 2026-07-23 15:55 CST | Update content: Initial Fxiaoke (纷享销客) CRM integration — auth convention, landing schema, synced objects, and known gaps. -->
 
@@ -35,6 +36,13 @@ CRM 数据落库链路：纷享销客 OpenAPI → `crm_*` 表。CRM 于 2026 年
 调用来源 IP 需加入应用白名单（本地调试机与阿里云生产机的出口 IP 不同，两者都要加）。
 
 接口频次限制：单接口 100 次 / 20 秒，标准资源包每日 10 万次。同步脚本在翻页之间固定间隔 300ms。
+
+### query 与 get 的取舍
+
+同一条记录，`data/query` 返回的字段**比 `data/get` 更多**（实测 `AccountObj` 75 / 65、`SaleContractObj` 118 / 104、`PaymentObj` 75 / 68）：
+
+- 多出来的几乎都是 `__r` 解析值字段（`contract_status__c__r`、`account_source__r`、`signing_subject__c__r` 等）。`get` 只返回原始编码（`"1"`、`"2"`），要还原成中文得自己拿 describe 的选项集去映射。本项目的收入归因依赖 `product_version__c__r`、`customer_name__c__r`、`owner__r.name`，**这些字段在 `get` 的返回里不存在**，所以同步一律走 `query`。
+- `get` 独有的字段很少但有用：`PaymentObj.details`（回款明细的嵌套子行）、`AccountObj.relevant_team`。若将来需要回款行级明细，只能按记录逐条 `get`，注意单接口 100 次 / 20 秒的频次限制。
 
 ## 落库结构
 
