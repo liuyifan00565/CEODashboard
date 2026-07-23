@@ -10,6 +10,7 @@ import { createDbConnection } from './db.js';
 import { computeApiConfigFromEnv, hasExternalComputeConfig } from './computeApi.js';
 import { sendJson } from './auth.js';
 import {
+  buildComputeSyncWindow,
   buildOpeningBackfillRange,
   loadExternalComputeTokenUsageSnapshot,
   loadExternalOpeningDailyRows,
@@ -32,6 +33,37 @@ export function msUntilNextBeijingTime(hour, minute, now = new Date()) {
     target += 24 * 60 * 60 * 1000;
   }
   return target - shifted.getTime();
+}
+
+export function msUntilBeijingTimeToday(hour, minute, now = new Date()) {
+  const shifted = new Date(now.getTime() + BEIJING_OFFSET_MS);
+  const target = Date.UTC(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate(),
+    hour,
+    minute,
+    0,
+    0,
+  );
+  return Math.max(0, target - shifted.getTime());
+}
+
+export async function hasPersistedComputeSyncWindow({
+  now = new Date(),
+  connectionFactory = createDbConnection,
+} = {}) {
+  const window = buildComputeSyncWindow(now);
+  const connection = await connectionFactory();
+  try {
+    const [rows] = await connection.execute(
+      'SELECT 1 FROM fact_compute_platform_period WHERE start_time = ? AND end_time = ? LIMIT 1',
+      [window.start_time, window.end_time],
+    );
+    return rows.length > 0;
+  } finally {
+    await connection.end();
+  }
 }
 
 export async function runScheduledComputeSync({ now = new Date() } = {}) {
@@ -69,8 +101,16 @@ export async function handleComputeSyncRequest(_req, res) {
   }
 }
 
-export function startComputeSyncScheduler({ hour = DAILY_HOUR, minute = DAILY_MINUTE } = {}) {
-  if (!hasExternalComputeConfig()) {
+export function startComputeSyncScheduler({
+  hour = DAILY_HOUR,
+  minute = DAILY_MINUTE,
+  now = () => new Date(),
+  hasConfig = hasExternalComputeConfig,
+  markerExists = hasPersistedComputeSyncWindow,
+  runSync = runScheduledComputeSync,
+  setTimeoutFn = setTimeout,
+} = {}) {
+  if (!hasConfig()) {
     console.log('[compute-sync] 未配置外部算力接口（COMPUTE_API_BASE_URL/TOKEN），跳过定时同步。');
     return null;
   }
@@ -78,12 +118,16 @@ export function startComputeSyncScheduler({ hour = DAILY_HOUR, minute = DAILY_MI
   let retried = false;
 
   function schedule(delayMs) {
-    const timer = setTimeout(async () => {
+    const timer = setTimeoutFn(async () => {
       try {
-        const result = await runScheduledComputeSync();
+        const attemptNow = now();
+        const alreadySynced = await markerExists({ now: attemptNow });
+        if (!alreadySynced) {
+          const result = await runSync({ now: attemptNow });
+          console.log(`[compute-sync] ${beijingNowString()} 定时同步完成：${JSON.stringify(result)}`);
+        }
         retried = false;
-        console.log(`[compute-sync] ${beijingNowString()} 定时同步完成：${JSON.stringify(result)}`);
-        schedule(msUntilNextBeijingTime(hour, minute));
+        schedule(msUntilNextBeijingTime(hour, minute, now()));
       } catch (err) {
         console.error(`[compute-sync] ${beijingNowString()} 定时同步失败：${err.message}`);
         if (!retried) {
@@ -92,7 +136,7 @@ export function startComputeSyncScheduler({ hour = DAILY_HOUR, minute = DAILY_MI
           schedule(RETRY_DELAY_MS);
         } else {
           retried = false;
-          schedule(msUntilNextBeijingTime(hour, minute));
+          schedule(msUntilNextBeijingTime(hour, minute, now()));
         }
       }
     }, delayMs);
@@ -100,7 +144,7 @@ export function startComputeSyncScheduler({ hour = DAILY_HOUR, minute = DAILY_MI
     return timer;
   }
 
-  const firstDelay = msUntilNextBeijingTime(hour, minute);
+  const firstDelay = msUntilBeijingTimeToday(hour, minute, now());
   console.log(`[compute-sync] 定时同步已启动，下次运行：北京时间每天 ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}（${Math.round(firstDelay / 60000)} 分钟后）。`);
   return schedule(firstDelay);
 }
