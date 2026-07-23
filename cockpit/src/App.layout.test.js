@@ -687,6 +687,16 @@ test('keeps cost maintenance sticky first columns opaque while horizontally scro
   assert.match(maintenancePageCss, /\.mnt-matrix--cost tbody tr\.mnt-row--selected td:first-child,\s*[\s\S]*?\.mnt-matrix--labor tbody tr\.mnt-row--selected td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-selected-bg\);/);
 });
 
+test('keeps maintenance sticky table headers opaque while vertically scrolling', () => {
+  const headBlock = cssRuleBody(maintenancePageCss, '.mnt-matrix th,\n.mnt-user-table th');
+
+  // <th> 上的 backdrop-filter 不生效，表头必须把黑色叠加铺在 var(--bg) 上，否则滚上去的数据行会透出来。
+  assert.match(headBlock, /background:\s*linear-gradient\(rgba\(0,0,0,\.16\), rgba\(0,0,0,\.16\)\), var\(--bg\);/);
+  assert.doesNotMatch(headBlock, /backdrop-filter:/);
+  assert.match(cssRuleBody(maintenancePageCss, '.mnt-matrix th:first-child'), /background:\s*linear-gradient\(rgba\(0,0,0,\.14\), rgba\(0,0,0,\.14\)\), var\(--bg\);/);
+  assert.match(cssRuleBody(maintenancePageCss, '.mnt-matrix--target th:first-child'), /background:\s*linear-gradient\(rgba\(0,0,0,\.16\), rgba\(0,0,0,\.16\)\), var\(--bg\);/);
+});
+
 test('keeps the maintenance year dropdown compact in the toolbar', () => {
   const yearControlBlock = cssRuleBody(maintenancePageCss, '.mnt-toolbar .mnt-year-control');
 
@@ -1403,7 +1413,8 @@ test('opens monthly and annual drilldowns from the operating overview with conte
   assert.match(operatingOverviewSource, /<MonthlyRecoveryStructure[\s\S]*?onBlankClick=\{\(\) => \{[\s\S]*?onOpenKpi\?\.\(monthKpiCard\);/);
   assert.match(operatingOverviewSource, /<AnnualRecoveryStructure[\s\S]*?onBlankClick=\{\(\) => \{[\s\S]*?onOpenKpi\?\.\(yearKpiCard\);/);
   assert.match(operatingOverviewSource, /event\.key === 'Enter' \|\| event\.key === ' '/);
-  assert.match(kpiModalSource, /const initialDim = isCost \? 'month' : card\.key === 'year' \? 'year' : 'month';/);
+  // 昨日开户数走日粒度，其余卡片仍是年/月默认。
+  assert.match(kpiModalSource, /const initialDim = isCost \? 'month' : card\.key === 'year' \? 'year' : card\.metric === 'yesterdayOpenings' \? 'day' : 'month';/);
   assert.match(kpiModalSource, /const modalTitle = isCost \? '投入趋势与环比' : card\.key === 'year' \? '年度回款明细' : card\.key === 'month' \? '月度回款明细' : card\.title;/);
   assert.match(kpiModalSource, /<h3 className="km-title">\{modalTitle\}<\/h3>/);
   assert.match(kpiModalSource, /className="km-scope-line">当前筛选：\{scope\}<\/span>/);
