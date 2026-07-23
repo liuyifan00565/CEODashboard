@@ -1,16 +1,17 @@
+<!-- Update time: 2026-07-23 16:35 CST | Update content: Added the payment-based revenue recognition rule and the 2026-07-01 cutover; corrected the numeric employee ID claim. -->
 <!-- Update time: 2026-07-23 15:55 CST | Update content: Initial Fxiaoke (纷享销客) CRM integration — auth convention, landing schema, synced objects, and known gaps. -->
 
 # 纷享销客 CRM 集成
 
 CRM 数据落库链路：纷享销客 OpenAPI → `crm_*` 表。CRM 于 2026 年 8 月全公司上线，本链路先行打通，避免上线后再补集成。
 
-## 认证方式：必须使用旧版传参
+## 认证方式：采用旧版传参
 
-纷享销客有两套公共参数写法，本项目**只能使用旧版**：
+纷享销客有两套公共参数写法，两套都可用，本项目**采用旧版**：
 
 - 新版把 `authorization` / `x-fs-ea` / `x-fs-userid` 放在 header，其中 `x-fs-userid` 只接受**数字型员工ID**。
-- 本企业所有员工的 `员工UserID`、`employeeNumber`、`PersonnelObj.user_id` 均为空或 `FSUID_` 形式，不存在数字型员工ID，新版调用必定返回 `10006 the parameter [X-fs-userId] is missing or illegal`。
-- 旧版把公共参数放在 body，其中 `currentOpenUserId` 接受 `FSUID_` 形式，可正常调用。
+- 数字型员工ID 确实存在（尤娜为 `1000`），但管理后台的「员工UserID」为空、通讯录接口与 `PersonnelObj.user_id` 都只返回 `FSUID_` 形式，只有在关联字段（如 `owner__r.id`）的返回值里才能看到。新版接口用 `x-fs-userid: 1000` 实测可用。
+- 旧版把公共参数放在 body，其中 `currentOpenUserId` 接受 `FSUID_` 形式。`FSUID_` 可由通讯录接口直接查到，不依赖关联字段，取值路径更稳定，因此本项目采用旧版。
 
 因此：
 
@@ -37,7 +38,7 @@ CRM 数据落库链路：纷享销客 OpenAPI → `crm_*` 表。CRM 于 2026 年
 
 ## 落库结构
 
-CRM 数据独立落库，**不直接写入 `fact_*` / `dim_*`**。现有事实表口径由 Excel 导入与人工订正维护，两条数据源在「订正与 CRM 上游谁为准」确定前不合并。
+CRM 数据先落到独立的 `crm_*` 表，保留原始 JSON；再由映射步骤按既定口径写入 `fact_revenue_order`（见「收入口径」）。切换日之前的历史数据仍由 Excel 导入维护，映射不回溯。
 
 | 表 | 用途 |
 | --- | --- |
@@ -76,9 +77,24 @@ npm run sync:crm -- --objects=AccountObj,ProductObj # 只同步指定对象
 FXIAOKE_APP_ID / FXIAOKE_APP_SECRET / FXIAOKE_PERMANENT_CODE / FXIAOKE_USER_ID / FXIAOKE_DOMAIN
 ```
 
+## 收入口径（fact_revenue_order）
+
+CRM 自 **2026-07-01** 起成为收入口径来源；此前数据仍以 Excel 导入为准，映射不回溯。
+
+- **以回款确认收入**：收入行来自 `PaymentObj`，不使用合同签约额。已签约但未回款的合同不计入收入。
+- **金额取含税** `PaymentObj.amount`。注意 `payment_amount` 恒为 `0.00`，不可使用；销售合同侧则相反，金额在自定义字段 `amount__c`，标准字段 `amount` 多为空。
+- **仅计 `life_status = normal`**：作废（`invalid`）与审批中（`under_review`）的回款不计入。
+- **归因取自关联销售合同**：通过 `PaymentObj.contract_number__c` 关联 `SaleContractObj`，带出产品版本 `product_version__c__r`、渠道来源 `customer_source__c__r`、客户 `customer_name__c__r`、负责人 `owner__r.name`、合同类型 `contract_type__c__r`。合同缺失时仍按回款金额入账，归因留空。
+- **维度未命中不丢数**：产品版本可命中 `dim_product_version`；`dim_channel_source` 当前为空、`dim_staff` 存的是渠道商而非员工，命中不了的一律写入 `*_name_raw` 原始名称列。
+- 幂等键为 `fact_revenue_order.order_no`（取回款单号），`source_row_hash` 记为 `crm:PaymentObj:<记录ID>`。
+
+2026-07 首次映射结果：7 条、合计 ¥414,000。
+
 ## 待办
 
 - 未授权 `data/query` 的对象：线索 `LeadsObj`、商机明细 `NewOpportunityLinesObj`、工单 `CasesObj`、交付任务 `ProjectTaskObj`、目标规则 `GoalRuleObj`、开票申请 `InvoiceApplicationObj`、供应商 `SupplierObj`。
 - 交付（`ProjectObj` / `ProjectStageObj` / `ProjectTaskObj`）与工单（`CasesObj`）仍是纷享预设配置，未按本公司交付流程定制，且暂无数据。
 - 合同的 `signing_subject__c` 有 6 个签约主体，现有库内无对应维度。
-- `crm_object_record` 到 `fact_revenue_*` 的字段映射尚未建立，取决于「日常订正与 CRM 上游谁为准」的结论。
+- `fact_revenue_daily.recovered_amount_yuan` 的按日汇总尚未接入，目前只映射到订单级 `fact_revenue_order`。
+- 日常订正与月度覆盖（`business_daily_change_*`、`fact_revenue_monthly_override`）暂时保留。切换日之后的订正会与下次同步的 CRM 结果冲突，后续计划移除该能力。
+- CRM 侧数据质量问题：多条回款/合同的客户字段填成本公司（成都福客），且存在回款日期晚于当天的记录，映射结果会如实反映这些问题。
