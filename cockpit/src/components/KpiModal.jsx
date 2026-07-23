@@ -209,7 +209,8 @@ export default function KpiModal({ card, onClose }) {
   const isCost = isCostCard(card);
   const [salesKeys, setSalesKeys] = useState(() => initialSalesKeys(card.channelKey));
   const [version, setVersion] = useState('all');
-  const initialDim = isCost ? 'month' : card.key === 'year' ? 'year' : 'month';
+  // 昨日开户数是日口径卡片，弹层默认也用日粒度，避免点开后看到的是当月总数。
+  const initialDim = isCost ? 'month' : card.key === 'year' ? 'year' : card.metric === 'yesterdayOpenings' ? 'day' : 'month';
   const [dim, setDim] = useState(initialDim);
   const isRenewal = card.metric === 'renewalRate';
   const dimForSeries = isCost ? 'month' : dim;
