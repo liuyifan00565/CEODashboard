@@ -18,6 +18,14 @@ test('loads mysql dashboard data before rendering dashboard content', () => {
   assert.match(appSource, /className="dash-data-state"/);
 });
 
+test('shows a safe retryable warning when refreshing a ready dashboard snapshot fails', () => {
+  assert.match(appSource, /import \{ getDashboardRefreshNotice \} from '\.\/lib\/dashboardRefreshNotice';/);
+  assert.match(appSource, /const dashboardRefreshNotice = getDashboardRefreshNotice\(dashboardDataState\);/);
+  assert.match(appSource, /<div className="dash-refresh-warning" role="alert">[\s\S]*?setDashboardDataVersion\(\(version\) => version \+ 1\)[\s\S]*?<\/div>/);
+  const refreshWarning = appSource.match(/<div className="dash-refresh-warning" role="alert">[\s\S]*?<\/div>/)?.[0] ?? '';
+  assert.doesNotMatch(refreshWarning, /dashboardDataState\.error/);
+});
+
 test('registers the same live dashboard data api in production and vite dev servers', () => {
   assert.match(serverSource, /handleDashboardDataRequest/);
   assert.match(serverSource, /url\.pathname === '\/api\/dashboard-data'/);

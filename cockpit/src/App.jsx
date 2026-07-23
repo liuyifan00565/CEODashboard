@@ -46,6 +46,7 @@ import {
 } from './data/mock';
 import { loadComputeCustomerPage, loadComputeData, loadDashboardData } from './data/liveData';
 import { DEFAULT_FILTER_RANGE, getFilteredKpiCards } from './lib/filterKpiCards';
+import { getDashboardRefreshNotice } from './lib/dashboardRefreshNotice';
 import { buildCardCompanionCue } from './lib/mascotCompanion';
 import { matchesSearchTerm } from './lib/searchMatch';
 import { AUTH_REFRESH_EVENT, fetchCurrentUser, logout } from './lib/auth';
@@ -150,6 +151,7 @@ export default function App() {
   const sidebarTransitionKey = maintenanceMode ? 'maintenance' : 'dashboard';
   const contentKey = maintenanceMode ? activeMaintenanceMenu : activeMenu;
   const isDashboardDataReady = dashboardDataState.status === 'ready';
+  const dashboardRefreshNotice = getDashboardRefreshNotice(dashboardDataState);
   const filteredKpiCards = getFilteredKpiCards({ dim, dateRange, channel: activeChannelKey });
   const monthKpiCard = filteredKpiCards.find((card) => card.key === 'month');
   const yearKpiCard = filteredKpiCards.find((card) => card.key === 'year');
@@ -652,6 +654,14 @@ export default function App() {
         </aside>
 
         <div className="dash-main">
+          {dashboardRefreshNotice && (
+            <div className="dash-refresh-warning" role="alert">
+              <span>{dashboardRefreshNotice.message}</span>
+              <button type="button" onClick={() => setDashboardDataVersion((version) => version + 1)}>
+                {dashboardRefreshNotice.retryLabel}
+              </button>
+            </div>
+          )}
           <div className="dash-content" ref={gridRef} key={contentKey}>
             <Suspense fallback={null}>
               {isMaintenancePage ? (
