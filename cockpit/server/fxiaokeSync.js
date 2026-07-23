@@ -22,11 +22,11 @@ export const DEFAULT_CRM_OBJECTS = Object.freeze([
   'GoalValueObj',          // 目标值
   'ProductObj',            // 产品
   'ContactObj',            // 联系人
-  'SupplierObj',           // 供应商
   'DepartmentObj',         // 部门
   'PersonnelObj',          // 人员
   'ProjectObj',            // 交付项目
   'ProjectStageObj',       // 交付阶段
+  'ProjectTaskObj',        // 交付任务
   'CasesObj',              // 工单
 ]);
 
