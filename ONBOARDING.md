@@ -39,9 +39,9 @@ docker compose up -d --build
 docker compose exec cockpit npm run db:migrate
 ```
 
-首次启动会拉 PostgreSQL 17（`pgvector/pgvector:pg17`）和 Node 20 镜像、安装 npm 依赖、自动导入 `ceo_dashboard` 完整数据，约 3~5 分钟。后续启动只需几秒。
+首次启动会拉 PostgreSQL 17（`pgvector/pgvector:pg17`）和 Node 20 镜像、安装 npm 依赖、自动初始化 `ceo_dashboard` 库结构，约 3~5 分钟。后续启动只需几秒。
 
-`docker/db-init-pg/ceo_dashboard_full.sql` 已随仓库维护，空数据卷首次启动会自动初始化；已有数据卷必须执行上面的迁移命令。迁移后若数据库没有账号，可创建首个超级管理员：
+`docker/db-init-pg/ceo_dashboard_full.sql` 已随仓库维护，空数据卷首次启动会自动初始化。该种子只含表结构、迁移台账与参照维度（角色、渠道、客户来源、产品版本、部门），**不含任何业务数据**：新装起来后看板是空的，业务数据需通过 Excel 导入或同步任务写入。已有数据卷必须执行上面的迁移命令。迁移后若数据库没有账号，可创建首个超级管理员：
 
 ```bash
 docker compose exec cockpit npm run seed:user -- admin '请替换为至少8位的临时密码' '超级管理员' super_admin true
