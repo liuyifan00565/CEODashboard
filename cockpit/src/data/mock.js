@@ -313,7 +313,7 @@ export const VERSIONS = [
     : 0,
 }));
 
-function combineVersionRows(rows) {
+export function combineVersionRows(rows) {
   const grouped = new Map();
 
   rows.forEach((row) => {
@@ -323,6 +323,10 @@ function combineVersionRows(rows) {
       ...row,
       units: 0,
       recovered: 0,
+      comparisonRecovered: 0,
+      previousRecovered: 0,
+      hasComparableRecovery: false,
+      legacyMom: null,
       currentRenewalDue: 0,
       currentRenewalPaid: 0,
     };
@@ -332,18 +336,38 @@ function combineVersionRows(rows) {
     current.currentRenewalDue += Number(row.currentRenewalDue) || 0;
     current.currentRenewalPaid += Number(row.currentRenewalPaid) || 0;
     current.price = Number(row.price) || current.price || 0;
-    current.mom = Number(row.mom) || current.mom || 0;
+    if (Object.hasOwn(row, 'previousRecovered')) {
+      current.hasComparableRecovery = true;
+      current.comparisonRecovered += Number(row.comparisonRecovered ?? row.recovered) || 0;
+      current.previousRecovered += Number(row.previousRecovered) || 0;
+    } else if (row.mom != null && Number.isFinite(Number(row.mom))) {
+      current.legacyMom = Number(row.mom);
+    }
     grouped.set(key, current);
   });
 
-  return [...grouped.values()].map((row) => ({
-    ...row,
-    units: round0(row.units),
-    recovered: round0(row.recovered),
-    currentRenewalDue: round0(row.currentRenewalDue),
-    currentRenewalPaid: round0(row.currentRenewalPaid),
-    currentRenewalRate: renewalRate(row.currentRenewalDue, row.currentRenewalPaid),
-  }));
+  return [...grouped.values()].map((row) => {
+    const result = {
+      ...row,
+      units: round0(row.units),
+      recovered: round0(row.recovered),
+      mom: row.hasComparableRecovery
+        ? (row.previousRecovered
+            ? +(((row.comparisonRecovered - row.previousRecovered) / row.previousRecovered) * 100).toFixed(1)
+            : null)
+        : (row.legacyMom ?? 0),
+      currentRenewalDue: round0(row.currentRenewalDue),
+      currentRenewalPaid: round0(row.currentRenewalPaid),
+      currentRenewalRate: renewalRate(row.currentRenewalDue, row.currentRenewalPaid),
+    };
+    delete result.hasComparableRecovery;
+    delete result.legacyMom;
+    if (!row.hasComparableRecovery) {
+      delete result.comparisonRecovered;
+      delete result.previousRecovered;
+    }
+    return result;
+  });
 }
 
 export function getVersionRows(channelKey = 'all') {

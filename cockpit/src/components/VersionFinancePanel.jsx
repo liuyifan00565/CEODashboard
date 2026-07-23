@@ -8,7 +8,7 @@ import EChart from './EChart';
 import MultiSegmented from './MultiSegmented';
 import Segmented from './Segmented';
 import { getChannelRows, getVersionDetailSeries, getVersionRows, META } from '../data/mock';
-import { fmtDelta, fmtMoney } from '../lib/format';
+import { fmtDelta, fmtMoney, fmtNullableDelta } from '../lib/format';
 import { CATEGORICAL, CATEGORICAL_LIGHT, useThemeTokens } from '../lib/theme';
 import './KpiModal.css';
 import './VersionFinancePanel.css';
@@ -561,7 +561,9 @@ export default function VersionFinancePanel({ channelKey = 'all' }) {
                     <td className="vf-version-table__share">{row.share}%</td>
                     <td className="vf-version-table__recovered">{row.recovered}万</td>
                     <td>
-                      <span className={`vf-version-table__mom ${Number(row.mom) >= 0 ? 'up' : 'down'}`}>{fmtDelta(row.mom)}</span>
+                      <span className={`vf-version-table__mom${row.mom == null ? '' : Number(row.mom) >= 0 ? ' up' : ' down'}`}>
+                        {fmtNullableDelta(row.mom)}
+                      </span>
                     </td>
                   </tr>
                 ))}

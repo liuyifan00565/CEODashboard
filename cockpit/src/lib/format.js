@@ -20,6 +20,9 @@ export const isRiskCompletion = (pct) => (Number(pct) || 0) < 80;
 export const deltaColor = (v) => (v >= 0 ? COLOR.up : COLOR.warn);
 export const deltaArrow = (v) => (v >= 0 ? '↑' : '↓');
 export const fmtDelta = (v) => `${deltaArrow(v)}${Math.abs(Number(v) || 0)}%`;
+export const fmtNullableDelta = (value) => (
+  value == null || !Number.isFinite(Number(value)) ? '—' : fmtDelta(value)
+);
 export const riskAdjustedDelta = ({ progress, gap, delta } = {}) => {
   if (delta == null) return null;
   void progress;
