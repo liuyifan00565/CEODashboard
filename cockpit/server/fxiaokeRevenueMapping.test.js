@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildRevenueOrderRows, toStatDate } from './fxiaokeRevenueMapping.js';
+import { buildRevenueOrderRows, sumRefundsByMonth, toStatDate } from './fxiaokeRevenueMapping.js';
 
 const CUTOVER = '2026-07-01';
 
@@ -112,4 +112,21 @@ test('toStatDate 处理毫秒时间戳与空值', () => {
   assert.equal(toStatDate('1784131200000'), '2026-07-15');
   assert.equal(toStatDate(null), null);
   assert.equal(toStatDate('0'), null);
+});
+
+test('退款按月汇总，仅计 life_status=normal 且不早于切换日', () => {
+  const refunds = [
+    { record_id: 'R1', payload: { life_status: 'normal', refunded_amount: '5000', original_repayment_date__c: '2026-07-17' } },
+    { record_id: 'R2', payload: { life_status: 'under_review', refunded_amount: '80000', original_repayment_date__c: '2026-07-26' } },
+    { record_id: 'R3', payload: { life_status: 'normal', refunded_amount: '999', original_repayment_date__c: '2026-06-30' } },
+  ];
+
+  const byMonth = sumRefundsByMonth(refunds, CUTOVER);
+
+  assert.equal(byMonth.get('2026-07'), 5000);
+  assert.equal(byMonth.has('2026-06'), false);
+});
+
+test('toStatDate 同时支持字符串日期', () => {
+  assert.equal(toStatDate('2026-07-17'), '2026-07-17');
 });

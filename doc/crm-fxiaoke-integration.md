@@ -90,6 +90,14 @@ CRM 自 **2026-07-01** 起成为收入口径来源；此前数据仍以 Excel �
 
 2026-07 首次映射结果：7 条、合计 ¥414,000。
 
+### 必须同时写月度合计行
+
+看板取数视图 `v_revenue_gross_canonical` 对**同一年份**优先使用月度来源：订单分支的过滤条件是 `monthly_year.source_year IS NULL`，只要该年在 `v_revenue_company_monthly_allocated` 里出现过，整年的 `fact_revenue_order` 行都会被屏蔽。
+
+因此映射除写订单级明细外，还会向 `fact_revenue_channel_monthly` 写一行 `record_level='total'`（`source_workbook='CRM:纷享销客'`），否则 CRM 收入在看板上完全不可见。退款同样只计 `life_status=normal`。
+
+当前只写 `total` 行，不写 `channel` 行：CRM 的客户来源（京麦）与库内 `dim_channel`（直营/代理/华南/华东）没有对应关系，因此看板「经营情况」各渠道仍显示 0。
+
 ## 待办
 
 - 费用明细 `FeeDetailObj` 已授权但返回 `-2 system error`，是对象本身未启用，补授权无用。
@@ -98,6 +106,6 @@ CRM 自 **2026-07-01** 起成为收入口径来源；此前数据仍以 Excel �
 - 目标规则 `GoalRuleObj` 返回 `50009 没有目标规则配置对象[查看列表]操作的功能权限`——这是**调用身份（尤娜）在 CRM 里的功能权限不足**，不是接口授权问题，需在角色权限里调整，与「精准指定接口」无关。
 - 交付（`ProjectObj` / `ProjectStageObj` / `ProjectTaskObj`）与工单（`CasesObj`）仍是纷享预设配置，未按本公司交付流程定制，且暂无数据。
 - 合同的 `signing_subject__c` 有 6 个签约主体，现有库内无对应维度。
-- `fact_revenue_daily.recovered_amount_yuan` 的按日汇总尚未接入，目前只映射到订单级 `fact_revenue_order`。
 - 日常订正与月度覆盖（`business_daily_change_*`、`fact_revenue_monthly_override`）暂时保留。切换日之后的订正会与下次同步的 CRM 结果冲突，后续计划移除该能力。
+- 渠道级月度行未写入，看板分渠道回款显示为 0，需先确定 CRM 客户来源与 `dim_channel` 的对应关系。
 - CRM 侧数据质量问题：多条回款/合同的客户字段填成本公司（成都福客），且存在回款日期晚于当天的记录，映射结果会如实反映这些问题。

@@ -2,13 +2,16 @@
 // 更新内容: 新增 CRM 回款 → fact_revenue_order 映射。口径：以回款（PaymentObj）确认收入，
 //          金额取含税 amount，仅计 life_status=normal；归因信息从关联的销售合同带出。
 
+import { createHash } from 'node:crypto';
+
 import { queryRows } from './db.js';
 
 /** CRM 成为收入口径来源的起始日期。此前的数据仍以 Excel 导入为准，不参与映射。 */
 export const CRM_REVENUE_CUTOVER_DATE = '2026-07-01';
 
-/** CRM 毫秒时间戳 → YYYY-MM-DD。 */
+/** CRM 毫秒时间戳 → YYYY-MM-DD。部分日期字段直接是 YYYY-MM-DD 字符串，原样返回。 */
 export function toStatDate(value) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
   const numeric = Number(value);
   if (!Number.isFinite(numeric) || numeric <= 0) return null;
   return new Date(numeric).toISOString().slice(0, 10);
@@ -148,6 +151,58 @@ export async function mapCrmRevenueToOrders(connection, { cutoverDate = CRM_REVE
     ]);
   }
 
+  const refunds = await loadCrmRecords(connection, 'RefundObj');
+  const monthly = await upsertMonthlyTotals(connection, rows, refunds, cutoverDate);
+
   const total = rows.reduce((sum, row) => sum + row.amount, 0);
-  return { cutoverDate, mapped: rows.length, skipped, totalAmountYuan: total };
+  return { cutoverDate, mapped: rows.length, skipped, totalAmountYuan: total, monthly };
+}
+
+/** 按月汇总退款：同样只计 life_status=normal。 */
+export function sumRefundsByMonth(refunds, cutoverDate) {
+  const byMonth = new Map();
+  for (const refund of refunds) {
+    const payload = refund.payload;
+    if (jsonText(payload, 'life_status') !== 'normal') continue;
+    const date = toStatDate(payload?.original_repayment_date__c) ?? toStatDate(payload?.create_time);
+    if (!date || date < cutoverDate) continue;
+    const amount = Number(payload?.refunded_amount);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const month = date.slice(0, 7);
+    byMonth.set(month, (byMonth.get(month) ?? 0) + amount);
+  }
+  return byMonth;
+}
+
+/**
+ * 写月度合计行。
+ * 看板的 v_revenue_gross_canonical 对同一年份优先取月度来源，订单级行会被整年屏蔽，
+ * 因此 CRM 收入必须同时落到 fact_revenue_channel_monthly 才会在看板上出现。
+ */
+async function upsertMonthlyTotals(connection, orderRows, refunds, cutoverDate) {
+  const grossByMonth = new Map();
+  for (const row of orderRows) {
+    const month = row.statDate.slice(0, 7);
+    grossByMonth.set(month, (grossByMonth.get(month) ?? 0) + row.amount);
+  }
+  const refundByMonth = sumRefundsByMonth(refunds, cutoverDate);
+
+  const written = [];
+  for (const [yearMonth, gross] of grossByMonth) {
+    const refund = refundByMonth.get(yearMonth) ?? 0;
+    const hash = createHash('sha256').update(`crm:monthly:${yearMonth}:total`).digest('hex');
+    await connection.execute(`
+      INSERT INTO fact_revenue_channel_monthly
+        (year_month, record_level, channel_id, source_name_raw, gross_amount_yuan, refund_amount_yuan,
+         source_workbook, source_sheet, source_row_no, source_row_hash)
+      VALUES (?, 'total', NULL, ?, ?, ?, ?, ?, 0, ?)
+      ON CONFLICT ON CONSTRAINT fact_revenue_channel_monthly_uq_month_level_scope DO UPDATE SET
+        gross_amount_yuan = EXCLUDED.gross_amount_yuan,
+        refund_amount_yuan = EXCLUDED.refund_amount_yuan,
+        source_name_raw = EXCLUDED.source_name_raw,
+        updated_at = CURRENT_TIMESTAMP
+    `, [yearMonth, 'CRM', gross, refund, 'CRM:纷享销客', 'PaymentObj', hash]);
+    written.push({ yearMonth, gross, refund });
+  }
+  return written;
 }
