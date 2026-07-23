@@ -13022,6 +13022,7 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260717_target_effective_nonzero_ancestor	20260717_target_effective_nonzero_ancestor.sql	2026-07-17 08:58:53
 20260720_daily_data_correction	20260720_daily_data_correction.sql	2026-07-20 16:13:48
 20260721_customer_master_identity	20260721_customer_master_identity.sql	2026-07-22 02:06:23
+20260723_crm_fxiaoke_sync	20260723_crm_fxiaoke_sync.sql	2026-07-23 15:40:00
 20260721_data_maintenance_integrity	20260721_data_maintenance_integrity.sql	2026-07-22 02:06:23
 20260721_drop_dead_tables	20260721_drop_dead_tables.sql	2026-07-20 17:33:05
 20260721_drop_legacy_compute_tables	20260721_drop_legacy_compute_tables.sql	2026-07-20 17:33:05
@@ -15189,3 +15190,48 @@ ALTER TABLE ONLY public.fact_revenue_monthly_override
 
 \unrestrict HcdrUSBMIONpVAfm7N44S1QP0NbwCJ3INeUslxY3hvFl0YuQtmfgvOYE5mqYlTD
 
+
+--
+-- Name: crm_sync_run / crm_object_record / crm_object_schema; Type: TABLE; Schema: public; Owner: -
+-- 纷享销客 CRM 落库表，与 scripts/migrations/20260723_crm_fxiaoke_sync.sql 保持一致。
+--
+
+CREATE TABLE IF NOT EXISTS public.crm_sync_run (
+    run_id bigserial PRIMARY KEY,
+    started_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    finished_at timestamp without time zone,
+    status text DEFAULT 'running'::text NOT NULL,
+    object_count integer DEFAULT 0 NOT NULL,
+    record_count integer DEFAULT 0 NOT NULL,
+    error_message text
+);
+
+CREATE TABLE IF NOT EXISTS public.crm_object_record (
+    object_api_name text NOT NULL,
+    record_id text NOT NULL,
+    name text,
+    owner_id text,
+    owner_name text,
+    own_department_id text,
+    life_status text,
+    is_deleted boolean DEFAULT false NOT NULL,
+    crm_created_at timestamp without time zone,
+    crm_modified_at timestamp without time zone,
+    payload jsonb NOT NULL,
+    synced_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    PRIMARY KEY (object_api_name, record_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_crm_object_record_modified
+    ON public.crm_object_record (object_api_name, crm_modified_at);
+
+CREATE TABLE IF NOT EXISTS public.crm_object_schema (
+    object_api_name text NOT NULL,
+    field_api_name text NOT NULL,
+    label text,
+    field_type text,
+    is_custom boolean DEFAULT false NOT NULL,
+    options jsonb,
+    captured_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    PRIMARY KEY (object_api_name, field_api_name)
+);

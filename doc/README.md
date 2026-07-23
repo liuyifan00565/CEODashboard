@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-23 CST | Update content: Added the Fxiaoke CRM integration reference. -->
 <!-- Update time: 2026-07-20 CST | Update content: Added the data-maintenance and system-governance responsibility boundary reference. -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Added the authoritative documentation index and archive boundary. -->
 
@@ -15,6 +16,7 @@ Documents directly under this directory describe the current application, data c
 - `cost-maintenance-channel-cost-schema.md`: cost maintenance storage and calculations.
 - `compute-token-usage-schema.md`: compute usage data model.
 - `compute-api-integration.md`: external compute API integration.
+- `crm-fxiaoke-integration.md`: Fxiaoke CRM authentication convention, landing schema, and synced objects.
 - `operating-overview-channel-structure.md`: operating overview channel definitions.
 - `presale-trial-delivery-dashboard.md`: presale delivery dashboard behavior.
 - `mascot-live2d.md`: active mascot runtime and assets.
