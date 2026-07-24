@@ -412,6 +412,14 @@ export async function deleteAccount(connection, actorUserId, accountIdValue) {
       action: 'account_deleted',
       details: { username: current.username, role: current.role, invalidatedSessions: true },
     });
+    // actor_user_id 外键为 RESTRICT，会挡下删除；但账号“对自己”的生命周期留痕
+    // （actor==target，如自助改密）与已置空的 target 记录同性质，删除时一并清掉，
+    // 不再阻断删除。对其他账号或业务数据的跨账号操作仍会命中 RESTRICT，走停用兜底。
+    // account_deleted 由上方 writeAudit 写入，其 actor 为操作人而非本账号，故不受影响。
+    await connection.execute(
+      'DELETE FROM admin_audit_log WHERE actor_user_id = ? AND target_user_id = ?',
+      [accountId, accountId],
+    );
     await connection.execute('DELETE FROM user_session WHERE user_id = ?', [accountId]);
     await connection.execute('DELETE FROM dim_user WHERE user_id = ?', [accountId]);
     await connection.commit();

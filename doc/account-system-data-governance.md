@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-24 CST | Update content: On hard delete, clear self-referential audit rows (actor==target, e.g. self password change) so lifecycle-only accounts can be deleted; only cross-account/business operation records still block with ACCOUNT_HAS_HISTORY. -->
 <!-- Update time: 2026-07-22 CST | Update content: Replace the admin set-permanent-password capability with permanent account deletion (hard delete), keeping the one-time reset; note the foreign-key history guard. -->
 <!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table while preserving external compute facts and the external_compute_new_customer opening slice. -->
 <!-- Update time: 2026-07-21 CST | Update content: Add an explicit one-to-one account/staff link, stable customer identity and two-stage customer workbook impact confirmation; remove the retired staff monthly fact from clear semantics. -->
@@ -28,7 +29,7 @@
 
 - 超级管理员可以新增账号、修改显示名称和角色、启用或停用账号、重置一次性临时密码、永久删除账号。后台不再提供直接设置任意密码的入口，改密统一走一次性重置。
 - 用户名创建后不可修改。新增和重置均由服务端生成临时密码，明文只在当前响应显示一次。
-- 删除为物理删除（`DELETE /api/admin/accounts/:id`），同时清除该账号的会话并写入 `account_deleted` 审计；若账号已在审计或日常数据改动中留有操作记录，外键约束会阻止删除，接口返回 `ACCOUNT_HAS_HISTORY`（409），提示改用停用。
+- 删除为物理删除（`DELETE /api/admin/accounts/:id`），同时清除该账号的会话并写入 `account_deleted` 审计。审计 `target_user_id` 外键为 `ON DELETE SET NULL`，账号“对自己”的生命周期留痕（`actor==target`，如自助改密）在删除事务内一并清除，因此仅有自身生命周期记录的账号可以直接删除。若账号还对其他账号或业务数据留有跨账号操作记录（`admin_audit_log.actor` 或日常数据改动的 `actor` 外键为 `RESTRICT`），外键约束仍会阻止删除，接口返回 `ACCOUNT_HAS_HISTORY`（409），提示改用停用。
 - 所有用户可以使用当前密码修改本人密码。角色、状态或重置密码后，目标账号的已有会话立即失效。
 - 当前超级管理员不能修改自己的角色、停用自己或删除自己；系统禁止停用、降级或删除最后一个启用的超级管理员。
 - 密码仍使用随机盐的 `scrypt` 哈希，审计和日志不得记录明文密码。

@@ -397,6 +397,17 @@ test('deletes an account, drops its sessions and records an account_deleted audi
   assert.equal(connection.calls.at(-1)[0], 'commit');
 });
 
+test('clears self-referential audit rows so a self-only account can be deleted', async () => {
+  const connection = fakeConnection([
+    accountRow(),
+    accountRow({ user_id: 2, username: 'staff', display_name: '员工', role: 'employee' }),
+  ]);
+  await deleteAccount(connection, 1, 2);
+  assert.ok(connection.calls.some(([sql, params]) =>
+    sql === 'DELETE FROM admin_audit_log WHERE actor_user_id = ? AND target_user_id = ?'
+    && Number(params[0]) === 2 && Number(params[1]) === 2));
+});
+
 test('forbids deleting your own account', async () => {
   const connection = fakeConnection([accountRow()]);
   await assert.rejects(
