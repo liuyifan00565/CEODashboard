@@ -26,6 +26,7 @@ import LoginPage from './components/LoginPage';
 import ExpandableSearch from './components/ExpandableSearch';
 import SearchResultBorder from './components/SearchResultBorder';
 import KpiModal from './components/KpiModal';
+import RiskCustomersPanel from './components/RiskCustomersPanel';
 import MonthlyTrend from './components/MonthlyTrend';
 import VersionFinancePanel from './components/VersionFinancePanel';
 import OpeningMetricCards from './components/OpeningMetricCards';
@@ -737,6 +738,10 @@ export default function App() {
                   <SearchResultBorder active={matchesSearchTerm(PANEL_KEYWORDS.version, searchTerm)}>
                     <VersionFinancePanel channelKey={activeChannelKey} />
                   </SearchResultBorder>
+                </div>
+
+                <div className="dash-risk-row" data-anim>
+                  <RiskCustomersPanel />
                 </div>
                 </>
               )}

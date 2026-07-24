@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 
 import { handleAiAnalyzeRequest } from './server/dashscope.js'
+import { handleCrossModuleRiskRequest } from './server/crossModuleRisk.js'
+import { handleAnalysisContextRequest } from './server/analysisContext.js'
 import { handleAiHoverCueRequest } from './server/hoverCue.js'
 import { handleComputeDataRequest, handleComputeCustomersRequest } from './server/computeDb.js'
 import { handleComputeSyncRequest } from './server/computeSyncScheduler.js'
@@ -114,6 +116,22 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `AI 悬浮气泡接口异常：${err.message}` }))
+          })
+        })
+        server.middlewares.use('/api/analysis/context', (req, res) => {
+          requireAuth(handleAnalysisContextRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `分析上下文接口异常：${err.message}` }))
+          })
+        })
+        server.middlewares.use('/api/risk/cross-module', (req, res) => {
+          requireAuth(handleCrossModuleRiskRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `跨模块风险接口异常：${err.message}` }))
           })
         })
         server.middlewares.use('/api/dashboard-data', (req, res) => {

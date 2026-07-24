@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-24 CST | Update content: 补充本月回款 AI 自动分析的净回款、有效目标、数据完整性、订单资格和联网来源口径。 -->
 <!-- Update time: 2026-07-20 CST | Update content: Clarify that future targets are explicit business plans and are never inferred from operational stock-data imports. -->
 <!-- Update time: 2026-07-20 22:00 CST | Update content: 目标维护完成金额新增渠道销售人员回款下限，页内保存与 Excel 导入统一校验。 -->
 <!-- Update time: 2026-07-21 CST | Update content: Separate formal delivery from presale/trial, drop the retired staff monthly fact, preserve historical fact attribution, and include delivery labor in company cost. -->
@@ -44,6 +45,17 @@
 - `GET /api/dashboard-data?month=YYYY-MM`：严格查看指定经营月份；参数必须唯一且符合 `YYYY-MM`，空值、重复值、非法月份或晚于北京时间 D-1 所在月均返回 `400`。合法但没有业务事实的月份返回该月零值快照，不静默跳回其他月份。
 
 响应 `meta` 除 `monthLabel`、`annualTarget` 外，还返回 `businessMonth`、`businessAsOfDate`、`latestAvailableMonth`、`previousAvailableMonth` 和 `isHistorical`。驾驶舱前端固定调用不带 `month` 的接口加载最新业务月，侧边栏只显示 `businessAsOfDate` 对应的数据截止日期，不再提供常驻的“最新月 / 上月”切换。`latestAvailableMonth`、`previousAvailableMonth` 和显式历史月份查询继续保留，供接口调用方和后续低频历史回看入口使用。
+
+### 本月回款 AI 分析上下文
+
+- `GET /api/analysis/context?kind=revenue&month=YYYY-MM` 与 `/api/ai/analyze` 的回款分析共用服务端增强上下文，不能直接信任前端快照中的回款、目标或时间进度。
+- 公司及渠道完成额统一为 `v_revenue_gross_canonical - v_revenue_refund_canonical`；渠道成本、ROI 和费比与驾驶舱使用同一净回款口径。目标来自 `v_target_monthly_effective`。渠道集合取回款、目标与成本的并集，因此“有目标、零回款”渠道仍会进入完成率和缺口排序；同时返回无法归入启用渠道的回款。
+- `calendarProgressPercent` 表示所选月截至北京时间 D-1 的自然日进度；`dataCoveragePercent` 表示真实数据截止日覆盖的自然日比例；`dataLagDays` 表示真实截止日相对 D-1 的滞后天数。三者不能互换。
+- 日级序列会把当月第一日至真实截止日之间的缺失日期显式补出。只要覆盖区间内存在未确认的缺失日，`recentDaysAvgWan`、`momentum` 和 `projectionRangeWan` 就不可用，不能跳过缺失日计算“近 3 日加速”。
+- `requiredDailyWanConservative` 把尚未入库日期暂按零处理，只代表达标压力上限；补录后需按新累计值和真实剩余自然日重新计算。
+- 订单结构只有在 canonical 来源实际为 `fact_revenue_order` 且存在订单明细时才可分析。`fact_revenue_daily` 或公司月汇总形成的渠道/日期回退行只用于趋势和汇总，不是客户、销售或订单明细；订单资格不可用时，页面不再把这些聚合回退行展示或传给 AI 作为订单。
+- 联网采用两阶段边界：第一阶段只把公开主题和年月交给 Qwen Responses API `web_search` 强制检索；第二阶段把检索摘要、来源与内部事实交给不带搜索工具的分析请求。客户名称、负责人、订单号、内部经营数值与页面原文不会进入可产生搜索词的请求。外部资料仅用于未来经营窗口或行业背景，不能替代公司历史数据证明内部因果。
+- 回款“下一步动作”由服务端基于数据缺口和渠道缺口确定性生成。模型输出到该段时会被替换，防止产生数据库不存在的点击单价、转化率、费比阈值、截止时限或金额门槛。
 
 `/api/dashboard-data.deliveryRows` 返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的正式交付订单 / 工程师目标聚合。独立的“售前与试用”看板通过 `/api/presale-trials` 读取售前生命周期，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户，两类事实也分别在数据维护中维护。
 

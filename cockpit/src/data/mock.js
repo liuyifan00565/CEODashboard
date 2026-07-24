@@ -758,14 +758,22 @@ function aggregateDetailSeries(rows, { salesKeys, dim = 'month', valueField = 'v
   return withPreviousValues([...grouped.entries()]
     .sort(([a], [b]) => seriesSortValue(a, dim) - seriesSortValue(b, dim))
     .map(([key, value]) => ({
+      periodKey: key,
       label: seriesLabel(key, dim),
       value: round1(value),
     })));
 }
 
-export function getRevenueOrderRows({ salesKeys, dim = 'month', selectedLabel = '', limit = 500 } = {}) {
+export function getRevenueOrderRows({
+  salesKeys,
+  dim = 'month',
+  selectedLabel = '',
+  selectedPeriodKey = '',
+  limit = 500,
+} = {}) {
   const safeKeys = normalizeSalesKeys(salesKeys);
   const selectedKey = (() => {
+    if (selectedPeriodKey) return String(selectedPeriodKey);
     if (!selectedLabel) return '';
     if (dim === 'year') return String(selectedLabel).match(/^\d{4}/)?.[0] ?? String(selectedLabel);
     if (dim === 'day') return String(selectedLabel).replace(/[年月]/g, '-').replace(/日$/, '');

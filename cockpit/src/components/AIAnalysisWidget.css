@@ -332,7 +332,7 @@
   background: color-mix(in srgb, var(--ai-chip-bg) 68%, var(--txt) 10%);
   color: color-mix(in srgb, var(--txt) 96%, transparent);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.6;
   white-space: pre-wrap;
 }

@@ -4,7 +4,9 @@ import gsap from 'gsap';
 import AppIcon from './AppIcon';
 import MultiSegmented from './MultiSegmented';
 import Segmented from './Segmented';
-import { KPI, META, getKpiSeries, getRenewalModalData, getRevenueOrderRows, VERSIONS } from '../data/mock';
+import AiAnalysisPanel from './AiAnalysisPanel';
+import { CHANNELS, KPI, KPI_DERIVED, META, getKpiSeries, getRenewalModalData, getRevenueOrderRows, VERSIONS } from '../data/mock';
+import { authAwareFetch } from '../lib/auth';
 import { fmtDelta, progressFill } from '../lib/format';
 import { useThemeTokens } from '../lib/theme';
 import './KpiModal.css';
@@ -180,6 +182,29 @@ function buildGoalSummary(card, sel, cardUnit) {
   };
 }
 
+
+// 抽屉卡的目标/完成/差距改用数据库权威口径（/api/analysis/context），
+// 与首页总览和右侧 AI 关键事实三方对齐，避免同屏出现两个月度目标。
+function canonicalGoalSummary(context, cardUnit) {
+  const target = Number(context?.monthTargetWan);
+  const completed = Number(context?.monthTotalWan);
+  if (!Number.isFinite(target) || !Number.isFinite(completed) || target <= 0) return null;
+  const gap = Math.max(target - completed, 0);
+  const rate = +((completed / target) * 100).toFixed(1);
+  return {
+    targetLabel: '月度目标',
+    targetValue: formatMetricWithUnit(target, cardUnit),
+    completedLabel: '已完成',
+    completedValue: formatMetricWithUnit(completed, cardUnit, 1),
+    rateLabel: '完成率',
+    rate,
+    rateValue: `${rate.toFixed(1)}%`,
+    gapLabel: '目标差距',
+    gapValue: formatMetricWithUnit(gap, cardUnit, 1),
+    gapTone: gap > 0 ? 'risk' : 'good',
+  };
+}
+
 function buildCostSummary(sel, cardUnit) {
   const current = Number(sel.value ?? 0) || 0;
   const previous = Number(sel.prev ?? 0) || 0;
@@ -202,6 +227,125 @@ function buildCostSummary(sel, cardUnit) {
 
 function modalBarColor(active, tokens) {
   return active ? tokens.chartBarCurrent : tokens.chartBarMuted;
+}
+
+function resolveAnalysisMonth(point, dim, fallbackMonth) {
+  const periodKey = String(point?.periodKey || '');
+  if ((dim === 'month' || dim === 'day') && /^\d{4}-\d{2}/.test(periodKey)) {
+    return periodKey.slice(0, 7);
+  }
+  return fallbackMonth;
+}
+
+function buildKpiAiPrompts(card, modalTitle, analysisMonth) {
+  const kind = card.metric === 'recovered' ? 'revenue' : card.metric === 'renewalRate' ? 'renewal' : null;
+  const internalTarget = kind ? { kind, month: analysisMonth, webSearch: false } : undefined;
+  const externalTarget = kind ? { kind, month: analysisMonth, webSearch: true } : undefined;
+  const prompts = [
+    {
+      id: 'analyze-card',
+      label: '分析这张卡',
+      prompt: card.metric === 'recovered'
+        ? `请只针对「${modalTitle}」做新版回款经营分析：使用净回款、目标、真实日历进度、数据覆盖、渠道目标差距与 ROI/费比；联网核验与未来回款直接相关的政策、平台活动或临近节点，并用【前瞻提示】最多写 1 条。任何大促、政策或季节性只能支持未来机会或待验证假设，不能反向解释已经发生的环比。若订单摘要不可用，明确不能分析订单或客户集中度。`
+        : `请只针对「${modalTitle}」这张卡分析目标、结构、数据缺口与下一步动作，不扩展到未提供口径。`,
+      analysisTarget: card.metric === 'recovered' ? externalTarget : internalTarget,
+    },
+    {
+      id: 'gap',
+      label: '目标差距',
+      prompt: '当前目标差距有多少？只在数据库提供渠道目标时才说明缺口来自哪些渠道；未按渠道维护目标时必须明确无法归因。区分真实日历进度、数据覆盖与未入库天数，再给补救优先级。',
+      analysisTarget: internalTarget,
+    },
+    {
+      id: 'trend',
+      label: '趋势与环比',
+      prompt: '请解读当前趋势与环比，先检查报告月是否完整、覆盖区间是否缺自然日。联网只核验可公开追溯的外部背景；外部证据不足时直接说无法确认季节性，禁止把“618后回落”等常识当成已证实原因。',
+      analysisTarget: card.metric === 'recovered' ? externalTarget : internalTarget,
+    },
+  ];
+  if (kind) {
+    prompts.push({
+      id: 'benchmark',
+      label: '行业对标',
+      prompt: card.metric === 'recovered'
+        ? '请联网检索与本月回款直接相关、可核验的官方政策、平台活动公告与临近电商节点。外部内容只作未来线索或待验证背景，不能覆盖我方实数，也不能证明本月环比原因；每条必须给发布机构、发布日期和官网链接，查不到就写“未查到可靠外部信息”。'
+        : '请联网检索中国 SaaS 续费率或 NDR 的可靠行业粗略基准，区分行业估计与我方实数并标注来源；查不到可靠资料就直说。',
+      analysisTarget: externalTarget,
+    });
+  }
+  if (card.metric === 'recovered') {
+    prompts.push({
+      id: 'orders',
+      label: '订单结构',
+      prompt: '请先检查订单摘要是否来自真实订单事实。只有可用且可对账时才分析大额订单与客户集中度；若权威来源是日报或公司月度聚合，直接说明当前没有订单级依据，不得把聚合行当订单。',
+      analysisTarget: internalTarget,
+    });
+  }
+  return prompts;
+}
+
+function buildKpiAiSnapshot({
+  modalTitle,
+  card,
+  salesKeys,
+  dim,
+  sel,
+  mom,
+  goalSummary,
+  series,
+  orderRows,
+  orderSummary,
+}) {
+  return {
+    meta: META,
+    view: modalTitle,
+    card: {
+      key: card.key,
+      title: card.title,
+      metric: card.metric,
+      unit: card.unit,
+      value: card.value ?? null,
+      progress: card.progress ?? null,
+      gap: card.gap ?? null,
+      channelKey: card.channelKey ?? null,
+    },
+    filters: {
+      channels: salesSelectionLabel(salesKeys),
+      granularity: DIM_COPY[dim] ?? '月度',
+      period: sel.label,
+    },
+    selected: {
+      label: sel.label,
+      value: sel.value ?? null,
+      prev: sel.prev ?? null,
+      momPercent: mom,
+    },
+    goal: goalSummary,
+    series: series.map((point) => ({ label: point.label, value: point.value ?? null, prev: point.prev ?? null })),
+    channels: CHANNELS,
+    // 仅提供与本卡相关的季节性/同比上下文，不再倾倒成本、版本、续费等无关口径，
+    // 避免「分析这张卡」发散成全公司报告。
+    context: {
+      monthMoM: KPI_DERIVED.monthMoM,
+      yearRecovered: KPI.yearRecovered,
+      yearTarget: KPI.yearTarget,
+      yearCompletion: KPI_DERIVED.yearCompletion,
+      lastYearSameRecovered: KPI.lastYearSameRecovered,
+      yearYoY: KPI_DERIVED.yearYoY,
+      dataGap: '缺少真实月度同比与多年同口径序列，当前无法验证季节性；任何大促或政策节点只能作为待验证背景，不能直接解释已经发生的环比。',
+    },
+    orders: card.metric === 'recovered' && orderSummary?.available === true
+      ? orderRows.slice(0, 30).map((row) => ({
+        date: row.date,
+        sales: row.salesName,
+        customer: row.customerName,
+        version: row.versionName,
+        channel: row.channelName,
+        netRecovered: row.value,
+        refund: row.refund,
+      }))
+      : undefined,
+  };
 }
 
 export default function KpiModal({ card, onClose }) {
@@ -234,27 +378,61 @@ export default function KpiModal({ card, onClose }) {
     return getKpiSeries(card.metric, { salesKeys, dim: dimForSeries });
   }, [card.metric, dimForSeries, isRenewal, renewalData, salesKeys]);
   const [selIndex, setSelIndex] = useState(series.length - 1);
+  const [authoritative, setAuthoritative] = useState(null);
+  const sel = series[selIndex] ?? series[series.length - 1] ?? { label: '', value: 0, prev: 0 };
+  const analysisMonth = resolveAnalysisMonth(sel, dimForSeries, META.businessMonth);
 
-  const cardRef = useRef(null);
+  const stageRef = useRef(null);
+  const aiPaneRef = useRef(null);
   const maskRef = useRef(null);
   const chartElRef = useRef(null);
   const chartRef = useRef(null);
   const orderScrollRef = useRef(null);
   const closingRef = useRef(false);
 
+  // 月度回款卡：拉取数据库权威口径，用于覆盖目标/完成/差距，消除与首页和 AI 面板的口径分歧。
+  useEffect(() => {
+    if (card.metric !== 'recovered' || card.key !== 'month') return undefined;
+    setAuthoritative(null);
+    let alive = true;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ kind: 'revenue' });
+    if (analysisMonth) params.set('month', analysisMonth);
+    (async () => {
+      try {
+        const res = await authAwareFetch(`/api/analysis/context?${params.toString()}`, { signal: controller.signal });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (alive && json?.data) setAuthoritative(json.data);
+      } catch {
+        // 取不到权威口径时保持原有展示，不影响弹窗。
+      }
+    })();
+    return () => { alive = false; controller.abort(); };
+  }, [analysisMonth, card.metric, card.key]);
+
   // 筛选变化时默认选中最后一根；续费率柱状图为销售维度对比，普通 KPI 为时间序列。
   useEffect(() => { setSelIndex(Math.max(series.length - 1, 0)); }, [series.length]);
 
-  // GSAP 开场动画
+  // GSAP 开场动画：左明细 + 右 AI 面板作为一个整体入场，AI 面板再从右侧轻微滑入，
+  // 不出现「先居中再跳成一左一右」的抖动。
   useEffect(() => {
     const tl = gsap.timeline();
     tl.fromTo(maskRef.current, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.22, ease: 'power3.out' });
     tl.fromTo(
-      cardRef.current,
+      stageRef.current,
       { autoAlpha: 0, scale: 0.975, y: 10 },
-      { autoAlpha: 1, scale: 1, y: 0, duration: 0.22, ease: 'power3.out' },
+      { autoAlpha: 1, scale: 1, y: 0, duration: 0.24, ease: 'power3.out' },
       '-=0.12'
     );
+    if (aiPaneRef.current) {
+      tl.fromTo(
+        aiPaneRef.current,
+        { autoAlpha: 0, x: 28 },
+        { autoAlpha: 1, x: 0, duration: 0.28, ease: 'power3.out' },
+        '-=0.08'
+      );
+    }
     return () => tl.kill();
   }, []);
 
@@ -263,7 +441,10 @@ export default function KpiModal({ card, onClose }) {
     if (closingRef.current) return;
     closingRef.current = true;
     const tl = gsap.timeline({ onComplete: onClose });
-    tl.to(cardRef.current, { autoAlpha: 0, scale: 0.975, y: 8, duration: 0.18, ease: 'power2.in' });
+    if (aiPaneRef.current) {
+      tl.to(aiPaneRef.current, { autoAlpha: 0, x: 20, duration: 0.14, ease: 'power2.in' });
+    }
+    tl.to(stageRef.current, { autoAlpha: 0, scale: 0.975, y: 8, duration: 0.18, ease: 'power2.in' }, aiPaneRef.current ? '-=0.06' : 0);
     tl.to(maskRef.current, { autoAlpha: 0, duration: 0.18, ease: 'power2.in' }, '-=0.1');
   };
 
@@ -354,13 +535,13 @@ export default function KpiModal({ card, onClose }) {
   }, [series, selIndex, isRenewal, tokens, card.unit, card.decimals]);
 
   // headline 取数
-  const sel = series[selIndex] ?? series[series.length - 1] ?? { label: '', value: 0, prev: 0 };
   const mom = isRenewal
     ? +(sel.value - (sel.prev ?? 0)).toFixed(1)
     : (sel.prev ? +(((sel.value - sel.prev) / sel.prev) * 100).toFixed(1) : 0);
   const headlineValue = card.unit === '%' ? Number(sel.value ?? 0).toFixed(card.decimals ?? 1) : sel.value;
   const renewalOverview = renewalData?.overview;
-  const goalSummary = buildGoalSummary(card, sel, card.unit);
+  const goalSummary = (authoritative && canonicalGoalSummary(authoritative, card.unit))
+    || buildGoalSummary(card, sel, card.unit);
   const costSummary = isCost ? buildCostSummary(sel, card.unit) : [];
   const trendText = trendDescription(series, selIndex, sel, card.unit);
   const scope = scopeText({
@@ -374,9 +555,14 @@ export default function KpiModal({ card, onClose }) {
   const insight = trendInsight(trendText, mom, isRenewal);
   const orderRows = useMemo(() => (
     card.metric === 'recovered'
-      ? getRevenueOrderRows({ salesKeys, dim: dimForSeries, selectedLabel: sel.label })
+      ? getRevenueOrderRows({
+        salesKeys,
+        dim: dimForSeries,
+        selectedLabel: sel.label,
+        selectedPeriodKey: sel.periodKey,
+      })
       : []
-  ), [card.metric, dimForSeries, salesKeys, sel.label]);
+  ), [card.metric, dimForSeries, salesKeys, sel.label, sel.periodKey]);
   const [orderPage, setOrderPage] = useState(0);
   const orderPageCount = Math.max(1, Math.ceil(orderRows.length / ORDER_PAGE_SIZE));
   const visibleOrderRows = useMemo(() => {
@@ -393,10 +579,30 @@ export default function KpiModal({ card, onClose }) {
     orderScrollRef.current?.scrollTo({ top: 0, behavior: 'instant' });
   };
 
+  const aiPrompts = buildKpiAiPrompts(card, modalTitle, analysisMonth);
+  const aiSnapshot = buildKpiAiSnapshot({
+    modalTitle,
+    card,
+    salesKeys,
+    dim: dimForSeries,
+    sel,
+    mom,
+    goalSummary,
+    series,
+    orderRows,
+    orderSummary: authoritative?.orderSummary,
+  });
+  const aiIntro = {
+    id: 'intro',
+    role: 'assistant',
+    content: `我可以基于「${modalTitle}」当前的筛选、趋势和明细做分析。点上方快捷问题，或直接提问。`,
+  };
+
   return (
     <div className="km-overlay" role="dialog" aria-modal="true">
       <div className="km-mask" ref={maskRef} onClick={handleClose} />
-      <div className="km-card" ref={cardRef}>
+      <div className="km-stage" ref={stageRef}>
+      <div className="km-card">
         <div className="km-head">
           <div className="km-title-wrap">
             <h3 className="km-title">{modalTitle}</h3>
@@ -528,7 +734,9 @@ export default function KpiModal({ card, onClose }) {
           </>
         )}
 
-        {card.metric === 'recovered' && orderRows.length > 0 && (
+        {card.metric === 'recovered'
+          && orderRows.length > 0
+          && (card.key !== 'month' || authoritative?.orderSummary?.available === true) && (
           <div className="km-order-detail" aria-label="自营收入订单明细">
             <div className="km-order-detail__head">
               <span>自营收入明细</span>
@@ -603,6 +811,37 @@ export default function KpiModal({ card, onClose }) {
             )}
           </div>
         )}
+
+        {card.metric === 'recovered'
+          && card.key === 'month'
+          && authoritative?.orderSummary?.available === false && (
+          <div className="km-order-detail km-order-detail--empty" aria-label="订单明细不可用">
+            <div className="km-order-detail__head">
+              <span>订单明细</span>
+              <b>当前不可分析</b>
+            </div>
+            <p>{authoritative.orderSummary.reason}</p>
+          </div>
+        )}
+      </div>
+
+        <aside className="km-ai-pane" ref={aiPaneRef}>
+          <AiAnalysisPanel
+            title="AI 经营分析"
+            subtitle={`通义 Qwen3.7 Max · ${modalTitle}`}
+            autoRunFirst
+            snapshot={aiSnapshot}
+            analysisTarget={
+              card.metric === 'recovered'
+                ? { kind: 'revenue', month: analysisMonth, webSearch: true }
+                : card.metric === 'renewalRate'
+                  ? { kind: 'renewal', month: analysisMonth, webSearch: false }
+                  : undefined
+            }
+            quickPrompts={aiPrompts}
+            intro={aiIntro}
+          />
+        </aside>
       </div>
     </div>
   );

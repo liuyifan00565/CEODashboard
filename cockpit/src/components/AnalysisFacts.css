@@ -1,0 +1,130 @@
+.af {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: var(--glass-cell);
+  border: 1px solid var(--line);
+}
+
+.af-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.af-head span {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.af-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.af-chip {
+  /* 等宽铺满：落单的 chip 不会被拉成横贯整行的大空盒子 */
+  flex: 1 1 0;
+  min-width: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--glass-cell-hover);
+  border: 1px solid var(--line);
+}
+
+.af-chip--warn {
+  border-color: rgba(255, 120, 120, 0.28);
+  background: rgba(255, 110, 110, 0.06);
+}
+
+.af-chip--good {
+  border-color: rgba(90, 200, 140, 0.28);
+  background: rgba(90, 200, 140, 0.06);
+}
+
+.af-chip-label {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 620;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.af-chip-value {
+  color: var(--txt);
+  font-size: 14px;
+  font-weight: 720;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.af-chip--warn .af-chip-value {
+  color: var(--warn);
+}
+
+.af-chip-value em {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 560;
+}
+
+.af-table-wrap {
+  max-height: 152px;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+.af-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 11px;
+}
+
+.af-table th,
+.af-table td {
+  padding: 6px 9px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+
+.af-table th {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--glass-cell-hover);
+}
+
+.af-table td {
+  color: var(--muted);
+}
+
+.af-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.af-row--warn td {
+  color: var(--warn);
+}
+
+.af-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,235 @@
+.risk-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: 20px;
+  background: var(--glass-cell);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.risk-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.risk-head h3 {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--txt);
+  font-size: 16px;
+  font-weight: 680;
+}
+
+.risk-sub {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.risk-badge {
+  flex: none;
+  padding: 4px 10px;
+  color: var(--warn);
+  background: rgba(255, 170, 80, 0.12);
+  border: 1px solid rgba(255, 170, 80, 0.3);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.risk-state {
+  padding: 18px 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.risk-state--error {
+  color: var(--warn);
+}
+
+.risk-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.risk-kpi {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--glass-cell-hover);
+  border: 1px solid var(--line);
+}
+
+.risk-kpi--warn {
+  border-color: rgba(255, 120, 120, 0.28);
+  background: rgba(255, 110, 110, 0.06);
+}
+
+.risk-kpi-label {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.risk-kpi-value {
+  color: var(--txt);
+  font-size: 26px;
+  font-weight: 720;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-kpi--warn .risk-kpi-value {
+  color: var(--warn);
+}
+
+.risk-kpi-value em {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 560;
+}
+
+.risk-kpi-foot {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 520;
+}
+
+.risk-linkage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.risk-linkage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--glass-cell);
+  border: 1px solid var(--line);
+}
+
+.risk-linkage-name {
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.risk-linkage-metric {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-linkage-metric--weak {
+  color: var(--warn);
+  font-weight: 650;
+}
+
+.risk-table-wrap {
+  min-width: 0;
+  max-height: 320px;
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+
+.risk-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+}
+
+.risk-table th,
+.risk-table td {
+  padding: 9px 12px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+
+.risk-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--glass-cell-hover);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.risk-table td {
+  color: var(--muted);
+}
+
+.risk-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.risk-table tbody tr:hover {
+  background: var(--glass-cell-hover);
+}
+
+.risk-cell-name {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--txt);
+  font-weight: 560;
+}
+
+.risk-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 620;
+}
+
+.risk-tag--zero {
+  color: var(--warn);
+  background: rgba(255, 110, 110, 0.12);
+}
+
+.risk-tag--low {
+  color: var(--accent-line);
+  background: rgba(150, 120, 255, 0.12);
+}
+
+.risk-foot {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .risk-kpis {
+    grid-template-columns: 1fr;
+  }
+}

@@ -16,6 +16,39 @@
   -webkit-backdrop-filter: blur(14px) saturate(120%);
 }
 
+/* 二级弹窗改为「左明细 + 右 AI 分析」两栏整体，居中入场。 */
+.km-stage {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 18px;
+  /* 放宽整体舞台：明细表(min-width 1780px)和 AI 正文都吃宽度；
+     但不拉满屏——正文行过长会伤扫读，所以给上限。 */
+  width: min(1560px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+}
+
+.km-stage .km-card {
+  width: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 1000px;
+}
+
+.km-ai-pane {
+  /* 宽度按中文行长反推：正文净宽 = 面板宽 - 92px(内距)，13px 字号下
+     每行汉字数 = 净宽/13。适宜区 25-40 字 => 面板 460-600px；
+     36% 让典型场景(1560 舞台)落在 562px ≈ 36 字/行，正好是区间正中。
+     超过 640px(42字/行)中文会开始串行，所以上限锁死 600px。 */
+  flex: 0 0 clamp(500px, 36%, 600px);
+  width: auto;
+  min-width: 500px;
+  min-height: 560px;
+  max-height: calc(100vh - 48px);
+  display: flex;
+}
+
 .km-card {
   position: relative;
   width: min(760px, calc(100vw - 48px));
@@ -579,6 +612,45 @@
 .km-order-detail__pagination button:disabled {
   opacity: 0.32;
   cursor: default;
+}
+
+.km-order-detail--empty {
+  min-height: 112px;
+}
+
+.km-order-detail--empty p {
+  margin: 4px 0 2px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+/* 窄屏：两栏改为上下堆叠，明细在上、AI 分析在下，整体可滚动。 */
+@media (max-width: 1100px) {
+  .km-overlay {
+    align-items: flex-start;
+    overflow: auto;
+  }
+
+  .km-stage {
+    flex-direction: column;
+    width: min(760px, calc(100vw - 32px));
+    max-height: none;
+  }
+
+  .km-stage .km-card {
+    flex: none;
+    max-width: none;
+  }
+
+  .km-ai-pane {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: 420px;
+    max-height: none;
+  }
 }
 
 @media (max-width: 760px) {

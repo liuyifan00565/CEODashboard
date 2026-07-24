@@ -66,6 +66,18 @@ const QUICK_PROMPTS = [
     label: '业绩与算力',
     prompt: '经营数据以所选分析月为准，算力为外部接口最新同步口径；请分别描述两边事实，不做同期性判断，原因必须标注为可能原因。',
   },
+  {
+    id: 'cross-module',
+    label: '联动风险',
+    prompt: '请做跨模块经营联动分析：把算力用量作为领先指标，说明它如何预示续费与未来回款风险；指出闲置占比高且续费弱的版本，并给出客成/续费的干预动作。关联只作待验证趋势，不表述为已确认因果。',
+    analysisTarget: { kind: 'crossmodule', webSearch: true },
+  },
+  {
+    id: 'overall',
+    label: '整体分析',
+    prompt: '请做一次整体经营分析：综合回款、续费、算力与跨模块联动给出全景诊断；并结合月度趋势、时间进度、大促日历与联网的行业/大促信息，对本月月底与下月给出推理估计（须标注为推理估计、非统计模型），最后给下一步动作。',
+    analysisTarget: { kind: 'overall', webSearch: true },
+  },
 ];
 const INSIGHT_ACTIONS = [
   { target: 'performance', label: '业绩', icon: 'target' },
@@ -239,7 +251,15 @@ export default function AIAnalysisWidget({
 
   useEffect(() => {
     if (!open || !listRef.current) return;
-    listRef.current.scrollTop = listRef.current.scrollHeight;
+    const list = listRef.current;
+    const last = list.lastElementChild;
+    // 助手回答钉「顶端」而不是底部：流式追加会不断变长，钉底会把开头的
+    // 经营结论一路推出视口，用户只看得到回答的尾巴。
+    if (last && String(last.className).includes('--assistant')) {
+      list.scrollTop = Math.max(0, last.offsetTop - list.offsetTop - 8);
+    } else {
+      list.scrollTop = list.scrollHeight;
+    }
   }, [messages, loading, open]);
 
   useEffect(() => {
@@ -599,7 +619,7 @@ export default function AIAnalysisWidget({
     closeAiDialog();
   }
 
-  async function submit(nextPrompt = draft) {
+  async function submit(nextPrompt = draft, analysisTargetOverride) {
     const question = nextPrompt.trim();
     if (!question || loading) return;
 
@@ -629,10 +649,12 @@ export default function AIAnalysisWidget({
     setMessages((current) => [...current, userMessage, assistantMessage]);
 
     try {
+      // 快捷问题可显式指定直读库口径（如跨模块联动）；否则在算力页默认直读算力口径。
+      const analysisTarget = analysisTargetOverride || (activeMenu === 'compute' ? { kind: 'compute' } : undefined);
       const response = await authAwareFetch('/api/ai/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, snapshot }),
+        body: JSON.stringify({ question, snapshot, analysisTarget }),
         signal: controller.signal,
       });
 
@@ -735,7 +757,7 @@ export default function AIAnalysisWidget({
 
               <div className="ai-quick-list" aria-label="快捷问题">
                 {QUICK_PROMPTS.map((item) => (
-                  <button key={item.id} type="button" onClick={() => submit(item.prompt)} disabled={loading}>
+                  <button key={item.id} type="button" onClick={() => submit(item.prompt, item.analysisTarget)} disabled={loading}>
                     {item.label}
                   </button>
                 ))}
