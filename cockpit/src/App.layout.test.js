@@ -63,8 +63,9 @@ const glassSurfaceCss = readFileSync(new URL('./components/GlassSurface/GlassSur
 const uiRulesGuidance = readFileSync(new URL('../../agent-docs/ui-rules.md', import.meta.url), 'utf8');
 
 function cssRuleBody(source, selector) {
+  const normalizedSource = source.replace(/\r\n/g, '\n');
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return source.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`))?.groups.body ?? '';
+  return normalizedSource.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`))?.groups.body ?? '';
 }
 
 const sidebarInvocationPattern = /<Sidebar[\s\S]*?items=\{sidebarItems\}[\s\S]*?active=\{sidebarActive\}[\s\S]*?onChange=\{handleSidebarChange\}[\s\S]*?transitionKey=\{sidebarTransitionKey\}[\s\S]*?brandTitle="福客经营驾驶舱"[\s\S]*?brandMeta=\{sidebarBrandMeta\}[\s\S]*?accountLabel=\{sidebarAccountLabel\}[\s\S]*?onLogout=\{handleLogout\}[\s\S]*?\/>/;
