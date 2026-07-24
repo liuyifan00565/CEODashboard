@@ -1417,7 +1417,7 @@ test('opens monthly and annual drilldowns from the operating overview with conte
   // 昨日开户数走日粒度，其余卡片仍是年/月默认。
   assert.match(kpiModalSource, /const initialDim = isCost \? 'month' : card\.key === 'year' \? 'year' : card\.metric === 'yesterdayOpenings' \? 'day' : 'month';/);
   assert.match(kpiModalSource, /const modalTitle = isCost \? '投入趋势与环比' : card\.key === 'year' \? '年度回款明细' : card\.key === 'month' \? '月度回款明细' : card\.title;/);
-  assert.match(kpiModalSource, /<h3 className="km-title">\{modalTitle\}<\/h3>/);
+  assert.match(kpiModalSource, /<h3 className="km-title" id="kpi-modal-title">\{modalTitle\}<\/h3>/);
   assert.match(kpiModalSource, /className="km-scope-line">当前筛选：\{scope\}<\/span>/);
   assert.match(kpiModalSource, /const COST_DIM_OPTS = \[/);
 });

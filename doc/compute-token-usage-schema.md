@@ -1,5 +1,8 @@
 # 算力 Token 用量建表说明
 
+更新时间: 2026-07-23 CST
+更新内容: 客户快照新增 `customer_id` 外键，与客户概览共用同一套稳定客户身份；同一客户的多个算力账号共享同一 ID。
+
 更新时间: 2026-07-22 CST
 更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17；本文的算力表结构与唯一键口径不变，但
           `scripts/create_compute_token_usage_tables.sql` 是迁移前的 MySQL 建表脚本，Postgres
@@ -46,6 +49,21 @@
 - `fact_compute_customer_snapshot` 使用 `(snapshot_date, phone, nick_name, level)` 做客户快照唯一键，兼容手机号已脱敏但客户名可区分的场景，同时保留同一客户在试用版和正式版之间的合法差异；接口未返回 `level` 时统一写入 0，避免唯一键中的 `NULL` 失效。
 - `fact_compute_level_deduct_period` 使用 `(start_time, end_time, level)` 作为唯一键。
 - `fact_compute_usage_range_period` 使用 `(start_time, end_time, usage_range)` 作为唯一键。
+
+## 与客户概览的客户身份对齐
+
+迁移 `20260723_compute_customer_identity`（PostgreSQL）给 `fact_compute_customer_snapshot` 增加可空外键 `customer_id`，指向 `dim_customer`，`ON DELETE SET NULL ON UPDATE CASCADE`；`docker/db-init-pg/ceo_dashboard_full.sql` 的全量种子同步补齐同一结构，空数据卷首次初始化即带该列。算力页展示的客户 ID 与客户概览是同一个稳定身份，客户主档的 ID 变化会级联到算力快照。
+
+`customer_id` 不进入快照唯一键：快照仍以 `(snapshot_date, phone, nick_name, level)` 区分账号，同一签约客户名下的多个算力账号/店铺共享同一个 `customer_id`，形成一对多关系。
+
+解析由 `server/computeCustomerIdentity.js` 的 `resolveComputeCustomerIds` 统一负责，迁移脚本本身不回填，避免出现第二套名称归一口径。规则与客户概览完全一致：算力客户名经 `normalizeCustomerName`（NFKC、去零宽、去全部空白、ASCII 转小写）归一后，在 `dim_customer.canonical_name` 与 `dim_customer_alias.alias_name` 中做精确查找，只有唯一命中才写入；未命中或归一后指向多个客户身份的名称保持为空，不按最早/最新记录或自增 ID 猜测。
+
+每次解析都先把全表 `customer_id` 清空再重算，因此客户主档删除客户或改名后，旧关联会同步消失。解析在两个时机触发：
+
+- 算力同步落库客户快照之后（`writeComputeTokenUsage`），定时任务每日自动生效。
+- 客户业务工作簿导入写完主档之后（`persistCustomerWorkbook`），新导入的客户立即挂到已有算力快照上。
+
+算力客户名多为店铺名（如 `一本官方旗舰店-开心图书-周维`），与签约客户名往往不同名，默认匹配不上属正常。要把某个算力账号挂到客户概览的客户上，在 `dim_customer_alias` 中把该店铺名登记为该客户的别名即可，下次同步或客户工作簿导入后自动生效。
 
 ## 展示兼容关系
 

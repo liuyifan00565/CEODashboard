@@ -64,14 +64,18 @@ test('scopes subsidy exposure to the actual 2026 SKU list, not the broad bucket'
   // 家纺床品与汽配都不在家电6类/数码4类之内，按桶报敞口会把客户数夸大一个数量级。
   const mix = buildCategoryMix([
     { nick_name: '东宝空调旗舰店', deduct_points: 900000, avg_ai_reply_rate: 0.8 },
+    { nick_name: '星河手机旗舰店', deduct_points: 500000, avg_ai_reply_rate: 0.7 },
     { nick_name: '猫人家纺旗舰店', deduct_points: 1673152, avg_ai_reply_rate: 0.6 },
     { nick_name: '天台龙源泰汽车用品有限公司', deduct_points: 218000, avg_ai_reply_rate: 0.5 },
   ], '2026-07-21');
 
-  // 只有空调命中当年清单；家纺与汽配落在宽口径桶里但不在清单内。
-  assert.equal(mix.当年补贴清单命中.客户数, 1);
-  assert.deepEqual(mix.当年补贴清单命中.代表客户, ['东宝空调旗舰店']);
-  assert.equal(mix.历来补贴敏感品类.customers, 3);
+  // 空调与手机分别落入政策对应分组；家纺与汽配落在宽口径桶里但不在清单内。
+  assert.equal(mix.当年补贴清单命中.客户数, 2);
+  assert.equal(mix.当年补贴清单命中.分组.家电6类.客户数, 1);
+  assert.deepEqual(mix.当年补贴清单命中.分组.家电6类.代表客户, ['东宝空调旗舰店']);
+  assert.equal(mix.当年补贴清单命中.分组.数码智能4类.客户数, 1);
+  assert.deepEqual(mix.当年补贴清单命中.分组.数码智能4类.代表客户, ['星河手机旗舰店']);
+  assert.equal(mix.历来补贴敏感品类.customers, 4);
   assert.match(mix.历来补贴敏感品类.严禁误用, /不是当年的补贴敞口/);
   assert.match(mix.当年补贴清单命中.未能判定, /能效与价格字段/);
 });

@@ -1,4 +1,7 @@
+<!-- Update time: 2026-07-27 CST | Update content: 补齐回款 AI 的意图/联网白名单、两类证据日期，以及精确金额、订单来源、canonical 客户身份、历史快照与渠道口径。 -->
+<!-- Update time: 2026-07-24 CST | Update content: 固化本月回款 AI 的确定性结论/缺口/动作、最坏情景、滞后隐藏节奏、阶段 ROI、分析日期倒计时、单一官方证据来源及前端加载/证据卡契约。 -->
 <!-- Update time: 2026-07-24 CST | Update content: 补充本月回款 AI 自动分析的 PostgreSQL 权威取数、净回款、有效目标、数据完整性、订单资格、联网来源及禁止旧快照回退口径。 -->
+<!-- Update time: 2026-07-23 CST | Update content: Clarified date-range snapshot invariance, order-backed version MoM, and startup compute-sync catch-up behavior. -->
 <!-- Update time: 2026-07-22 CST | Update content: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17，看板快照改为读取本地 Postgres 库 `ceo_dashboard`。 -->
 <!-- Update time: 2026-07-20 CST | Update content: Clarify that future targets are explicit business plans and are never inferred from operational stock-data imports. -->
 <!-- Update time: 2026-07-20 22:00 CST | Update content: 目标维护完成金额新增渠道销售人员回款下限，页内保存与 Excel 导入统一校验。 -->
@@ -51,14 +54,24 @@
 
 - `GET /api/analysis/context?kind=revenue&month=YYYY-MM` 与 `/api/ai/analyze` 的回款分析共用服务端增强上下文，不能直接信任前端快照中的回款、目标或时间进度。
 - 显式请求 `kind=revenue` 时，权威上下文查询失败会返回 `503` 并停止生成，不得静默回退到旧页面快照。月度弹窗切换月份后会中断旧请求并按新月份自动重跑；年度累计回款不复用本月回款上下文。
-- 公司及渠道完成额统一为 `v_revenue_gross_canonical - v_revenue_refund_canonical`；渠道成本、ROI 和费比与驾驶舱使用同一净回款口径。目标来自 `v_target_monthly_effective`。渠道集合取回款、目标与成本的并集，因此“有目标、零回款”渠道仍会进入完成率和缺口排序；同时返回无法归入启用渠道的回款。
-- `calendarProgressPercent` 表示所选月截至北京时间 D-1 的自然日进度；`dataCoveragePercent` 表示真实数据截止日覆盖的自然日比例；`dataLagDays` 表示真实截止日相对 D-1 的滞后天数。三者不能互换。
-- 日级序列会把当月第一日至真实截止日之间的缺失日期显式补出。只要覆盖区间内存在未确认的缺失日，`recentDaysAvgWan`、`momentum` 和 `projectionRangeWan` 就不可用，不能跳过缺失日计算“近 3 日加速”。
-- `requiredDailyWanConservative` 把尚未入库日期暂按零处理，只代表达标压力上限；补录后需按新累计值和真实剩余自然日重新计算。
+- 公司及渠道完成额统一为 `v_revenue_gross_canonical - v_revenue_refund_canonical`；渠道成本、ROI 和费比与驾驶舱使用同一净回款口径。目标来自 `v_target_monthly_effective`。渠道事实按 `channel_id` 合并回款、退款、目标和成本；当前月/未来月额外纳入今日 `dim_channel.is_enabled=1` 的渠道，因此“启用但零回款、零成本、零目标”的渠道不会从目标覆盖检查中消失。历史月只取该月事实、成本、目标并集，不用今天的启用状态反推历史。渠道名只为缺失 ID 的兼容行兜底。任一应纳入渠道缺目标，或渠道目标合计与公司月目标按原始元值不一致时，`channelTargetIncomplete=true`，禁止做“全渠道最大缺口”排序；同时返回无法归入经营渠道的回款。
+- `analysisDate` 是北京时间分析当天，`expectedDataDate` 是日级经营事实应更新到的 D-1，`asOfDate` 是数据库真实截止日。`calendarProgressPercent` 按 `analysisDate` 在报告月中的位置计算真实行动时间；兼容字段 `dataCoveragePercent` 只表示 `asOfDate` 在月内的截止位置，不代表完整记录日覆盖率，完整记录日数与缺日数分别看 `observedDateCount` / `missingDateCount`；`dataLagDays` 表示 `asOfDate` 相对 `expectedDataDate` 的滞后天数。
+- 日级序列会把当月第一日至真实截止日之间的缺失日期显式补出。日节奏至少需要“此前 3 个完整日＋最近 3 个完整日”两个相邻且不重叠的窗口；不能拿最近窗口与自身比较。只要覆盖区间有未确认缺日、`dataLagDays > 0`、D-1 尾日疑似未完成、此前 3 日均值非正，或日序列累计与 canonical 月净回款的 `reconciliationDeltaWan` 绝对值超过 0.1 万元，`recentDaysAvgWan`、`momentum`、`requiredDailyToHitTargetWan` 和 `projectionRangeWan` 就全部返回不可用，也不能把旧截止日到月末的天数当成仍可行动时间。
+- `v_revenue_refund_canonical` 只有 `year_month`，没有可核验的退款发生日或累计截止日。任一渠道存在非零 `refund_yuan_raw` 时，来源追加 `refund_monthly`；该判断使用未四舍五入的原始元值，因此小额退款不会因展示为 `0.0 万` 而漏过。月净回款仍为权威累计事实，但日节奏、动量、达标日均和月底外推整组关闭。
+- `conservativeRequired` 从 `analysisDate` 的明日起计算到月末的完整自然日，以“目标 - 当前已知净回款”为分子，并在 `按零计入范围` 中逐项列出暂按 0 处理的滞后区间、缺失日、疑似未完整日与今日未结回款。它是零补录压力情景，不是月底预测或无条件上下限；只有月目标不变且没有新增退款或冲正时，补录正向回款才会降低该情景所需日均，任何补录后均需重新计算。
 - 只有 `daily` / `order` 真实日粒度来源才能从 `stat_date` 推导数据覆盖和日节奏；`company_monthly` 的日期固定为月初，历史月份按已闭合整月处理但不做日节奏，当前月没有明确同步截止元数据时把覆盖、滞后、近期日均和动量标记为不可判断。
-- 订单结构在 canonical 直接采用 `fact_revenue_order` 时可分析；CRM `PaymentObj` 同时形成公司月汇总与订单明细的月份，只有订单净额与 canonical 净回款对账通过后才开放订单结构。`fact_revenue_daily` 或普通公司月汇总形成的渠道/日期回退行不是客户、销售或订单明细；订单资格不可用时，页面不展示或传给 AI。
-- 联网采用两阶段边界：第一阶段只把公开主题和年月交给 Qwen Responses API `web_search` 强制检索；第二阶段把检索摘要、来源与内部事实交给不带搜索工具的分析请求。客户名称、负责人、订单号、内部经营数值与页面原文不会进入可产生搜索词的请求。外部资料仅用于未来经营窗口或行业背景，不能替代公司历史数据证明内部因果。
-- 回款“下一步动作”由服务端基于数据缺口和渠道缺口确定性生成。模型输出到该段时会被替换，防止产生数据库不存在的点击单价、转化率、费比阈值、截止时限或金额门槛。
+- `decisionStatus` 由服务端状态机确定性计算：①未来月/无权威事实/目标不可用；②累计额已达到目标（即使滞后也可确认已达标）；③完整历史月按实际额判已达标/未达标；④当前月仅在截止新鲜、无缺日、月度对账通过且具备两个相邻 3 日完整窗口时判断节奏；⑤其余明确暂不可判。达标、差额、完成率、渠道缺口、ROI 和费比均使用原始元值，不用万元一位小数展示值参与比较；例如 `99.96/100.00 万元` 必须判为尚差 `0.04 万元`。`确定性结论` 组合状态、零补录压力情景和首要渠道信号；构建层保留全部确定性缺口，展示层最多选择三条，并保证订单/客户身份门禁不会被前面的滞后或对账缺口静默截掉。
+- `recommendedActions` 同样由服务端确定性生成并替换模型动作，最多两条：先处理数据补录、缺日确认和未归类对账等“分析解锁”，再处理渠道目标缺口/效率双信号；每条必须带对象、验收条件和时限，不得生成权威上下文不存在的阈值。
+- `channelEfficiency.provisional` 在未完成月、数据滞后、存在未归类回款或任一渠道成本字段不完整时为 `true`，`provisionalReasons` 列出原因。ROI 和费比只在 `cost_wan > 0 && recovered_wan > 0` 时计算；净回款为负的渠道设置 `net_reversal_risk=true`，明确为退款/冲正倒挂并排除出效率排序，净回款为 0 或成本非正同样不排名。其余可算渠道中的最低 ROI 也只能在门禁未解除时称为阶段性信号，前端表头显示“阶段ROI”，补录、归属与成本口径补齐后复核，不能据此直接调整预算。
+- 订单结构在 canonical 直接采用 `fact_revenue_order` 时可分析；毛回款来源和 `v_revenue_refund_canonical.source_kind` 必须分别证明为订单口径，通用 `refund_monthly` 只负责关闭日节奏，不能把真实订单退款误判成非订单来源。CRM `PaymentObj` 模式还要求该月每条公司 `total` 汇总的 `source_workbook/source_sheet` 均为同一 CRM 批次，并且订单毛回款、退款、净回款分别与 canonical 口径按原始元值对账；成本维护等不能归属到 CRM 客户的退款来源会关闭结构分析，不能只凭净额偶合开放。客户集中度要求每笔合格订单都关联 canonical `customer_id`，客户名和企微群只作为该 ID 的展示标签；未关联订单不按名称猜测合并、不进入 TOP 客户，覆盖不足时只保留订单总量事实并明确关闭客户集中度。`fact_revenue_daily` 或普通公司月汇总形成的渠道/日期回退行不是客户、销售或订单明细；订单资格不可用时，页面不展示或传给 AI。
+- 月度趋势比较只认精确键：`previousMonth` 是报告月的严格前一自然月，`priorYearMonth` 是上一年同月，不使用“最近一个有数据月”替代。严格前月缺失时环比不可用；前月净回款非正时只给 `momAbsoluteChangeWan`，不算 `momPercent`；上一年同月存在时趋势意图单独输出 `yoyPercent`，基期非正只给 `yoyAbsoluteChangeWan`，缺失时 `hasYearOverYear=false` 并明确禁止杜撰同比。
+- 活动节点与政策生效倒计时使用 `analysisDate`，不能使用可能更早的客户品类 `snapshotDate`、数据库 `asOfDate` 或模型自身时间认知；政策本身的发布日期仍必须来自官方页面。
+- 历史回款报告的前瞻上下文使用报告月末作为 `evidenceDate`，客户品类只查询 `snapshot_date <= evidenceDate` 的最新 `fact_compute_customer_snapshot`，政策登记也只保留 `发布日期 <= evidenceDate` 的文件；不能让未来客户快照或后发政策穿越回历史报告。政策关联按“家电6类”“数码智能4类”分别读取名称命中客户数和代表客户，只有对应组命中才形成我方机会线索；名称识别未经人工核对，不能推算全公司客户占比或回款金额。
+- 回款 `analysisTarget.intent` 只接受 `summary`、`gap`、`trend`、`benchmark`、`orders`、`question`。前端“分析这张卡/趋势与环比/行业对标”分别传 `summary/trend/benchmark` 并可显式开启联网；“目标差距/订单结构/自由提问”传 `gap/orders/question` 且固定 `webSearch=false`。服务端还以 `summary|trend|benchmark` 作为前瞻证据意图白名单，即使调用方给其他意图伪造 `webSearch=true` 也不会检索。自由问题可按关键词路由到订单、对标、趋势或差距，但默认不联网。
+- 联网边界只把公开主题和年月交给 Qwen Responses API `web_search`，结果必须是“日期线索、发布机构、标题、URL、摘要”。URL 与标题必须绑定到工具返回的同一来源，日期线索必须通过真实日历校验并由官网 URL 路径中的日期交叉核对，查询参数中的追踪数字不能充当日期；政府来源采用中央/地方官网域名与精确机构名白名单，平台来源还必须同时匹配精确主办方名称、官方活动域名和公告路径，评论、社区、商家和泛平台子域名不作为官方证据。客户名称、负责人、订单号、内部经营数值与页面原文不会进入可产生搜索词的请求。成功的公开结果按“基础地址＋模型＋主题＋月份”缓存 30 分钟（最多 16 项），失败不缓存；数据库事实、状态机和动作每次实时重算。
+- 最终 `【前瞻提示】` 只保留一个“日期字段｜发布机构｜文件或事件｜判断”四元组，UI 将日期标签与日期值作为独立可见字段展示。政策登记簿经原文核验的日期标为“发布日期”；实时结果只证明日期编码在官网 URL 路径时标为“官网路径日期”，不得宣称已经读取到页面发布日期。近 180 日实时官方事件的主题相关性只能由 `web_search` 与 URL 绑定的来源标题独立证明，URL 路径与模型摘要都不能补足无关标题；标题必须满足“促消费/以旧换新/国补＋消费品/家电/数码”等成组主题，或电商活动与相关品类成组主题。结束、到期或截止状态会结合标题中的生效日期与报告截止日判断：未来结束日不算已经结束，明确的未来启动承诺可作为前瞻，拟议/草案/征求意见仍拒绝。只有“辟谣、虚假、不实”等否定语义而没有随后明确的当前或已承诺启动状态时也拒绝。明确单日活动、有效期/执行期限届满或日期区间已经过去，或属于已结束的节日/大促窗口时拒绝；“取消限制”“延长活动”等正向状态不因单个词误杀，但后续明确终止状态优先，平台活动另限近 60 日。发布机构由官方 host 和工具来源标题中最先出现的主发布机构确定，联合发文机构即使只用空格分隔也规范为统一名称；标题点名机构与候选机构不一致时拒绝，不展示模型自报机构。合格实时证据与政策登记簿按来源层级、主题匹配和日期稳定决胜：国家级公告可覆盖登记项，高度匹配的平台活动可并列决胜，缺少客户属地证据的地方政策不能仅凭更新日期压过全国政策；同一 URL 出现冲突日期、机构、标题或摘要，或工具元数据给出冲突标题时整组拒绝，历史月只采纳报告月末前已发布的登记证据。同一登记页原始路径日期只证明政策发布日期，不能证明页面后来出现的废止状态也发生在历史报告月；历史失效必须由标题中的明确生效/截止日或独立终止公告证明。仅有 URL 命中不算实时核验，登记 URL 还必须与登记日期、机构和标题一致；官网标题明确失效，或另一个通过日期、机构、标题和 URL 校验的官方公告明确废止同名登记政策时，对应登记机会也停止输出。完整元组全部通过后，实时来源标为“官方来源（联网交叉核验）”，登记来源标为“官方来源（登记核验）”。来源附录仅保留所选证据对应的一条官方 URL，实时摘要中的金额影响不会直接进入判断，地方或平台事件必须注明适用范围仍待核验。文号年份、实施日期、检索日期、不成立的自然日和查询参数中的日期数字都不能充当证据日期；没有合格元组时明确返回“未查到带可核验日期的可靠外部信息”。
+- 回款报告按意图确定性分流：`summary`、`gap`、`trend`、`benchmark`、`orders`、`question` 分别生成完整报告、目标差距、趋势、外部对标、订单结构或直接答复，不把所有按钮都降级成同一份完整报告。当前上下文没有经服务端核验的 `causeEvidence` 时，不调用无增量的聊天生成；即使没有 `DASHSCOPE_API_KEY`，仍返回该意图的数据库确定性报告，联网自动关闭并使用截至报告日可用的登记政策。未来存在 `causeEvidence` 且需要模型生成“可能原因”时仍要求密钥。聊天接口失败或空流时同样降级为同意图确定性报告，不让核心报告变空。
+- 前端 `/api/analysis/context` 关键事实先行显示。AI 正文收齐和校验前，面板以高对比度加载块显示本次请求的真实状态：自动分析需要联网时显示“关键事实已就绪，正在联网核验并生成分析…”，内部快捷分析显示“关键事实已就绪，正在生成分析…”，并设置 `aria-busy` / `aria-live`。合格四元组渲染为判断优先的证据卡，日期标签/日期值、机构和文件标题分层显示，唯一官方 URL 渲染为带官网域名的可点击链接；来源标题用“官方来源（联网交叉核验）”或“官方来源（登记核验）”区分证据路径。
 
 `/api/dashboard-data.deliveryRows` 返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的正式交付订单 / 工程师目标聚合。独立的“售前与试用”看板通过 `/api/presale-trials` 读取售前生命周期，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户，两类事实也分别在数据维护中维护。
 
@@ -68,7 +81,7 @@
 
 数据库快照中的业务实际事实统一采用半开区间：所选月上界为 `min(所选月自然期末, 北京今日)`，年度累计上界与所选月上界一致。选择历史月份时，回款及订单人员、版本销售、续费、开户、详情和兼容交付全部收口到该月月末；历史月“昨日”类指标表示该月截止日，前日比较表示截止日前一日。目标和计划仍保留所选自然年的全年值，年度实际只累计到所选月。只有 `year_month`、没有业务日字段的公司月度事实和退款事实只能限制到所选月，导入侧必须保证月度汇总只含已闭合数据。算力不属于经营回退范围，始终保留外部接口最新同步 / 真实 D-1 窗口。
 
-前端 KPI 默认日期范围为北京时间 D-1 所属月的第一天至 D-1；每月 1 日回落到上月完整月，每年 1 月 1 日回落到上一年 12 月完整月。mock 的报告月份和算力默认范围使用同一函数，避免空窗或提前包含 D0。手动查看历史完整月份时仍按 100% 口径计算，不会因月份天数差异缩放 KPI。
+前端 KPI 默认日期范围为北京时间 D-1 所属月的第一天至 D-1；每月 1 日回落到上月完整月，每年 1 月 1 日回落到上一年 12 月完整月。mock 的报告月份和算力默认范围使用同一函数，避免空窗或提前包含 D0。前端任意日期范围仅描述报告范围，不会二次缩放数据库快照中的事实、目标、成本或续费；手动查看历史完整月份时仍按 100% 口径计算，不会因月份天数差异缩放 KPI。
 
 ## 经营目标与回款
 
@@ -95,7 +108,7 @@
 
 ## 版本与续费
 
-- 版本套数、版本回款、环比：默认使用 `fact_version_sales_daily` 按 `version_id` 和 `channel_id` 先聚合；当订单级回款明细作为当前月份真实订单源启用时，首页版本情况改从 `fact_revenue_order` 聚合，和人员/订单下钻保持同一个订单事实来源。
+- 版本套数、版本回款、环比：默认使用 `fact_version_sales_daily` 按 `version_id` 和 `channel_id` 先聚合；当订单级回款明细作为当前月份真实订单源启用时，首页版本情况改从 `fact_revenue_order` 聚合，和人员/订单下钻保持同一个订单事实来源。订单权威分支先归一到主版本，再以当前截断月份的净回款与上一自然月净回款计算环比；上一期缺失或为 0 时返回 `null`，页面显示 `—`。未启用订单权威分支时，保留旧 `mom_rate` 的计算口径。
 - 订单导入产生的 `dim_product_version.version_key` 可能带有工作簿批次前缀，后端返回首页版本情况前统一按版本名归一到 `启航版(qihang)`、`卓越版(zhuoyue)`、`至尊版(zhizun)`、`定制版(custom)` 四个主版本；`创世/尊享/定制` 归入定制版，试用版不进入收入事实。
 - 当前续费到期数、已续数：使用 `fact_renewal_daily` 按 `version_id` + `channel_id` 先聚合，再关联同粒度版本销售结果，避免跨渠道重复。
 - 不允许直接把 `fact_version_sales_daily` 与 `fact_renewal_daily` 明细表一对多 JOIN 后再汇总，否则版本套数和回款会被续费行数放大。
@@ -116,7 +129,7 @@
   不再用客户总数、客户记录数或“客户记录数 - 零用量客户数”推导开户数。本地月卡同样使用 D-1 所在报告月，月初不会展示新月空窗；日卡严格查询 D-1，
   `previous` 严格查询 D-2，不再用表中最新日期冒充“昨日”；旧字段 `todayOpeningCustomers` 仅保留一个滚动升级兼容周期。
 - 开户二级趋势：`/api/dashboard-data.detailRows.openings` 来自 `fact_opening_account_daily`，前端只按真实日级行聚合年/月/日，不再使用固定前端开户趋势数组或写死开户目标。`npm run sync:compute` 常规同步会把 D-1 的 `getCustomerBoardList.new_customer_num` 写入该表；容器内调度器每天回填报告月逐日开户数，跨月历史仍可用 `--backfill-openings --opening-start/--opening-end` 补齐。
-- 算力趋势、客户排行、资源健康：页面只读取 `npm run sync:compute` 落库的终态表——趋势来自 `fact_compute_usage_daily`；客户排行（含销售/客成负责人、视频/VOC 消耗）来自 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日，并 LEFT JOIN `dim_compute_level` 得到账号类型；版本消耗来自 `fact_compute_level_deduct_period` 的最新完整窗口；用量分布来自 `fact_compute_usage_range_period` 的最新完整窗口；资源健康由 D-1 及以前的 `fact_compute_usage_daily` 近 30 日分项消耗配合平台与客户周期汇总，通过 `buildResourceHealth` 推导。旧演示种子表 `fact_compute_customer_daily`、`fact_compute_version_consumption_daily`、`fact_compute_usage_distribution_daily`、`fact_compute_resource_health_daily`（连同 `dim_compute_usage_bucket`、`dim_compute_resource`）已由迁移 `20260721_drop_legacy_compute_tables` 删除，`/api/dashboard-data` 中对它们的回退查询也已移除。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，容器内调度器或手动 `npm run sync:compute -- --page-size=500` 从外部平台同步北京时间报告月首日至 D-1 的完整窗口；每月 1 日自动回落到上月完整月，重复执行依赖各表唯一键 upsert 去重。`/api/compute-data` 和 `/api/compute-customers` 只查询本地终态表，不在页面请求中实时调用外部平台。
+- 算力趋势、客户排行、资源健康：页面只读取 `npm run sync:compute` 落库的终态表——趋势来自 `fact_compute_usage_daily`；客户排行（含销售/客成负责人、视频/VOC 消耗）来自 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日，并 LEFT JOIN `dim_compute_level` 得到账号类型；版本消耗来自 `fact_compute_level_deduct_period` 的最新完整窗口；用量分布来自 `fact_compute_usage_range_period` 的最新完整窗口；资源健康由 D-1 及以前的 `fact_compute_usage_daily` 近 30 日分项消耗配合平台与客户周期汇总，通过 `buildResourceHealth` 推导。旧演示种子表 `fact_compute_customer_daily`、`fact_compute_version_consumption_daily`、`fact_compute_usage_distribution_daily`、`fact_compute_resource_health_daily`（连同 `dim_compute_usage_bucket`、`dim_compute_resource`）已由迁移 `20260721_drop_legacy_compute_tables` 删除，`/api/dashboard-data` 中对它们的回退查询也已移除。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，容器内调度器或手动 `npm run sync:compute -- --page-size=500` 从外部平台同步北京时间报告月首日至 D-1 的完整窗口；每月 1 日自动回落到上月完整月，重复执行依赖各表唯一键 upsert 去重。服务在每日 00:10 后启动时，以 `buildComputeSyncWindow` 的精确 `start_time`/`end_time` 查询 `fact_compute_platform_period` 完成标记：标记缺失即补跑，存在则等待次日；失败仍只保留一次 30 分钟重试。`/api/compute-data` 和 `/api/compute-customers` 只查询本地终态表，不在页面请求中实时调用外部平台。
 - 算力年/月/日序列：前端只对已加载的 `computeUsageTrend` 日级真实行做聚合；外部接口或数据库缺少的日期不再由前端生成补点。
 - 算力 overview：总容量/新增/已耗来自 `fact_compute_platform_period` 中截止 D-1 的最新周期汇总；客户数、客户用量、客户余额、接口总客户数、新开客户数、店铺数、平均回复率来自 `fact_compute_customer_summary_period` 中截止 D-1 的最新周期汇总。平均回复率与客户排行回复率均按 0-1 小数自动换算为百分比，与同步映射函数 `percentValue` 一致。
 - 算力页前端派生指标：算力利用率 = `consumedCapacity / totalCapacity`；供需关系图把趋势中的用量、按当前总容量缩放后的容量和二者利用率同屏展示；账号类型筛选展示接口返回的全部版本。高用量、低用量、零用量、低余额和低回复经营判断排除免费版、个人版和试用版：高用量客户按可纳入账号中“算力用量不低于 40 万点”派生；低用量客户按可纳入账号中“算力用量不高于 1 万点”派生，仅用于经营判断和表格标签，不再展示为顶部 KPI 卡片；低余额客户按可纳入账号中“有实际用量，且余额不高于 100 万点或余额/用量不高于 3”派生。顶部 KPI 不再展示低余额客户；经营判断区保留供需差、日峰值、低用量客户、零用量分布，并新增高用量客户与低余额客户小卡，点击低余额小卡会滚动到客户明细表并只保留低余额客户。经营判断的健康/偏紧状态使用低用量客户数量和占比判断，不再用高风险客户数量。表格内仍保留低余额、高消耗、低回复、零用量等标签用于行动建议；建议动作由标签映射为销售提醒充值、客成激活、客成排查配置、余额预警或高价值场景复盘；版本效率洞察按版本消耗占比计算头部版本和前两版本集中度。在用账户数按可纳入账号数扣减零用量客户计算。

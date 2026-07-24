@@ -94,8 +94,11 @@ function daysSince(dateStr, asOf) {
  */
 export function activePolicies(now = new Date()) {
   const today = now.toISOString().slice(0, 10);
-  const live = POLICIES.filter((p) => p.生效日期 <= today && (!p.失效日期 || p.失效日期 >= today));
-  const upcoming = POLICIES.filter((p) => p.生效日期 > today);
+  const published = POLICIES.filter((p) => p.发布日期 <= today);
+  const live = published.filter((p) => (
+    p.生效日期 <= today && (!p.失效日期 || p.失效日期 >= today)
+  ));
+  const upcoming = published.filter((p) => p.生效日期 > today);
   if (!live.length && !upcoming.length) return null;
 
   const decorate = (p) => {

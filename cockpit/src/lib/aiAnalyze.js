@@ -24,23 +24,43 @@ export function readAiErrorMessage(text, status) {
 }
 
 export async function readAiAnalysisStream(response, onChunk, signal) {
+  let output = '';
+  const emit = (chunk) => {
+    if (!chunk) return;
+    output += chunk;
+    onChunk(chunk);
+  };
+  const throwIfAborted = () => {
+    if (!signal?.aborted) return;
+    if (typeof signal.throwIfAborted === 'function') signal.throwIfAborted();
+    const error = new Error('AI 分析已停止');
+    error.name = 'AbortError';
+    throw error;
+  };
+
+  throwIfAborted();
   if (!response.body) {
     const text = await response.text();
-    onChunk(text);
-    return;
+    throwIfAborted();
+    emit(text);
+    if (!output.trim()) throw new Error('AI 分析未返回正文，请重试。');
+    return output;
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
 
   while (true) {
-    if (signal?.aborted) break;
+    throwIfAborted();
     const { value, done } = await reader.read();
     if (done) break;
     const chunk = decoder.decode(value, { stream: true });
-    if (chunk) onChunk(chunk);
+    emit(chunk);
   }
 
   const tail = decoder.decode();
-  if (tail) onChunk(tail);
+  emit(tail);
+  throwIfAborted();
+  if (!output.trim()) throw new Error('AI 分析未返回正文，请重试。');
+  return output;
 }

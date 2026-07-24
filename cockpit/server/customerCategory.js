@@ -168,6 +168,16 @@ export function buildCategoryMix(rows, snapshotDate = null) {
     if (!group) return;
     skuHits.push({ group, name: displayNameFor(row.nick_name, ''), points: Number(row.deduct_points || 0) });
   });
+  const subsidyGroups = Object.fromEntries(
+    [...new Set(skuHits.map((item) => item.group))].map((group) => {
+      const hits = skuHits.filter((item) => item.group === group);
+      return [group, {
+        客户数: hits.length,
+        累计消耗万点: +(hits.reduce((sum, item) => sum + item.points, 0) / 10000).toFixed(1),
+        代表客户: [...hits].sort((a, b) => b.points - a.points).slice(0, 3).map((item) => item.name),
+      }];
+    }),
+  );
 
   return {
     basis: '品类为「据客户名称关键词推测」，不是库内字段，也未经人工核对；只用于举例与方向判断，不可当作精确的客户分群统计。',
@@ -186,6 +196,7 @@ export function buildCategoryMix(rows, snapshotDate = null) {
           客户数: skuHits.length,
           累计消耗万点: +(skuHits.reduce((s, x) => s + x.points, 0) / 10000).toFixed(1),
           代表客户: [...skuHits].sort((a, b) => b.points - a.points).slice(0, 3).map((x) => x.name),
+          分组: subsidyGroups,
           未能判定: '政策还要求 1 级能效/水效与单价上限，库内没有能效与价格字段，因此只能判「商品类目像不像」，判不了这些客户是否真正符合补贴条件。',
         }
       : null,

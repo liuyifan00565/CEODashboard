@@ -27,7 +27,6 @@ test('keeps migrations in explicit dependency phase order and every source file 
     assert.equal(existsSync(path.join(repositoryRoot, migration.sourceFile)), true, migration.sourceFile);
   }
 });
-
 test('Aliyun package migration phases stay aligned with the shared JS manifest', () => {
   const phaseRankBody = aliyunPackageScriptSource.match(
     /phase_rank\(\) \{\s*case "\$1" in([\s\S]*?)\n\s*\*\) return 1 ;;/,
@@ -75,6 +74,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260722_ceo_admin_parity',
     '20260717_customer_name_matching',
     '20260721_customer_master_identity',
+    '20260723_compute_customer_identity',
     '20260723_crm_fxiaoke_sync',
     '20260720_daily_data_correction',
     '20260721_drop_dead_tables',

@@ -5,11 +5,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { msUntilNextBeijingTime } from './computeSyncScheduler.js';
+import {
+  hasPersistedComputeSyncWindow,
+  msUntilNextBeijingTime,
+  startComputeSyncScheduler,
+} from './computeSyncScheduler.js';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+
+function captureTimers() {
+  const timers = [];
+  return {
+    timers,
+    setTimeoutFn(callback, delay) {
+      const timer = { callback, delay, unref() {} };
+      timers.push(timer);
+      return timer;
+    },
+  };
+}
 
 test('schedules later the same Beijing day when the target time is still ahead', () => {
   // 2026-07-17 23:00 北京时间 = 2026-07-17T15:00:00Z，目标 00:10 → 次日凌晨，1 小时 10 分钟后
@@ -33,4 +49,123 @@ test('crosses UTC date boundary correctly for early-morning Beijing targets', ()
   // 2026-07-31 23:59 北京时间 → 目标 00:10 落在 8 月 1 日，跨月也跨 UTC 日期
   const now = new Date('2026-07-31T15:59:00Z');
   assert.equal(msUntilNextBeijingTime(0, 10, now), 11 * MINUTE);
+});
+
+test('checks the exact missed month-end window after a Beijing month rollover', async () => {
+  const calls = [];
+  let ended = 0;
+  const exists = await hasPersistedComputeSyncWindow({
+    now: new Date('2026-07-31T16:20:00Z'),
+    connectionFactory: async () => ({
+      async execute(sql, params) {
+        calls.push({ sql, params });
+        return [[], []];
+      },
+      async end() {
+        ended += 1;
+      },
+    }),
+  });
+
+  assert.equal(exists, false);
+  assert.match(calls[0].sql, /fact_compute_platform_period/);
+  assert.deepEqual(calls[0].params, [
+    Date.parse('2026-07-01T00:00:00+08:00') / 1000,
+    Date.parse('2026-07-31T23:59:59+08:00') / 1000,
+  ]);
+  assert.equal(ended, 1);
+});
+
+test('waits until today target before checking the completion marker', () => {
+  const clock = captureTimers();
+  startComputeSyncScheduler({
+    now: () => new Date('2026-07-16T16:09:00Z'),
+    hasConfig: () => true,
+    markerExists: async () => false,
+    runSync: async () => ({}),
+    setTimeoutFn: clock.setTimeoutFn,
+  });
+
+  assert.equal(clock.timers[0].delay, MINUTE);
+});
+
+test('runs immediately after target when the expected window marker is missing', async () => {
+  const clock = captureTimers();
+  let syncCount = 0;
+  startComputeSyncScheduler({
+    now: () => new Date('2026-07-16T16:20:00Z'),
+    hasConfig: () => true,
+    markerExists: async () => false,
+    runSync: async () => {
+      syncCount += 1;
+      return {};
+    },
+    setTimeoutFn: clock.setTimeoutFn,
+  });
+
+  assert.equal(clock.timers[0].delay, 0);
+  await clock.timers[0].callback();
+  assert.equal(syncCount, 1);
+  assert.equal(clock.timers[1].delay, DAY - 10 * MINUTE);
+});
+
+test('skips an already committed window after target', async () => {
+  const clock = captureTimers();
+  let syncCount = 0;
+  startComputeSyncScheduler({
+    now: () => new Date('2026-07-16T16:20:00Z'),
+    hasConfig: () => true,
+    markerExists: async () => true,
+    runSync: async () => {
+      syncCount += 1;
+    },
+    setTimeoutFn: clock.setTimeoutFn,
+  });
+
+  await clock.timers[0].callback();
+  assert.equal(syncCount, 0);
+  assert.equal(clock.timers[1].delay, DAY - 10 * MINUTE);
+});
+
+test('does not touch timers or mysql without external compute config', () => {
+  const clock = captureTimers();
+  let markerChecks = 0;
+  const result = startComputeSyncScheduler({
+    hasConfig: () => false,
+    markerExists: async () => {
+      markerChecks += 1;
+      return false;
+    },
+    setTimeoutFn: clock.setTimeoutFn,
+  });
+
+  assert.equal(result, null);
+  assert.equal(markerChecks, 0);
+  assert.equal(clock.timers.length, 0);
+});
+
+test('keeps exactly one thirty-minute retry and rechecks the marker after a catch-up failure', async () => {
+  const clock = captureTimers();
+  let markerChecks = 0;
+  let syncCount = 0;
+  startComputeSyncScheduler({
+    now: () => new Date('2026-07-16T16:20:00Z'),
+    hasConfig: () => true,
+    markerExists: async () => {
+      markerChecks += 1;
+      return false;
+    },
+    runSync: async () => {
+      syncCount += 1;
+      throw new Error('forced sync failure');
+    },
+    setTimeoutFn: clock.setTimeoutFn,
+  });
+
+  await clock.timers[0].callback();
+  assert.equal(clock.timers[1].delay, 30 * MINUTE);
+  await clock.timers[1].callback();
+  assert.equal(clock.timers[2].delay, DAY - 10 * MINUTE);
+  assert.equal(markerChecks, 2);
+  assert.equal(syncCount, 2);
 });

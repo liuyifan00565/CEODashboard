@@ -42,6 +42,8 @@ function makeConnection({ lockAcquired = true } = {}) {
         events.push('release-lock');
         return [[{ released: 1 }]];
       }
+      if (normalized.startsWith('SELECT customer_id, canonical_name AS name')) return [[]];
+      if (normalized.startsWith('SELECT DISTINCT nick_name FROM fact_compute_customer_snapshot')) return [[]];
       statements.push({ sql: normalized, params });
       return [{ affectedRows: 1 }];
     },
@@ -222,7 +224,16 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
     levelPeriods: 2,
     usageRanges: 1,
     openingDays: 1,
+    linkedCustomers: 0,
   });
+  // 快照写完后必须重算客户身份，算力页的客户 ID 才会跟随客户概览的主数据。
+  const identityReset = connection.statements.findIndex((entry) => (
+    entry.sql.startsWith('UPDATE fact_compute_customer_snapshot SET customer_id = NULL')
+  ));
+  const lastSnapshotInsert = connection.statements.findLastIndex((entry) => (
+    entry.sql.startsWith('INSERT INTO fact_compute_customer_snapshot')
+  ));
+  assert.ok(lastSnapshotInsert >= 0 && identityReset > lastSnapshotInsert);
   const customerInserts = connection.statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_compute_customer_snapshot'));
   const openingDeletes = connection.statements.filter((entry) => entry.sql.startsWith('DELETE FROM fact_opening_account_daily'));
   const openingInserts = connection.statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_opening_account_daily'));

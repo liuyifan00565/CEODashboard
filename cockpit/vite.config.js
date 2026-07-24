@@ -58,26 +58,11 @@ import {
   stopDailyDataCorrectionCleanupScheduler,
 } from './server/dailyDataCorrection.js'
 import { loadLocalEnv } from './server/env.js'
+import { handleHealthRequest } from './server/health.js'
 import { verifyDatabaseSchema } from './server/schemaVersion.js'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 loadLocalEnv(projectRoot)
-
-function handleHealthRequest(_req, res) {
-  res.writeHead(200, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  })
-  res.end(JSON.stringify({
-    status: 'ok',
-    service: 'ceodashboard-cockpit',
-    timestamp: new Date().toISOString(),
-    aiAvailable: Boolean(process.env.DASHSCOPE_API_KEY || process.env.ALIBABA_API_KEY),
-    computeConfigured: Boolean(process.env.COMPUTE_API_BASE_URL && process.env.COMPUTE_API_TOKEN),
-    dbConfigured: Boolean(process.env.DB_HOST && process.env.DB_PORT && process.env.DB_USERNAME && process.env.DB_PASSWORD && process.env.DB_NAME),
-    imageTag: process.env.APP_IMAGE_TAG || 'development',
-  }))
-}
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -100,7 +85,7 @@ export default defineConfig({
         startDailyDataCorrectionCleanupScheduler()
         server.httpServer?.once('close', stopDailyDataCorrectionCleanupScheduler)
         server.middlewares.use('/api/health', (req, res) => {
-          handleHealthRequest(req, res)
+          void handleHealthRequest(req, res, { imageTag: process.env.APP_IMAGE_TAG || 'development' })
         })
         server.middlewares.use('/api/ai/analyze', (req, res) => {
           requireAuth(handleAiAnalyzeRequest)(req, res).catch((err) => {

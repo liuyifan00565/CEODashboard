@@ -21,6 +21,38 @@ function Chip({ label, value, unit, tone }) {
 }
 
 function revenueFacts(d) {
+  const reportMonth = String(d.month || '');
+  const analysisMonth = String(d.analysisDate || '').slice(0, 7);
+  const isFutureMonth = Boolean(reportMonth && analysisMonth && reportMonth > analysisMonth);
+  const sourceKinds = Array.isArray(d.sourceKinds) ? d.sourceKinds : null;
+  const factsAvailable = d.revenueFactsAvailable == null
+    ? !isFutureMonth
+      && d.coverageKind !== 'unknown'
+      && (sourceKinds == null || sourceKinds.length > 0)
+    : d.revenueFactsAvailable === true;
+  if (!factsAvailable) {
+    const notStarted = d.reportState === 'not_started' || isFutureMonth;
+    return {
+      chips: [
+        {
+          label: '回款事实',
+          value: notStarted ? '报告月未开始' : '暂无权威事实',
+          unit: '',
+          tone: 'warn',
+        },
+        {
+          label: '日历进度 / 入库截止',
+          value: `${num(d.calendarProgressPercent)}% / ${d.asOfDate || '截止未知'}`,
+          unit: '',
+        },
+      ],
+      table: null,
+      note: notStarted
+        ? '报告月尚未开始，不把占位零值当作实际回款。'
+        : '当前没有可核验回款事实；“暂无”不代表实际回款为 0。',
+    };
+  }
+
   const f = d.dailyForecast;
   const conservativeRequired = d.conservativeRequired?.所需日均万元;
   const paceRequired = conservativeRequired ?? f?.requiredDailyToHitTargetWan;
@@ -29,9 +61,9 @@ function revenueFacts(d) {
   const chips = [
     { label: '完成率', value: num(d.completionPercent), unit: '%' },
     {
-      label: '日历 / 数据覆盖',
-      value: `${num(d.calendarProgressPercent)} / ${num(d.dataCoveragePercent)}`,
-      unit: '%',
+      label: '日历进度 / 入库截止',
+      value: `${num(d.calendarProgressPercent)}% / ${d.asOfDate || '截止未知'}`,
+      unit: '',
     },
   ];
   if (f) {
@@ -51,17 +83,50 @@ function revenueFacts(d) {
         tone: d.dataLagDays > 0 || f.momentum === '不可判' || f.momentum === '减速' ? 'warn' : undefined,
       },
     );
+  } else if (d.isPartialMonth) {
+    chips.push(
+      { label: '日节奏', value: '不可判', unit: '', tone: 'warn' },
+      {
+        label: '入库状态',
+        value: d.coverageKind === 'monthly_cutoff_unknown' ? '累计截止未知' : '样本不足',
+        unit: '',
+        tone: 'warn',
+      },
+    );
   }
   const list = d.channels || [];
   const roiValues = list.map((c) => c.roi).filter((r) => r != null);
   // 只标出 ROI 最低的那一个渠道，红色才有信号意义。
   const minRoi = roiValues.length ? Math.min(...roiValues) : null;
-  const rows = list.map((c) => ({
-    name: c.channel,
-    cells: [`${num(c.recovered_wan)}万`, c.cost_wan != null ? `${num(c.cost_wan)}万` : '—', c.roi != null ? num(c.roi, 2) : '—', c.cost_ratio_percent != null ? `${num(c.cost_ratio_percent)}%` : '—'],
-    warn: minRoi != null && c.roi === minRoi,
-  }));
-  return { chips, table: rows.length ? { head: ['渠道', '回款', '成本', 'ROI', '费比'], rows } : null };
+  const efficiencyProvisional = d.channelEfficiency?.provisional === true;
+  const negativeNetChannels = new Set(d.channelEfficiency?.negativeNetChannels || []);
+  const rows = list.map((c) => {
+    const negativeNet = c.net_reversal_risk === true
+      || Number(c.recovered_wan) < 0
+      || negativeNetChannels.has(c.channel);
+    return {
+      name: c.channel,
+      cells: [`${num(c.recovered_wan)}万`, c.cost_wan != null ? `${num(c.cost_wan)}万` : '—', c.roi != null ? num(c.roi, 2) : '—', c.cost_ratio_percent != null ? `${num(c.cost_ratio_percent)}%` : '—'],
+      warn: negativeNet || (minRoi != null && c.roi === minRoi),
+      warningLabel: negativeNet
+        ? `${c.channel}，净回款为负，存在退款或冲正倒挂`
+        : undefined,
+    };
+  });
+  const notes = [];
+  if (negativeNetChannels.size) {
+    notes.push(`${[...negativeNetChannels].join('、')}净回款为负，ROI 与费比不可解释，需先核对退款与冲正。`);
+  }
+  if (efficiencyProvisional) {
+    notes.push('ROI 与费比是当前已入库回款和月度维护成本的阶段值，回款补录后复核。');
+  }
+  return {
+    chips,
+    table: rows.length
+      ? { head: ['渠道', '回款', '成本', efficiencyProvisional ? '阶段ROI' : 'ROI', '费比'], rows }
+      : null,
+    note: notes.join(' ') || null,
+  };
 }
 
 function renewalFacts(d) {
@@ -132,7 +197,7 @@ export default function AnalysisFacts({ kind, data }) {
   if (!facts?.chips?.length) return null;
 
   return (
-    <section className="af" aria-label="关键事实">
+    <section className={`af af--${kind}`} aria-label="关键事实">
       <div className="af-head">关键事实<span>直读数据库 · 未经模型改写</span></div>
       <div className="af-chips">
         {facts.chips.map((c) => <Chip key={c.label} {...c} />)}
@@ -145,7 +210,11 @@ export default function AnalysisFacts({ kind, data }) {
             </thead>
             <tbody>
               {facts.table.rows.map((r) => (
-                <tr key={r.name} className={r.warn ? 'af-row--warn' : undefined}>
+                <tr
+                  key={r.name}
+                  className={r.warn ? 'af-row--warn' : undefined}
+                  aria-label={r.warningLabel || (r.warn ? `${r.name}，当前最低投入产出比` : undefined)}
+                >
                   <td>{r.name}</td>
                   {r.cells.map((c, i) => <td key={i} className="af-num">{c}</td>)}
                 </tr>
@@ -154,6 +223,7 @@ export default function AnalysisFacts({ kind, data }) {
           </table>
         </div>
       )}
+      {facts.note && <p className="af-note">{facts.note}</p>}
     </section>
   );
 }

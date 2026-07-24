@@ -185,6 +185,39 @@ test('normalizes imported paid version keys for main page version rows and drill
   );
 });
 
+test('computes order-backed version MoM after normalizing main versions', () => {
+  const snapshot = mapDashboardRowsToSnapshot({
+    latestMonth: '2026-07',
+    versionSales: [
+      { comparison_period: 'current', version_key: 'july-qihang', version_name: '启航版', channel_key: 'online', units: 6, recovered_wan: 60 },
+      { comparison_period: 'previous', version_key: 'june-qihang', version_name: '启航版+算力充值', channel_key: 'online', units: 4, recovered_wan: 40 },
+      { comparison_period: 'current', version_key: 'july-custom', version_name: '创世版', channel_key: 'east', units: 1, recovered_wan: 20 },
+      { comparison_period: 'previous', version_key: 'june-custom', version_name: '定制版', channel_key: 'east', units: 2, recovered_wan: 40 },
+      { comparison_period: 'current', version_key: 'july-zhuoyue', version_name: '卓越版', channel_key: 'south', units: 1, recovered_wan: 15 },
+    ],
+  });
+
+  assert.deepEqual(
+    snapshot.versions.map((row) => [row.key, row.units, row.recovered, row.previousRecovered, row.mom]),
+    [
+      ['qihang', 6, 60, 40, 50],
+      ['custom', 1, 20, 40, -50],
+      ['zhuoyue', 1, 15, 0, null],
+    ],
+  );
+});
+
+test('keeps legacy fact_version_sales_daily mom_rate behavior', () => {
+  const snapshot = mapDashboardRowsToSnapshot({
+    latestMonth: '2026-07',
+    versionSales: [
+      { version_key: 'qihang', version_name: '启航版', channel_key: 'online', units: 2, recovered_wan: 20, mom_rate: 8.2 },
+    ],
+  });
+  assert.equal(snapshot.versions[0].mom, 8.2);
+  assert.equal(Object.hasOwn(snapshot.versions[0], 'previousRecovered'), false);
+});
+
 test('falls back to legacy sales plus marketing labor until every enabled channel labor is configured', () => {
   const snapshot = mapDashboardRowsToSnapshot({
     latestMonth: '2026-06',
@@ -498,7 +531,7 @@ test('order and authoritative monthly branches bind the same selected-month caps
   );
   assert.deepEqual(
     calls.find(({ sql }) => sql.includes('FROM fact_revenue_order o') && sql.includes('COALESCE(v.version_name'))?.params,
-    ['2026-07-01', '2026-08-01'],
+    ['2026-07-01', '2026-08-01', '2026-06-01', '2026-08-01'],
   );
   assert.deepEqual(
     calls.find(({ sql }) => sql.includes('source_orders'))?.params,

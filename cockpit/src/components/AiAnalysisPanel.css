@@ -143,6 +143,30 @@
   border: 1px solid var(--line);
 }
 
+.aip-loading {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.aip-loading-spinner {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgba(138, 99, 245, 0.22);
+  border-top-color: var(--accent-line);
+  border-radius: 50%;
+  animation: aip-spin 0.8s linear infinite;
+}
+
+@keyframes aip-spin {
+  to { transform: rotate(360deg); }
+}
+
 .aip-analysis {
   /* 空白比例 折行 : 条目 : 段 ≈ 1 : 2.2 : 3.7（三值须同比缩放，勿单改）。
      原先条目间隙(7px)比折行间隙(~8px)还小，分组信号等于零——这才是「读起来一坨」的根因。 */
@@ -206,6 +230,68 @@
   border-radius: 999px;
   background: var(--accent-line);
   opacity: 0.7;
+}
+
+.aip-evidence {
+  display: grid;
+  gap: 7px;
+  padding: 12px 13px !important;
+  border-radius: 12px;
+  background: var(--glass-cell-hover);
+  border: 1px solid var(--line);
+}
+
+.aip-evidence::before {
+  display: none;
+}
+
+.aip-evidence-judgment {
+  color: var(--txt);
+  font-weight: 620;
+  line-height: 1.6;
+}
+
+.aip-evidence-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.aip-evidence-meta time {
+  color: var(--accent-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.aip-evidence-title {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.aip-ul--sources {
+  gap: 6px;
+}
+
+.aip-ul--sources li {
+  padding-left: 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.aip-ul--sources li::before {
+  display: none;
+}
+
+.aip-ul--sources a {
+  color: var(--accent-line);
+  text-decoration: none;
+}
+
+.aip-ul--sources a:hover {
+  text-decoration: underline;
 }
 
 .aip-p {

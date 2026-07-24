@@ -661,34 +661,61 @@ function makeVersionRows(rows) {
       price: normalized?.price || round0(row.standard_price_yuan),
       units: 0,
       recovered: 0,
+      previousRecovered: 0,
+      hasComparisonPeriods: false,
+      hasCurrentPeriod: false,
       mom: 0,
       momWeight: 0,
       currentRenewalDue: 0,
       currentRenewalPaid: 0,
     };
 
-    const units = num(row.units);
-    current.units += units;
-    current.recovered += num(row.recovered_wan);
-    current.currentRenewalDue += num(row.current_renewal_due);
-    current.currentRenewalPaid += num(row.current_renewal_paid);
-    current.mom += num(row.mom_rate) * units;
-    current.momWeight += units;
+    if (row.comparison_period === 'previous') {
+      current.hasComparisonPeriods = true;
+      current.previousRecovered += num(row.recovered_wan);
+    } else {
+      if (row.comparison_period === 'current') {
+        current.hasComparisonPeriods = true;
+        current.hasCurrentPeriod = true;
+      }
+      const units = num(row.units);
+      current.units += units;
+      current.recovered += num(row.recovered_wan);
+      current.currentRenewalDue += num(row.current_renewal_due);
+      current.currentRenewalPaid += num(row.current_renewal_paid);
+      if (!current.hasComparisonPeriods) {
+        current.mom += num(row.mom_rate) * units;
+        current.momWeight += units;
+      }
+    }
     grouped.set(groupKey, current);
   }
 
-  return [...grouped.values()].map((row) => ({
-    key: row.key,
-    name: row.name,
-    channelKey: row.channelKey,
-    price: round0(row.price),
-    units: round0(row.units),
-    recovered: round0(row.recovered),
-    mom: row.momWeight ? round1(row.mom / row.momWeight) : 0,
-    currentRenewalDue: round0(row.currentRenewalDue),
-    currentRenewalPaid: round0(row.currentRenewalPaid),
-    currentRenewalRate: pct(row.currentRenewalPaid, row.currentRenewalDue),
-  }));
+  return [...grouped.values()]
+    .filter((row) => !row.hasComparisonPeriods || row.hasCurrentPeriod)
+    .map((row) => {
+      const comparisonRecovered = round2(row.recovered);
+      const previousRecovered = round2(row.previousRecovered);
+      const result = {
+        key: row.key,
+        name: row.name,
+        channelKey: row.channelKey,
+        price: round0(row.price),
+        units: round0(row.units),
+        recovered: round0(row.recovered),
+        mom: row.hasComparisonPeriods
+          ? (previousRecovered ? round1(((row.recovered - row.previousRecovered) / row.previousRecovered) * 100) : null)
+          : (row.momWeight ? round1(row.mom / row.momWeight) : 0),
+        currentRenewalDue: round0(row.currentRenewalDue),
+        currentRenewalPaid: round0(row.currentRenewalPaid),
+        currentRenewalRate: pct(row.currentRenewalPaid, row.currentRenewalDue),
+      };
+      if (row.hasComparisonPeriods) {
+        result.comparisonRecovered = comparisonRecovered;
+        result.previousRecovered = previousRecovered;
+      }
+      return result;
+    });
 }
 
 function makeVersionDetailRows(rows) {
@@ -1384,13 +1411,16 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       ORDER BY refund.year_month, c.channel_key
     `, [latestMonth]),
     useRevenueOrders ? queryRows(connection, `
-      SELECT v.version_key,
+      SELECT CASE
+               WHEN o.stat_date >= ? AND o.stat_date < ? THEN 'current'
+               ELSE 'previous'
+             END AS comparison_period,
+             v.version_key,
              COALESCE(v.version_name, o.version_name_raw, '未标记版本') AS version_name,
              COALESCE(v.standard_price_yuan, AVG(NULLIF(o.price_amount_yuan, 0)), 0) AS standard_price_yuan,
              ${STAFF_OR_FACT_CHANNEL_KEY_SQL} AS channel_key,
              COUNT(*) AS units,
              ROUND(SUM(o.net_amount_yuan) / 10000, 2) AS recovered_wan,
-             NULL AS mom_rate,
              0 AS current_renewal_due,
              0 AS current_renewal_paid
       FROM fact_revenue_order o
@@ -1399,10 +1429,15 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       LEFT JOIN dim_department d ON d.department_id = s.department_id
       LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
       WHERE o.stat_date >= ? AND o.stat_date < ?
-      GROUP BY v.version_key, COALESCE(v.version_name, o.version_name_raw, '未标记版本'),
+      GROUP BY comparison_period, v.version_key, COALESCE(v.version_name, o.version_name_raw, '未标记版本'),
                v.standard_price_yuan, ${STAFF_OR_FACT_CHANNEL_KEY_SQL}
-      ORDER BY recovered_wan DESC
-    `, [factWindow.monthStart, factWindow.monthEndExclusive]) : queryRows(connection, `
+      ORDER BY comparison_period, recovered_wan DESC
+    `, [
+      factWindow.monthStart,
+      factWindow.monthEndExclusive,
+      factWindow.previousMonthStart,
+      factWindow.monthEndExclusive,
+    ]) : queryRows(connection, `
       SELECT v.version_key, v.version_name, v.standard_price_yuan, c.channel_key,
              f.units,
              f.recovered_wan,
@@ -1642,7 +1677,7 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
         FROM fact_compute_customer_snapshot
         WHERE snapshot_date < (SELECT today FROM reporting_boundary)
       )
-      SELECT s.phone AS phone, s.nick_name AS owner,
+      SELECT s.phone AS phone, s.nick_name AS owner, s.customer_id AS "customerId",
              COALESCE(l.level_name, '') AS "accountType",
              s.deduct_points AS usage, s.pool_points AS balance, s.avg_ai_reply_rate AS "averageReplyRate",
              COALESCE(s.sales_manager, '') AS "salesOwner", COALESCE(s.customer_manager, '') AS "successOwner",

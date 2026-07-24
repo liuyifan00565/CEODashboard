@@ -218,3 +218,8 @@ test('shows four primary version table rows with original facts and count share'
   assert.doesNotMatch(source, /当期已续费金额/);
   assert.doesNotMatch(source, /当期续费率/);
 });
+
+test('renders missing version comparison baselines without a directional class', () => {
+  assert.match(source, /fmtNullableDelta\(row\.mom\)/);
+  assert.match(source, /row\.mom == null \? '' : Number\(row\.mom\) >= 0 \? ' up' : ' down'/);
+});

@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-23 CST | Update content: Compute customer snapshots now carry the same stable customer_id as the customer overview, resolved after compute sync and customer workbook import. -->
 <!-- Update time: 2026-07-21 CST | Update content: Introduce stable customer identity and aliases, reject ambiguous normalized names, and require a database-impact preview before customer workbook replacement. -->
 <!-- Update time: 2026-07-20 16:49 CST | Update content: Align customer-workbook fact clearing with the scoped super-admin preview and preserved-data contract. -->
 <!-- Update time: 2026-07-20 20:25 CST | Update content: Customer workbook replacement owns only null-batch payment rows, so same-file/same-sheet June batch orders remain isolated. -->
@@ -15,6 +16,8 @@
 - `退款明细`
 
 `汇总表` 及其他 Sheet 只提示“已忽略”，不参与导入、匹配或页面指标。算力分析不从该工作簿读取，继续由独立算力接口和同步任务维护；`GET /api/customer-management` 也不查询算力事实表。
+
+算力事实表与客户概览之间只共享稳定客户身份，不共享业务数据：`fact_compute_customer_snapshot.customer_id` 指向同一个 `dim_customer`，同一客户名下的多个算力账号/店铺共享该 ID。解析在算力同步和本工作簿导入之后自动执行，规则与本文档的客户匹配规则完全相同，未唯一命中保持为空。详见 `doc/compute-token-usage-schema.md`。
 
 ## 客户匹配规则
 

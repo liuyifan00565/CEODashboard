@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
 
 import * as XLSX from 'xlsx';
 
@@ -155,6 +156,9 @@ function mockConnection({
     sources: [],
   },
   failOn = null,
+  failAudit = false,
+  businessError = new Error('forced write failure'),
+  auditError = new Error('forced audit failure'),
   lockAcquired = 1,
   actor = {
     password_hash: 'stored',
@@ -172,7 +176,7 @@ function mockConnection({
     state,
     async execute(sql, params = []) {
       calls.push({ sql, params });
-      if (failOn && sql.includes(failOn)) throw new Error('forced write failure');
+      if (failOn && sql.includes(failOn)) throw businessError;
       if (sql.includes('GET_LOCK')) return [[{ acquired: lockAcquired }], []];
       if (sql.includes('RELEASE_LOCK')) return [[{ released: 1 }], []];
       if (/information_schema\.tables/i.test(sql)) {
@@ -201,7 +205,10 @@ function mockConnection({
       }
       if (sql.includes('SELECT password_hash FROM dim_user')) return [[{ password_hash: 'stored' }], []];
       if (/^SELECT\s/i.test(sql.trim())) return [[], []];
-      if (sql.includes('INSERT INTO admin_audit_log')) return [{ insertId: 99, affectedRows: 1 }, []];
+      if (sql.includes('INSERT INTO admin_audit_log')) {
+        if (failAudit) throw auditError;
+        return [{ insertId: 99, affectedRows: 1 }, []];
+      }
       return [{ affectedRows: 1, insertId: 1 }, []];
     },
     async beginTransaction() {
@@ -1502,27 +1509,50 @@ test('workbook cannot impersonate externally synchronized opening rows', () => {
   assert.ok(widthVariant.errors.some((error) => error.code === 'RESERVED_VALUE' && error.sheet === '23_开户日报'));
 });
 
-test('bulk import rolls back all writes and records failure when any table write fails', async () => {
-  const connection = mockConnection({ failOn: 'DELETE FROM fact_revenue_order' });
+test('bulk import preserves the business error and logs a failed audit write', async () => {
+  const businessError = new Error('forced write failure');
+  const auditError = new Error('forced audit failure');
+  auditError.sqlMessage = 'PASSWORD_SENTINEL WORKBOOK_SENTINEL METADATA_SENTINEL';
+  auditError.workbookPayload = 'WORKBOOK_SENTINEL';
+  const connection = mockConnection({
+    failOn: 'DELETE FROM fact_revenue_order',
+    failAudit: true,
+    businessError,
+    auditError,
+  });
   const matrices = validMatrices();
   matrices['21_自营订单'].push(rowFor('21_自营订单', {
     stat_date: '2026-07-01', order_no: 'ORDER-1',
     sales_amount_yuan: 100, price_amount_yuan: 100, refund_amount_yuan: 0, order_type: 'new',
   }));
-  await assert.rejects(
-    importAdminDataWorkbook(workbookFromMatrices(matrices), {
-      actorUserId: 7,
-      connectionFactory: async () => connection,
-      dailyCorrectionGateway: mockDailyCorrectionGateway(),
-    }),
-    /forced write failure/,
-  );
+  const originalConsoleError = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  try {
+    await assert.rejects(
+      importAdminDataWorkbook(workbookFromMatrices(matrices), {
+        actorUserId: 7,
+        connectionFactory: async () => connection,
+        dailyCorrectionGateway: mockDailyCorrectionGateway(),
+      }),
+      (error) => error === businessError,
+    );
+  } finally {
+    console.error = originalConsoleError;
+  }
   assert.equal(connection.state.began, 1);
   assert.equal(connection.state.committed, 0);
   assert.equal(connection.state.rolledBack, 1);
-  assert.equal(connection.calls.filter((call) => call.sql.includes('admin_audit_log')).length, 1);
-  const audit = connection.calls.find((call) => call.sql.includes('admin_audit_log'));
-  assert.ok(audit.params.includes('failed'));
+  assert.equal(logged.length, 1);
+  assert.match(String(logged[0][0]), /admin-audit/);
+  assert.deepEqual(logged[0][1].actionType, 'bulk_import');
+  assert.deepEqual(logged[0][1].status, 'failed');
+  assert.ok(logged[0][1].error instanceof Error);
+  assert.match(logged[0][1].error.message, /forced audit failure/);
+  assert.doesNotMatch(
+    inspect(logged[0][1].error, { showHidden: true }),
+    /PASSWORD_SENTINEL|WORKBOOK_SENTINEL|METADATA_SENTINEL/,
+  );
 });
 
 test('scoped clear validates scope, verifies password, holds one lock and audits actual rows', async () => {

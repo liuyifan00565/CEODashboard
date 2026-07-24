@@ -51,8 +51,14 @@ export function buildAnalysisClock(bounds, now = new Date()) {
 
   const [y, m] = ym.split('-').map(Number);
   const totalDays = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const inReportMonth = analysisDate.slice(0, 7) === ym;
-  const calendarDay = inReportMonth ? Number(analysisDate.slice(8, 10)) : totalDays;
+  const analysisMonth = analysisDate.slice(0, 7);
+  const inReportMonth = analysisMonth === ym;
+  const isFutureMonth = ym > analysisMonth;
+  const calendarDay = inReportMonth
+    ? Number(analysisDate.slice(8, 10))
+    : isFutureMonth
+    ? 0
+    : totalDays;
   const asOfDay = bounds.asOfDate ? Number(String(bounds.asOfDate).slice(8, 10)) : null;
 
   clock.报告月 = ym;
@@ -61,12 +67,14 @@ export function buildAnalysisClock(bounds, now = new Date()) {
     当月天数: totalDays,
     日历进度百分比: +((calendarDay / totalDays) * 100).toFixed(1),
     剩余自然日: Math.max(totalDays - calendarDay, 0),
-    说明: inReportMonth
+    说明: isFutureMonth
+      ? '报告月尚未开始；日历进度按 0% 计，只能准备目标与计划，不能生成实际回款或达标判断。'
+      : inReportMonth
       ? '这是真实的时间进度，用于判断「还剩多少天可以动作」。'
       : '报告月已不是当前月，日历进度按整月计。',
   };
 
-  if (asOfDay != null) {
+  if (asOfDay != null && !isFutureMonth) {
     const expectedMs = Date.parse(`${expectedDataDate}T00:00:00Z`);
     const asOfMs = Date.parse(`${String(bounds.asOfDate).slice(0, 10)}T00:00:00Z`);
     const lagDays = inReportMonth && Number.isFinite(expectedMs) && Number.isFinite(asOfMs)
@@ -75,9 +83,10 @@ export function buildAnalysisClock(bounds, now = new Date()) {
     clock.数据覆盖 = {
       数据截止日: bounds.asOfDate,
       应更新至: expectedDataDate,
-      数据覆盖百分比: +((asOfDay / totalDays) * 100).toFixed(1),
+      入库截止位置百分比: +((asOfDay / totalDays) * 100).toFixed(1),
       滞后天数: lagDays,
-      说明: '这是「库里有多少天的数据」，不是时间进度。两者必须分开讲：'
+      说明: '这是「入库截止日位于当月什么位置」，不是完整记录日覆盖率，也不是时间进度；'
+        + '覆盖区间内仍可能有缺日，完整记录日数必须另看日级质量字段。两者必须分开讲：'
         + '完成率的分子只包含已入库的天数，拿它去比日历进度会低估；拿它去比数据覆盖进度则会忽略尚未入库的天数。',
     };
     if (lagDays > 0) {
@@ -85,8 +94,9 @@ export function buildAnalysisClock(bounds, now = new Date()) {
         + `有 ${lagDays} 天已发生但尚未入库、金额未知。因此：`
         + `①不得只用「完成率 vs 数据覆盖进度」就下达标结论；`
         + `②必须在结论中明确点出这 ${lagDays} 天的数据缺口；`
-        + `③若要给达标判断，须同时给出保守口径——把剩余自然日按真实的 ${clock.日历进度.剩余自然日} 天计算所需日均；`
-        + `该口径尚未计入这 ${lagDays} 天的回款，是假设未入库回款为零时的保守压力上限，补录后所需日均只会下降。`;
+        + `③只能给零补录压力情景——只按从明日起到月末的 ${clock.日历进度.剩余自然日} 个完整自然日计算所需日均；`
+        + `该情景暂把这 ${lagDays} 天的回款按 0 计入，不是预测或无条件的上下限；`
+        + '只有月目标不变且没有新增退款或冲正时，补录正向回款才会降低该情景所需日均。';
     }
   }
 

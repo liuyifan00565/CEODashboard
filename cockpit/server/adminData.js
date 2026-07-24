@@ -592,7 +592,15 @@ export async function recordAdminAudit(connection, {
 async function safeRecordAudit(connection, details) {
   try {
     return await recordAdminAudit(connection, details);
-  } catch {
+  } catch (error) {
+    const auditError = error instanceof Error
+      ? new Error(error.message)
+      : new Error('unknown audit write failure');
+    console.error('[admin-audit] write failed', {
+      actionType: details?.actionType ?? 'unknown',
+      status: details?.status ?? 'unknown',
+      error: auditError,
+    });
     return null;
   }
 }

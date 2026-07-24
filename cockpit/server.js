@@ -57,6 +57,7 @@ import {
   startDailyDataCorrectionCleanupScheduler,
 } from './server/dailyDataCorrection.js';
 import { loadLocalEnv } from './server/env.js';
+import { handleHealthRequest } from './server/health.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
 import { handleComputeSyncRequest, startComputeSyncScheduler } from './server/computeSyncScheduler.js';
 
@@ -115,30 +116,10 @@ function serveStatic(req, res) {
   fs.createReadStream(filePath).pipe(res);
 }
 
-function writeJson(res, statusCode, body) {
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  });
-  res.end(JSON.stringify(body));
-}
-
-function handleHealthRequest(_req, res) {
-  writeJson(res, 200, {
-    status: 'ok',
-    service: 'ceodashboard-cockpit',
-    timestamp: new Date().toISOString(),
-    aiAvailable: Boolean(process.env.DASHSCOPE_API_KEY || process.env.ALIBABA_API_KEY),
-    computeConfigured: Boolean(process.env.COMPUTE_API_BASE_URL && process.env.COMPUTE_API_TOKEN),
-    dbConfigured: Boolean(process.env.DB_HOST && process.env.DB_PORT && process.env.DB_USERNAME && process.env.DB_PASSWORD && process.env.DB_NAME),
-    imageTag: process.env.APP_IMAGE_TAG || 'unknown',
-  });
-}
-
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   if (url.pathname === '/api/health') {
-    handleHealthRequest(req, res);
+    void handleHealthRequest(req, res);
     return;
   }
 

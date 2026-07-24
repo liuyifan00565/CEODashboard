@@ -41,6 +41,7 @@ import {
   getSalesCompletionRows,
   getSalesMemberRows,
   getVersionRows,
+  combineVersionRows,
 } from './mock.js';
 import { getFilteredKpiCards } from '../lib/filterKpiCards.js';
 
@@ -49,6 +50,20 @@ const mockSource = readFileSync(new URL('./mock.js', import.meta.url), 'utf8');
 function byKey(rows, key) {
   return rows.find((row) => row.key === key);
 }
+
+test('combines version rows using aggregated recovery baselines', () => {
+  assert.deepEqual(
+    combineVersionRows([
+      { key: 'qihang', units: 2, recovered: 30, previousRecovered: 20 },
+      { key: 'qihang', units: 3, recovered: 20, previousRecovered: 30 },
+    ]).map((row) => [row.recovered, row.previousRecovered, row.mom]),
+    [[50, 50, 0]],
+  );
+  assert.equal(
+    combineVersionRows([{ key: 'qihang', units: 1, recovered: 10, previousRecovered: 0 }])[0].mom,
+    null,
+  );
+});
 
 test('defines overview, compute usage, presale/trial dashboard and customer overview on the main nav', () => {
   assert.deepEqual(

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo } from 'react';
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import echarts from '../lib/echarts';
 import gsap from 'gsap';
 import AppIcon from './AppIcon';
@@ -186,6 +186,7 @@ function buildGoalSummary(card, sel, cardUnit) {
 // 抽屉卡的目标/完成/差距改用数据库权威口径（/api/analysis/context），
 // 与首页总览和右侧 AI 关键事实三方对齐，避免同屏出现两个月度目标。
 function canonicalGoalSummary(context, cardUnit) {
+  if (context?.revenueFactsAvailable !== true) return null;
   const target = Number(context?.monthTargetWan);
   const completed = Number(context?.monthTotalWan);
   if (!Number.isFinite(target) || !Number.isFinite(completed) || target <= 0) return null;
@@ -240,8 +241,14 @@ function resolveAnalysisMonth(point, dim, fallbackMonth) {
 function buildKpiAiPrompts(card, modalTitle, analysisMonth) {
   const isMonthlyRevenue = card.metric === 'recovered' && card.key === 'month';
   const kind = isMonthlyRevenue ? 'revenue' : card.metric === 'renewalRate' ? 'renewal' : null;
-  const internalTarget = kind ? { kind, month: analysisMonth, webSearch: false } : undefined;
-  const externalTarget = kind ? { kind, month: analysisMonth, webSearch: true } : undefined;
+  const analysisTargetFor = (intent, webSearch) => (
+    kind ? {
+      kind,
+      month: analysisMonth,
+      webSearch,
+      ...(isMonthlyRevenue ? { intent } : {}),
+    } : undefined
+  );
   const prompts = [
     {
       id: 'analyze-card',
@@ -249,19 +256,19 @@ function buildKpiAiPrompts(card, modalTitle, analysisMonth) {
       prompt: isMonthlyRevenue
         ? `请只针对「${modalTitle}」做新版回款经营分析：使用净回款、目标、真实日历进度、数据覆盖、渠道目标差距与 ROI/费比；联网核验与未来回款直接相关的政策、平台活动或临近节点，并用【前瞻提示】最多写 1 条。任何大促、政策或季节性只能支持未来机会或待验证假设，不能反向解释已经发生的环比。若订单摘要不可用，明确不能分析订单或客户集中度。`
         : `请只针对「${modalTitle}」这张卡分析目标、结构、数据缺口与下一步动作，不扩展到未提供口径。`,
-      analysisTarget: isMonthlyRevenue ? externalTarget : internalTarget,
+      analysisTarget: analysisTargetFor('summary', isMonthlyRevenue),
     },
     {
       id: 'gap',
       label: '目标差距',
       prompt: '当前目标差距有多少？只在数据库提供渠道目标时才说明缺口来自哪些渠道；未按渠道维护目标时必须明确无法归因。区分真实日历进度、数据覆盖与未入库天数，再给补救优先级。',
-      analysisTarget: internalTarget,
+      analysisTarget: analysisTargetFor('gap', false),
     },
     {
       id: 'trend',
       label: '趋势与环比',
       prompt: '请解读当前趋势与环比，先检查报告月是否完整、覆盖区间是否缺自然日。联网只核验可公开追溯的外部背景；外部证据不足时直接说无法确认季节性，禁止把“618后回落”等常识当成已证实原因。',
-      analysisTarget: isMonthlyRevenue ? externalTarget : internalTarget,
+      analysisTarget: analysisTargetFor('trend', isMonthlyRevenue),
     },
   ];
   if (kind) {
@@ -271,7 +278,7 @@ function buildKpiAiPrompts(card, modalTitle, analysisMonth) {
       prompt: card.metric === 'recovered'
         ? '请联网检索与本月回款直接相关、可核验的官方政策、平台活动公告与临近电商节点。外部内容只作未来线索或待验证背景，不能覆盖我方实数，也不能证明本月环比原因；每条必须给发布机构、发布日期和官网链接，查不到就写“未查到可靠外部信息”。'
         : '请联网检索中国 SaaS 续费率或 NDR 的可靠行业粗略基准，区分行业估计与我方实数并标注来源；查不到可靠资料就直说。',
-      analysisTarget: externalTarget,
+      analysisTarget: analysisTargetFor('benchmark', true),
     });
   }
   if (isMonthlyRevenue) {
@@ -279,7 +286,7 @@ function buildKpiAiPrompts(card, modalTitle, analysisMonth) {
       id: 'orders',
       label: '订单结构',
       prompt: '请先检查订单摘要是否来自真实订单事实。只有可用且可对账时才分析大额订单与客户集中度；若权威来源是日报或公司月度聚合，直接说明当前没有订单级依据，不得把聚合行当订单。',
-      analysisTarget: internalTarget,
+      analysisTarget: analysisTargetFor('orders', false),
     });
   }
   return prompts;
@@ -440,7 +447,7 @@ export default function KpiModal({ card, onClose }) {
   }, []);
 
   // 关闭：先反向动画，再调 onClose
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
     const tl = gsap.timeline({ onComplete: onClose });
@@ -449,7 +456,62 @@ export default function KpiModal({ card, onClose }) {
     }
     tl.to(stageRef.current, { autoAlpha: 0, scale: 0.975, y: 8, duration: 0.18, ease: 'power2.in' }, aiPaneRef.current ? '-=0.06' : 0);
     tl.to(maskRef.current, { autoAlpha: 0, duration: 0.18, ease: 'power2.in' }, '-=0.1');
-  };
+  }, [onClose]);
+
+  // 对话框键盘契约：打开后把焦点放到可见关闭按钮，Tab 留在弹窗内，Escape 关闭，
+  // 卸载后把焦点还给触发卡片。移动端 AI 排在首屏时优先聚焦 AI 区关闭按钮。
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    const focusTimer = window.setTimeout(() => {
+      const closeButton = aiPaneRef.current?.querySelector('.aip-close')
+        || stageRef.current?.querySelector('.km-close');
+      // AI 面板入场时会短暂 visibility:hidden；等它可见后再聚焦。若用户已经
+      // 主动点进弹窗，则不抢走其焦点。
+      if (document.activeElement === previousFocus || document.activeElement === document.body) {
+        closeButton?.focus({ preventScroll: true });
+      }
+    }, 360);
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        handleClose();
+        return;
+      }
+      if (event.key !== 'Tab' || !stageRef.current) return;
+      let focusable = [...stageRef.current.querySelectorAll(
+        'button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+      )].filter((node) => node.offsetParent !== null);
+      if (!focusable.length) return;
+      // 月度回款在手机端把 AI 区视觉上排到明细之前；键盘顺序也按同一分组重排，
+      // 避免 Shift+Tab 从 AI 首屏跳到视觉上位于下一屏的明细控件。
+      if (
+        stageRef.current.classList.contains('km-stage--monthly-revenue')
+        && window.matchMedia('(max-width: 760px)').matches
+        && aiPaneRef.current
+      ) {
+        focusable = [
+          ...focusable.filter((node) => aiPaneRef.current.contains(node)),
+          ...focusable.filter((node) => !aiPaneRef.current.contains(node)),
+        ];
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const currentIndex = focusable.indexOf(document.activeElement);
+      const nextIndex = event.shiftKey
+        ? currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1
+        : currentIndex < 0 || currentIndex === focusable.length - 1 ? 0 : currentIndex + 1;
+      event.preventDefault();
+      (focusable[nextIndex] || (event.shiftKey ? last : first)).focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener('keydown', onKeyDown);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
+    };
+  }, [handleClose]);
 
   // ECharts 初始化
   useEffect(() => {
@@ -543,8 +605,9 @@ export default function KpiModal({ card, onClose }) {
     : (sel.prev ? +(((sel.value - sel.prev) / sel.prev) * 100).toFixed(1) : 0);
   const headlineValue = card.unit === '%' ? Number(sel.value ?? 0).toFixed(card.decimals ?? 1) : sel.value;
   const renewalOverview = renewalData?.overview;
-  const goalSummary = (authoritative && canonicalGoalSummary(authoritative, card.unit))
-    || buildGoalSummary(card, sel, card.unit);
+  const goalSummary = authoritative
+    ? canonicalGoalSummary(authoritative, card.unit)
+    : buildGoalSummary(card, sel, card.unit);
   const costSummary = isCost ? buildCostSummary(sel, card.unit) : [];
   const trendText = trendDescription(series, selIndex, sel, card.unit);
   const scope = scopeText({
@@ -602,13 +665,13 @@ export default function KpiModal({ card, onClose }) {
   };
 
   return (
-    <div className="km-overlay" role="dialog" aria-modal="true">
+    <div className="km-overlay" role="dialog" aria-modal="true" aria-labelledby="kpi-modal-title">
       <div className="km-mask" ref={maskRef} onClick={handleClose} />
-      <div className="km-stage" ref={stageRef}>
+      <div className={`km-stage${isMonthlyRevenue ? ' km-stage--monthly-revenue' : ''}`} ref={stageRef}>
       <div className="km-card">
         <div className="km-head">
           <div className="km-title-wrap">
-            <h3 className="km-title">{modalTitle}</h3>
+            <h3 className="km-title" id="kpi-modal-title">{modalTitle}</h3>
             <p className="km-subtitle">{modalSubtitle(card, dimForSeries, isRenewal)}</p>
           </div>
           <button type="button" className="km-close" aria-label="关闭" onClick={handleClose}>
@@ -831,18 +894,28 @@ export default function KpiModal({ card, onClose }) {
         <aside className="km-ai-pane" ref={aiPaneRef}>
           <AiAnalysisPanel
             title="AI 经营分析"
-            subtitle={`通义 Qwen3.7 Max · ${modalTitle}`}
+            subtitle={
+              isMonthlyRevenue
+                ? `权威数据判断 · ${modalTitle}`
+                : `通义 Qwen3.7 Max · ${modalTitle}`
+            }
             autoRunFirst
             snapshot={aiSnapshot}
             analysisTarget={
               isMonthlyRevenue
-                ? { kind: 'revenue', month: analysisMonth, webSearch: true }
+                ? {
+                    kind: 'revenue',
+                    month: analysisMonth,
+                    webSearch: false,
+                    intent: 'question',
+                  }
                 : card.metric === 'renewalRate'
                   ? { kind: 'renewal', month: analysisMonth, webSearch: false }
                   : undefined
             }
             quickPrompts={aiPrompts}
             intro={aiIntro}
+            onClose={handleClose}
           />
         </aside>
       </div>
