@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
-# 更新时间: 2026-07-21
-# 更新内容: 校验 docker/db-init/ceo_dashboard_full.sql 与 migration 链是否漂移。
+# 更新时间: 2026-07-22
+# 更新内容: 数据库迁移到 PostgreSQL 17 后本脚本暂不适用，逻辑保持 MySQL 原样未改。
+#
+# ⚠️ 当前状态：不可用（MySQL 时期脚本，未随库迁移移植）
+#   本脚本的前提是“初始化 dump 是已应用全部迁移的快照，且迁移可重复执行”，
+#   因此它依赖 scripts/migrations/*.sql 这条 MySQL 迁移链。迁移到 Postgres 后：
+#     - 空卷种子改为 docker/db-init-pg/ceo_dashboard_full.sql（pg_dump 产物）；
+#     - 结构以 scripts/postgres/baseline.sql 为基线，schema_migrations 台账沿用，
+#       原 migration 链属于历史脚本，在 Postgres 上不再执行。
+#   即“可重放的迁移链”这一前提已不存在，漂移校验无对象可校验。下面的 mysql /
+#   mysqldump 逻辑原样保留，供后续按 Postgres 迁移链重新移植时参考；在移植完成前
+#   直接运行本脚本会失败。
 #
 # 原理: 初始化 dump 是"已应用全部迁移"的快照，且所有迁移可安全重复执行。
 # 把 dump 装载进临时库后，再按 manifest 顺序重放全部迁移，表结构必须零变化；

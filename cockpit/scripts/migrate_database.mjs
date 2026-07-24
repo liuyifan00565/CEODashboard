@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createDbConnection, queryRows } from '../server/db.js';
+import { createDbConnection, isPostgres, queryRows } from '../server/db.js';
 import { loadLocalEnv } from '../server/env.js';
 import { MIGRATION_MANIFEST } from '../server/migrationManifest.js';
 
@@ -17,7 +17,7 @@ export const MIGRATIONS = Object.freeze(MIGRATION_MANIFEST.map((migration) => Ob
   required: migration.required,
 })));
 
-const MIGRATION_TABLE_SQL = `
+const MIGRATION_TABLE_SQL_MYSQL = `
   CREATE TABLE IF NOT EXISTS schema_migrations (
     version VARCHAR(64) NOT NULL COMMENT '迁移版本；发布后不可复用',
     description VARCHAR(255) NOT NULL COMMENT '迁移说明',
@@ -25,6 +25,15 @@ const MIGRATION_TABLE_SQL = `
     PRIMARY KEY (version)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='数据库迁移台账；记录已应用的结构版本'
+`;
+
+const MIGRATION_TABLE_SQL_PG = `
+  CREATE TABLE IF NOT EXISTS schema_migrations (
+    version VARCHAR(64) NOT NULL,
+    description VARCHAR(255) NOT NULL,
+    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (version)
+  )
 `;
 
 export function splitSqlStatements(source) {
@@ -53,7 +62,8 @@ export function splitSqlStatements(source) {
 }
 
 export async function runMigrations(connection, migrations = MIGRATIONS) {
-  await connection.query(MIGRATION_TABLE_SQL);
+  const postgres = isPostgres();
+  await connection.query(postgres ? MIGRATION_TABLE_SQL_PG : MIGRATION_TABLE_SQL_MYSQL);
   const appliedRows = await queryRows(connection, 'SELECT version FROM schema_migrations');
   const applied = new Set(appliedRows.map((row) => row.version));
   const completed = [];
@@ -65,9 +75,13 @@ export async function runMigrations(connection, migrations = MIGRATIONS) {
       await connection.query(statement);
     }
     await connection.execute(
-      `INSERT INTO schema_migrations (version, description)
-       VALUES (?, ?)
-       ON DUPLICATE KEY UPDATE description = VALUES(description)`,
+      postgres
+        ? `INSERT INTO schema_migrations (version, description)
+           VALUES (?, ?)
+           ON CONFLICT (version) DO UPDATE SET description = EXCLUDED.description`
+        : `INSERT INTO schema_migrations (version, description)
+           VALUES (?, ?)
+           ON DUPLICATE KEY UPDATE description = VALUES(description)`,
       [migration.version, path.basename(migration.file)],
     );
     completed.push(migration.version);

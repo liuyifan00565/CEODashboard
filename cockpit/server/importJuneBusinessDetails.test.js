@@ -102,29 +102,29 @@ function mockConnection({
     async execute(sql, params = []) {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       statements.push({ sql: normalized, params });
-      if (normalized.startsWith('SELECT COLUMN_NAME, IS_NULLABLE FROM information_schema.COLUMNS')) {
+      if (normalized.startsWith('SELECT column_name, is_nullable FROM information_schema.columns')) {
         return [schemaSafe ? [
-          { COLUMN_NAME: 'order_no', IS_NULLABLE: 'NO' },
-          { COLUMN_NAME: 'record_uid', IS_NULLABLE: 'NO' },
-          { COLUMN_NAME: 'import_batch_id', IS_NULLABLE: 'YES' },
+          { column_name: 'order_no', is_nullable: 'NO' },
+          { column_name: 'record_uid', is_nullable: 'NO' },
+          { column_name: 'import_batch_id', is_nullable: 'YES' },
         ] : [
-          { COLUMN_NAME: 'order_no', IS_NULLABLE: 'YES' },
-          { COLUMN_NAME: 'import_batch_id', IS_NULLABLE: 'YES' },
+          { column_name: 'order_no', is_nullable: 'YES' },
+          { column_name: 'import_batch_id', is_nullable: 'YES' },
         ]];
       }
-      if (normalized.startsWith('SELECT NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME FROM information_schema.STATISTICS')) {
-        return [schemaSafe ? [{ NON_UNIQUE: 0, SEQ_IN_INDEX: 1, COLUMN_NAME: 'order_no' }] : []];
+      if (normalized.startsWith('SELECT idx.indisunique AS is_unique')) {
+        return [schemaSafe ? [{ is_unique: true, column_names: 'order_no' }] : []];
       }
       if (normalized.includes('GET_LOCK')) return [[{ acquired: 1 }]];
       if (normalized.includes('RELEASE_LOCK')) {
         events.push('release');
         return [[{ released: 1 }]];
       }
-      if (normalized.startsWith('SELECT candidate.order_no COLLATE')) return [databaseDuplicates];
+      if (normalized.startsWith('SELECT MIN(candidate.order_no) AS order_no')) return [databaseDuplicates];
       if (normalized.startsWith('SELECT candidate.order_no AS candidate_order_no')) return [conflicts];
       if (normalized.startsWith('SELECT revenue_order.record_uid, revenue_order.stat_date')) return [oldOrders];
-      if (normalized.startsWith('SELECT DISTINCT item.record_uid')) return [correctionRows];
-      if (normalized.startsWith('SELECT CAST(channel_id AS CHAR) AS channel_id FROM dim_channel')) {
+      if (normalized.startsWith('SELECT item.record_uid,')) return [correctionRows];
+      if (normalized.startsWith('SELECT CAST(channel_id AS TEXT) AS channel_id FROM dim_channel')) {
         return [[{ channel_id: channelId }]];
       }
       if (normalized.startsWith('INSERT INTO import_batch')) return [{ insertId: batchInsertId }];
@@ -135,7 +135,7 @@ function mockConnection({
       }
       if (normalized.startsWith('SELECT record_uid, stat_date FROM fact_revenue_order')
           && normalized.includes('import_batch_id = ?')) return [importedOrders];
-      if (normalized.startsWith('SELECT CAST(item.item_id AS CHAR)')) {
+      if (normalized.startsWith('SELECT CAST(item.item_id AS TEXT)')) {
         return [[{
           item_id: '77',
           change_set_id: '7',
@@ -281,7 +281,7 @@ test('rejects an unmigrated order schema before lock, transaction, or delete', a
   );
   assert.deepEqual(events, []);
   assert.equal(statements.some((entry) => entry.sql.includes('GET_LOCK')), false);
-  assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE revenue_order')), false);
+  assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE FROM fact_revenue_order revenue_order')), false);
 });
 
 test('rejects NFKC/case-equivalent order numbers in one batch before database access', async () => {
@@ -322,7 +322,7 @@ test('rejects batch duplicates detected by the database collation before any del
     (error) => error.code === 'JUNE_ORDER_NO_CONFLICT',
   );
   assert.deepEqual(events, ['begin', 'rollback', 'release']);
-  assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE revenue_order')), false);
+  assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE FROM fact_revenue_order revenue_order')), false);
 });
 
 test('locks and rejects an order number owned by another source without deleting anything', async () => {
@@ -338,7 +338,7 @@ test('locks and rejects an order number owned by another source without deleting
     (error) => error.code === 'JUNE_ORDER_NO_CONFLICT' && /禁止覆盖/.test(error.message),
   );
   assert.deepEqual(events, ['begin', 'rollback', 'release']);
-  assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE revenue_order')), false);
+  assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE FROM fact_revenue_order revenue_order')), false);
   assert.ok(statements.some((entry) => entry.sql.startsWith('SELECT candidate.order_no AS candidate_order_no') && entry.sql.endsWith('FOR UPDATE OF existing')));
 });
 
@@ -357,7 +357,7 @@ test('a customer upload named Book3.xlsx is not mistaken for a June-owned order'
     persistJuneBusinessDetails(connection, payload([order()])),
     (error) => error.code === 'JUNE_ORDER_NO_CONFLICT',
   );
-  assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE revenue_order')), false);
+  assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE FROM fact_revenue_order revenue_order')), false);
 });
 
 test('explicitly replaces a matching web correction while preserving its stable record uid', async () => {
@@ -378,7 +378,7 @@ test('explicitly replaces a matching web correction while preserving its stable 
   assert.ok(update);
   assert.equal(update.params.at(-1), '81');
   assert.equal(statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_order')).length, 1);
-  const supersedeSelect = statements.find((entry) => entry.sql.startsWith('SELECT CAST(item.item_id AS CHAR)'));
+  const supersedeSelect = statements.find((entry) => entry.sql.startsWith('SELECT CAST(item.item_id AS TEXT)'));
   assert.ok(supersedeSelect.params.includes(OLD_UID));
   assert.ok(supersedeSelect.params.includes('2025-01-01'));
 });
@@ -399,7 +399,7 @@ test('supersedes exact order corrections and all affected revenue years in the i
     'release',
   ]);
 
-  const supersedeSelect = statements.find((entry) => entry.sql.startsWith('SELECT CAST(item.item_id AS CHAR)'));
+  const supersedeSelect = statements.find((entry) => entry.sql.startsWith('SELECT CAST(item.item_id AS TEXT)'));
   assert.ok(supersedeSelect);
   for (const expected of [
     '2024-01-01', '2025-01-01', '2026-01-01', '2027-01-01',
@@ -411,9 +411,9 @@ test('supersedes exact order corrections and all affected revenue years in the i
   assert.equal(supersedeUpdate.params[0], 'june-business-details:9201');
 
   const orderInsert = statements.find((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_order'));
-  assert.doesNotMatch(orderInsert.sql, /ON DUPLICATE KEY UPDATE/);
-  const orderDelete = statements.find((entry) => entry.sql.startsWith('DELETE revenue_order'));
-  assert.match(orderDelete.sql, /JOIN import_batch batch/);
+  assert.doesNotMatch(orderInsert.sql, /ON CONFLICT/);
+  const orderDelete = statements.find((entry) => entry.sql.startsWith('DELETE FROM fact_revenue_order revenue_order'));
+  assert.match(orderDelete.sql, /USING import_batch batch/);
   assert.match(orderDelete.sql, /batch\.module = \?/);
   assert.match(orderDelete.sql, /revenue_order\.source_workbook = \?/);
   assert.equal(statements.some((entry) => /fact_compute|external_compute/i.test(entry.sql)), false);

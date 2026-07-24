@@ -1,7 +1,7 @@
 /*
  * AI 经营分析的「数据库权威事实」构建。
  * 不再依赖前端快照：直接从 ceo_dashboard 读取真实回款事实、逐月趋势、目标与数据边界，
- * 供 /api/ai/analyze 作为权威口径注入。任何异常都返回 null，让分析优雅退回快照口径。
+ * 供 /api/ai/analyze 作为权威口径注入。构建异常返回 null，由接口层阻止权威分析退回旧快照口径。
  */
 import { createDbConnection, queryRows } from './db.js';
 import { loadComputeDbSnapshot } from './computeDb.js';
@@ -15,7 +15,7 @@ import { chinaReportingDate, chinaToday } from './reportingCutoff.js';
  * 客户品类结构（据客户名称推测）。政策是按品类落地的，没有这一层，
  * 「家电国补延续」这类外部事实就只能泛泛说行业受益，接不到我们自己的客户上。
  * 任何异常都返回 null——这是锦上添花的维度，不能拖垮主分析。
- * @param {import('mysql2/promise').Connection} connection
+ * @param {{ execute: Function }} connection
  */
 async function loadCustomerCategoryMix(connection) {
   try {
@@ -34,7 +34,8 @@ async function loadCustomerCategoryMix(connection) {
     const snapshotDate = latest.d instanceof Date ? latest.d.toISOString().slice(0, 10) : String(latest.d);
     const mix = buildCategoryMix(rows, snapshotDate);
     return mix && { ...mix, replyRateStats: buildReplyRateStats(rows) };
-  } catch {
+  } catch (error) {
+    console.error('[aiAnalysisContext] loadCustomerCategoryMix failed:', error);
     return null;
   }
 }
@@ -42,6 +43,11 @@ async function loadCustomerCategoryMix(connection) {
 function daysInMonth(ym) {
   const [y, m] = ym.split('-').map(Number);
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+function nextMonthStart(ym) {
+  const [year, month] = ym.split('-').map(Number);
+  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
 }
 
 function addDays(dateText, amount) {
@@ -55,6 +61,143 @@ function daysBetween(start, end) {
   const to = Date.parse(`${end}T00:00:00Z`);
   if (!Number.isFinite(from) || !Number.isFinite(to)) return 0;
   return Math.max(Math.round((to - from) / 86400000), 0);
+}
+
+const DAILY_REVENUE_SOURCE_KINDS = new Set(['daily', 'order']);
+const MONTHLY_REVENUE_SOURCE_KINDS = new Set(['company_monthly', 'monthly_override']);
+
+export function deriveRevenueCoverage({
+  month,
+  today,
+  expectedDataDate,
+  sourceKinds = [],
+  minDate = null,
+  maxDate = null,
+}) {
+  const totalDays = daysInMonth(month);
+  const currentMonth = today.slice(0, 7);
+  const inCurrentMonth = month === currentMonth;
+  const isPastMonth = month < currentMonth;
+  const todayDay = inCurrentMonth
+    ? Number(today.slice(8, 10))
+    : isPastMonth
+    ? totalDays
+    : 0;
+  const kinds = [...new Set(sourceKinds.filter(Boolean))];
+  const dailyPaceAvailable = kinds.length > 0
+    && kinds.every((kind) => DAILY_REVENUE_SOURCE_KINDS.has(kind));
+  const hasMonthlyAggregate = kinds.some((kind) => MONTHLY_REVENUE_SOURCE_KINDS.has(kind));
+  const calendarProgressPercent = totalDays
+    ? +((todayDay / totalDays) * 100).toFixed(1)
+    : null;
+
+  if (hasMonthlyAggregate) {
+    if (isPastMonth) {
+      const asOfDate = `${month}-${String(totalDays).padStart(2, '0')}`;
+      return {
+        asOfDate,
+        asOfDay: totalDays,
+        isPartialMonth: false,
+        calendarProgressPercent,
+        dataCoveragePercent: 100,
+        dataLagDays: 0,
+        dailyPaceAvailable: false,
+        coverageKind: 'monthly_complete',
+      };
+    }
+    return {
+      asOfDate: null,
+      asOfDay: null,
+      isPartialMonth: inCurrentMonth,
+      calendarProgressPercent,
+      dataCoveragePercent: null,
+      dataLagDays: null,
+      dailyPaceAvailable: false,
+      coverageKind: 'monthly_cutoff_unknown',
+    };
+  }
+
+  const normalizedMaxDate = maxDate && String(maxDate).slice(0, 7) === month
+    ? String(maxDate).slice(0, 10)
+    : null;
+  const asOfDay = normalizedMaxDate ? Number(normalizedMaxDate.slice(8, 10)) : null;
+  const isPartialMonth = inCurrentMonth
+    ? asOfDay == null || asOfDay < totalDays
+    : Boolean(asOfDay && asOfDay < totalDays);
+  return {
+    asOfDate: normalizedMaxDate,
+    asOfDay,
+    isPartialMonth,
+    calendarProgressPercent,
+    dataCoveragePercent: totalDays && asOfDay
+      ? +((asOfDay / totalDays) * 100).toFixed(1)
+      : null,
+    dataLagDays: inCurrentMonth && normalizedMaxDate
+      ? daysBetween(normalizedMaxDate, expectedDataDate)
+      : inCurrentMonth
+      ? null
+      : 0,
+    dailyPaceAvailable,
+    coverageKind: dailyPaceAvailable ? 'daily' : 'unknown',
+    sourceMinDate: minDate ? String(minDate).slice(0, 10) : null,
+  };
+}
+
+export function assessRevenueOrderDetail({
+  sourceKinds = [],
+  orderCount = 0,
+  customerCount = 0,
+  detailNetWan = 0,
+  crmOrderCount = 0,
+  crmCustomerCount = 0,
+  crmDetailNetWan = 0,
+  canonicalNetWan = 0,
+}) {
+  const canonicalUsesOrders = sourceKinds.length > 0
+    && sourceKinds.every((kind) => kind === 'order');
+  const canonicalUsesMonthly = sourceKinds.some(
+    (kind) => MONTHLY_REVENUE_SOURCE_KINDS.has(kind),
+  );
+  const detailMode = canonicalUsesOrders
+    ? 'canonical_order'
+    : canonicalUsesMonthly && crmOrderCount > 0
+    ? 'crm_payment'
+    : null;
+  const eligibleOrderCount = detailMode === 'crm_payment' ? crmOrderCount : orderCount;
+  const eligibleCustomerCount = detailMode === 'crm_payment' ? crmCustomerCount : customerCount;
+  const eligibleDetailNetWan = detailMode === 'crm_payment' ? crmDetailNetWan : detailNetWan;
+  const reconciliationDeltaWan = +(eligibleDetailNetWan - canonicalNetWan).toFixed(2);
+  const available = detailMode != null
+    && eligibleOrderCount > 0
+    && Math.abs(reconciliationDeltaWan) <= 0.1;
+  if (available) {
+    return {
+      available: true,
+      source: 'fact_revenue_order',
+      detailMode,
+      sourceKinds,
+      orderCount: eligibleOrderCount,
+      customerCount: eligibleCustomerCount,
+      detailNetWan: +eligibleDetailNetWan.toFixed(2),
+      canonicalNetWan: +canonicalNetWan.toFixed(2),
+      reconciliationDeltaWan,
+      topCustomers: [],
+    };
+  }
+  return {
+    available: false,
+    sourceKinds,
+    orderCount: eligibleOrderCount,
+    customerCount: eligibleCustomerCount,
+    detailNetWan: eligibleOrderCount ? +eligibleDetailNetWan.toFixed(2) : null,
+    canonicalNetWan: +canonicalNetWan.toFixed(2),
+    reconciliationDeltaWan: eligibleOrderCount ? reconciliationDeltaWan : null,
+    reason: detailMode == null
+      ? `本月权威回款来源为 ${sourceKinds.join('、') || '未知'}，没有同口径的订单级事实；不能分析大额订单或客户集中度。`
+      : eligibleOrderCount
+      ? `fact_revenue_order 明细净额与权威净回款相差 ${reconciliationDeltaWan} 万，未通过对账，不能用于订单或客户结构分析。`
+      : `本月权威回款来源为 ${sourceKinds.join('、') || '未知'}，且 fact_revenue_order 没有同月明细，不能分析大额订单或客户集中度。`,
+  };
 }
 
 function fillCalendarDays(rows, ym) {
@@ -201,9 +344,9 @@ async function resolveMonth(connection, month) {
   if (month && /^\d{4}-\d{2}$/.test(month)) return month;
   const rows = await queryRows(
     connection,
-    "SELECT DATE_FORMAT(MAX(stat_date), '%Y-%m') AS ym FROM v_revenue_gross_canonical",
+    'SELECT MAX(stat_date) AS max_d FROM v_revenue_gross_canonical',
   );
-  return rows[0]?.ym || null;
+  return rows[0]?.max_d ? String(rows[0].max_d).slice(0, 7) : null;
 }
 
 /**
@@ -218,8 +361,18 @@ export async function buildRevenueDbContext({ month } = {}) {
     if (!ym) return null;
 
     const monthStart = `${ym}-01`;
+    const monthEnd = nextMonthStart(ym);
     const today = chinaToday();
     const expectedDataDate = chinaReportingDate();
+    const sourceRows = await queryRows(
+      connection,
+      `SELECT DISTINCT source_kind
+         FROM v_revenue_gross_canonical
+        WHERE stat_date >= ? AND stat_date < ?
+        ORDER BY source_kind`,
+      [monthStart, monthEnd],
+    );
+    const sourceKinds = sourceRows.map((row) => row.source_kind).filter(Boolean);
 
     const [coverageRow] = await queryRows(
       connection,
@@ -229,21 +382,29 @@ export async function buildRevenueDbContext({ month } = {}) {
       connection,
       `SELECT MIN(stat_date) AS min_d, MAX(stat_date) AS max_d
          FROM v_revenue_gross_canonical
-        WHERE stat_date >= ? AND stat_date < DATE_ADD(?, INTERVAL 1 MONTH)`,
-      [monthStart, monthStart],
+        WHERE stat_date >= ? AND stat_date < ?`,
+      [monthStart, monthEnd],
     );
+    const periodStatus = deriveRevenueCoverage({
+      month: ym,
+      today,
+      expectedDataDate,
+      sourceKinds,
+      minDate: monthCoverageRow?.min_d,
+      maxDate: monthCoverageRow?.max_d,
+    });
 
     const revenueChannelRows = await queryRows(
       connection,
       `WITH gross AS (
          SELECT channel_id, SUM(recovered_amount_yuan) AS gross_yuan
            FROM v_revenue_gross_canonical
-          WHERE stat_date >= ? AND stat_date < DATE_ADD(?, INTERVAL 1 MONTH)
+          WHERE stat_date >= ? AND stat_date < ?
           GROUP BY channel_id
        ), refunds AS (
          SELECT channel_id, SUM(refund_amount_yuan) AS refund_yuan
            FROM v_revenue_refund_canonical
-          WHERE \`year_month\` = ?
+          WHERE year_month = ?
           GROUP BY channel_id
        ), channel_keys AS (
          SELECT channel_id FROM gross
@@ -257,11 +418,15 @@ export async function buildRevenueDbContext({ month } = {}) {
               ROUND(COALESCE(refunds.refund_yuan, 0) / 10000, 1) AS refund_wan,
               ROUND((COALESCE(gross.gross_yuan, 0) - COALESCE(refunds.refund_yuan, 0)) / 10000, 1) AS recovered_wan
          FROM channel_keys
-         LEFT JOIN gross ON gross.channel_id <=> channel_keys.channel_id
-         LEFT JOIN refunds ON refunds.channel_id <=> channel_keys.channel_id
+         LEFT JOIN gross
+           ON gross.channel_id = channel_keys.channel_id
+           OR (gross.channel_id IS NULL AND channel_keys.channel_id IS NULL)
+         LEFT JOIN refunds
+           ON refunds.channel_id = channel_keys.channel_id
+           OR (refunds.channel_id IS NULL AND channel_keys.channel_id IS NULL)
          LEFT JOIN dim_channel c ON c.channel_id = channel_keys.channel_id
         ORDER BY recovered_wan DESC`,
-      [monthStart, monthStart, ym],
+      [monthStart, monthEnd, ym],
     );
 
     const channelTargetRows = await queryRows(
@@ -271,7 +436,7 @@ export async function buildRevenueDbContext({ month } = {}) {
               ROUND(SUM(t.target_amount_yuan) / 10000, 1) AS target_wan
          FROM v_target_monthly_effective t
          LEFT JOIN dim_channel c ON c.channel_id = t.channel_id
-        WHERE t.\`year_month\` = ?
+        WHERE t.year_month = ?
           AND t.staff_id IS NULL
           AND t.channel_id IS NOT NULL
         GROUP BY t.channel_id, c.channel_name`,
@@ -285,7 +450,7 @@ export async function buildRevenueDbContext({ month } = {}) {
               ROUND(SUM(COALESCE(k.operations_amount_yuan, 0) + COALESCE(k.labor_amount_yuan, 0)) / 10000, 1) AS cost_wan
          FROM biz_channel_cost_monthly k
          LEFT JOIN dim_channel c ON c.channel_id = k.channel_id
-        WHERE k.\`year_month\` = ?
+        WHERE k.year_month = ?
         GROUP BY k.channel_id, c.channel_name`,
       [ym],
     );
@@ -321,36 +486,46 @@ export async function buildRevenueDbContext({ month } = {}) {
         }
       : null;
 
-    const trend = await queryRows(
+    const grossTrendRows = await queryRows(
       connection,
-      `WITH gross AS (
-         SELECT DATE_FORMAT(stat_date, '%Y-%m') AS ym,
-                SUM(recovered_amount_yuan) AS gross_yuan
-           FROM v_revenue_gross_canonical
-          GROUP BY DATE_FORMAT(stat_date, '%Y-%m')
-       ), refunds AS (
-         SELECT \`year_month\` AS ym, SUM(refund_amount_yuan) AS refund_yuan
-           FROM v_revenue_refund_canonical
-          GROUP BY \`year_month\`
-       ), months AS (
-         SELECT ym FROM gross
-         UNION
-         SELECT ym FROM refunds
-       )
-       SELECT months.ym,
-              ROUND((COALESCE(gross.gross_yuan, 0) - COALESCE(refunds.refund_yuan, 0)) / 10000, 1) AS recovered_wan
-         FROM months
-         LEFT JOIN gross ON gross.ym = months.ym
-         LEFT JOIN refunds ON refunds.ym = months.ym
-        ORDER BY ym`,
+      `SELECT stat_date, SUM(recovered_amount_yuan) AS gross_yuan
+         FROM v_revenue_gross_canonical
+        GROUP BY stat_date
+        ORDER BY stat_date`,
     );
+    const refundTrendRows = await queryRows(
+      connection,
+      `SELECT year_month AS ym, SUM(refund_amount_yuan) AS refund_yuan
+         FROM v_revenue_refund_canonical
+        GROUP BY year_month
+        ORDER BY year_month`,
+    );
+    const grossByMonth = new Map();
+    grossTrendRows.forEach((row) => {
+      const rowMonth = String(row.stat_date).slice(0, 7);
+      grossByMonth.set(
+        rowMonth,
+        (grossByMonth.get(rowMonth) || 0) + Number(row.gross_yuan || 0),
+      );
+    });
+    const refundsByMonth = new Map(
+      refundTrendRows.map((row) => [row.ym, Number(row.refund_yuan || 0)]),
+    );
+    const trend = [...new Set([...grossByMonth.keys(), ...refundsByMonth.keys()])]
+      .sort()
+      .map((rowMonth) => ({
+        ym: rowMonth,
+        recovered_wan: +(
+          ((grossByMonth.get(rowMonth) || 0) - (refundsByMonth.get(rowMonth) || 0)) / 10000
+        ).toFixed(1),
+      }));
 
     // 与首页一致：有效目标视图已处理父子组织覆盖，只汇总部门级目标。
     const [targetRow] = await queryRows(
       connection,
       `SELECT ROUND(SUM(target_amount_yuan) / 10000, 1) AS target_wan
          FROM v_target_monthly_effective
-        WHERE staff_id IS NULL AND \`year_month\` = ?`,
+        WHERE staff_id IS NULL AND year_month = ?`,
       [ym],
     );
 
@@ -374,65 +549,73 @@ export async function buildRevenueDbContext({ month } = {}) {
     const momPercent = prevWan ? +(((monthTotalWan - prevWan) / prevWan) * 100).toFixed(1) : null;
 
     // 日粒度：近期日均 + 动量预测（自动剔除不完整截止日），替代粗糙的线性外推。
-    const dailyRows = await queryRows(
-      connection,
-      `WITH daily_gross AS (
-         SELECT stat_date, channel_id, SUM(recovered_amount_yuan) AS gross_yuan
-           FROM v_revenue_gross_canonical
-          WHERE stat_date >= ? AND stat_date < DATE_ADD(?, INTERVAL 1 MONTH)
-          GROUP BY stat_date, channel_id
-       ), monthly_gross AS (
-         SELECT channel_id, SUM(gross_yuan) AS gross_yuan
+    const dailyRows = periodStatus.dailyPaceAvailable
+      ? await queryRows(
+        connection,
+        `WITH daily_gross AS (
+           SELECT stat_date, channel_id, SUM(recovered_amount_yuan) AS gross_yuan
+             FROM v_revenue_gross_canonical
+            WHERE stat_date >= ? AND stat_date < ?
+            GROUP BY stat_date, channel_id
+         ), monthly_gross AS (
+           SELECT channel_id, SUM(gross_yuan) AS gross_yuan
+             FROM daily_gross
+            GROUP BY channel_id
+         ), refunds AS (
+           SELECT channel_id, SUM(refund_amount_yuan) AS refund_yuan
+             FROM v_revenue_refund_canonical
+            WHERE year_month = ?
+            GROUP BY channel_id
+         )
+         SELECT daily_gross.stat_date AS date,
+                ROUND(SUM(
+                  daily_gross.gross_yuan
+                  - CASE
+                      WHEN monthly_gross.gross_yuan <> 0
+                      THEN COALESCE(refunds.refund_yuan, 0) * daily_gross.gross_yuan / monthly_gross.gross_yuan
+                      ELSE 0
+                    END
+                ) / 10000, 2) AS wan
            FROM daily_gross
-          GROUP BY channel_id
-       ), refunds AS (
-         SELECT channel_id, SUM(refund_amount_yuan) AS refund_yuan
-           FROM v_revenue_refund_canonical
-          WHERE \`year_month\` = ?
-          GROUP BY channel_id
-       )
-       SELECT daily_gross.stat_date AS date,
-              ROUND(SUM(
-                daily_gross.gross_yuan
-                - CASE
-                    WHEN monthly_gross.gross_yuan <> 0
-                    THEN COALESCE(refunds.refund_yuan, 0) * daily_gross.gross_yuan / monthly_gross.gross_yuan
-                    ELSE 0
-                  END
-              ) / 10000, 2) AS wan
-         FROM daily_gross
-         JOIN monthly_gross ON monthly_gross.channel_id <=> daily_gross.channel_id
-         LEFT JOIN refunds ON refunds.channel_id <=> daily_gross.channel_id
-        GROUP BY daily_gross.stat_date
-        ORDER BY daily_gross.stat_date`,
-      [monthStart, monthStart, ym],
-    );
+           JOIN monthly_gross
+             ON monthly_gross.channel_id = daily_gross.channel_id
+             OR (monthly_gross.channel_id IS NULL AND daily_gross.channel_id IS NULL)
+           LEFT JOIN refunds
+             ON refunds.channel_id = daily_gross.channel_id
+             OR (refunds.channel_id IS NULL AND daily_gross.channel_id IS NULL)
+          GROUP BY daily_gross.stat_date
+          ORDER BY daily_gross.stat_date`,
+        [monthStart, monthEnd, ym],
+      )
+      : [];
     const denseDailyRows = fillCalendarDays(
       dailyRows.map((row) => ({ date: String(row.date).slice(0, 10), wan: Number(row.wan) })),
       ym,
     );
-    const dailyForecast = computeDailyForecast(
-      denseDailyRows.rows,
-      ym,
-      targetRow?.target_wan != null ? Number(targetRow.target_wan) : null,
-      { missingDates: denseDailyRows.missingDates },
-    );
+    const dailyForecast = periodStatus.dailyPaceAvailable
+      ? computeDailyForecast(
+        denseDailyRows.rows,
+        ym,
+        targetRow?.target_wan != null ? Number(targetRow.target_wan) : null,
+        { missingDates: denseDailyRows.missingDates },
+      )
+      : null;
     if (dailyForecast) {
       dailyForecast.dailyBasis = '权威毛回款按月度渠道退款比例分摊后的自然日净回款';
     }
 
-    const asOfDate = monthCoverageRow?.max_d || null;
-    const asOfDay = asOfDate ? Number(String(asOfDate).slice(8, 10)) : null;
     const totalDays = daysInMonth(ym);
     const inCurrentMonth = today.slice(0, 7) === ym;
     const todayDay = inCurrentMonth ? Number(today.slice(8, 10)) : ym < today.slice(0, 7) ? totalDays : 0;
-    const calendarProgressPercent = totalDays ? +((todayDay / totalDays) * 100).toFixed(1) : null;
-    const dataCoveragePercent = totalDays && asOfDay ? +((asOfDay / totalDays) * 100).toFixed(1) : null;
-    const dataLagDays = inCurrentMonth && asOfDate
-      ? daysBetween(String(asOfDate).slice(0, 10), expectedDataDate)
-      : 0;
-    // 当前月是否只覆盖了部分自然日（数据截止日 < 月末）。
-    const isPartialMonth = Boolean(asOfDate && String(asOfDate).slice(0, 7) === ym && asOfDay < totalDays);
+    const {
+      asOfDate,
+      asOfDay,
+      isPartialMonth,
+      calendarProgressPercent,
+      dataCoveragePercent,
+      dataLagDays,
+      coverageKind,
+    } = periodStatus;
 
     const earliestYear = coverageRow?.min_d ? String(coverageRow.min_d).slice(0, 4) : null;
     const currentYear = ym.slice(0, 4);
@@ -442,7 +625,11 @@ export async function buildRevenueDbContext({ month } = {}) {
     if (!hasYoY) {
       dataGaps.push(`库内回款事实仅覆盖 ${earliestYear || '?'} 年起，缺少 ${Number(currentYear) - 1} 年同期，无法做真实同比，也无法验证本月变化是否具有季节性；大促节点只能作为面向未来的待验证背景，不能解释已经发生的环比。`);
     }
-    if (isPartialMonth) {
+    if (coverageKind === 'monthly_cutoff_unknown') {
+      dataGaps.push(`当前月 ${ym} 使用月度汇总事实，但库内没有明确的数据截止日；不能把月初占位日期当作入库截止日，也不计算日均、近 3 日动量、数据覆盖率或滞后天数。`);
+    } else if (coverageKind === 'monthly_complete') {
+      dataGaps.push(`${ym} 使用历史月度汇总事实，按完整月口径复盘；月初占位日期不代表真实发生日，因此不计算日均或月内动量。`);
+    } else if (isPartialMonth && asOfDate) {
       dataGaps.push(`当前月 ${ym} 数据仅截止到 ${asOfDate}（覆盖 ${asOfDay}/${totalDays} 天），是未完成月；与整月环比口径不一致，不能据此判定异常。`);
     }
     if (dataLagDays > 0) {
@@ -458,61 +645,63 @@ export async function buildRevenueDbContext({ month } = {}) {
       dataGaps.push(`${ym} 有 ${unassignedRevenueWan.toFixed(1)} 万净回款尚未归属经营渠道；渠道表必须保留“未归类”行，不能用已归类渠道直接解释公司总额。`);
     }
 
-    const [sourceRow] = await queryRows(
+    const [orderTotals] = await queryRows(
       connection,
-      `SELECT GROUP_CONCAT(DISTINCT source_kind ORDER BY source_kind) AS source_kinds
-         FROM v_revenue_gross_canonical
-        WHERE stat_date >= ? AND stat_date < DATE_ADD(?, INTERVAL 1 MONTH)`,
-      [monthStart, monthStart],
+      `SELECT COUNT(*) AS order_count,
+              COUNT(DISTINCT COALESCE(NULLIF(customer_name, ''), NULLIF(system_owner_name, ''))) AS customer_count,
+              COALESCE(SUM(net_amount_yuan), 0) AS net_yuan,
+              SUM(CASE WHEN source_row_hash LIKE 'crm:PaymentObj:%' THEN 1 ELSE 0 END) AS crm_order_count,
+              COUNT(DISTINCT CASE
+                WHEN source_row_hash LIKE 'crm:PaymentObj:%'
+                THEN COALESCE(NULLIF(customer_name, ''), NULLIF(system_owner_name, ''))
+                ELSE NULL
+              END) AS crm_customer_count,
+              COALESCE(SUM(CASE
+                WHEN source_row_hash LIKE 'crm:PaymentObj:%' THEN net_amount_yuan
+                ELSE 0
+              END), 0) AS crm_net_yuan
+         FROM fact_revenue_order
+        WHERE stat_date >= ? AND stat_date < ?
+          AND stat_date < ?`,
+      [monthStart, monthEnd, today],
     );
-    const sourceKinds = String(sourceRow?.source_kinds || '').split(',').filter(Boolean);
-    let orderSummary;
-    if (sourceKinds.length === 1 && sourceKinds[0] === 'order') {
-      const [orderTotals] = await queryRows(
-        connection,
-        `SELECT COUNT(*) AS order_count,
-                COUNT(DISTINCT COALESCE(NULLIF(customer_name, ''), NULLIF(system_owner_name, ''))) AS customer_count,
-                ROUND(SUM(net_amount_yuan) / 10000, 1) AS net_wan
-           FROM fact_revenue_order
-          WHERE stat_date >= ? AND stat_date < DATE_ADD(?, INTERVAL 1 MONTH)
-            AND stat_date < ?`,
-        [monthStart, monthStart, today],
-      );
+    const canonicalNetWanForReconciliation = (
+      (grossByMonth.get(ym) || 0) - (refundsByMonth.get(ym) || 0)
+    ) / 10000;
+    let orderSummary = assessRevenueOrderDetail({
+      sourceKinds,
+      orderCount: Number(orderTotals?.order_count || 0),
+      customerCount: Number(orderTotals?.customer_count || 0),
+      detailNetWan: Number(orderTotals?.net_yuan || 0) / 10000,
+      crmOrderCount: Number(orderTotals?.crm_order_count || 0),
+      crmCustomerCount: Number(orderTotals?.crm_customer_count || 0),
+      crmDetailNetWan: Number(orderTotals?.crm_net_yuan || 0) / 10000,
+      canonicalNetWan: canonicalNetWanForReconciliation,
+    });
+    if (orderSummary.available) {
+      const crmOnly = orderSummary.detailMode === 'crm_payment';
       const topCustomers = await queryRows(
         connection,
         `SELECT COALESCE(NULLIF(customer_name, ''), NULLIF(system_owner_name, ''), '未命名客户') AS customer,
                 ROUND(SUM(net_amount_yuan) / 10000, 1) AS net_wan
            FROM fact_revenue_order
-          WHERE stat_date >= ? AND stat_date < DATE_ADD(?, INTERVAL 1 MONTH)
+          WHERE stat_date >= ? AND stat_date < ?
             AND stat_date < ?
-          GROUP BY customer
+            ${crmOnly ? "AND source_row_hash LIKE 'crm:PaymentObj:%'" : ''}
+          GROUP BY 1
           ORDER BY net_wan DESC
           LIMIT 5`,
-        [monthStart, monthStart, today],
+        [monthStart, monthEnd, today],
       );
-      const detailNetWan = Number(orderTotals?.net_wan || 0);
       orderSummary = {
-        available: true,
-        source: 'fact_revenue_order',
-        orderCount: Number(orderTotals?.order_count || 0),
-        customerCount: Number(orderTotals?.customer_count || 0),
-        detailNetWan,
-        canonicalNetWan: +monthTotalWan.toFixed(1),
-        reconciliationDeltaWan: +(detailNetWan - monthTotalWan).toFixed(1),
+        ...orderSummary,
         topCustomers: topCustomers.map((row) => ({
           customer: row.customer,
           netWan: Number(row.net_wan || 0),
         })),
       };
-      if (Math.abs(orderSummary.reconciliationDeltaWan) > 0.1) {
-        dataGaps.push(`订单明细净额与看板权威净回款相差 ${orderSummary.reconciliationDeltaWan} 万，订单结构只作排查线索，不用于改写总额。`);
-      }
-    } else {
-      orderSummary = {
-        available: false,
-        sourceKinds,
-        reason: `本月权威回款来源为 ${sourceKinds.join('、') || '未知'}，不是订单级事实；当前明细缺少可对账的客户、销售与订单号，不能分析大额订单或客户集中度。`,
-      };
+    } else if (orderSummary.orderCount > 0) {
+      dataGaps.push(orderSummary.reason);
     }
 
     return {
@@ -525,6 +714,8 @@ export async function buildRevenueDbContext({ month } = {}) {
       calendarProgressPercent,
       dataCoveragePercent,
       dataLagDays,
+      coverageKind,
+      sourceKinds,
       // 兼容整体分析旧字段；它现在代表真实日历进度，不再代表数据覆盖。
       timeProgress: calendarProgressPercent,
       monthGrossWan: +monthGrossWan.toFixed(1),
@@ -546,9 +737,12 @@ export async function buildRevenueDbContext({ month } = {}) {
         return {
           剩余自然日: remain,
           所需日均万元: +((Math.max(Number(targetRow.target_wan) - monthTotalWan, 0) / remain).toFixed(2)),
-          说明: `分母为今天到月末的真实剩余 ${remain} 天；分子把 ${dataLagDays} 天尚未入库回款按 0 处理，`
-            + '因此是假设未入库回款为零时的保守压力上限，补录后所需日均只会下降。'
-            + '与「日节奏预测」里按数据截止日算的所需日均并列看：后者偏乐观，前者偏保守。',
+          说明: dataLagDays == null
+            ? `分母为今天到月末的真实剩余 ${remain} 天；当前事实是没有明确截止日的月度汇总，`
+              + '因此这里只能把库内累计额视为当前已知值计算压力，不能声称缺了多少天，也不能与近 3 日日均比较。'
+            : `分母为今天到月末的真实剩余 ${remain} 天；分子把 ${dataLagDays} 天尚未入库回款按 0 处理，`
+              + '因此是假设未入库回款为零时的保守压力上限，补录后所需日均只会下降。'
+              + '与「日节奏预测」里按数据截止日算的所需日均并列看：后者偏乐观，前者偏保守。',
         };
       })(),
       channels,
@@ -570,7 +764,8 @@ export async function buildRevenueDbContext({ month } = {}) {
       hasYearOverYear: hasYoY,
       dataGaps,
     };
-  } catch {
+  } catch (error) {
+    console.error('[aiAnalysisContext] buildRevenueDbContext failed:', error);
     return null;
   } finally {
     try {
@@ -718,6 +913,7 @@ export async function buildCostRoiContext({ month } = {}) {
     const ym = await resolveMonth(connection, month);
     if (!ym) return null;
     const monthStart = `${ym}-01`;
+    const monthEnd = nextMonthStart(ym);
 
     const rev = await queryRows(
       connection,
@@ -725,9 +921,9 @@ export async function buildCostRoiContext({ month } = {}) {
               ROUND(SUM(v.recovered_amount_yuan) / 10000, 1) AS recovered_wan
          FROM v_revenue_gross_canonical v
          LEFT JOIN dim_channel c ON c.channel_id = v.channel_id
-        WHERE v.stat_date >= ? AND v.stat_date < DATE_ADD(?, INTERVAL 1 MONTH)
-        GROUP BY channel`,
-      [monthStart, monthStart],
+        WHERE v.stat_date >= ? AND v.stat_date < ?
+        GROUP BY 1`,
+      [monthStart, monthEnd],
     );
     const cost = await queryRows(
       connection,
@@ -736,7 +932,7 @@ export async function buildCostRoiContext({ month } = {}) {
               (k.labor_amount_yuan IS NULL) AS labor_missing
          FROM biz_channel_cost_monthly k
          LEFT JOIN dim_channel c ON c.channel_id = k.channel_id
-        WHERE k.\`year_month\` = ?`,
+        WHERE k.year_month = ?`,
       [ym],
     );
     const costMap = new Map(cost.map((r) => [r.channel, { cost: Number(r.cost_wan || 0), laborMissing: Number(r.labor_missing) === 1 }]));
@@ -786,7 +982,8 @@ export async function buildCostRoiContext({ month } = {}) {
       insight: '注意：回款体量最低的渠道未必 ROI 最差；下结论前先看 ROI/费比，不要只按回款额判定“最弱渠道”。',
       dataGaps,
     };
-  } catch {
+  } catch (error) {
+    console.error('[aiAnalysisContext] buildCostRoiContext failed:', error);
     return null;
   } finally {
     try {
@@ -812,11 +1009,16 @@ export async function buildRenewalDbContext({ month } = {}) {
     connection = await createDbConnection();
     const monthRow = await queryRows(
       connection,
-      "SELECT DATE_FORMAT(MAX(stat_date), '%Y-%m') AS ym FROM fact_renewal_daily",
+      'SELECT MAX(stat_date) AS max_d FROM fact_renewal_daily',
     );
-    const ym = (month && /^\d{4}-\d{2}$/.test(month)) ? month : monthRow[0]?.ym;
+    const ym = (month && /^\d{4}-\d{2}$/.test(month))
+      ? month
+      : monthRow[0]?.max_d
+      ? String(monthRow[0].max_d).slice(0, 7)
+      : null;
     if (!ym) return null;
     const monthStart = `${ym}-01`;
+    const monthEnd = nextMonthStart(ym);
 
     const [coverageRow] = await queryRows(
       connection,
@@ -827,8 +1029,8 @@ export async function buildRenewalDbContext({ month } = {}) {
       `SELECT SUM(due_count) AS due, SUM(renewed_count) AS renewed,
               ROUND(SUM(renewal_amount_yuan) / 10000, 1) AS amount_wan
          FROM fact_renewal_daily
-        WHERE stat_date >= ? AND stat_date < DATE_ADD(?, INTERVAL 1 MONTH)`,
-      [monthStart, monthStart],
+        WHERE stat_date >= ? AND stat_date < ?`,
+      [monthStart, monthEnd],
     );
     const byVersionRows = await queryRows(
       connection,
@@ -836,10 +1038,10 @@ export async function buildRenewalDbContext({ month } = {}) {
               SUM(r.due_count) AS due, SUM(r.renewed_count) AS renewed
          FROM fact_renewal_daily r
          LEFT JOIN dim_product_version pv ON pv.version_id = r.version_id
-        WHERE r.stat_date >= ? AND r.stat_date < DATE_ADD(?, INTERVAL 1 MONTH)
+        WHERE r.stat_date >= ? AND r.stat_date < ?
         GROUP BY pv.version_key
         ORDER BY due DESC`,
-      [monthStart, monthStart],
+      [monthStart, monthEnd],
     );
 
     const due = Number(totalRow?.due || 0);
@@ -881,7 +1083,8 @@ export async function buildRenewalDbContext({ month } = {}) {
       coverage: { earliest: coverageRow?.min_d || null, latest: asOfDate },
       dataGaps,
     };
-  } catch {
+  } catch (error) {
+    console.error('[aiAnalysisContext] buildRenewalDbContext failed:', error);
     return null;
   } finally {
     try {
@@ -910,16 +1113,24 @@ export async function buildComputeDbContext() {
     try {
       connection = await createDbConnection();
       categoryMix = await loadCustomerCategoryMix(connection);
+      const [latestUsage] = await queryRows(
+        connection,
+        'SELECT MAX(stat_date) AS max_d FROM fact_compute_usage_daily',
+      );
+      const usageWindowStart = latestUsage?.max_d
+        ? addDays(String(latestUsage.max_d).slice(0, 10), -29)
+        : null;
       const [f] = await queryRows(
         connection,
-        `SELECT ROUND(SUM(ocr_deduct_points) / 10000) AS ocr_wan,
-                ROUND(SUM(voc_deduct_points) / 10000) AS voc_wan,
-                ROUND(SUM(video_deduct_points) / 10000) AS video_wan,
-                ROUND(SUM(reply_intercept_deduct_points) / 10000) AS reply_wan,
-                ROUND(SUM(dialogue_test_deduct_points) / 10000) AS test_wan,
-                ROUND(SUM(deduct_points) / 10000) AS total_wan
+        `SELECT ROUND(SUM(ocr_deduct_points) / 10000.0) AS ocr_wan,
+                ROUND(SUM(voc_deduct_points) / 10000.0) AS voc_wan,
+                ROUND(SUM(video_deduct_points) / 10000.0) AS video_wan,
+                ROUND(SUM(reply_intercept_deduct_points) / 10000.0) AS reply_wan,
+                ROUND(SUM(dialogue_test_deduct_points) / 10000.0) AS test_wan,
+                ROUND(SUM(deduct_points) / 10000.0) AS total_wan
            FROM fact_compute_usage_daily
-          WHERE stat_date >= DATE_SUB((SELECT MAX(stat_date) FROM fact_compute_usage_daily), INTERVAL 29 DAY)`,
+          WHERE stat_date >= ?`,
+        [usageWindowStart],
       );
       if (f) {
         const total = Number(f.total_wan || 0);
@@ -971,7 +1182,8 @@ export async function buildComputeDbContext() {
         '利用率=周期消耗/总容量，容量是预置池，低利用率（约 4%）不等于经营异常，应结合客户活跃与消耗结构判断。',
       ],
     };
-  } catch {
+  } catch (error) {
+    console.error('[aiAnalysisContext] buildComputeDbContext failed:', error);
     return null;
   } finally {
     try {
@@ -1021,10 +1233,9 @@ function normName(value) {
 }
 
 /**
- * 客户级回款来源解析：真实订单表 fact_revenue_order 有数据就用真的（isSimulated=false）；
- * 否则回退到隔离的模拟表 sim_customer_revenue（isSimulated=true），
- * 从而真实数据落库后模拟自动让位，无需改引擎。
- * @returns {Promise<{ map: Map<string, number>, isSimulated: boolean }>}
+ * 客户级回款来源解析：仅使用真实订单表 fact_revenue_order。
+ * PostgreSQL 基线已移除 sim_customer_revenue；没有真实订单时显式返回不可用，不能伪造金额敞口。
+ * @returns {Promise<{ map: Map<string, number>, isSimulated: false, available: boolean, source: string|null }>}
  */
 async function resolveCustomerRevenueSource(connection) {
   const [ro] = await queryRows(connection, 'SELECT COUNT(*) AS n FROM fact_revenue_order');
@@ -1035,15 +1246,13 @@ async function resolveCustomerRevenueSource(connection) {
               SUM(net_amount_yuan) AS amt
          FROM fact_revenue_order
         WHERE COALESCE(NULLIF(customer_name, ''), system_owner_name) IS NOT NULL
-        GROUP BY name`,
+        GROUP BY 1`,
     );
     const map = new Map();
     rows.forEach((r) => map.set(normName(r.name), Number(r.amt || 0)));
-    return { map, isSimulated: false };
+    return { map, isSimulated: false, available: true, source: 'fact_revenue_order' };
   }
-  const rows = await queryRows(connection, 'SELECT norm_name, recovered_amount_yuan AS amt FROM sim_customer_revenue');
-  const map = new Map(rows.map((r) => [r.norm_name, Number(r.amt || 0)]));
-  return { map, isSimulated: true };
+  return { map: new Map(), isSimulated: false, available: false, source: null };
 }
 
 /**
@@ -1067,9 +1276,9 @@ export async function buildCrossModuleDbContext() {
     const [churn] = await queryRows(
       connection,
       `SELECT COUNT(*) AS paying,
-              SUM(deduct_points = 0) AS zero_use,
-              SUM(deduct_points <= 10000) AS low_use,
-              SUM(deduct_points >= 400000) AS high_use
+              SUM(CASE WHEN deduct_points = 0 THEN 1 ELSE 0 END) AS zero_use,
+              SUM(CASE WHEN deduct_points <= 10000 THEN 1 ELSE 0 END) AS low_use,
+              SUM(CASE WHEN deduct_points >= 400000 THEN 1 ELSE 0 END) AS high_use
          FROM fact_compute_customer_snapshot
         WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
           AND level IN (${payingList})`,
@@ -1078,8 +1287,8 @@ export async function buildCrossModuleDbContext() {
     const byLevel = await queryRows(
       connection,
       `SELECT level, COUNT(*) AS cust,
-              SUM(deduct_points <= 10000) AS low_use,
-              SUM(deduct_points = 0) AS zero_use
+              SUM(CASE WHEN deduct_points <= 10000 THEN 1 ELSE 0 END) AS low_use,
+              SUM(CASE WHEN deduct_points = 0 THEN 1 ELSE 0 END) AS zero_use
          FROM fact_compute_customer_snapshot
         WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
           AND level IN (${coreList})
@@ -1094,8 +1303,8 @@ export async function buildCrossModuleDbContext() {
               l.level_name AS version,
               s.deduct_points AS usage_points,
               s.pool_points AS balance_points,
-              s.sales_manager AS salesOwner,
-              s.customer_manager AS successOwner
+              s.sales_manager AS sales_owner,
+              s.customer_manager AS success_owner
          FROM fact_compute_customer_snapshot s
          LEFT JOIN dim_compute_level l ON l.level = s.level
         WHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
@@ -1110,7 +1319,7 @@ export async function buildCrossModuleDbContext() {
         ORDER BY s.deduct_points ASC, s.pool_points DESC
         LIMIT 20`,
     );
-    // 客户级回款金额（真实 fact_revenue_order 或模拟 sim_customer_revenue）。
+    // 客户级回款金额只认真实 fact_revenue_order；没有订单时保持不可用。
     const revSource = await resolveCustomerRevenueSource(connection);
     const riskCustomers = topRiskCustomers.map((r) => {
       const recoveredYuan = revSource.map.get(normName(r.customer)) ?? null;
@@ -1120,8 +1329,8 @@ export async function buildCrossModuleDbContext() {
         usagePoints: Number(r.usage_points || 0),
         balancePoints: Number(r.balance_points || 0),
         recoveredWan: recoveredYuan != null ? +(recoveredYuan / 10000).toFixed(2) : null,
-        salesOwner: r.salesOwner || null,
-        successOwner: r.successOwner || null,
+        salesOwner: r.sales_owner || null,
+        successOwner: r.success_owner || null,
         riskTag: Number(r.usage_points || 0) === 0 ? '零用量' : '低用量',
       };
     });
@@ -1129,14 +1338,18 @@ export async function buildCrossModuleDbContext() {
     // 闲置客户的回款敞口：付费客户中「用量≤1万」这批人对应的回款占全部付费回款的比例。
     const usageByNorm = await queryRows(
       connection,
-      `SELECT LOWER(REPLACE(REPLACE(nick_name, CHAR(32), ''), CHAR(12288), '')) AS k,
-              MIN(deduct_points) AS usage_points
+      `SELECT nick_name, MIN(deduct_points) AS usage_points
          FROM fact_compute_customer_snapshot
         WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
           AND level IN (${payingList})
-        GROUP BY k`,
+        GROUP BY nick_name`,
     );
-    const usageMap = new Map(usageByNorm.map((r) => [r.k, Number(r.usage_points || 0)]));
+    const usageMap = new Map();
+    usageByNorm.forEach((row) => {
+      const key = normName(row.nick_name);
+      const usage = Number(row.usage_points || 0);
+      if (!usageMap.has(key) || usage < usageMap.get(key)) usageMap.set(key, usage);
+    });
     let totalRevYuan = 0;
     let idleRevYuan = 0;
     let idleCust = 0;
@@ -1151,19 +1364,27 @@ export async function buildCrossModuleDbContext() {
       }
     }
     const payingTotal = Number(churn?.paying || 0);
-    // 覆盖率：匹配到金额的客户 / 全部付费客户。模拟表是按当时快照播种的，
-    // 新客户不会自动进表——把覆盖率暴露出来，让这种「静默衰减」可见。
-    const coveragePercent = payingTotal ? +((matchedCust / payingTotal) * 100).toFixed(1) : null;
+    // 覆盖率：真实订单中匹配到金额的客户 / 全部付费客户。没有真实订单时保持不可用，
+    // 不把空集合包装成 0 万元敞口。
+    const coveragePercent = revSource.available && payingTotal
+      ? +((matchedCust / payingTotal) * 100).toFixed(1)
+      : null;
     const revenueExposure = {
-      matchedCustomers: matchedCust,
+      available: revSource.available,
+      source: revSource.source,
+      matchedCustomers: revSource.available ? matchedCust : null,
       payingCustomers: payingTotal,
       coveragePercent,
-      idleCustomers: idleCust,
-      totalRevenueWan: +(totalRevYuan / 10000).toFixed(1),
-      idleRevenueWan: +(idleRevYuan / 10000).toFixed(1),
-      idleRevenueSharePercent: totalRevYuan ? +((idleRevYuan / totalRevYuan) * 100).toFixed(1) : null,
+      idleCustomers: revSource.available ? idleCust : null,
+      totalRevenueWan: revSource.available ? +(totalRevYuan / 10000).toFixed(1) : null,
+      idleRevenueWan: revSource.available ? +(idleRevYuan / 10000).toFixed(1) : null,
+      idleRevenueSharePercent: revSource.available && totalRevYuan
+        ? +((idleRevYuan / totalRevYuan) * 100).toFixed(1)
+        : null,
       isSimulated: revSource.isSimulated,
-      coverageNote: coveragePercent != null && coveragePercent < 90
+      coverageNote: !revSource.available
+        ? 'fact_revenue_order 没有真实订单，客户级回款金额与闲置回款敞口不可用。'
+        : coveragePercent != null && coveragePercent < 90
         ? `仅 ${coveragePercent}% 的付费客户匹配到金额，敞口为低估值；金额来源需重新覆盖新客户。`
         : null,
     };
@@ -1196,13 +1417,14 @@ export async function buildCrossModuleDbContext() {
     // 人员级：按销售负责人聚合付费客户闲置情况，定位激活失败的责任归属与标杆。
     const staffRows = await queryRows(
       connection,
-      `SELECT sales_manager AS owner, COUNT(*) AS cust, SUM(deduct_points <= 10000) AS idle
+      `SELECT sales_manager AS owner, COUNT(*) AS cust,
+              SUM(CASE WHEN deduct_points <= 10000 THEN 1 ELSE 0 END) AS idle
          FROM fact_compute_customer_snapshot
         WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
           AND level IN (${payingList})
           AND NULLIF(sales_manager, '') IS NOT NULL
         GROUP BY sales_manager
-        HAVING cust >= 20
+        HAVING COUNT(*) >= 20
         ORDER BY idle DESC`,
     );
     const bySales = staffRows.map((r) => {
@@ -1223,13 +1445,23 @@ export async function buildCrossModuleDbContext() {
     try {
       const openRows = await queryRows(
         connection,
-        `SELECT DATE_FORMAT(stat_date, '%Y-%m') AS ym, SUM(opening_count) AS n
+        `SELECT stat_date, SUM(opening_count) AS n
            FROM fact_opening_account_daily
-          GROUP BY ym
-          ORDER BY ym`,
+          GROUP BY stat_date
+          ORDER BY stat_date`,
       );
       if (openRows.length) {
-        const byMonth = openRows.map((r) => ({ ym: r.ym, openings: Number(r.n || 0) }));
+        const openingByMonth = new Map();
+        openRows.forEach((row) => {
+          const rowMonth = String(row.stat_date).slice(0, 7);
+          openingByMonth.set(
+            rowMonth,
+            (openingByMonth.get(rowMonth) || 0) + Number(row.n || 0),
+          );
+        });
+        const byMonth = [...openingByMonth.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([rowMonth, openings]) => ({ ym: rowMonth, openings }));
         const latest = byMonth[byMonth.length - 1];
         const prev = byMonth.length > 1 ? byMonth[byMonth.length - 2] : null;
         acquisition = {
@@ -1253,9 +1485,9 @@ export async function buildCrossModuleDbContext() {
     const [rrDist] = await queryRows(
       connection,
       `SELECT ROUND(AVG(avg_ai_reply_rate) * 100, 1) AS avg_pct,
-              SUM(avg_ai_reply_rate <= 0.5) AS le50,
-              SUM(avg_ai_reply_rate > 0.5 AND avg_ai_reply_rate <= 0.7) AS r50_70,
-              SUM(avg_ai_reply_rate > 0.7) AS gt70
+              SUM(CASE WHEN avg_ai_reply_rate <= 0.5 THEN 1 ELSE 0 END) AS le50,
+              SUM(CASE WHEN avg_ai_reply_rate > 0.5 AND avg_ai_reply_rate <= 0.7 THEN 1 ELSE 0 END) AS r50_70,
+              SUM(CASE WHEN avg_ai_reply_rate > 0.7 THEN 1 ELSE 0 END) AS gt70
          FROM fact_compute_customer_snapshot
         WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
           AND level IN (${payingList})
@@ -1264,12 +1496,14 @@ export async function buildCrossModuleDbContext() {
     const qualityRows = await queryRows(
       connection,
       `SELECT CASE WHEN avg_ai_reply_rate <= 0.7 THEN 'replyRateLE70' ELSE 'replyRateGT70' END AS grp,
-              COUNT(*) AS cust, SUM(deduct_points <= 10000) AS idle, ROUND(AVG(deduct_points)) AS avg_use
+              COUNT(*) AS cust,
+              SUM(CASE WHEN deduct_points <= 10000 THEN 1 ELSE 0 END) AS idle,
+              ROUND(AVG(deduct_points)) AS avg_use
          FROM fact_compute_customer_snapshot
         WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
           AND level IN (${payingList})
           AND deduct_points > 0
-        GROUP BY grp`,
+        GROUP BY 1`,
     );
     const qualityVsIdle = qualityRows.map((r) => {
       const cust = Number(r.cust || 0);
@@ -1344,16 +1578,17 @@ export async function buildCrossModuleDbContext() {
           ? null
           : '未能从版本等级表解析版本等级，已回退到内置付费等级列表；若新增了付费版本可能未纳入统计。',
         'staffRisk 的负责人名称可能存在同人不同名（如“糖宝”与“玺承-糖宝”、“张栩鸿”与“栩鸿”）导致口径拆分，用于问责/对标前需先做人名归一。',
-        revSource.isSimulated
-          ? '客户级回款金额与回款敞口当前为模拟数据（按版本定价生成的隔离模拟表），仅供演示链路，严禁作为经营决策依据；真实订单入库后引擎会自动改用真实金额。'
-          : '客户级回款来自 fact_revenue_order 真实订单。',
+        revSource.available
+          ? '客户级回款来自 fact_revenue_order 真实订单。'
+          : 'fact_revenue_order 当前没有真实订单；客户级回款金额、集中度与闲置回款敞口均不可用，不能用模拟值补位。',
         revenueExposure.coverageNote,
         '续费为渠道×版本聚合、无客户身份，无法判定「某客户是否续费」；客户级流失只能用算力闲置作为代理信号。',
         'topRiskCustomers 已按名称启发式剔除测试/内部/已退账号（含“测试/配置/demo/codex/已退”等），可能有漏网或误伤，派单前需人工确认客户真实性。',
         revenue?.isPartialMonth ? '当前回款为未完成月口径，缺口为阶段值。' : null,
       ].filter(Boolean),
     };
-  } catch {
+  } catch (error) {
+    console.error('[aiAnalysisContext] buildCrossModuleDbContext failed:', error);
     return null;
   } finally {
     try {
@@ -1375,9 +1610,9 @@ export async function buildPresaleContext() {
     const [f] = await queryRows(
       connection,
       `SELECT COUNT(*) AS total,
-              SUM(deal_at IS NOT NULL) AS won,
-              SUM(lost_at IS NOT NULL) AS lost,
-              SUM(status = 'active') AS active,
+              SUM(CASE WHEN deal_at IS NOT NULL THEN 1 ELSE 0 END) AS won,
+              SUM(CASE WHEN lost_at IS NOT NULL THEN 1 ELSE 0 END) AS lost,
+              SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,
               ROUND(SUM(actual_deal_amount_yuan) / 10000, 1) AS deal_amt_wan,
               ROUND(AVG(NULLIF(actual_deal_amount_yuan, 0)) / 10000, 2) AS avg_deal_wan,
               ROUND(SUM(CASE WHEN status = 'active' THEN expected_price_yuan ELSE 0 END) / 10000, 1) AS pipeline_expected_wan
@@ -1387,10 +1622,11 @@ export async function buildPresaleContext() {
     const byChannelRows = await queryRows(
       connection,
       `SELECT COALESCE(ch.channel_name, '未归类') AS channel, COUNT(*) AS total,
-              SUM(t.deal_at IS NOT NULL) AS won, SUM(t.lost_at IS NOT NULL) AS lost
+              SUM(CASE WHEN t.deal_at IS NOT NULL THEN 1 ELSE 0 END) AS won,
+              SUM(CASE WHEN t.lost_at IS NOT NULL THEN 1 ELSE 0 END) AS lost
          FROM fact_presale_trial t
          LEFT JOIN dim_channel ch ON ch.channel_id = t.channel_id
-        GROUP BY channel
+        GROUP BY 1
         ORDER BY total DESC`,
     );
     const [cov] = await queryRows(connection, 'SELECT MIN(trial_start_date) d0, MAX(trial_start_date) d1 FROM fact_presale_trial');
@@ -1424,7 +1660,8 @@ export async function buildPresaleContext() {
         '试用事实仅覆盖 2026 年内，无历史同期，无法判断转化率季节性趋势。',
       ],
     };
-  } catch {
+  } catch (error) {
+    console.error('[aiAnalysisContext] buildPresaleContext failed:', error);
     return null;
   } finally {
     try {
@@ -1526,10 +1763,11 @@ export async function buildOverallAnalysisContext() {
       dataGaps: [
         '预测为推理估计，非统计模型：库内仅 2026 年、无多年历史，无法做去季节化与置信区间；linearMonthEndProjectionWan 只是线性外推，未考虑月内销售节奏与季节性，仅作参考锚点。',
         '联网信息用于补充行业大盘与大促节点，引用时必须标注来源；不得用联网内容覆盖库内经营数字。',
-        '各子域自身的数据缺口（未完成月、缺同比、客户级回款为模拟等）见 revenue/renewal/compute/crossModule 内的 dataGaps，需一并遵守。',
+        '各子域自身的数据缺口（未完成月、缺同比、客户级回款不可用等）见 revenue/renewal/compute/crossModule 内的 dataGaps，需一并遵守。',
       ],
     };
-  } catch {
+  } catch (error) {
+    console.error('[aiAnalysisContext] buildOverallAnalysisContext failed:', error);
     return null;
   }
 }

@@ -1,5 +1,8 @@
 # 新同事环境搭建说明
 
+更新时间: 2026-07-22 CST
+更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17（`pgvector/pgvector:pg17`），端口改 5432、账号改 postgres，空卷种子改为 `docker/db-init-pg/ceo_dashboard_full.sql`。
+
 更新时间: 2026-07-17 22:10:00 CST
 更新内容: 同步三级账号权限、首次强制改密、数据库迁移和 5174 端口；移除已失效的旧功能分支与种子 SQL 提示。
 
@@ -36,9 +39,9 @@ docker compose up -d --build
 docker compose exec cockpit npm run db:migrate
 ```
 
-首次启动会拉 MySQL 8.4 和 Node 20 镜像、安装 npm 依赖、自动导入 `ceo_dashboard` 完整数据，约 3~5 分钟。后续启动只需几秒。
+首次启动会拉 PostgreSQL 17（`pgvector/pgvector:pg17`）和 Node 20 镜像、安装 npm 依赖、自动初始化 `ceo_dashboard` 库结构，约 3~5 分钟。后续启动只需几秒。
 
-`docker/db-init/ceo_dashboard_full.sql` 已随仓库维护，空数据卷首次启动会自动初始化；已有数据卷必须执行上面的迁移命令。迁移后若数据库没有账号，可创建首个超级管理员：
+`docker/db-init-pg/ceo_dashboard_full.sql` 已随仓库维护，空数据卷首次启动会自动初始化。该种子只含表结构、迁移台账与参照维度（角色、渠道、客户来源、产品版本、部门），**不含任何业务数据**：新装起来后看板是空的，业务数据需通过 Excel 导入或同步任务写入。已有数据卷必须执行上面的迁移命令。迁移后若数据库没有账号，可创建首个超级管理员：
 
 ```bash
 docker compose exec cockpit npm run seed:user -- admin '请替换为至少8位的临时密码' '超级管理员' super_admin true
@@ -91,7 +94,7 @@ docker compose down -v    # 彻底重置数据库数据
 
 ## 不用 Docker 的备选方式
 
-如果因故不能用 Docker，可走裸 npm 方式（需自备 MySQL 8.4 并手动导入数据，参考 `cockpit/README.md`）：
+如果因故不能用 Docker，可走裸 npm 方式（需自备 PostgreSQL 17 并手动导入数据，参考 `cockpit/README.md`）：
 
 ```bash
 cd cockpit
@@ -99,7 +102,7 @@ npm install
 npm run dev
 ```
 
-> 不推荐。环境与线上不一致，且要自己装 MySQL + 导数据 + 配连接，耗时较长。
+> 不推荐。环境与线上不一致，且要自己装 PostgreSQL + 导数据 + 配连接，耗时较长。
 
 ## 常见问题
 
@@ -108,7 +111,7 @@ npm run dev
 | `docker compose up` 报连不上 Docker | 先确认 Docker Desktop 已启动且托盘图标为运行状态 |
 | `/api/dashboard-data` 报错 | `docker compose logs db` 看数据库是否 healthy；首次启动未导完数据时稍等 |
 | AI 分析接口 500 | 检查 `cockpit/.env.local` 的 `DASHSCOPE_API_KEY` 是否填了正确值 |
-| 端口 5174/3306 被占 | 改 `docker-compose.yml` 的端口映射，或停掉占用程序 |
+| 端口 5174/5432 被占 | 改 `docker-compose.yml` 的端口映射，或停掉占用程序 |
 | 登录后要求改密 | 存量账号和临时密码账号的正常安全门禁；按页面提示先修改密码 |
 
 ## 说明

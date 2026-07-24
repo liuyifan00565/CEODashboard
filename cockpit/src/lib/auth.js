@@ -110,11 +110,9 @@ export async function updateAccount(accountId, patch) {
   });
 }
 
-export async function setAccountPassword(accountId, password) {
-  return requestJson(`/api/admin/accounts/${encodeURIComponent(accountId)}/password`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password }),
+export async function deleteAccount(accountId) {
+  return requestJson(`/api/admin/accounts/${encodeURIComponent(accountId)}`, {
+    method: 'DELETE',
   });
 }
 

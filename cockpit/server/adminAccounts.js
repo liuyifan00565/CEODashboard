@@ -13,10 +13,10 @@ import {
   sendJson,
   validatePassword,
 } from './auth.js';
-import { createDbConnection, queryRows } from './db.js';
+import { createDbConnection, isDeadlock, isForeignKeyViolation, isLockTimeout, isUniqueViolation, queryRows } from './db.js';
 
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/;
-const ACCOUNT_WRITE_CONFLICT_CODES = new Set(['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT']);
+
 
 function accountError(message, statusCode = 400, code = 'INVALID_ACCOUNT_INPUT') {
   return Object.assign(new Error(message), { statusCode, code });
@@ -120,7 +120,7 @@ async function writeAudit(connection, { actorUserId, targetUserId, action, detai
 }
 
 function mapAccountWriteError(error) {
-  if (ACCOUNT_WRITE_CONFLICT_CODES.has(error?.code)) {
+  if (isDeadlock(error) || isLockTimeout(error)) {
     return accountError(
       '账户信息正在被其他管理员修改，请稍后重试',
       409,
@@ -176,9 +176,9 @@ export async function listAccounts(connection) {
 export async function listAccountStaff(connection) {
   const rows = await queryRows(connection, `
     SELECT staff.staff_id, staff.staff_code, staff.staff_name, staff.is_enabled,
-           user.user_id AS linked_user_id, user.username AS linked_username
+           u.user_id AS linked_user_id, u.username AS linked_username
     FROM dim_staff staff
-    LEFT JOIN dim_user user ON user.staff_id = staff.staff_id
+    LEFT JOIN dim_user u ON u.staff_id = staff.staff_id
     ORDER BY staff.is_enabled DESC, staff.staff_name, staff.staff_id
   `);
   return rows.map((row) => ({
@@ -194,11 +194,11 @@ export async function listAccountStaff(connection) {
 async function lockAndValidateStaffLink(connection, staffId, targetUserId = null) {
   if (staffId == null) return;
   const rows = await queryRows(connection, `
-    SELECT staff.staff_id, staff.is_enabled, user.user_id AS linked_user_id
+    SELECT staff.staff_id, staff.is_enabled, u.user_id AS linked_user_id
     FROM dim_staff staff
-    LEFT JOIN dim_user user ON user.staff_id = staff.staff_id
+    LEFT JOIN dim_user u ON u.staff_id = staff.staff_id
     WHERE staff.staff_id = ?
-    FOR UPDATE
+    FOR UPDATE OF staff
   `, [staffId]);
   const staff = rows[0];
   if (!staff || Number(staff.is_enabled) !== 1) {
@@ -238,7 +238,7 @@ export async function createAccount(connection, actorUserId, body, options = {})
     return { account: mapAccountRow(created), temporaryPassword };
   } catch (error) {
     await connection.rollback();
-    if (error?.code === 'ER_DUP_ENTRY') {
+    if (isUniqueViolation(error)) {
       throw input.staffId == null
         ? accountError('用户名已存在', 409, 'USERNAME_EXISTS')
         : accountError('用户名已存在或人员已关联其他账号', 409, 'ACCOUNT_IDENTITY_EXISTS');
@@ -352,7 +352,7 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
     return mapAccountRow(updated);
   } catch (error) {
     await connection.rollback();
-    if (error?.code === 'ER_DUP_ENTRY') {
+    if (isUniqueViolation(error)) {
       throw accountError('该人员已关联其他登录账号', 409, 'STAFF_ACCOUNT_EXISTS');
     }
     throw mapAccountWriteError(error);
@@ -390,8 +390,39 @@ async function replaceAccountPassword(connection, actorUserId, accountIdValue, p
   }
 }
 
-export async function setAccountPassword(connection, actorUserId, accountId, password) {
-  return replaceAccountPassword(connection, actorUserId, accountId, password, false);
+export async function deleteAccount(connection, actorUserId, accountIdValue) {
+  const accountId = validAccountId(accountIdValue);
+  if (Number(actorUserId) === accountId) {
+    throw accountError('不能删除自己的账号', 403, 'SELF_DELETE_FORBIDDEN');
+  }
+
+  await connection.beginTransaction();
+  try {
+    await lockAndVerifyAccountManager(connection, actorUserId);
+    const current = await findAccountById(connection, accountId, { forUpdate: true });
+    if (!current) throw accountError('账号不存在', 404, 'ACCOUNT_NOT_FOUND');
+    // 删除等同于移除该账号，套用与停用/降权相同的最后一名超管保护。
+    await protectLastEnabledSuperAdmin(connection, current, { isEnabled: false });
+
+    // 审计先写、账号后删：target_user_id 外键为 ON DELETE SET NULL，删除后仅置空关联，
+    // 用户名等信息保留在 metadata 中，操作留痕不丢。
+    await writeAudit(connection, {
+      actorUserId,
+      targetUserId: accountId,
+      action: 'account_deleted',
+      details: { username: current.username, role: current.role, invalidatedSessions: true },
+    });
+    await connection.execute('DELETE FROM user_session WHERE user_id = ?', [accountId]);
+    await connection.execute('DELETE FROM dim_user WHERE user_id = ?', [accountId]);
+    await connection.commit();
+    return { ok: true, deletedId: accountId, username: current.username };
+  } catch (error) {
+    await connection.rollback();
+    if (isForeignKeyViolation(error)) {
+      throw accountError('该账号存在操作或审计记录，无法直接删除，请改用停用', 409, 'ACCOUNT_HAS_HISTORY');
+    }
+    throw mapAccountWriteError(error);
+  }
 }
 
 export async function resetAccountPassword(connection, actorUserId, accountId, options = {}) {
@@ -478,18 +509,11 @@ export async function handleAdminAccountUpdateRequest(req, res) {
   });
 }
 
-/** PUT /api/admin/accounts/:id/password */
-export async function handleAdminAccountPasswordRequest(req, res) {
+/** DELETE /api/admin/accounts/:id */
+export async function handleAdminAccountDeleteRequest(req, res) {
   if (!hasAccountManagementPermission(req, res)) return;
-  let body;
-  try {
-    body = await readJsonBody(req);
-  } catch (error) {
-    sendJson(res, error.statusCode || 400, { error: error.message, code: error.code });
-    return;
-  }
   await withAccountConnection(res, async (connection) => {
-    const result = await setAccountPassword(connection, req.user.id, accountIdFromRequest(req), body?.password);
+    const result = await deleteAccount(connection, req.user.id, accountIdFromRequest(req));
     sendJson(res, 200, result);
   });
 }

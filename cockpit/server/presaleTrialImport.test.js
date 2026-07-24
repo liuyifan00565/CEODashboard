@@ -83,9 +83,9 @@ test('presale main import upserts by customer+start date with an auto-generated 
   const insert = connection.calls.find((call) => call.sql?.includes('INSERT INTO fact_presale_trial'));
 
   assert.deepEqual(result, { written: 1, skipped: 0, errors: [] });
-  assert.match(insert.sql, /ON DUPLICATE KEY UPDATE/);
+  assert.match(insert.sql, /ON CONFLICT \(trial_code\) DO UPDATE SET/);
   assert.match(insert.sql, /data_origin = 'maintenance_import'/);
-  assert.match(insert.sql, /current_expiry_date = DATE_ADD/);
+  assert.match(insert.sql, /current_expiry_date = EXCLUDED\.base_expiry_date \+ \(fact_presale_trial\.total_extension_days \* INTERVAL '1 day'\)/);
   assert.match(insert.sql, /customer_id/);
   // 试用编码由系统按 customer_id|开始日期 稳定生成，不再来自模板。
   assert.match(String(insert.params[0]), /^trial-[0-9a-f]{24}$/);
@@ -151,7 +151,7 @@ test('presale lifecycle import accepts D0 facts and a future base/current expiry
   assert.deepEqual(result, { written: 1, skipped: 0, errors: [] });
   assert.equal(insert.params[10], '2026-07-20');
   assert.deepEqual(insert.params.slice(11, 13), ['2026-08-31', '2026-08-31']);
-  assert.match(insert.sql, /current_expiry_date = DATE_ADD/);
+  assert.match(insert.sql, /current_expiry_date = EXCLUDED\.base_expiry_date \+ \(fact_presale_trial\.total_extension_days \* INTERVAL '1 day'\)/);
 });
 
 test('maintenance framework rejects every future presale actual field before opening a connection', async (t) => {
@@ -325,7 +325,7 @@ test('presale behavior import resolves the trial by customer name and keeps its 
   const insert = connection.calls.find((call) => call.sql?.includes('INSERT INTO fact_presale_trial_behavior'));
 
   assert.equal(result.written, 1);
-  assert.match(insert.sql, /ON DUPLICATE KEY UPDATE source/);
+  assert.match(insert.sql, /ON CONFLICT \(trial_id, behavior_type, behavior_at\) DO UPDATE SET source = EXCLUDED\.source/);
   assert.deepEqual(insert.params, [7, 'trial_usage', '2026-07-02 10:00:00', 'crm']);
 });
 

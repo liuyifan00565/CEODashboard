@@ -1,4 +1,5 @@
-<!-- Update time: 2026-07-24 CST | Update content: 补充本月回款 AI 自动分析的净回款、有效目标、数据完整性、订单资格和联网来源口径。 -->
+<!-- Update time: 2026-07-24 CST | Update content: 补充本月回款 AI 自动分析的 PostgreSQL 权威取数、净回款、有效目标、数据完整性、订单资格、联网来源及禁止旧快照回退口径。 -->
+<!-- Update time: 2026-07-22 CST | Update content: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17，看板快照改为读取本地 Postgres 库 `ceo_dashboard`。 -->
 <!-- Update time: 2026-07-20 CST | Update content: Clarify that future targets are explicit business plans and are never inferred from operational stock-data imports. -->
 <!-- Update time: 2026-07-20 22:00 CST | Update content: 目标维护完成金额新增渠道销售人员回款下限，页内保存与 Excel 导入统一校验。 -->
 <!-- Update time: 2026-07-21 CST | Update content: Separate formal delivery from presale/trial, drop the retired staff monthly fact, preserve historical fact attribution, and include delivery labor in company cost. -->
@@ -39,7 +40,7 @@
 
 <!-- Update time: 2026-07-17 23:40 CST | Update content: 渠道人员下钻改为只展示人员回款；人员级目标导入和人员目标 SQL 口径移除，目标继续只维护组织/渠道口径。 -->
 
-`/api/dashboard-data` 读取本地 MySQL 兼容库 `ceo_dashboard`，返回前端运行时快照。前端通过 `src/data/liveData.js` 拉取接口，再由 `src/data/mock.js` 的 `applyBusinessDashboardSnapshot` 只覆盖经营数据。接口支持两种调用：
+`/api/dashboard-data` 读取本地 Postgres 兼容库 `ceo_dashboard`，返回前端运行时快照。前端通过 `src/data/liveData.js` 拉取接口，再由 `src/data/mock.js` 的 `applyBusinessDashboardSnapshot` 只覆盖经营数据。接口支持两种调用：
 
 - `GET /api/dashboard-data`：自动选择 D-1 之前数据库中最新的真实业务月。
 - `GET /api/dashboard-data?month=YYYY-MM`：严格查看指定经营月份；参数必须唯一且符合 `YYYY-MM`，空值、重复值、非法月份或晚于北京时间 D-1 所在月均返回 `400`。合法但没有业务事实的月份返回该月零值快照，不静默跳回其他月份。
@@ -49,11 +50,13 @@
 ### 本月回款 AI 分析上下文
 
 - `GET /api/analysis/context?kind=revenue&month=YYYY-MM` 与 `/api/ai/analyze` 的回款分析共用服务端增强上下文，不能直接信任前端快照中的回款、目标或时间进度。
+- 显式请求 `kind=revenue` 时，权威上下文查询失败会返回 `503` 并停止生成，不得静默回退到旧页面快照。月度弹窗切换月份后会中断旧请求并按新月份自动重跑；年度累计回款不复用本月回款上下文。
 - 公司及渠道完成额统一为 `v_revenue_gross_canonical - v_revenue_refund_canonical`；渠道成本、ROI 和费比与驾驶舱使用同一净回款口径。目标来自 `v_target_monthly_effective`。渠道集合取回款、目标与成本的并集，因此“有目标、零回款”渠道仍会进入完成率和缺口排序；同时返回无法归入启用渠道的回款。
 - `calendarProgressPercent` 表示所选月截至北京时间 D-1 的自然日进度；`dataCoveragePercent` 表示真实数据截止日覆盖的自然日比例；`dataLagDays` 表示真实截止日相对 D-1 的滞后天数。三者不能互换。
 - 日级序列会把当月第一日至真实截止日之间的缺失日期显式补出。只要覆盖区间内存在未确认的缺失日，`recentDaysAvgWan`、`momentum` 和 `projectionRangeWan` 就不可用，不能跳过缺失日计算“近 3 日加速”。
 - `requiredDailyWanConservative` 把尚未入库日期暂按零处理，只代表达标压力上限；补录后需按新累计值和真实剩余自然日重新计算。
-- 订单结构只有在 canonical 来源实际为 `fact_revenue_order` 且存在订单明细时才可分析。`fact_revenue_daily` 或公司月汇总形成的渠道/日期回退行只用于趋势和汇总，不是客户、销售或订单明细；订单资格不可用时，页面不再把这些聚合回退行展示或传给 AI 作为订单。
+- 只有 `daily` / `order` 真实日粒度来源才能从 `stat_date` 推导数据覆盖和日节奏；`company_monthly` 的日期固定为月初，历史月份按已闭合整月处理但不做日节奏，当前月没有明确同步截止元数据时把覆盖、滞后、近期日均和动量标记为不可判断。
+- 订单结构在 canonical 直接采用 `fact_revenue_order` 时可分析；CRM `PaymentObj` 同时形成公司月汇总与订单明细的月份，只有订单净额与 canonical 净回款对账通过后才开放订单结构。`fact_revenue_daily` 或普通公司月汇总形成的渠道/日期回退行不是客户、销售或订单明细；订单资格不可用时，页面不展示或传给 AI。
 - 联网采用两阶段边界：第一阶段只把公开主题和年月交给 Qwen Responses API `web_search` 强制检索；第二阶段把检索摘要、来源与内部事实交给不带搜索工具的分析请求。客户名称、负责人、订单号、内部经营数值与页面原文不会进入可产生搜索词的请求。外部资料仅用于未来经营窗口或行业背景，不能替代公司历史数据证明内部因果。
 - 回款“下一步动作”由服务端基于数据缺口和渠道缺口确定性生成。模型输出到该段时会被替换，防止产生数据库不存在的点击单价、转化率、费比阈值、截止时限或金额门槛。
 

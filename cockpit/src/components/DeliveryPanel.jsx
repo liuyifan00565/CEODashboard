@@ -199,7 +199,7 @@ function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt,
         <h2 id="delivery-dashboard-title">售前与试用</h2>
         <p>
           售前试用转化与配置负载
-          <span className="dlv-source-badge">MySQL 明细{containsSeedData ? ' · 含本地种子' : ''}</span>
+          <span className="dlv-source-badge">数据库明细{containsSeedData ? ' · 含本地种子' : ''}</span>
         </p>
       </div>
       <div className="dlv-page-head__actions">

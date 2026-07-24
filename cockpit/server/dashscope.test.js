@@ -12,6 +12,7 @@ const {
   localizeFactKeys,
   normalizePayload,
   pipeResponsesStream,
+  requiresAuthoritativeContext,
   sanitizeRevenueModelText,
 } = await import('./dashscope.js');
 
@@ -53,6 +54,13 @@ test('web search is explicit per analysis entry', () => {
     analysisTarget: { kind: 'revenue', webSearch: true },
   }));
   assert.equal(explicitOn.analysisTarget.webSearch, true);
+});
+
+test('explicit database analysis kinds require authoritative context instead of silently using the page snapshot', () => {
+  assert.equal(requiresAuthoritativeContext('revenue'), true);
+  assert.equal(requiresAuthoritativeContext('renewal'), true);
+  assert.equal(requiresAuthoritativeContext('privacy-test'), false);
+  assert.match(source, /已停止生成，避免退回旧口径/);
 });
 
 test('Qwen3.7 web analysis uses a public-only Responses search before internal analysis', () => {

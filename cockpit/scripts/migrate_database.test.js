@@ -67,6 +67,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'account:20260722_ceo_admin_parity',
       'customer:20260717_customer_name_matching',
       'customer:20260721_customer_master_identity',
+      'customer:20260723_crm_fxiaoke_sync',
       'daily:20260720_daily_data_correction',
       'cleanup:20260721_drop_dead_tables',
       'cleanup:20260721_drop_legacy_compute_tables',

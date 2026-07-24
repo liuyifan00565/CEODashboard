@@ -63,8 +63,9 @@ const glassSurfaceCss = readFileSync(new URL('./components/GlassSurface/GlassSur
 const uiRulesGuidance = readFileSync(new URL('../../agent-docs/ui-rules.md', import.meta.url), 'utf8');
 
 function cssRuleBody(source, selector) {
-  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return source.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`))?.groups.body ?? '';
+  const normalizedSource = source.replace(/\r\n?/g, '\n');
+  const escapedSelector = selector.replace(/\r\n?/g, '\n').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return normalizedSource.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`))?.groups.body ?? '';
 }
 
 const sidebarInvocationPattern = /<Sidebar[\s\S]*?items=\{sidebarItems\}[\s\S]*?active=\{sidebarActive\}[\s\S]*?onChange=\{handleSidebarChange\}[\s\S]*?transitionKey=\{sidebarTransitionKey\}[\s\S]*?brandTitle="福客经营驾驶舱"[\s\S]*?brandMeta=\{sidebarBrandMeta\}[\s\S]*?accountLabel=\{sidebarAccountLabel\}[\s\S]*?onLogout=\{handleLogout\}[\s\S]*?\/>/;
@@ -687,6 +688,16 @@ test('keeps cost maintenance sticky first columns opaque while horizontally scro
   assert.match(maintenancePageCss, /\.mnt-matrix--cost tbody tr\.mnt-row--selected td:first-child,\s*[\s\S]*?\.mnt-matrix--labor tbody tr\.mnt-row--selected td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-selected-bg\);/);
 });
 
+test('keeps maintenance sticky table headers opaque while vertically scrolling', () => {
+  const headBlock = cssRuleBody(maintenancePageCss, '.mnt-matrix th,\n.mnt-user-table th');
+
+  // <th> 上的 backdrop-filter 不生效，表头必须把黑色叠加铺在 var(--bg) 上，否则滚上去的数据行会透出来。
+  assert.match(headBlock, /background:\s*linear-gradient\(rgba\(0,0,0,\.16\), rgba\(0,0,0,\.16\)\), var\(--bg\);/);
+  assert.doesNotMatch(headBlock, /backdrop-filter:/);
+  assert.match(cssRuleBody(maintenancePageCss, '.mnt-matrix th:first-child'), /background:\s*linear-gradient\(rgba\(0,0,0,\.14\), rgba\(0,0,0,\.14\)\), var\(--bg\);/);
+  assert.match(cssRuleBody(maintenancePageCss, '.mnt-matrix--target th:first-child'), /background:\s*linear-gradient\(rgba\(0,0,0,\.16\), rgba\(0,0,0,\.16\)\), var\(--bg\);/);
+});
+
 test('keeps the maintenance year dropdown compact in the toolbar', () => {
   const yearControlBlock = cssRuleBody(maintenancePageCss, '.mnt-toolbar .mnt-year-control');
 
@@ -1234,7 +1245,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.doesNotMatch(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = (?:async )?\(\) =>/);
   assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">售前与试用<\/h2>/);
   assert.match(deliveryPanelSource, /售前试用转化与配置负载/);
-  assert.match(deliveryPanelSource, /MySQL 明细/);
+  assert.match(deliveryPanelSource, /数据库明细/);
   assert.match(deliveryPanelSource, /选择售前与试用月份/);
   assert.match(deliveryPanelSource, /统计日 \{asOfDate \|\| '—'\} · 更新 \{updatedAt \|\| '—'\}/);
   assert.match(deliveryPanelSource, /历史延续\$\{formatInt\(snapshot\.kpis\.historicalCarryover\)\}/);
@@ -1403,7 +1414,8 @@ test('opens monthly and annual drilldowns from the operating overview with conte
   assert.match(operatingOverviewSource, /<MonthlyRecoveryStructure[\s\S]*?onBlankClick=\{\(\) => \{[\s\S]*?onOpenKpi\?\.\(monthKpiCard\);/);
   assert.match(operatingOverviewSource, /<AnnualRecoveryStructure[\s\S]*?onBlankClick=\{\(\) => \{[\s\S]*?onOpenKpi\?\.\(yearKpiCard\);/);
   assert.match(operatingOverviewSource, /event\.key === 'Enter' \|\| event\.key === ' '/);
-  assert.match(kpiModalSource, /const initialDim = isCost \? 'month' : card\.key === 'year' \? 'year' : 'month';/);
+  // 昨日开户数走日粒度，其余卡片仍是年/月默认。
+  assert.match(kpiModalSource, /const initialDim = isCost \? 'month' : card\.key === 'year' \? 'year' : card\.metric === 'yesterdayOpenings' \? 'day' : 'month';/);
   assert.match(kpiModalSource, /const modalTitle = isCost \? '投入趋势与环比' : card\.key === 'year' \? '年度回款明细' : card\.key === 'month' \? '月度回款明细' : card\.title;/);
   assert.match(kpiModalSource, /<h3 className="km-title">\{modalTitle\}<\/h3>/);
   assert.match(kpiModalSource, /className="km-scope-line">当前筛选：\{scope\}<\/span>/);

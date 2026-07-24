@@ -107,6 +107,7 @@ export default function AiAnalysisPanel({
   const [facts, setFacts] = useState(null);
   const listRef = useRef(null);
   const abortRef = useRef(null);
+  const lastAutoRunKeyRef = useRef(null);
 
   useEffect(() => {
     if (!listRef.current) return;
@@ -144,14 +145,16 @@ export default function AiAnalysisPanel({
     return () => { alive = false; controller.abort(); };
   }, [analysisTarget?.kind, analysisTarget?.month]);
 
-  // 打开即自动生成默认分析（第一个选项）。用 [] 依赖只在挂载时触发；
-  // StrictMode 会挂载两次并中断第一次请求，第二次会重新发起并完成；生产环境只发一次。
+  // 打开即自动生成默认分析；同一弹窗内切换报告月时也自动重跑，避免事实条已换月、
+  // 正文还停留在初始月份。提示数组每次渲染都会重建，因此只用 kind+month 作为重跑键。
   useEffect(() => {
-    if (autoRunFirst && quickPrompts.length > 0) {
-      runPrompt(quickPrompts[0]);
-    }
+    if (!autoRunFirst || quickPrompts.length === 0) return;
+    const autoRunKey = `${analysisTarget?.kind || 'snapshot'}:${analysisTarget?.month || ''}`;
+    if (lastAutoRunKeyRef.current === autoRunKey) return;
+    lastAutoRunKeyRef.current = autoRunKey;
+    runPrompt(quickPrompts[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [autoRunFirst, analysisTarget?.kind, analysisTarget?.month]);
 
   async function submit(rawPrompt, { promptId = null, hideQuestion = false, target } = {}) {
     const question = String(rawPrompt ?? '').trim();

@@ -8,38 +8,45 @@ export const OWNERSHIP_LEVELS = Object.freeze(['personal', 'dept_public', 'compa
 // 渠道 → 销售部门编码映射与 v_revenue_gross_canonical 视图一致；改这里必须同步迁移与视图。
 export const OWNERSHIP_BACKFILL_SQL = `
   UPDATE fact_revenue_order o
-  LEFT JOIN dim_staff staff ON staff.staff_id = o.staff_id
-  LEFT JOIN dim_channel staff_channel ON staff_channel.channel_key = staff.channel_key
-  LEFT JOIN dim_channel channel_row ON channel_row.channel_id = o.channel_id
-  LEFT JOIN dim_department channel_department
-    ON channel_department.department_code = CASE COALESCE(channel_row.channel_key, staff_channel.channel_key)
-      WHEN 'online' THEN 'online-sales'
-      WHEN 'south' THEN 'south-sales'
-      WHEN 'east' THEN 'east-sales'
-      WHEN 'agent' THEN 'agent-sales'
-      ELSE NULL
-    END
-  LEFT JOIN dim_department channel_department_alias
-    ON channel_department_alias.department_code = CASE COALESCE(channel_row.channel_key, staff_channel.channel_key)
-      WHEN 'south' THEN 'south-region'
-      WHEN 'east' THEN 'east-region'
-      ELSE NULL
-    END
-  SET o.department_id = COALESCE(
-        channel_department.department_id,
-        channel_department_alias.department_id,
-        staff.department_id
-      ),
-      o.ownership_level = CASE
-        WHEN COALESCE(
-          channel_department.department_id,
-          channel_department_alias.department_id,
-          staff.department_id
-        ) IS NULL THEN 'pending'
-        WHEN o.staff_id IS NOT NULL THEN 'personal'
-        ELSE 'dept_public'
-      END
-  WHERE o.ownership_level IS NULL
+     SET department_id = src.department_id,
+         ownership_level = src.ownership_level
+    FROM (
+      SELECT o.order_id,
+             COALESCE(
+               channel_department.department_id,
+               channel_department_alias.department_id,
+               staff.department_id
+             ) AS department_id,
+             CASE
+               WHEN COALESCE(
+                 channel_department.department_id,
+                 channel_department_alias.department_id,
+                 staff.department_id
+               ) IS NULL THEN 'pending'
+               WHEN o.staff_id IS NOT NULL THEN 'personal'
+               ELSE 'dept_public'
+             END AS ownership_level
+        FROM fact_revenue_order o
+        LEFT JOIN dim_staff staff ON staff.staff_id = o.staff_id
+        LEFT JOIN dim_channel staff_channel ON staff_channel.channel_key = staff.channel_key
+        LEFT JOIN dim_channel channel_row ON channel_row.channel_id = o.channel_id
+        LEFT JOIN dim_department channel_department
+          ON channel_department.department_code = CASE COALESCE(channel_row.channel_key, staff_channel.channel_key)
+            WHEN 'online' THEN 'online-sales'
+            WHEN 'south' THEN 'south-sales'
+            WHEN 'east' THEN 'east-sales'
+            WHEN 'agent' THEN 'agent-sales'
+            ELSE NULL
+          END
+        LEFT JOIN dim_department channel_department_alias
+          ON channel_department_alias.department_code = CASE COALESCE(channel_row.channel_key, staff_channel.channel_key)
+            WHEN 'south' THEN 'south-region'
+            WHEN 'east' THEN 'east-region'
+            ELSE NULL
+          END
+       WHERE o.ownership_level IS NULL
+    ) src
+   WHERE src.order_id = o.order_id
 `;
 
 /**

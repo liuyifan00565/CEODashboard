@@ -1,5 +1,8 @@
 # CEO Dashboard
 
+更新时间: 2026-07-22 CST
+更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17（`pgvector/pgvector:pg17`，向量能力留给后续 RAG 层，当前未使用）；端口改 5432、账号改 postgres、新增 `DB_CLIENT=postgres`，空卷种子改为 `docker/db-init-pg/ceo_dashboard_full.sql`。业务数据回退的恢复源仍是 MySQL 备份，接口暂时返回 501。
+
 更新时间: 2026-07-20 15:50:00 CST
 更新内容: 全量数据管理新增基于既有备份的本月业务差异回退；恢复源使用独立只读 MySQL，算力、基础资料、账号和审计不参与回退，也不新增月度快照。
 
@@ -39,7 +42,7 @@
 更新时间: 2026-07-14 13:18:00 CST
 更新内容: 新增自营收入 Excel 服务器导入命令，支持替换演示数据并按真实最新月份展示完整订单下钻。
 
-CEO Dashboard 是经营驾驶舱项目。前端位于 `cockpit/`，生产运行时由 Node 服务同时提供 React 静态页面、真实 MySQL 数据接口、外部算力接口代理和 AI 小人分析接口。
+CEO Dashboard 是经营驾驶舱项目。前端位于 `cockpit/`，生产运行时由 Node 服务同时提供 React 静态页面、真实 PostgreSQL 数据接口、外部算力接口代理和 AI 小人分析接口。
 
 ## 本地开发
 
@@ -108,7 +111,7 @@ npm run sync:compute -- --page-size=500
 bash scripts/package_aliyun_amd64.sh
 ```
 
-脚本默认读取并校验 `cockpit/.env.local`，生成包含生产 `.env`、应用镜像、`mysql:8.4` 离线镜像、`install.sh`、`update.sh`、`ENV_KEY_STATUS.txt`、`VERSION.txt`、迁移 manifest、数据库迁移脚本，以及可选的隔离备份恢复源编排和准备脚本的完整交付包。共享 manifest 同时驱动 `npm run db:migrate`、schema 启动门禁和交付包文件清单，固定顺序为基础表 → 数据库完整性 → 登录/订单运行时结构 → 经营维护结构健康修复 → 算力唯一键 → 售前生命周期与客户字段 → 三级账号体系 → 客户名称匹配。安装/升级不会自动启动恢复源；月度回退需按 [`doc/business-data-rollback.md`](doc/business-data-rollback.md) 校验既有备份并显式准备独立只读实例。
+脚本默认读取并校验 `cockpit/.env.local`，生成包含生产 `.env`、应用镜像、`pgvector/pgvector:pg17` 离线镜像、`install.sh`、`update.sh`、`ENV_KEY_STATUS.txt`、`VERSION.txt`、迁移 manifest、数据库迁移脚本，以及可选的隔离备份恢复源编排和准备脚本的完整交付包。共享 manifest 同时驱动 `npm run db:migrate`、schema 启动门禁和交付包文件清单，固定顺序为基础表 → 数据库完整性 → 登录/订单运行时结构 → 经营维护结构健康修复 → 算力唯一键 → 售前生命周期与客户字段 → 三级账号体系 → 客户名称匹配。迁移到 Postgres 后，库结构以 `scripts/postgres/baseline.sql` 为基线并沿用原 `schema_migrations` 台账，`scripts/migrations/*.sql` 属于 MySQL 时期的历史脚本，因此 `npm run db:migrate` 在已迁移库上不会有实际动作。安装/升级不会自动启动恢复源；业务数据回退当前不可用——恢复源仍是打包的 MySQL 备份，而目标库已是 Postgres，预览/执行接口返回 501 `ROLLBACK_NOT_SUPPORTED_ON_POSTGRES`，详见 [`doc/business-data-rollback.md`](doc/business-data-rollback.md)。
 
 如需复用已有交付包里的运行时配置：
 

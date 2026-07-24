@@ -3,7 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const source = readFileSync(new URL('./aiAnalysisContext.js', import.meta.url), 'utf8');
-const { mergeRevenueChannelFacts } = await import('./aiAnalysisContext.js');
+const {
+  assessRevenueOrderDetail,
+  deriveRevenueCoverage,
+  mergeRevenueChannelFacts,
+} = await import('./aiAnalysisContext.js');
 
 test('keeps SQL identifiers in English', () => {
   // 曾经为了给模型去术语化而盲替换字符串，把 SQL 里的 sim_customer_revenue 也改成了中文，
@@ -70,6 +74,106 @@ test('revenue facts use net revenue, effective targets, month-scoped coverage an
   assert.match(revenue, /metric: '净回款/);
   assert.match(revenue, /denseDailyRows\.missingDates/);
   assert.match(source, /missingDatesWithinCoverage/);
+});
+
+test('database analysis SQL avoids MySQL-only constructs after the PostgreSQL migration', () => {
+  assert.doesNotMatch(source, /DATE_FORMAT|DATE_ADD|DATE_SUB|GROUP_CONCAT/);
+  assert.doesNotMatch(source, /<=>|`year_month`/);
+  assert.doesNotMatch(source, /SUM\(\s*[A-Za-z0-9_.]+\s*(?:=|<=|>=|IS NOT NULL)/);
+  assert.match(source, /SUM\(CASE WHEN deduct_points <= 10000 THEN 1 ELSE 0 END\)/);
+  assert.doesNotMatch(source, /FROM sim_customer_revenue/);
+});
+
+test('revenue coverage fixtures do not treat monthly first-day placeholders as daily cutoffs', () => {
+  const historicalMonthly = deriveRevenueCoverage({
+    month: '2026-06',
+    today: '2026-07-24',
+    expectedDataDate: '2026-07-23',
+    sourceKinds: ['company_monthly'],
+    minDate: '2026-06-01',
+    maxDate: '2026-06-01',
+  });
+  assert.deepEqual(historicalMonthly, {
+    asOfDate: '2026-06-30',
+    asOfDay: 30,
+    isPartialMonth: false,
+    calendarProgressPercent: 100,
+    dataCoveragePercent: 100,
+    dataLagDays: 0,
+    dailyPaceAvailable: false,
+    coverageKind: 'monthly_complete',
+  });
+
+  const currentMonthly = deriveRevenueCoverage({
+    month: '2026-07',
+    today: '2026-07-24',
+    expectedDataDate: '2026-07-23',
+    sourceKinds: ['company_monthly'],
+    minDate: '2026-07-01',
+    maxDate: '2026-07-01',
+  });
+  assert.equal(currentMonthly.asOfDate, null);
+  assert.equal(currentMonthly.dataCoveragePercent, null);
+  assert.equal(currentMonthly.dataLagDays, null);
+  assert.equal(currentMonthly.dailyPaceAvailable, false);
+  assert.equal(currentMonthly.coverageKind, 'monthly_cutoff_unknown');
+
+  const currentDaily = deriveRevenueCoverage({
+    month: '2026-07',
+    today: '2026-07-24',
+    expectedDataDate: '2026-07-23',
+    sourceKinds: ['daily'],
+    minDate: '2026-07-01',
+    maxDate: '2026-07-12',
+  });
+  assert.equal(currentDaily.asOfDate, '2026-07-12');
+  assert.equal(currentDaily.dataCoveragePercent, 38.7);
+  assert.equal(currentDaily.dataLagDays, 11);
+  assert.equal(currentDaily.dailyPaceAvailable, true);
+});
+
+test('order detail fixtures require authoritative order provenance or reconciled CRM payments', () => {
+  const dailyWithIncidentalOrders = assessRevenueOrderDetail({
+    sourceKinds: ['daily'],
+    orderCount: 42,
+    customerCount: 20,
+    detailNetWan: 201.6,
+    canonicalNetWan: 201.6,
+  });
+  assert.equal(dailyWithIncidentalOrders.available, false);
+
+  const reconciledCrmMonth = assessRevenueOrderDetail({
+    sourceKinds: ['company_monthly'],
+    orderCount: 15,
+    customerCount: 10,
+    detailNetWan: 155,
+    crmOrderCount: 12,
+    crmCustomerCount: 8,
+    crmDetailNetWan: 150,
+    canonicalNetWan: 150,
+  });
+  assert.equal(reconciledCrmMonth.available, true);
+  assert.equal(reconciledCrmMonth.detailMode, 'crm_payment');
+  assert.equal(reconciledCrmMonth.orderCount, 12);
+
+  const unreconciledCrmMonth = assessRevenueOrderDetail({
+    sourceKinds: ['company_monthly'],
+    crmOrderCount: 12,
+    crmCustomerCount: 8,
+    crmDetailNetWan: 145,
+    canonicalNetWan: 150,
+  });
+  assert.equal(unreconciledCrmMonth.available, false);
+
+  const canonicalOrders = assessRevenueOrderDetail({
+    sourceKinds: ['order'],
+    orderCount: 12,
+    customerCount: 8,
+    detailNetWan: 150,
+    canonicalNetWan: 150,
+  });
+  assert.equal(canonicalOrders.available, true);
+  assert.equal(canonicalOrders.detailMode, 'canonical_order');
 });
 
 test('revenue channel facts retain target-only channels as zero-revenue gaps', () => {

@@ -7,10 +7,10 @@ import test from 'node:test';
 
 import {
   createAccount,
+  deleteAccount,
   listAccountStaff,
   listAccounts,
   resetAccountPassword,
-  setAccountPassword,
   updateAccount,
   validateNewAccountInput,
 } from './adminAccounts.js';
@@ -131,6 +131,14 @@ function fakeConnection(initialAccounts = [], options = {}) {
         if (normalized.includes('is_enabled = ?')) row.is_enabled = params[index++];
         return [{ affectedRows: 1 }];
       }
+      if (normalized.startsWith('DELETE FROM dim_user')) {
+        if (options.foreignKeyOnUserDelete) {
+          throw Object.assign(new Error('row is referenced'), { code: 'ER_ROW_IS_REFERENCED_2' });
+        }
+        const accountId = Number(params[0]);
+        accounts.delete(accountId);
+        return [{ affectedRows: 1 }];
+      }
       return [{ affectedRows: 1 }];
     },
   };
@@ -230,10 +238,10 @@ test('all account write transactions lock the super-admin sentinel before the ac
       username: 'staff.002', displayName: '员工二', role: 'employee',
     }, { temporaryPassword: 'Temporary-pass-2' }),
     async (connection) => updateAccount(connection, 1, 2, { displayName: '员工新名字' }),
-    async (connection) => setAccountPassword(connection, 1, 2, 'Permanent-pass-2'),
     async (connection) => resetAccountPassword(connection, 1, 2, {
       temporaryPassword: 'Temporary-pass-3',
     }),
+    async (connection) => deleteAccount(connection, 1, 2),
   ];
 
   for (const operation of cases) {
@@ -288,7 +296,7 @@ test('maps MySQL deadlocks and lock timeouts from every account write path to a 
     },
     {
       code: 'ER_LOCK_DEADLOCK',
-      run: (connection) => setAccountPassword(connection, 1, 2, 'Permanent-pass-3'),
+      run: (connection) => deleteAccount(connection, 1, 2),
     },
     {
       code: 'ER_LOCK_WAIT_TIMEOUT',
@@ -374,18 +382,53 @@ test('preserves one enabled super admin when two super admins attempt competing 
   assert.equal(enabledSuperAdmins[0].user_id, 2);
 });
 
-test('permanent password setting clears forced change and invalidates every session', async () => {
+test('deletes an account, drops its sessions and records an account_deleted audit', async () => {
   const connection = fakeConnection([
     accountRow(),
-    accountRow({ user_id: 2, username: 'staff', display_name: '员工', role: 'employee', must_change_password: 1 }),
+    accountRow({ user_id: 2, username: 'staff', display_name: '员工', role: 'employee' }),
   ]);
-  await setAccountPassword(connection, 1, 2, 'Permanent-pass-1');
-  const row = connection.accounts.get(2);
-  assert.equal(row.must_change_password, 0);
-  assert.equal(await verifyPassword('Permanent-pass-1', row.password_hash), true);
-  assert.ok(connection.calls.some(([sql]) => sql === 'DELETE FROM user_session WHERE user_id = ?'));
+  const result = await deleteAccount(connection, 1, 2);
+  assert.deepEqual(result, { ok: true, deletedId: 2, username: 'staff' });
+  assert.equal(connection.accounts.has(2), false);
+  assert.ok(connection.calls.some(([sql, params]) =>
+    sql === 'DELETE FROM user_session WHERE user_id = ?' && Number(params[0]) === 2));
   const audit = connection.calls.find(([sql]) => sql.startsWith('INSERT INTO admin_audit_log'));
-  assert.doesNotMatch(JSON.stringify(audit[1]), /Permanent-pass-1/);
+  assert.match(String(audit[1][2]), /account_deleted/);
+  assert.equal(connection.calls.at(-1)[0], 'commit');
+});
+
+test('forbids deleting your own account', async () => {
+  const connection = fakeConnection([accountRow()]);
+  await assert.rejects(
+    () => deleteAccount(connection, 1, 1),
+    (error) => error.statusCode === 403 && error.code === 'SELF_DELETE_FORBIDDEN',
+  );
+});
+
+test('refuses to delete the last enabled super admin', async () => {
+  const connection = fakeConnection([
+    accountRow(),
+    accountRow({ user_id: 3, username: 'ceo', display_name: 'CEO', role: 'ceo' }),
+  ], { canManageAccounts: 1 });
+  await assert.rejects(
+    () => deleteAccount(connection, 3, 1),
+    (error) => error.statusCode === 409 && error.code === 'LAST_SUPER_ADMIN',
+  );
+  assert.equal(connection.accounts.has(1), true);
+  assert.equal(connection.calls.at(-1)[0], 'rollback');
+});
+
+test('maps a foreign-key restriction on delete to a friendly conflict', async () => {
+  const connection = fakeConnection([
+    accountRow(),
+    accountRow({ user_id: 2, username: 'staff', display_name: '员工', role: 'employee' }),
+  ], { foreignKeyOnUserDelete: true });
+  await assert.rejects(
+    () => deleteAccount(connection, 1, 2),
+    (error) => error.statusCode === 409 && error.code === 'ACCOUNT_HAS_HISTORY',
+  );
+  assert.equal(connection.accounts.has(2), true);
+  assert.equal(connection.calls.at(-1)[0], 'rollback');
 });
 
 test('reset password returns a one-time temporary password and forces first-login change', async () => {

@@ -4,29 +4,36 @@
 #   3. 浏览器打开 http://127.0.0.1:5174 ，curl http://127.0.0.1:5174/api/dashboard-data 验证真实数据
 #   4. docker compose down 停服务（db_data 卷保留，下次 up 数据仍在）
 #
+# 数据库为 Postgres 17（pgvector 镜像，向量能力留给后续 RAG 层，当前未使用）。
+# 从 MySQL 迁移而来：首次启动空卷时自动导入 docker/db-init-pg/ceo_dashboard_full.sql
+# （含 42 张表、6 个视图与全量数据）；已有数据卷执行 docker compose exec cockpit npm run db:migrate。
+# 注意：迁移前的 MySQL 容器同名，切换前请先 docker compose down 停掉旧栈。
+#
 # 面向本地开发联调；生产交付仍走 scripts/package_aliyun_amd64.sh。
 services:
   db:
-    image: mysql:8.4
+    image: pgvector/pgvector:pg17
+    # JIT 关闭：本库数据量小（万行级），而 v_revenue_gross_canonical 等视图的
+    # 估算代价超过 jit_above_cost(100000)，会为只返回个位数行的查询 JIT 编译 300+
+    # 个函数，实测单次多花约 900ms（关闭后 930ms -> 5ms）。此负载没有任何查询能从
+    # JIT 获益，统一关闭。
+    command: ["postgres", "-c", "jit=off"]
     container_name: ceodashboard-db
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ceodashboard
-      MYSQL_DATABASE: ceo_dashboard
+      POSTGRES_PASSWORD: ceodashboard
+      POSTGRES_DB: ceo_dashboard
+      # 与迁移时一致，保证 timestamp 列的读出值不被时区二次转换
+      TZ: UTC
+      PGTZ: UTC
     ports:
-      - "3306:3306"
+      - "5432:5432"
     volumes:
-      - db_data:/var/lib/mysql
-      # 首次启动空卷时自动导入完整库（含表结构 + 真实数据）
-      - ./docker/db-init/ceo_dashboard_full.sql:/docker-entrypoint-initdb.d/01_ceo_dashboard_full.sql:ro
-      # 完整库之后依次重放经营维护、D-1 canonical 视图、售前结构与本地种子；现有数据卷执行 npm run db:migrate
-      - ./scripts/migrations/20260717_operating_maintenance_health.sql:/docker-entrypoint-initdb.d/80_operating_maintenance_health.sql:ro
-      - ./scripts/migrations/20260717_revenue_reporting_cutoff.sql:/docker-entrypoint-initdb.d/81_revenue_reporting_cutoff.sql:ro
-      - ./scripts/create_presale_trial_tables.sql:/docker-entrypoint-initdb.d/90_presale_trial_tables.sql:ro
-      - ./scripts/migrate_presale_trial_customer_fields.sql:/docker-entrypoint-initdb.d/91_presale_trial_customer_fields.sql:ro
-      - ./scripts/seed_presale_trial_local.sql:/docker-entrypoint-initdb.d/92_presale_trial_local_seed.sql:ro
+      - db_data:/var/lib/postgresql/data
+      # 首次启动空卷时自动导入完整库（结构 + 真实数据）
+      - ./docker/db-init-pg/ceo_dashboard_full.sql:/docker-entrypoint-initdb.d/01_ceo_dashboard_full.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ceo_dashboard"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -41,9 +48,10 @@ services:
       - path: ./cockpit/.env.local
         required: false
     environment:
+      DB_CLIENT: postgres
       DB_HOST: db
-      DB_PORT: 3306
-      DB_USERNAME: root
+      DB_PORT: 5432
+      DB_USERNAME: postgres
       DB_PASSWORD: ceodashboard
       DB_NAME: ceo_dashboard
       PORT: 5174

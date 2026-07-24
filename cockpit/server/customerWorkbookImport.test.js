@@ -81,10 +81,10 @@ function mockConnection({
       if (sql.includes('SELECT trial_id, trial_code FROM fact_presale_trial')) {
         return [params.map((trialCode, index) => ({ trial_id: 100 + index, trial_code: trialCode })), []];
       }
-      if (sql.includes('FROM JSON_TABLE') && sql.includes('GROUP BY candidate.order_no')) {
+      if (sql.includes('jsonb_array_elements_text') && sql.includes('GROUP BY lower(candidate.order_no)')) {
         return [duplicateOrderNos, []];
       }
-      if (sql.includes('FROM fact_revenue_order existing') && sql.includes('JOIN JSON_TABLE')) {
+      if (sql.includes('FROM fact_revenue_order existing') && sql.includes('jsonb_array_elements_text')) {
         return [orderConflicts, []];
       }
       if (failOrderInsert && sql.includes('INSERT INTO fact_revenue_order')) {
@@ -221,7 +221,7 @@ test('blocks name-only import preview when one normalized name has multiple cust
       }
       if (normalized.startsWith('SELECT alias_id, customer_id, alias_name')) return [[], []];
       if (normalized.includes('JOIN fact_presale_trial trial')) return [[], []];
-      if (normalized.includes('JOIN JSON_TABLE')) return [[], []];
+      if (normalized.includes('jsonb_array_elements_text')) return [[], []];
       if (normalized.startsWith('SELECT * FROM fact_')) return [[], []];
       throw new Error(`Unexpected SQL: ${normalized}`);
     },
@@ -311,8 +311,8 @@ function importConnection({ failSupersede = false, orderConflicts = [], existing
       if (normalized.startsWith('SELECT customer_id, customer_code, canonical_name')) return [[], []];
       if (normalized.startsWith('SELECT alias_id, customer_id, alias_name')) return [[], []];
       if (normalized.startsWith('SELECT customer_id, customer_code, normalized_name')) return [[], []];
-      if (normalized.includes('FROM JSON_TABLE') && normalized.includes('GROUP BY candidate.order_no')) return [[], []];
-      if (normalized.includes('FROM fact_revenue_order existing') && normalized.includes('JOIN JSON_TABLE')) {
+      if (normalized.includes('jsonb_array_elements_text') && normalized.includes('GROUP BY lower(candidate.order_no)')) return [[], []];
+      if (normalized.includes('FROM fact_revenue_order existing') && normalized.includes('jsonb_array_elements_text')) {
         return [orderConflicts, []];
       }
       if (normalized.startsWith('INSERT INTO fact_revenue_order')) events.push('write');
@@ -445,7 +445,7 @@ test('persists matched payment, trial profile, assignment, and independent refun
 
   assert.ok(connection.calls.some((call) => call.sql.includes('INSERT INTO fact_revenue_order')));
   const paymentInsert = connection.calls.find((call) => call.sql.includes('INSERT INTO fact_revenue_order'));
-  assert.doesNotMatch(paymentInsert.sql, /ON DUPLICATE KEY UPDATE/);
+  assert.doesNotMatch(paymentInsert.sql, /ON CONFLICT/);
   const workbookDeleteIndex = connection.calls.findIndex((call) => call.sql.includes('DELETE FROM fact_revenue_order'));
   const conflictPreflightIndex = connection.calls.findIndex((call) => call.sql.includes('FROM fact_revenue_order existing'));
   const paymentInsertIndex = connection.calls.indexOf(paymentInsert);

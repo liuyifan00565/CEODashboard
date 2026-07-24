@@ -1,5 +1,10 @@
 # 算力 Token 用量建表说明
 
+更新时间: 2026-07-22 CST
+更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17；本文的算力表结构与唯一键口径不变，但
+          `scripts/create_compute_token_usage_tables.sql` 是迁移前的 MySQL 建表脚本，Postgres
+          库的现行结构以 `scripts/postgres/baseline.sql` 为准。
+
 更新时间: 2026-07-17 11:50:00 CST
 更新内容: 定时落库窗口固定截止北京时间 D-1 完整日，月初自动回落到上月完整月。
 
@@ -14,7 +19,7 @@
 
 ## 建表脚本
 
-建表脚本位于 `scripts/create_compute_token_usage_tables.sql`，可在 `ceo_dashboard` 库重复执行。
+建表脚本位于 `scripts/create_compute_token_usage_tables.sql`，是迁移到 Postgres 之前的 MySQL 建表脚本；Postgres 库的现行结构基线为 `scripts/postgres/baseline.sql`。
 
 脚本来源字段对应桌面文档 `token_usage_api_readme.md` 中两个接口：
 

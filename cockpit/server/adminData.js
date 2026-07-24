@@ -30,6 +30,7 @@ import {
   releaseBusinessWriteLock,
 } from './businessWriteLock.js';
 import { dailyCorrectionGateway as defaultDailyCorrectionGateway } from './dailyDataCorrection.js';
+import { buildDepartmentChannelKeyMap } from './departmentChannel.js';
 import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 import { chinaReportingMonth } from './reportingCutoff.js';
@@ -74,7 +75,7 @@ const IMPORT_PLAN_STATE_SPECS = Object.freeze([
     sheet: '10_组织目标',
     table: 'biz_target_monthly',
     label: '组织目标',
-    columns: 'target_id, `year_month`, department_id, staff_id, channel_id, version_id, target_amount_yuan, target_opening_count, target_order_count',
+    columns: 'target_id, year_month, department_id, staff_id, channel_id, version_id, target_amount_yuan, target_opening_count, target_order_count',
     orderBy: 'target_id',
   }),
   Object.freeze({
@@ -82,7 +83,7 @@ const IMPORT_PLAN_STATE_SPECS = Object.freeze([
     sheet: '12_渠道成本',
     table: 'biz_channel_cost_monthly',
     label: '渠道成本',
-    columns: 'cost_id, `year_month`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan',
+    columns: 'cost_id, year_month, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan',
     orderBy: 'cost_id',
   }),
   Object.freeze({
@@ -90,7 +91,7 @@ const IMPORT_PLAN_STATE_SPECS = Object.freeze([
     sheet: '13_人力成本',
     table: 'biz_labor_cost_monthly',
     label: '人力成本',
-    columns: 'labor_cost_id, `year_month`, cost_type, department_id, amount_yuan',
+    columns: 'labor_cost_id, year_month, cost_type, department_id, amount_yuan',
     orderBy: 'labor_cost_id',
   }),
 ]);
@@ -372,7 +373,7 @@ async function readImportReplaceImpact(connection, sheets, reportingMonth) {
       const rows = await queryRows(
         connection,
         `SELECT ${spec.planState.columns}
-           FROM \`${spec.table}\`
+           FROM ${spec.table}
           ORDER BY ${spec.planState.orderBy}
           FOR UPDATE`,
       );
@@ -384,7 +385,7 @@ async function readImportReplaceImpact(connection, sheets, reportingMonth) {
       const filter = importReplaceFilter(spec.table);
       const rows = await queryRows(
         connection,
-        `SELECT COUNT(*) AS row_count FROM \`${spec.table}\`${filter.where ? ` WHERE ${filter.where}` : ''}`,
+        `SELECT COUNT(*) AS row_count FROM ${spec.table}${filter.where ? ` WHERE ${filter.where}` : ''}`,
         filter.params,
       );
       existingRows = Number(rows[0]?.row_count || 0);
@@ -424,7 +425,7 @@ async function readImportManagedDimensionImpact(connection, sheets) {
     const rows = await queryRows(
       connection,
       `SELECT ${spec.columns}
-         FROM \`${spec.table}\`
+         FROM ${spec.table}
         ORDER BY ${spec.orderBy}
         FOR UPDATE`,
     );
@@ -598,12 +599,12 @@ async function safeRecordAudit(connection, details) {
 
 async function deactivateMissing(connection, table, keyField, desiredValues, assignment) {
   if (!desiredValues.length) {
-    await connection.execute(`UPDATE \`${table}\` SET ${assignment}`);
+    await connection.execute(`UPDATE ${table} SET ${assignment}`);
     return;
   }
   const placeholders = desiredValues.map(() => '?').join(', ');
   await connection.execute(
-    `UPDATE \`${table}\` SET ${assignment} WHERE \`${keyField}\` NOT IN (${placeholders})`,
+    `UPDATE ${table} SET ${assignment} WHERE ${keyField} NOT IN (${placeholders})`,
     desiredValues,
   );
 }
@@ -643,10 +644,10 @@ async function upsertImportManagedData(connection, sheets, protectedRefs) {
       `INSERT INTO dim_product_version
          (version_key, version_name, standard_price_yuan, version_type, sort_order, is_trial, is_enabled)
        VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         version_name = VALUES(version_name), standard_price_yuan = VALUES(standard_price_yuan),
-         version_type = VALUES(version_type), sort_order = VALUES(sort_order),
-         is_trial = VALUES(is_trial), is_enabled = VALUES(is_enabled)`,
+       ON CONFLICT (version_key) DO UPDATE SET
+         version_name = EXCLUDED.version_name, standard_price_yuan = EXCLUDED.standard_price_yuan,
+         version_type = EXCLUDED.version_type, sort_order = EXCLUDED.sort_order,
+         is_trial = EXCLUDED.is_trial, is_enabled = EXCLUDED.is_enabled`,
       [
         row.version_key,
         row.version_name,
@@ -666,11 +667,11 @@ async function upsertImportManagedData(connection, sheets, protectedRefs) {
          (staff_code, staff_name, department_id, channel_key, external_bi_user_id,
           is_sales, is_delivery, is_success, is_enabled)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         staff_name = VALUES(staff_name), department_id = VALUES(department_id),
-         channel_key = VALUES(channel_key), external_bi_user_id = VALUES(external_bi_user_id),
-         is_sales = VALUES(is_sales), is_delivery = VALUES(is_delivery),
-         is_success = VALUES(is_success), is_enabled = VALUES(is_enabled)`,
+       ON CONFLICT (staff_code) DO UPDATE SET
+         staff_name = EXCLUDED.staff_name, department_id = EXCLUDED.department_id,
+         channel_key = EXCLUDED.channel_key, external_bi_user_id = EXCLUDED.external_bi_user_id,
+         is_sales = EXCLUDED.is_sales, is_delivery = EXCLUDED.is_delivery,
+         is_success = EXCLUDED.is_success, is_enabled = EXCLUDED.is_enabled`,
       [
         row.staff_code,
         row.staff_name,
@@ -692,15 +693,28 @@ async function upsertImportManagedData(connection, sheets, protectedRefs) {
 }
 
 async function insertTargetsAndCosts(connection, sheets, refs) {
+  // 部门级目标的 channel_id 由部门解析，与目标维护 UI（resolveDepartmentChannelId）保持一致；
+  // 否则渠道级目标（首页“经营情况/渠道目标”）在导入后会丢失。
+  const departmentRows = await queryRows(connection, 'SELECT department_id, department_code, parent_id FROM dim_department');
+  const departmentChannelKeyById = buildDepartmentChannelKeyMap(departmentRows);
+  const enabledChannelIdByKey = idMap(
+    await queryRows(connection, 'SELECT channel_id, channel_key FROM dim_channel WHERE is_enabled = 1'),
+    'channel_key',
+    'channel_id',
+  );
   for (const row of sheets['10_组织目标']) {
+    const departmentId = refs.departments.get(row.department_code) ?? null;
+    const channelKey = departmentId == null ? null : departmentChannelKeyById.get(String(departmentId)) ?? null;
+    const channelId = channelKey ? enabledChannelIdByKey.get(channelKey) ?? null : null;
     await connection.execute(
       `INSERT INTO biz_target_monthly
-         (\`year_month\`, department_id, staff_id, channel_id, version_id,
+         (year_month, department_id, staff_id, channel_id, version_id,
           target_amount_yuan, target_opening_count, target_order_count)
-       VALUES (?, ?, NULL, NULL, NULL, ?, ?, ?)`,
+       VALUES (?, ?, NULL, ?, NULL, ?, ?, ?)`,
       [
         row.year_month,
-        refs.departments.get(row.department_code),
+        departmentId,
+        channelId,
         row.target_amount_yuan,
         row.target_opening_count,
         row.target_order_count,
@@ -710,7 +724,7 @@ async function insertTargetsAndCosts(connection, sheets, refs) {
   for (const row of sheets['11_组织实际']) {
     await connection.execute(
       `INSERT INTO fact_revenue_monthly_override
-         (\`year_month\`, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
+         (year_month, department_id, channel_id, recovered_amount_yuan, actual_opening_count, order_count)
        VALUES (?, ?, ?, ?, ?, ?)`,
       [
         row.year_month,
@@ -725,7 +739,7 @@ async function insertTargetsAndCosts(connection, sheets, refs) {
   for (const row of sheets['12_渠道成本']) {
     await connection.execute(
       `INSERT INTO biz_channel_cost_monthly
-         (\`year_month\`, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan)
+         (year_month, channel_id, operations_amount_yuan, labor_amount_yuan, refund_amount_yuan)
        VALUES (?, ?, ?, ?, ?)`,
       [
         row.year_month,
@@ -738,7 +752,7 @@ async function insertTargetsAndCosts(connection, sheets, refs) {
   }
   for (const row of sheets['13_人力成本']) {
     await connection.execute(
-      `INSERT INTO biz_labor_cost_monthly (\`year_month\`, cost_type, department_id, amount_yuan)
+      `INSERT INTO biz_labor_cost_monthly (year_month, cost_type, department_id, amount_yuan)
        VALUES (?, ?, ?, ?)`,
       [row.year_month, row.cost_type, refs.departments.get(row.department_code) ?? null, row.amount_yuan],
     );
@@ -749,7 +763,7 @@ async function insertRevenueFacts(connection, sheets, refs, fileName) {
   for (const row of sheets['20_公司月回款']) {
     await connection.execute(
       `INSERT INTO fact_revenue_channel_monthly
-         (\`year_month\`, record_level, channel_id, source_name_raw, gross_amount_yuan,
+         (year_month, record_level, channel_id, source_name_raw, gross_amount_yuan,
           refund_amount_yuan, source_workbook, source_sheet, source_row_no, import_batch_id, source_row_hash)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
       [
@@ -882,20 +896,28 @@ async function insertRevenueFacts(connection, sheets, refs, fileName) {
 }
 
 async function insertPresaleFacts(connection, sheets, refs) {
+  // customer_id 由 customer_code 解析为客户主数据 ID，与试用原始导入口径一致；
+  // dim_customer 不在完整工作簿内且导入时保留，故可稳定还原 试用↔客户 关联。
+  const customerIdByCode = idMap(
+    await queryRows(connection, 'SELECT customer_id, customer_code FROM dim_customer'),
+    'customer_code',
+    'customer_id',
+  );
   for (const row of sheets['30_售前试用']) {
     await connection.execute(
       `INSERT INTO fact_presale_trial
-         (trial_code, customer_code, customer_name, channel_id, config_owner_id,
+         (trial_code, customer_code, customer_name, customer_id, channel_id, config_owner_id,
           account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
           trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
           first_login_at, initialization_completed_at, product_sync_completed_at,
           script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at,
           actual_deal_amount_yuan, status, data_origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         row.trial_code,
         row.customer_code,
         row.customer_name,
+        customerIdByCode.get(row.customer_code) ?? null,
         refs.channels.get(row.channel_key),
         refs.staff.get(row.config_owner_staff_code) ?? null,
         row.account_opened_date,
@@ -969,7 +991,7 @@ async function insertPresaleFacts(connection, sheets, refs) {
 async function deleteComputeUsageDailyRows(connection, dates) {
   if (!dates.length) return;
   await connection.execute(
-    `DELETE FROM \`fact_compute_usage_daily\` WHERE stat_date IN (${dates.map(() => '?').join(', ')})`,
+    `DELETE FROM fact_compute_usage_daily WHERE stat_date IN (${dates.map(() => '?').join(', ')})`,
     dates,
   );
 }
@@ -1008,7 +1030,7 @@ async function insertComputeOpeningBackfill(connection, rows) {
   if (!rows.length) return;
   const dates = rows.map((row) => row.stat_date);
   await connection.execute(
-    `DELETE FROM \`fact_opening_account_daily\`
+    `DELETE FROM fact_opening_account_daily
      WHERE opening_metric_type = 'external_compute_new_customer' AND stat_date IN (${dates.map(() => '?').join(', ')})`,
     dates,
   );
@@ -1028,7 +1050,7 @@ export async function persistValidatedAdminData(connection, parsed, { fileName, 
   for (const table of IMPORT_REPLACE_TABLES) {
     const filter = importReplaceFilter(table);
     await connection.execute(
-      `DELETE FROM \`${table}\`${filter.where ? ` WHERE ${filter.where}` : ''}`,
+      `DELETE FROM ${table}${filter.where ? ` WHERE ${filter.where}` : ''}`,
       filter.params,
     );
   }
@@ -1363,10 +1385,10 @@ function buildClearAllTableOrder(existingTableNames) {
 async function listClearAllDatabaseTables(connection) {
   const rows = await queryRows(
     connection,
-    'SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = ?',
+    'SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = ?',
     ['BASE TABLE'],
   );
-  return rows.map((row) => row.TABLE_NAME || row.table_name).filter(Boolean);
+  return rows.map((row) => row.table_name).filter(Boolean);
 }
 
 function clearAllCountFilter(table) {
@@ -1406,7 +1428,7 @@ async function buildClearAllPreview(connection, {
       const filter = clearAllCountFilter(table);
       const countRows = await queryRows(
         connection,
-        `SELECT COUNT(*) AS row_count FROM \`${table}\`${filter.sql}`,
+        `SELECT COUNT(*) AS row_count FROM ${table}${filter.sql}`,
         filter.params,
       );
       rows = normalizedClearAllRowCount(countRows[0]?.row_count);
@@ -1426,7 +1448,7 @@ async function buildClearAllPreview(connection, {
     if (existingTables.has(spec.table)) {
       const countRows = await queryRows(
         connection,
-        `SELECT COUNT(*) AS row_count FROM \`${spec.table}\` WHERE \`year_month\` > ?`,
+        `SELECT COUNT(*) AS row_count FROM ${spec.table} WHERE year_month > ?`,
         [reportingMonth],
       );
       rows = normalizedClearAllRowCount(countRows[0]?.row_count);
@@ -1524,8 +1546,8 @@ export async function clearAllAdminData({
     const cleared = [];
     for (const table of tableOrder) {
       const sql = table === 'fact_opening_account_daily'
-        ? `DELETE FROM \`${table}\` WHERE opening_metric_type IS NULL OR opening_metric_type <> ?`
-        : `DELETE FROM \`${table}\``;
+        ? `DELETE FROM ${table} WHERE opening_metric_type IS NULL OR opening_metric_type <> ?`
+        : `DELETE FROM ${table}`;
       const params = table === 'fact_opening_account_daily' ? ['external_compute_new_customer'] : [];
       const [result] = await connection.execute(sql, params);
       cleared.push({ table, rows: Number(result?.affectedRows || 0) });

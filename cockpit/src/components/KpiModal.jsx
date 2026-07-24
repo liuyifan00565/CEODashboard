@@ -238,17 +238,18 @@ function resolveAnalysisMonth(point, dim, fallbackMonth) {
 }
 
 function buildKpiAiPrompts(card, modalTitle, analysisMonth) {
-  const kind = card.metric === 'recovered' ? 'revenue' : card.metric === 'renewalRate' ? 'renewal' : null;
+  const isMonthlyRevenue = card.metric === 'recovered' && card.key === 'month';
+  const kind = isMonthlyRevenue ? 'revenue' : card.metric === 'renewalRate' ? 'renewal' : null;
   const internalTarget = kind ? { kind, month: analysisMonth, webSearch: false } : undefined;
   const externalTarget = kind ? { kind, month: analysisMonth, webSearch: true } : undefined;
   const prompts = [
     {
       id: 'analyze-card',
       label: '分析这张卡',
-      prompt: card.metric === 'recovered'
+      prompt: isMonthlyRevenue
         ? `请只针对「${modalTitle}」做新版回款经营分析：使用净回款、目标、真实日历进度、数据覆盖、渠道目标差距与 ROI/费比；联网核验与未来回款直接相关的政策、平台活动或临近节点，并用【前瞻提示】最多写 1 条。任何大促、政策或季节性只能支持未来机会或待验证假设，不能反向解释已经发生的环比。若订单摘要不可用，明确不能分析订单或客户集中度。`
         : `请只针对「${modalTitle}」这张卡分析目标、结构、数据缺口与下一步动作，不扩展到未提供口径。`,
-      analysisTarget: card.metric === 'recovered' ? externalTarget : internalTarget,
+      analysisTarget: isMonthlyRevenue ? externalTarget : internalTarget,
     },
     {
       id: 'gap',
@@ -260,7 +261,7 @@ function buildKpiAiPrompts(card, modalTitle, analysisMonth) {
       id: 'trend',
       label: '趋势与环比',
       prompt: '请解读当前趋势与环比，先检查报告月是否完整、覆盖区间是否缺自然日。联网只核验可公开追溯的外部背景；外部证据不足时直接说无法确认季节性，禁止把“618后回落”等常识当成已证实原因。',
-      analysisTarget: card.metric === 'recovered' ? externalTarget : internalTarget,
+      analysisTarget: isMonthlyRevenue ? externalTarget : internalTarget,
     },
   ];
   if (kind) {
@@ -273,7 +274,7 @@ function buildKpiAiPrompts(card, modalTitle, analysisMonth) {
       analysisTarget: externalTarget,
     });
   }
-  if (card.metric === 'recovered') {
+  if (isMonthlyRevenue) {
     prompts.push({
       id: 'orders',
       label: '订单结构',
@@ -334,7 +335,7 @@ function buildKpiAiSnapshot({
       yearYoY: KPI_DERIVED.yearYoY,
       dataGap: '缺少真实月度同比与多年同口径序列，当前无法验证季节性；任何大促或政策节点只能作为待验证背景，不能直接解释已经发生的环比。',
     },
-    orders: card.metric === 'recovered' && orderSummary?.available === true
+    orders: card.metric === 'recovered' && card.key === 'month' && orderSummary?.available === true
       ? orderRows.slice(0, 30).map((row) => ({
         date: row.date,
         sales: row.salesName,
@@ -351,9 +352,11 @@ function buildKpiAiSnapshot({
 export default function KpiModal({ card, onClose }) {
   const tokens = useThemeTokens();
   const isCost = isCostCard(card);
+  const isMonthlyRevenue = card.metric === 'recovered' && card.key === 'month';
   const [salesKeys, setSalesKeys] = useState(() => initialSalesKeys(card.channelKey));
   const [version, setVersion] = useState('all');
-  const initialDim = isCost ? 'month' : card.key === 'year' ? 'year' : 'month';
+  // 昨日开户数是日口径卡片，弹层默认也用日粒度，避免点开后看到的是当月总数。
+  const initialDim = isCost ? 'month' : card.key === 'year' ? 'year' : card.metric === 'yesterdayOpenings' ? 'day' : 'month';
   const [dim, setDim] = useState(initialDim);
   const isRenewal = card.metric === 'renewalRate';
   const dimForSeries = isCost ? 'month' : dim;
@@ -832,7 +835,7 @@ export default function KpiModal({ card, onClose }) {
             autoRunFirst
             snapshot={aiSnapshot}
             analysisTarget={
-              card.metric === 'recovered'
+              isMonthlyRevenue
                 ? { kind: 'revenue', month: analysisMonth, webSearch: true }
                 : card.metric === 'renewalRate'
                   ? { kind: 'renewal', month: analysisMonth, webSearch: false }

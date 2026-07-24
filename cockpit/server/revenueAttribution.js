@@ -29,11 +29,11 @@ export async function listPendingRevenue(connection, year) {
              COALESCE(o.attribution_note, d.attribution_note) AS attribution_note
       FROM v_revenue_gross_canonical v
       LEFT JOIN fact_revenue_order o
-        ON v.source_kind COLLATE utf8mb4_0900_ai_ci = 'order' AND o.order_id = v.source_id
+        ON lower(v.source_kind) = 'order' AND o.order_id = v.source_id
       LEFT JOIN fact_revenue_daily d
-        ON v.source_kind COLLATE utf8mb4_0900_ai_ci = 'daily' AND d.id = v.source_id
-      WHERE v.ownership_level COLLATE utf8mb4_0900_ai_ci = 'pending'
-        AND v.source_kind COLLATE utf8mb4_0900_ai_ci IN ('order', 'daily')
+        ON lower(v.source_kind) = 'daily' AND d.id = v.source_id
+      WHERE lower(v.ownership_level) = 'pending'
+        AND lower(v.source_kind) IN ('order', 'daily')
         AND v.stat_date >= ? AND v.stat_date < ?
       ORDER BY v.stat_date, v.source_kind, v.source_id
     `, range),

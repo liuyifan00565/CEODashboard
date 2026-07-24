@@ -32,7 +32,7 @@ import {
 } from './server/auth.js';
 import {
   handleAdminAccountsRequest,
-  handleAdminAccountPasswordRequest,
+  handleAdminAccountDeleteRequest,
   handleAdminAccountResetPasswordRequest,
   handleAdminAccountUpdateRequest,
 } from './server/adminAccounts.js';
@@ -362,12 +362,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (/^\/api\/admin\/accounts\/\d+\/password$/.test(url.pathname) && req.method === 'PUT') {
-    requireAccountManagement(handleAdminAccountPasswordRequest)(req, res).catch((err) => {
+  if (/^\/api\/admin\/accounts\/\d+$/.test(url.pathname) && req.method === 'DELETE') {
+    requireAccountManagement(handleAdminAccountDeleteRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
-      res.end(JSON.stringify({ error: `账户密码接口异常：${err.message}` }));
+      res.end(JSON.stringify({ error: `账户删除接口异常：${err.message}` }));
     });
     return;
   }

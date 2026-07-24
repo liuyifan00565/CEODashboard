@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as XLSX from 'xlsx';
 
 import { withBusinessWriteLock } from './businessWriteLock.js';
-import { createDbConnection, queryRows } from './db.js';
+import { createDbConnection, isUniqueViolation, queryRows } from './db.js';
 import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
 import { loadLocalEnv } from './env.js';
 import { isCustomerWorkbookRevenueOrder } from '../src/lib/businessDataProtection.js';
@@ -267,7 +267,7 @@ function parseBook2(buffer, fileName) {
 }
 
 async function ensureChannel(connection, channelKey) {
-  const rows = await queryRows(connection, 'SELECT CAST(channel_id AS CHAR) AS channel_id FROM dim_channel WHERE channel_key = ? LIMIT 1', [channelKey]);
+  const rows = await queryRows(connection, 'SELECT CAST(channel_id AS TEXT) AS channel_id FROM dim_channel WHERE channel_key = ? LIMIT 1', [channelKey]);
   if (rows[0]) return rows[0].channel_id;
   const names = { [ONLINE_CHANNEL_KEY]: '线上', [SOUTH_CHANNEL_KEY]: '华南线下', [AGENT_CHANNEL_KEY]: '代理' };
   const [result] = await connection.execute(
@@ -279,14 +279,14 @@ async function ensureChannel(connection, channelKey) {
 
 async function departmentId(connection, channelKey) {
   const codes = { [ONLINE_CHANNEL_KEY]: ONLINE_DEPARTMENT_CODE, [SOUTH_CHANNEL_KEY]: SOUTH_DEPARTMENT_CODE, [AGENT_CHANNEL_KEY]: AGENT_DEPARTMENT_CODE };
-  const rows = await queryRows(connection, 'SELECT CAST(department_id AS CHAR) AS department_id FROM dim_department WHERE department_code = ? LIMIT 1', [codes[channelKey]]);
+  const rows = await queryRows(connection, 'SELECT CAST(department_id AS TEXT) AS department_id FROM dim_department WHERE department_code = ? LIMIT 1', [codes[channelKey]]);
   return rows[0]?.department_id ?? null;
 }
 
 async function ensureStaff(connection, namesByChannel) {
   const mapping = new Map();
   for (const [name, channelKey] of namesByChannel) {
-    const existing = await queryRows(connection, 'SELECT CAST(staff_id AS CHAR) AS staff_id FROM dim_staff WHERE staff_name = ? LIMIT 1', [name]);
+    const existing = await queryRows(connection, 'SELECT CAST(staff_id AS TEXT) AS staff_id FROM dim_staff WHERE staff_name = ? LIMIT 1', [name]);
     const deptId = await departmentId(connection, channelKey);
     if (existing[0]) {
       await connection.execute(
@@ -308,7 +308,7 @@ async function ensureStaff(connection, namesByChannel) {
 
 async function ensureVersion(connection, rawName) {
   if (!rawName) return null;
-  const existing = await queryRows(connection, 'SELECT CAST(version_id AS CHAR) AS version_id FROM dim_product_version WHERE version_name = ? LIMIT 1', [rawName]);
+  const existing = await queryRows(connection, 'SELECT CAST(version_id AS TEXT) AS version_id FROM dim_product_version WHERE version_name = ? LIMIT 1', [rawName]);
   if (existing[0]) return existing[0].version_id;
   const versionKey = `may-${createHash('sha1').update(rawName).digest('hex').slice(0, 12)}`;
   const [result] = await connection.execute(
@@ -321,19 +321,19 @@ async function ensureVersion(connection, rawName) {
 async function assertImportSchema(connection) {
   const columns = await queryRows(
     connection,
-    "SELECT COLUMN_NAME, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'",
+    "SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'fact_revenue_order'",
   );
-  const columnByName = new Map(columns.map((row) => [String(row.COLUMN_NAME), row]));
+  const columnByName = new Map(columns.map((row) => [String(row.column_name), row]));
   const requiredColumns = ['record_uid', 'order_no', 'source_row_hash', 'source_workbook', 'source_sheet', 'import_batch_id'];
   const missingColumns = requiredColumns.filter((name) => !columnByName.has(name));
   const indexes = await queryRows(
     connection,
-    "SELECT INDEX_NAME, NON_UNIQUE FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_revenue_order'",
+    "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'fact_revenue_order'",
   );
   const hasGlobalOrderKey = indexes.some((row) => (
-    row.INDEX_NAME === 'uq_fact_revenue_order_order_no' && Number(row.NON_UNIQUE ?? 0) === 0
+    row.indexname === 'uq_fact_revenue_order_order_no' && /^CREATE UNIQUE INDEX/i.test(String(row.indexdef ?? ''))
   ));
-  if (missingColumns.length || columnByName.get('order_no')?.IS_NULLABLE !== 'NO' || !hasGlobalOrderKey) {
+  if (missingColumns.length || columnByName.get('order_no')?.is_nullable !== 'NO' || !hasGlobalOrderKey) {
     throw new MayOrderDetailsImportError('fact_revenue_order 尚未启用全局订单号唯一约束，请先执行 npm run db:migrate', {
       code: 'MAY_ORDER_IMPORT_SCHEMA_OUTDATED',
       statusCode: 409,
@@ -344,9 +344,9 @@ async function assertImportSchema(connection) {
 async function duplicateOrderNumbers(connection, rows) {
   const orderNumbers = rows.map((row) => row.order_no);
   const duplicates = await queryRows(connection, `
-    SELECT candidate.order_no COLLATE utf8mb4_0900_ai_ci AS order_no
-      FROM JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
-     GROUP BY candidate.order_no COLLATE utf8mb4_0900_ai_ci
+    SELECT MIN(candidate.order_no) AS order_no
+      FROM (SELECT jsonb_array_elements_text(?::jsonb) AS order_no) candidate
+     GROUP BY lower(candidate.order_no)
     HAVING COUNT(*) > 1
   `, [JSON.stringify(orderNumbers)]);
   if (duplicates.length) {
@@ -369,14 +369,14 @@ async function lockExistingOrders(connection, rows, orderNumbers) {
   for (const [index, row] of rows.entries()) {
     const orderNo = orderNumbers[index];
     const existingRows = await queryRows(connection, `
-      SELECT CAST(existing.order_id AS CHAR) AS order_id, existing.record_uid,
-             existing.order_no, CAST(YEAR(existing.stat_date) AS CHAR) AS revenue_year,
+      SELECT CAST(existing.order_id AS TEXT) AS order_id, existing.record_uid,
+             existing.order_no, to_char(existing.stat_date, 'YYYY') AS revenue_year,
              existing.source_workbook, existing.source_sheet, existing.import_batch_id, existing.source_row_hash,
              batch.module AS import_module, existing.order_no = ? AS order_no_matches
         FROM fact_revenue_order existing
         LEFT JOIN import_batch batch ON batch.batch_id = existing.import_batch_id
        WHERE existing.order_no = ? OR existing.source_row_hash = ?
-       FOR UPDATE
+       FOR UPDATE OF existing
     `, [orderNo, orderNo, row.source_row_hash]);
     if (existingRows.length > 1) {
       throw orderConflict(`订单号 ${orderNo} 与来源行哈希指向不同记录，为避免覆盖错误数据已停止导入`, {
@@ -420,12 +420,13 @@ async function correctionRecordUidsForOrderNumbers(connection, orderNumbers) {
     SELECT item.record_uid
       FROM business_daily_change_set change_set
       JOIN business_daily_change_item item ON item.change_set_id = change_set.change_set_id
-      JOIN JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
-        ON candidate.order_no COLLATE utf8mb4_0900_ai_ci
-             = JSON_UNQUOTE(JSON_EXTRACT(item.before_json, '$.order_no')) COLLATE utf8mb4_0900_ai_ci
-        OR candidate.order_no COLLATE utf8mb4_0900_ai_ci
-             = JSON_UNQUOTE(JSON_EXTRACT(item.after_json, '$.order_no')) COLLATE utf8mb4_0900_ai_ci
-     WHERE item.dataset_key = 'revenue_order'
+     WHERE EXISTS (
+             SELECT 1
+               FROM jsonb_array_elements_text(?::jsonb) AS candidate(order_no)
+              WHERE lower(candidate.order_no) = lower(item.before_json->>'order_no')
+                 OR lower(candidate.order_no) = lower(item.after_json->>'order_no')
+           )
+       AND item.dataset_key = 'revenue_order'
        AND change_set.kind IN ('manual_insert', 'manual_update', 'manual_delete', 'manual_batch')
        AND change_set.reverted_by_change_set_id IS NULL
        AND item.superseded_at IS NULL
@@ -514,7 +515,7 @@ export async function persistMayOrderDetails(connection, inputRows, { mode = IMP
             insertedRows += 1;
           }
         } catch (error) {
-          if (error?.code !== 'ER_DUP_ENTRY') throw error;
+          if (!isUniqueViolation(error)) throw error;
           throw orderConflict(`订单号 ${orderNumbers[index]} 在预检后发生并发冲突，未写入任何数据`, {
             orderNo: orderNumbers[index],
             sourceRowHash: row.source_row_hash,

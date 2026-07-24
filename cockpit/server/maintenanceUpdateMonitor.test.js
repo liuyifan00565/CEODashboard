@@ -74,7 +74,7 @@ test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source
   assert.equal(compute.latestValue, '');
   assert.equal(compute.status, 'empty');
   const customerSnapshotCall = connection.calls.find((call) => call.table === 'fact_compute_customer_snapshot');
-  assert.match(customerSnapshotCall.sql, /MAX\(`snapshot_date`\)/);
+  assert.match(customerSnapshotCall.sql, /MAX\(snapshot_date\)/);
 });
 
 test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', async () => {
@@ -102,7 +102,7 @@ test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', a
   assert.equal(snapshot.expectedDailyDate, '2026-07-13');
   assert.equal(snapshot.groups.find((group) => group.key === 'presaleTrial').status, 'empty');
   assert.equal(snapshot.groups.find((group) => group.key === 'delivery').table, 'fact_delivery_order');
-  assert.match(connection.calls.find((call) => call.table === 'fact_presale_trial').sql, /data_origin` <> 'local_seed'/);
+  assert.match(connection.calls.find((call) => call.table === 'fact_presale_trial').sql, /data_origin <> 'local_seed'/);
   assert.match(connection.calls.find((call) => call.table === 'fact_presale_trial_behavior').sql, /SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed'/);
   assert.equal(snapshot.groups.find((group) => group.key === 'renewal').status, 'error');
   assert.equal(snapshot.summary.updated, 1);

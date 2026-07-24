@@ -7,7 +7,7 @@ import {
   parseCustomerWorkbook,
 } from '../src/lib/customerWorkbookSchema.js';
 import { acquireBusinessWriteLock, releaseBusinessWriteLock } from './businessWriteLock.js';
-import { createDbConnection, queryRows } from './db.js';
+import { createDbConnection, isUniqueViolation, queryRows } from './db.js';
 import { readBinaryRequest, requestWorkbookFileName } from './adminDataWorkbook.js';
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 import { sendJson } from './maintenanceImport.js';
@@ -275,8 +275,8 @@ async function ensureStaff(connection, roleByName) {
     await connection.execute(
       `INSERT INTO dim_staff (staff_code, staff_name, channel_key, is_sales, is_delivery, is_success, is_enabled)
        VALUES (?, ?, ?, ?, ?, 0, 1)
-       ON DUPLICATE KEY UPDATE staff_name = VALUES(staff_name), is_sales = GREATEST(is_sales, VALUES(is_sales)),
-         is_delivery = GREATEST(is_delivery, VALUES(is_delivery)), is_enabled = 1`,
+       ON CONFLICT (staff_code) DO UPDATE SET staff_name = EXCLUDED.staff_name, is_sales = GREATEST(dim_staff.is_sales, EXCLUDED.is_sales),
+         is_delivery = GREATEST(dim_staff.is_delivery, EXCLUDED.is_delivery), is_enabled = 1`,
       [staffCode, name, roles.sales ? ONLINE_CHANNEL_KEY : null, Number(roles.sales), Number(roles.delivery)],
     );
   }
@@ -295,7 +295,7 @@ async function ensureVersions(connection, names) {
       `INSERT INTO dim_product_version
          (version_key, version_name, standard_price_yuan, version_type, sort_order, is_trial, is_enabled)
        VALUES (?, ?, 0, ?, 999, ?, 1)
-       ON DUPLICATE KEY UPDATE version_name = VALUES(version_name), is_enabled = 1`,
+       ON CONFLICT (version_key) DO UPDATE SET version_name = EXCLUDED.version_name, is_enabled = 1`,
       [versionKey, name, /试用/.test(name) ? 'trial' : 'main', Number(/试用/.test(name))],
     );
   }
@@ -312,7 +312,7 @@ async function ensureSources(connection, names, channelId) {
     await connection.execute(
       `INSERT INTO dim_channel_source (source_code, source_name, channel_id, is_excluded)
        VALUES (?, ?, ?, 0)
-       ON DUPLICATE KEY UPDATE source_name = VALUES(source_name), channel_id = VALUES(channel_id), is_excluded = 0`,
+       ON CONFLICT (source_code) DO UPDATE SET source_name = EXCLUDED.source_name, channel_id = EXCLUDED.channel_id, is_excluded = 0`,
       [stableCode('cw-source', key), name, channelId],
     );
   }
@@ -358,9 +358,8 @@ async function ensureCustomers(connection, parsed) {
       const [result] = await connection.execute(`
         INSERT INTO dim_customer (customer_code, canonical_name, normalized_name, is_enabled)
         VALUES (?, ?, ?, 1)
-        ON DUPLICATE KEY UPDATE
-          customer_id = LAST_INSERT_ID(customer_id),
-          canonical_name = VALUES(canonical_name),
+        ON CONFLICT (customer_code) DO UPDATE SET
+          canonical_name = EXCLUDED.canonical_name,
           is_enabled = 1
       `, [customerCode, canonicalName, normalizedName]);
       const customerId = String(result?.insertId ?? '');
@@ -376,7 +375,7 @@ async function ensureCustomers(connection, parsed) {
     await connection.execute(`
       INSERT INTO dim_customer_alias (customer_id, alias_name, normalized_name)
       VALUES (?, ?, ?)
-      ON DUPLICATE KEY UPDATE alias_name = VALUES(alias_name)
+      ON CONFLICT (normalized_name) DO UPDATE SET alias_name = EXCLUDED.alias_name
     `, [identity.customerId, canonicalName, normalizedName]);
   }
   return mapping;
@@ -469,9 +468,10 @@ export async function previewCustomerWorkbookImpact(connection, parsed, { fileNa
     parsed.payments.length > 0
       ? queryRows(connection, `SELECT existing.*
           FROM fact_revenue_order existing
-          JOIN JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
-            ON candidate.order_no COLLATE utf8mb4_0900_ai_ci = existing.order_no
-         WHERE NOT (
+         WHERE lower(existing.order_no) = ANY(
+             SELECT lower(candidate.order_no) FROM jsonb_array_elements_text(?::jsonb) AS candidate(order_no)
+           )
+           AND NOT (
            existing.source_workbook = ?
            AND existing.source_sheet = '销售回款表明细'
            AND existing.import_batch_id IS NULL
@@ -622,9 +622,9 @@ async function assertPaymentOrderNosAvailable(connection, rows, fileName) {
   if (!orderNos.length) return orderNos;
   const orderNosJson = JSON.stringify(orderNos);
   const duplicates = await queryRows(connection, `
-    SELECT candidate.order_no COLLATE utf8mb4_0900_ai_ci AS order_no
-    FROM JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
-    GROUP BY candidate.order_no COLLATE utf8mb4_0900_ai_ci
+    SELECT MIN(candidate.order_no) AS order_no
+    FROM (SELECT jsonb_array_elements_text(?::jsonb) AS order_no) candidate
+    GROUP BY lower(candidate.order_no)
     HAVING COUNT(*) > 1
   `, [orderNosJson]);
   if (duplicates.length) {
@@ -636,8 +636,9 @@ async function assertPaymentOrderNosAvailable(connection, rows, fileName) {
   const conflicts = await queryRows(connection, `
     SELECT existing.order_no, existing.source_workbook, existing.source_sheet
     FROM fact_revenue_order existing
-    JOIN JSON_TABLE(?, '$[*]' COLUMNS (order_no varchar(100) PATH '$')) candidate
-      ON candidate.order_no COLLATE utf8mb4_0900_ai_ci = existing.order_no
+    WHERE lower(existing.order_no) = ANY(
+      SELECT lower(candidate.order_no) FROM jsonb_array_elements_text(?::jsonb) AS candidate(order_no)
+    )
   `, [orderNosJson]);
   if (conflicts.length) {
     throw customerOrderConflict('订单号已被其他数据来源占用，未写入任何数据', conflicts.map((row) => ({
@@ -681,7 +682,7 @@ async function insertPayments(connection, rows, refs, fileName, orderNos) {
         rowHash('销售回款表明细', row, fileName),
       ]);
     } catch (error) {
-      if (error?.code !== 'ER_DUP_ENTRY') throw error;
+      if (!isUniqueViolation(error)) throw error;
       throw customerOrderConflict('订单号在预检后发生并发冲突，未写入任何数据', [{
         rowNumber: row.rowNumber,
         message: `订单号 ${orderNos[index]} 已被占用，请重新加载后再导入`,
@@ -708,15 +709,15 @@ async function insertTrials(connection, rows, refs) {
         trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
         trial_completed_at, deal_at, cancelled_at, lost_at, actual_deal_amount_yuan, status, data_origin
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        customer_code = VALUES(customer_code), customer_name = VALUES(customer_name), customer_id = VALUES(customer_id),
-        channel_id = VALUES(channel_id), config_owner_id = VALUES(config_owner_id),
-        account_opened_date = VALUES(account_opened_date), expected_version_id = VALUES(expected_version_id),
-        purchased_version_id = VALUES(purchased_version_id), expected_price_yuan = VALUES(expected_price_yuan),
-        trial_start_date = VALUES(trial_start_date), base_expiry_date = VALUES(base_expiry_date),
-        current_expiry_date = VALUES(current_expiry_date), trial_completed_at = VALUES(trial_completed_at),
-        deal_at = VALUES(deal_at), cancelled_at = VALUES(cancelled_at), lost_at = VALUES(lost_at),
-        actual_deal_amount_yuan = VALUES(actual_deal_amount_yuan), status = VALUES(status), data_origin = VALUES(data_origin)
+      ON CONFLICT (trial_code) DO UPDATE SET
+        customer_code = EXCLUDED.customer_code, customer_name = EXCLUDED.customer_name, customer_id = EXCLUDED.customer_id,
+        channel_id = EXCLUDED.channel_id, config_owner_id = EXCLUDED.config_owner_id,
+        account_opened_date = EXCLUDED.account_opened_date, expected_version_id = EXCLUDED.expected_version_id,
+        purchased_version_id = EXCLUDED.purchased_version_id, expected_price_yuan = EXCLUDED.expected_price_yuan,
+        trial_start_date = EXCLUDED.trial_start_date, base_expiry_date = EXCLUDED.base_expiry_date,
+        current_expiry_date = EXCLUDED.current_expiry_date, trial_completed_at = EXCLUDED.trial_completed_at,
+        deal_at = EXCLUDED.deal_at, cancelled_at = EXCLUDED.cancelled_at, lost_at = EXCLUDED.lost_at,
+        actual_deal_amount_yuan = EXCLUDED.actual_deal_amount_yuan, status = EXCLUDED.status, data_origin = EXCLUDED.data_origin
     `, [
       trialCode,
       customerCode,
@@ -756,20 +757,20 @@ async function insertTrials(connection, rows, refs) {
       await connection.execute(`
         INSERT INTO fact_presale_trial_assignment (trial_id, channel_id, staff_id, assigned_at, ended_at, created_by)
         VALUES (?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE ended_at = VALUES(ended_at), created_by = VALUES(created_by)
+        ON CONFLICT (trial_id, staff_id, assigned_at) DO UPDATE SET ended_at = EXCLUDED.ended_at, created_by = EXCLUDED.created_by
       `, [trialId, refs.channelId, previousStaffId, dateTime(trialStartDate), dateTime(row.assignedDate), DATA_ORIGIN]);
     }
     if (currentStaffId) {
       await connection.execute(`
         INSERT INTO fact_presale_trial_assignment (trial_id, channel_id, staff_id, assigned_at, ended_at, created_by)
         VALUES (?, ?, ?, ?, NULL, ?)
-        ON DUPLICATE KEY UPDATE ended_at = NULL, created_by = VALUES(created_by)
+        ON CONFLICT (trial_id, staff_id, assigned_at) DO UPDATE SET ended_at = NULL, created_by = EXCLUDED.created_by
       `, [trialId, refs.channelId, currentStaffId, dateTime(row.assignedDate || trialStartDate), DATA_ORIGIN]);
     }
     await connection.execute(`
       INSERT INTO fact_presale_trial_behavior (trial_id, behavior_type, behavior_at, source, payload_json)
       VALUES (?, 'customer_workbook_profile', ?, ?, ?)
-      ON DUPLICATE KEY UPDATE source = VALUES(source), payload_json = VALUES(payload_json)
+      ON CONFLICT (trial_id, behavior_type, behavior_at) DO UPDATE SET source = EXCLUDED.source, payload_json = EXCLUDED.payload_json
     `, [trialId, dateTime(trialStartDate), DATA_ORIGIN, stringifyProfilePayload(row.raw)]);
   }
 }
@@ -783,14 +784,14 @@ async function insertRefunds(connection, rows, refs, fileName) {
         sales_commission_deduction_yuan, manager_commission_deduction_yuan,
         data_origin, source_workbook, source_sheet, source_row_no, source_row_hash
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '退款明细', ?, ?)
-      ON DUPLICATE KEY UPDATE
-        customer_id = VALUES(customer_id), customer_name = VALUES(customer_name), customer_name_normalized = VALUES(customer_name_normalized),
-        refund_at = VALUES(refund_at), payment_at = VALUES(payment_at), refund_amount_yuan = VALUES(refund_amount_yuan),
-        sales_staff_id = VALUES(sales_staff_id), sales_name_raw = VALUES(sales_name_raw),
-        manager_name_raw = VALUES(manager_name_raw),
-        sales_commission_deduction_yuan = VALUES(sales_commission_deduction_yuan),
-        manager_commission_deduction_yuan = VALUES(manager_commission_deduction_yuan),
-        source_row_no = VALUES(source_row_no)
+      ON CONFLICT (source_row_hash) DO UPDATE SET
+        customer_id = EXCLUDED.customer_id, customer_name = EXCLUDED.customer_name, customer_name_normalized = EXCLUDED.customer_name_normalized,
+        refund_at = EXCLUDED.refund_at, payment_at = EXCLUDED.payment_at, refund_amount_yuan = EXCLUDED.refund_amount_yuan,
+        sales_staff_id = EXCLUDED.sales_staff_id, sales_name_raw = EXCLUDED.sales_name_raw,
+        manager_name_raw = EXCLUDED.manager_name_raw,
+        sales_commission_deduction_yuan = EXCLUDED.sales_commission_deduction_yuan,
+        manager_commission_deduction_yuan = EXCLUDED.manager_commission_deduction_yuan,
+        source_row_no = EXCLUDED.source_row_no
     `, [
       refs.customers.get(row.customerNameKey)?.customerId ?? null,
       row.customerName,

@@ -150,12 +150,15 @@ function resolveByName(map, name, { label, filter = () => true } = {}) {
 async function resolveTrialByCustomer(connection, customerName, trialStartDate) {
   const normalizedName = normalizeCustomerName(customerName);
   const rows = await queryRows(connection, `
-    SELECT DISTINCT t.trial_id, t.trial_code, t.trial_start_date, t.data_origin, t.channel_id
+    SELECT t.trial_id, t.trial_code, t.trial_start_date, t.data_origin, t.channel_id
     FROM fact_presale_trial t
     JOIN dim_customer c ON c.customer_id = t.customer_id
-    LEFT JOIN dim_customer_alias a ON a.customer_id = c.customer_id
-    WHERE c.normalized_name = ? OR a.normalized_name = ?
-    FOR UPDATE
+    WHERE c.normalized_name = ?
+       OR EXISTS (
+         SELECT 1 FROM dim_customer_alias a
+         WHERE a.customer_id = c.customer_id AND a.normalized_name = ?
+       )
+    FOR UPDATE OF t
   `, [normalizedName, normalizedName]);
   if (!rows.length) throw new Error(`客户没有试用记录：${customerName}`);
   if (trialStartDate) {
@@ -220,8 +223,7 @@ async function ensureCustomerIdentity(connection, customerCode, customerName) {
     const [result] = await connection.execute(`
       INSERT INTO dim_customer (customer_code, canonical_name, normalized_name, is_enabled)
       VALUES (?, ?, ?, 1)
-      ON DUPLICATE KEY UPDATE
-        customer_id = LAST_INSERT_ID(customer_id),
+      ON CONFLICT (customer_code) DO UPDATE SET
         is_enabled = 1
     `, [customerCode, customerName, normalizedName]);
     customerId = result?.insertId;
@@ -231,7 +233,7 @@ async function ensureCustomerIdentity(connection, customerCode, customerName) {
     await connection.execute(`
       INSERT INTO dim_customer_alias (customer_id, alias_name, normalized_name)
       VALUES (?, ?, ?)
-      ON DUPLICATE KEY UPDATE alias_name = VALUES(alias_name)
+      ON CONFLICT (normalized_name) DO UPDATE SET alias_name = EXCLUDED.alias_name
     `, [customerId, customerName, normalizedName]);
   }
   return { customerId, customerCode: resolvedCode ?? customerCode };
@@ -338,19 +340,19 @@ export async function persistPresaleTrials(connection, rows, { operationalCutoff
           script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at,
           actual_deal_amount_yuan, status, data_origin
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'maintenance_import')
-        ON DUPLICATE KEY UPDATE
-          customer_code = VALUES(customer_code), customer_name = VALUES(customer_name), customer_id = VALUES(customer_id),
-          channel_id = VALUES(channel_id), config_owner_id = VALUES(config_owner_id),
-          account_opened_date = VALUES(account_opened_date), expected_version_id = VALUES(expected_version_id),
-          purchased_version_id = VALUES(purchased_version_id), expected_price_yuan = VALUES(expected_price_yuan),
-          trial_start_date = VALUES(trial_start_date), base_expiry_date = VALUES(base_expiry_date),
-          current_expiry_date = DATE_ADD(VALUES(base_expiry_date), INTERVAL total_extension_days DAY),
-          first_login_at = VALUES(first_login_at), initialization_completed_at = VALUES(initialization_completed_at),
-          product_sync_completed_at = VALUES(product_sync_completed_at),
-          script_supplement_completed_at = VALUES(script_supplement_completed_at),
-          trial_completed_at = VALUES(trial_completed_at), deal_at = VALUES(deal_at),
-          cancelled_at = VALUES(cancelled_at), lost_at = VALUES(lost_at),
-          actual_deal_amount_yuan = VALUES(actual_deal_amount_yuan), status = VALUES(status),
+        ON CONFLICT (trial_code) DO UPDATE SET
+          customer_code = EXCLUDED.customer_code, customer_name = EXCLUDED.customer_name, customer_id = EXCLUDED.customer_id,
+          channel_id = EXCLUDED.channel_id, config_owner_id = EXCLUDED.config_owner_id,
+          account_opened_date = EXCLUDED.account_opened_date, expected_version_id = EXCLUDED.expected_version_id,
+          purchased_version_id = EXCLUDED.purchased_version_id, expected_price_yuan = EXCLUDED.expected_price_yuan,
+          trial_start_date = EXCLUDED.trial_start_date, base_expiry_date = EXCLUDED.base_expiry_date,
+          current_expiry_date = EXCLUDED.base_expiry_date + (fact_presale_trial.total_extension_days * INTERVAL '1 day'),
+          first_login_at = EXCLUDED.first_login_at, initialization_completed_at = EXCLUDED.initialization_completed_at,
+          product_sync_completed_at = EXCLUDED.product_sync_completed_at,
+          script_supplement_completed_at = EXCLUDED.script_supplement_completed_at,
+          trial_completed_at = EXCLUDED.trial_completed_at, deal_at = EXCLUDED.deal_at,
+          cancelled_at = EXCLUDED.cancelled_at, lost_at = EXCLUDED.lost_at,
+          actual_deal_amount_yuan = EXCLUDED.actual_deal_amount_yuan, status = EXCLUDED.status,
           data_origin = 'maintenance_import'
       `, [
         input.trialCode, input.customerCode, input.customerName, customerId, channel.channel_id, owner?.staff_id ?? null,
@@ -391,7 +393,7 @@ export async function persistPresaleBehaviors(connection, rows, { operationalCut
       await connection.execute(`
         INSERT INTO fact_presale_trial_behavior (trial_id, behavior_type, behavior_at, source)
         VALUES (?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE source = VALUES(source)
+        ON CONFLICT (trial_id, behavior_type, behavior_at) DO UPDATE SET source = EXCLUDED.source
       `, [trial.trial_id, behaviorType, behaviorAt, source]);
       written += 1;
     } catch (error) {
@@ -454,8 +456,8 @@ export async function persistPresaleAssignments(connection, rows, {
         INSERT INTO fact_presale_trial_assignment
           (trial_id, channel_id, staff_id, assigned_at, ended_at, created_by)
         VALUES (?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-          channel_id = VALUES(channel_id), ended_at = VALUES(ended_at), created_by = VALUES(created_by)
+        ON CONFLICT (trial_id, staff_id, assigned_at) DO UPDATE SET
+          channel_id = EXCLUDED.channel_id, ended_at = EXCLUDED.ended_at, created_by = EXCLUDED.created_by
       `, [trial.trial_id, trial.channel_id, staff.staff_id, assignedAt, endedAt, authenticatedActor]);
       touchedTrialIds.add(trial.trial_id);
       written += 1;

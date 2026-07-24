@@ -175,16 +175,16 @@ function mockConnection({
       if (failOn && sql.includes(failOn)) throw new Error('forced write failure');
       if (sql.includes('GET_LOCK')) return [[{ acquired: lockAcquired }], []];
       if (sql.includes('RELEASE_LOCK')) return [[{ released: 1 }], []];
-      if (sql.includes('INFORMATION_SCHEMA.TABLES')) {
-        return [existingTables.map((name) => ({ TABLE_NAME: name })), []];
+      if (/information_schema\.tables/i.test(sql)) {
+        return [existingTables.map((name) => ({ table_name: name })), []];
       }
-      const planStateTable = sql.match(/SELECT[\s\S]+FROM `((?:biz_target|biz_channel_cost|biz_labor_cost)_monthly)`[\s\S]+FOR UPDATE/i)?.[1];
+      const planStateTable = sql.match(/SELECT[\s\S]+FROM ((?:biz_target|biz_channel_cost|biz_labor_cost)_monthly)[\s\S]+FOR UPDATE/i)?.[1];
       if (planStateTable) return [planRowsByTable[planStateTable] ?? [], []];
-      const managedStateTable = sql.match(/FROM `(dim_staff|dim_product_version)`[\s\S]+FOR UPDATE/i)?.[1];
+      const managedStateTable = sql.match(/FROM (dim_staff|dim_product_version)[\s\S]+FOR UPDATE/i)?.[1];
       if (managedStateTable) return [managedRowsByTable[managedStateTable] ?? [], []];
-      const countedTable = sql.match(/SELECT COUNT\(\*\) AS row_count FROM `([^`]+)`/i)?.[1];
+      const countedTable = sql.match(/SELECT COUNT\(\*\) AS row_count FROM ([a-zA-Z0-9_]+)/i)?.[1];
       if (countedTable) {
-        const rows = sql.includes('`year_month` > ?')
+        const rows = sql.includes('year_month > ?')
           ? futureRowCounts[countedTable]
           : tableRowCounts[countedTable];
         return [[{ row_count: Number(rows || 0) }], []];
@@ -758,18 +758,18 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
     assert.ok(IMPORT_REPLACE_TABLES.includes(table));
   }
   assert.ok(IMPORT_REPLACE_TABLES.includes('fact_delivery_order'));
-  assert.ok(connection.calls.some((call) => call.sql === 'DELETE FROM `fact_delivery_order`'));
+  assert.ok(connection.calls.some((call) => call.sql === 'DELETE FROM fact_delivery_order'));
   assert.ok(connection.calls.some((call) => call.sql.startsWith('INSERT INTO fact_delivery_order')));
   for (const tableWithoutSheet of ['biz_delivery_target_monthly']) {
     assert.equal(IMPORT_REPLACE_TABLES.includes(tableWithoutSheet), false);
-    assert.equal(connection.calls.some((call) => call.sql === `DELETE FROM \`${tableWithoutSheet}\``), false);
+    assert.equal(connection.calls.some((call) => call.sql === `DELETE FROM ${tableWithoutSheet}`), false);
   }
-  const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_opening_account_daily`'));
+  const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM fact_opening_account_daily'));
   assert.match(openingDelete.sql, /opening_metric_type <> \?/);
   assert.deepEqual(openingDelete.params, ['external_compute_new_customer']);
   assert.equal(IMPORT_REPLACE_TABLES.includes('fact_customer_refund'), false);
-  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM `fact_customer_refund`'), false);
-  const orderDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_revenue_order`'));
+  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM fact_customer_refund'), false);
+  const orderDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM fact_revenue_order'));
   assert.match(orderDelete.sql, /source_sheet IS NULL OR source_sheet <> \?/);
   assert.match(orderDelete.sql, /import_batch_id IS NOT NULL/);
   assert.deepEqual(orderDelete.params, ['销售回款表明细']);
@@ -778,11 +778,11 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
     'fact_presale_trial_assignment',
     'fact_presale_trial_behavior',
   ]) {
-    const childDelete = connection.calls.find((call) => call.sql.startsWith(`DELETE FROM \`${childTable}\``));
+    const childDelete = connection.calls.find((call) => call.sql.startsWith(`DELETE FROM ${childTable}`));
     assert.match(childDelete.sql, /data_origin <> \?/);
     assert.deepEqual(childDelete.params, ['customer_workbook']);
   }
-  const trialDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_presale_trial`'));
+  const trialDelete = connection.calls.find((call) => /^DELETE FROM fact_presale_trial(\s|$)/.test(call.sql));
   assert.match(trialDelete.sql, /data_origin <> \?/);
   assert.deepEqual(trialDelete.params, ['customer_workbook']);
   assert.deepEqual(gateway.calls[0], {
@@ -815,7 +815,7 @@ test('compute usage daily sheet backfills only the dates it lists', async () => 
   });
   assert.equal(result.ok, true);
   assert.equal(result.skippedSheets.includes('14_算力用量日报'), false);
-  const usageDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM `fact_compute_usage_daily`'));
+  const usageDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM fact_compute_usage_daily'));
   assert.ok(usageDelete);
   assert.match(usageDelete.sql, /stat_date IN \(\?, \?\)/);
   assert.deepEqual(usageDelete.params, ['2026-06-01', '2026-06-02']);
@@ -900,7 +900,7 @@ test('full import only reads protected organization and channel references', asy
   });
   assert.equal(result.ok, true);
   const protectedWrites = connection.calls.filter((call) => (
-    /^(?:INSERT INTO|UPDATE|DELETE FROM)\s+`?dim_(?:department|channel|channel_source)\b/i.test(call.sql.trim())
+    /^(?:INSERT INTO|UPDATE|DELETE FROM)\s+dim_(?:department|channel|channel_source)\b/i.test(call.sql.trim())
   ));
   assert.deepEqual(protectedWrites, []);
   assert.ok(connection.calls.some((call) => call.sql.includes('SELECT department_id, department_code FROM dim_department')));
@@ -939,7 +939,7 @@ test('staff-only recovery is writable while protected reference-only workbooks r
   assert.equal(result.totalRows, 1);
   assert.ok(connection.calls.some((call) => call.sql.includes('INSERT INTO dim_staff')));
   assert.equal(connection.calls.some((call) => (
-    /^(?:INSERT INTO|UPDATE|DELETE FROM)\s+`?dim_(?:department|channel|channel_source)\b/i.test(call.sql.trim())
+    /^(?:INSERT INTO|UPDATE|DELETE FROM)\s+dim_(?:department|channel|channel_source)\b/i.test(call.sql.trim())
   )), false);
 });
 
@@ -1047,10 +1047,10 @@ test('non-plan facts participate in the state-bound full-import replacement conf
       && dailyImpact?.incomingRows === 0;
   });
   assert.match(staleToken, /^[0-9a-f]{64}$/);
-  const openingCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM `fact_opening_account_daily`'));
+  const openingCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_opening_account_daily'));
   assert.match(openingCount.sql, /opening_metric_type <> \?/);
   assert.deepEqual(openingCount.params, ['external_compute_new_customer']);
-  const orderCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM `fact_revenue_order`'));
+  const orderCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_revenue_order'));
   assert.match(orderCount.sql, /source_sheet IS NULL OR source_sheet <> \?/);
 
   tableRowCounts.fact_revenue_daily = 8;
@@ -1231,7 +1231,7 @@ test('non-empty partial plan sheets still require confirmation before replacing 
   assert.equal(result.ok, true);
   assert.equal(result.replaceDataConfirmed, true);
   assert.equal(result.replaceDataImpact.incomingRows, 3);
-  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM `biz_target_monthly`'), true);
+  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM biz_target_monthly'), true);
 });
 
 test('import replace confirmation token expires when a same-sized plan changes', async () => {
@@ -1503,7 +1503,7 @@ test('workbook cannot impersonate externally synchronized opening rows', () => {
 });
 
 test('bulk import rolls back all writes and records failure when any table write fails', async () => {
-  const connection = mockConnection({ failOn: 'DELETE FROM `fact_revenue_order`' });
+  const connection = mockConnection({ failOn: 'DELETE FROM fact_revenue_order' });
   const matrices = validMatrices();
   matrices['21_自营订单'].push(rowFor('21_自营订单', {
     stat_date: '2026-07-01', order_no: 'ORDER-1',
@@ -2037,7 +2037,7 @@ test('permanent clear deletes only the whitelist and invalidates all daily corre
   assert.equal(connection.state.committed, 1);
   assert.equal(connection.state.rolledBack, 0);
   const deletes = connection.calls.filter((call) => call.sql.startsWith('DELETE FROM'));
-  assert.deepEqual(deletes.map((call) => call.sql.match(/`([^`]+)`/)?.[1]), [
+  assert.deepEqual(deletes.map((call) => call.sql.match(/^DELETE FROM ([a-zA-Z0-9_]+)/)?.[1]), [
     'fact_presale_trial_extension',
     'fact_presale_trial',
     'fact_opening_account_daily',
@@ -2144,7 +2144,7 @@ test('permanent clear rolls back all deletes when daily correction invalidation 
   }), /forced correction supersession failure/);
   assert.equal(connection.state.committed, 0);
   assert.equal(connection.state.rolledBack, 1);
-  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM `fact_revenue_daily`')), true);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM fact_revenue_daily')), true);
   const failureAudit = connection.calls.find((call) => (
     call.sql.includes('INSERT INTO admin_audit_log') && call.params[2] === 'failed'
   ));
@@ -2159,7 +2159,7 @@ test('permanent clear rolls back earlier deletes when a later allowlisted delete
   });
   const connection = mockConnection({
     existingTables,
-    failOn: 'DELETE FROM `biz_target_monthly`',
+    failOn: 'DELETE FROM biz_target_monthly',
   });
 
   await assert.rejects(clearAllAdminData({
@@ -2173,7 +2173,7 @@ test('permanent clear rolls back earlier deletes when a later allowlisted delete
   assert.equal(connection.state.began, 1);
   assert.equal(connection.state.committed, 0);
   assert.equal(connection.state.rolledBack, 1);
-  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM `fact_revenue_daily`')), true);
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM fact_revenue_daily')), true);
 });
 
 test('permanent clear transaction rechecks super-admin clear privilege before password or enumeration', async () => {

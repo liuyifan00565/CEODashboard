@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const modalSource = readFileSync(new URL('./components/KpiModal.jsx', import.meta.url), 'utf8');
+const panelSource = readFileSync(new URL('./components/AiAnalysisPanel.jsx', import.meta.url), 'utf8');
 const factsSource = readFileSync(new URL('./components/AnalysisFacts.jsx', import.meta.url), 'utf8');
 const dataSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf8');
 
@@ -11,6 +12,13 @@ test('monthly revenue auto-analysis uses the selected month and explicitly enabl
   assert.match(modalSource, /resolveAnalysisMonth\(sel, dimForSeries, META\.businessMonth\)/);
   assert.match(modalSource, /params\.set\('month', analysisMonth\)/);
   assert.match(modalSource, /\{ kind: 'revenue', month: analysisMonth, webSearch: true \}/);
+  assert.match(panelSource, /analysisTarget\?\.kind \|\| 'snapshot'/);
+  assert.match(panelSource, /\[autoRunFirst, analysisTarget\?\.kind, analysisTarget\?\.month\]/);
+});
+
+test('annual revenue does not reuse the monthly revenue authoritative context', () => {
+  assert.match(modalSource, /card\.metric === 'recovered' && card\.key === 'month'/);
+  assert.match(modalSource, /const kind = isMonthlyRevenue \? 'revenue'/);
 });
 
 test('monthly revenue prompt does not pre-decide a post-618 seasonal explanation', () => {

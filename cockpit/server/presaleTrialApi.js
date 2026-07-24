@@ -10,7 +10,7 @@
  更新时间: 2026-07-16 22:32:00 CST
  更新内容: 新增 MySQL 售前试用明细读取与事务延期接口，按可比统计日返回生命周期、行为、人员归属、版本和延期流水，并校验幂等重试参数一致性。
 */
-import { createDbConnection, queryRows } from './db.js';
+import { createDbConnection, isPostgres, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 import { withBusinessWriteLock } from './businessWriteLock.js';
 
@@ -21,6 +21,11 @@ const CHINA_TIME_ZONE = 'Asia/Shanghai';
 const CHINA_SQL_TIME_ZONE = '+08:00';
 
 async function setChinaSqlTimeZone(connection) {
+  // Postgres 的 SET TIME ZONE 不接受占位符；此处为常量，直接内联。
+  if (isPostgres()) {
+    await connection.query(`SET TIME ZONE '${CHINA_TIME_ZONE}'`);
+    return;
+  }
   await connection.query('SET time_zone = ?', [CHINA_SQL_TIME_ZONE]);
 }
 
@@ -250,12 +255,14 @@ export async function readPresaleTrialPayload(connection, { monthKey, reportingD
       ORDER BY sort_order, version_id
     `),
     queryRows(connection, `
-      SELECT GREATEST(
+      -- 这些列源自 MySQL TIMESTAMP（存 UTC、按会话时区渲染）；迁移后为
+      -- timestamp without time zone，不随会话时区转换，故显式按北京时间呈现。
+      SELECT (GREATEST(
         COALESCE((SELECT MAX(updated_at) FROM fact_presale_trial), '1970-01-01 00:00:00'),
         COALESCE((SELECT MAX(created_at) FROM fact_presale_trial_behavior), '1970-01-01 00:00:00'),
         COALESCE((SELECT MAX(created_at) FROM fact_presale_trial_assignment), '1970-01-01 00:00:00'),
         COALESCE((SELECT MAX(created_at) FROM fact_presale_trial_extension), '1970-01-01 00:00:00')
-      ) AS updated_at
+      ) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Shanghai') AS updated_at
     `),
   ]);
   const trials = mapPresaleTrialRows({ trialRows, behaviorRows, extensionRows, assignmentRows });
