@@ -72,6 +72,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260721_user_staff_identity',
     '20260722_ceo_role',
     '20260722_ceo_admin_parity',
+    '20260724_super_admin_totp',
     '20260717_customer_name_matching',
     '20260721_customer_master_identity',
     '20260723_compute_customer_identity',

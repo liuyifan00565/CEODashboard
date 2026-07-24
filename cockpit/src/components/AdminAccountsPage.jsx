@@ -9,6 +9,7 @@ import {
 import { getRoleLabel } from '../lib/permissions';
 import AccessibleDialog from './AccessibleDialog';
 import GlassSelect from './GlassSelect';
+import TotpEnrollment from './TotpEnrollment';
 import './AdminSystem.css';
 
 const ROLE_OPTIONS = [
@@ -257,6 +258,10 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
           </div>
         )}
       </section>
+
+      {currentUser?.role === 'super_admin' && (
+        <TotpEnrollment currentUser={currentUser} onChanged={onCurrentUserChanged} />
+      )}
 
       <AccessibleDialog open={createOpen} title="新增账户" description="系统将生成仅显示一次的临时密码。" onClose={() => setCreateOpen(false)} lockClose={busyId === 'create'} className="adm-dialog__panel--narrow">
         <form className="adm-form" onSubmit={handleCreate}>

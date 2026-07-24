@@ -1233,3 +1233,85 @@
     transition: none;
   }
 }
+
+/* 两步验证（TOTP）面板 */
+.adm-totp {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.adm-totp__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.adm-totp__head h3 {
+  margin: 0 0 4px;
+  color: var(--txt);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.adm-totp__head > div:first-child > span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.adm-totp__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.adm-btn__plus {
+  margin-right: 4px;
+  font-weight: 800;
+}
+
+.adm-totp__step {
+  display: grid;
+  gap: 8px;
+}
+
+.adm-totp__step-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--txt);
+}
+
+.adm-totp__qr {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.adm-totp__qr img {
+  display: block;
+}
+
+.adm-totp__manual-key {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.adm-totp__secret {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  letter-spacing: 1px;
+  word-break: break-all;
+  color: var(--txt);
+}
