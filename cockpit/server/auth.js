@@ -302,7 +302,7 @@ export async function changeCurrentUserPassword(connection, {
   try {
     const rows = await queryRows(
       connection,
-      `SELECT user_id, password_hash, is_enabled
+      `SELECT user_id, password_hash, is_enabled, must_change_password
        FROM dim_user
        WHERE user_id = ?
        FOR UPDATE`,
@@ -312,7 +312,10 @@ export async function changeCurrentUserPassword(connection, {
     if (!user || Number(user.is_enabled) !== 1) {
       throw authError('当前账号不可用', 401, 'ACCOUNT_UNAVAILABLE');
     }
-    if (!(await verifyPassword(currentPassword, user.password_hash))) {
+    // 强制首次改密时会话已凭临时密码建立，无需再次核对；自愿改密仍要求验证当前密码，
+    // 防止他人借用未退出的会话直接改密。是否强制以锁定后的数据库行为准，不信任客户端。
+    if (Number(user.must_change_password) !== 1
+        && !(await verifyPassword(currentPassword, user.password_hash))) {
       throw authError('当前密码错误', 400, 'CURRENT_PASSWORD_INVALID');
     }
 

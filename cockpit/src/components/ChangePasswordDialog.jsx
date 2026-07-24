@@ -67,22 +67,25 @@ export default function ChangePasswordDialog({ open, forced = false, onClose, on
       className="adm-dialog__panel--narrow"
     >
       <form className="adm-form" onSubmit={handleSubmit}>
-        <label className="adm-field">
-          <span>当前密码</span>
-          <input
-            data-autofocus
-            className="adm-input"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-            disabled={status === 'submitting'}
-            required
-          />
-        </label>
+        {!forced && (
+          <label className="adm-field">
+            <span>当前密码</span>
+            <input
+              data-autofocus
+              className="adm-input"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              disabled={status === 'submitting'}
+              required
+            />
+          </label>
+        )}
         <label className="adm-field">
           <span>新密码</span>
           <input
+            data-autofocus={forced ? true : undefined}
             className="adm-input"
             type="password"
             autoComplete="new-password"
