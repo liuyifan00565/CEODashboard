@@ -29,6 +29,7 @@ import {
   requireClearDataAccess,
   requireMaintenanceAccess,
   requireSuperAdminMaintenanceWriteAccess,
+  requireStrictSuperAdminMaintenanceWriteAccess,
 } from './auth.js';
 
 import { resolveSeedRole } from './seedAuthUser.js';
@@ -459,4 +460,56 @@ test('daily correction requires a super admin with both maintenance and business
   const allowed = await run({});
   assert.equal(allowed.response.statusCode, null);
   assert.equal(allowed.called, true);
+});
+
+test('strict CRM maintenance guard permits only a fully authorized super admin', async () => {
+  const run = async ({ role, permissionOverrides = {}, sessionExpired = false, mustChangePassword = false }) => {
+    const { conn } = makeConn({
+      sessionExpired,
+      userRow: {
+        user_id: 1,
+        username: 'root',
+        display_name: 'Root',
+        is_enabled: 1,
+        must_change_password: mustChangePassword ? 1 : 0,
+        ...permissionRow(role, true),
+        ...permissionOverrides,
+      },
+    });
+    const response = makeResponse();
+    let called = false;
+    const protectedHandler = requireStrictSuperAdminMaintenanceWriteAccess(() => { called = true; }, {
+      createConnection: async () => conn,
+    });
+
+    await protectedHandler({ headers: { cookie: 'ceo_session=test-token' } }, response);
+    return { called, response };
+  };
+
+  for (const role of ['ceo', 'admin', 'employee']) {
+    const result = await run({ role });
+    assert.equal(result.response.statusCode, 403);
+    assert.equal(result.called, false);
+  }
+
+  for (const permissionOverrides of [
+    { can_access_maintenance: 0 },
+    { can_write_business_data: 0 },
+  ]) {
+    const result = await run({ role: 'super_admin', permissionOverrides });
+    assert.equal(result.response.statusCode, 403);
+    assert.equal(result.called, false);
+  }
+
+  const allowed = await run({ role: 'super_admin' });
+  assert.equal(allowed.response.statusCode, null);
+  assert.equal(allowed.called, true);
+
+  const expired = await run({ role: 'super_admin', sessionExpired: true });
+  assert.equal(expired.response.statusCode, 401);
+  assert.equal(expired.called, false);
+
+  const forcedPasswordChange = await run({ role: 'super_admin', mustChangePassword: true });
+  assert.equal(forcedPasswordChange.response.statusCode, 428);
+  assert.equal(forcedPasswordChange.called, false);
 });

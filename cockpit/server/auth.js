@@ -548,6 +548,24 @@ export function requireSuperAdminMaintenanceWriteAccess(handler, dependencies) {
   }, dependencies);
 }
 
+export function requireStrictSuperAdminMaintenanceWriteAccess(handler, dependencies) {
+  return requireAuth((req, res) => {
+    if (req.user?.role !== 'super_admin') {
+      sendJson(res, 403, { error: '当前功能仅限超级管理员使用' });
+      return undefined;
+    }
+    if (!hasPermission(req.user, 'canAccessMaintenance')) {
+      sendJson(res, 403, { error: '当前账号无数据维护权限' });
+      return undefined;
+    }
+    if (!hasPermission(req.user, 'canWriteBusinessData')) {
+      sendJson(res, 403, { error: '当前账号无业务数据写入权限' });
+      return undefined;
+    }
+    return handler(req, res);
+  }, dependencies);
+}
+
 export function requireAccountManagement(handler, dependencies) {
   return requireSuperAdminPermission('canManageAccounts', '当前账号无账户管理权限', handler, dependencies);
 }
