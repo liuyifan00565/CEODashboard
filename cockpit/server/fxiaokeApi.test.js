@@ -86,7 +86,105 @@ test('单个对象失败不中断其余对象', async () => {
 
   assert.equal(result.results.length, 2);
   assert.match(result.results[0].error, /30002/);
+  assert.equal(statements.filter(({ sql }) => /INSERT INTO crm_sync_run/.test(sql)).length, 1);
   const finalUpdate = statements.at(-1);
   assert.match(finalUpdate.sql, /UPDATE crm_sync_run/);
   assert.equal(finalUpdate.params[0], 'partial');
+  assert.equal(result.status, 'partial');
+});
+
+test('syncFxiaokeObjects reports JSON-safe incremental progress for a supplied run', async () => {
+  const statements = [];
+  const snapshots = [];
+  const connection = {
+    execute: async (sql, params) => {
+      statements.push({ sql, params });
+      return [[{ run_id: 99 }]];
+    },
+  };
+  const session = {
+    config: CONFIG,
+    base: {},
+    fetchImpl: async (url, init) => {
+      const apiName = JSON.parse(init.body)?.data?.apiName;
+      if (url.includes('describe') && apiName === 'AccountObj') {
+        return jsonResponse({ errorCode: 30002, errorMessage: 'not authorized' });
+      }
+      return url.includes('describe')
+        ? jsonResponse({ errorCode: 0, data: { describe: { fields: {} } } })
+        : jsonResponse({ errorCode: 0, data: { total: 0, dataList: [] } });
+    },
+  };
+
+  const result = await syncFxiaokeObjects(connection, session, ['AccountObj', 'ProductObj'], {
+    runId: 7,
+    onProgress: async (snapshot) => snapshots.push(snapshot),
+  });
+
+  assert.equal(result.runId, 7);
+  assert.equal(result.status, 'partial');
+  assert.equal(statements.some(({ sql }) => /INSERT INTO crm_sync_run/.test(sql)), false);
+  assert.equal(snapshots.length, 3);
+  assert.deepEqual(snapshots[0], {
+    runId: 7,
+    totalObjectCount: 2,
+    completedObjectCount: 1,
+    failedObjectCount: 1,
+    currentObject: 'AccountObj',
+    recordCount: 0,
+  });
+  assert.doesNotThrow(() => JSON.stringify(snapshots[0]));
+  assert.deepEqual(snapshots[1], {
+    runId: 7,
+    totalObjectCount: 2,
+    completedObjectCount: 2,
+    failedObjectCount: 1,
+    currentObject: 'ProductObj',
+    recordCount: 0,
+  });
+  assert.deepEqual(snapshots.at(-1), {
+    runId: 7,
+    totalObjectCount: 2,
+    completedObjectCount: 2,
+    failedObjectCount: 1,
+    currentObject: null,
+    recordCount: 0,
+    status: 'partial',
+  });
+  const progressUpdates = statements.filter(({ sql }) => /current_object = \?/.test(sql));
+  assert.deepEqual(progressUpdates.map(({ params }) => params), [
+    [2, 1, 1, 'AccountObj', 0, 7],
+    [2, 2, 1, 'ProductObj', 0, 7],
+  ]);
+  assert.equal(statements.filter(({ sql }) => /finished_at = CURRENT_TIMESTAMP/.test(sql)).length, 1);
+});
+
+test('syncFxiaokeObjects sends a success terminal progress snapshot', async () => {
+  const snapshots = [];
+  const connection = {
+    execute: async () => [[{ run_id: 12 }]],
+  };
+  const session = {
+    config: CONFIG,
+    base: {},
+    fetchImpl: async (url) => (url.includes('describe')
+      ? jsonResponse({ errorCode: 0, data: { describe: { fields: {} } } })
+      : jsonResponse({ errorCode: 0, data: { total: 0, dataList: [] } })),
+  };
+
+  const result = await syncFxiaokeObjects(connection, session, ['ProductObj'], {
+    runId: 12,
+    onProgress: async (snapshot) => snapshots.push(snapshot),
+  });
+
+  assert.equal(result.status, 'success');
+  assert.deepEqual(snapshots.at(-1), {
+    runId: 12,
+    totalObjectCount: 1,
+    completedObjectCount: 1,
+    failedObjectCount: 0,
+    currentObject: null,
+    recordCount: 0,
+    status: 'success',
+  });
 });

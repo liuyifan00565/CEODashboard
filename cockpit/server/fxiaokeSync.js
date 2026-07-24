@@ -113,14 +113,25 @@ async function upsertRecords(connection, apiName, records) {
  * 同步一批 CRM 对象到本地库。
  * 单个对象失败不中断整体，失败原因随结果返回，便于识别未授权接口。
  */
-export async function syncFxiaokeObjects(connection, session, objects = DEFAULT_CRM_OBJECTS) {
-  const runRows = await connection.execute(
-    'INSERT INTO crm_sync_run (status) VALUES (?) RETURNING run_id',
-    ['running'],
-  );
-  const runId = runRows?.[0]?.[0]?.run_id ?? null;
+export async function syncFxiaokeObjects(
+  connection,
+  session,
+  objects = DEFAULT_CRM_OBJECTS,
+  { runId: suppliedRunId = null, onProgress = async () => {} } = {},
+) {
+  let runId = suppliedRunId;
+  if (runId == null) {
+    const runRows = await connection.execute(
+      'INSERT INTO crm_sync_run (status) VALUES (?) RETURNING run_id',
+      ['running'],
+    );
+    runId = runRows?.[0]?.[0]?.run_id ?? null;
+  }
 
   const results = [];
+  const totalObjectCount = objects.length;
+  let completedObjectCount = 0;
+  let failedObjectCount = 0;
   let recordCount = 0;
 
   for (const apiName of objects) {
@@ -132,24 +143,66 @@ export async function syncFxiaokeObjects(connection, session, objects = DEFAULT_
       recordCount += result.records;
     } catch (error) {
       result.error = error.message;
+      failedObjectCount += 1;
     }
     results.push(result);
+    completedObjectCount += 1;
+
+    const snapshot = {
+      runId,
+      totalObjectCount,
+      completedObjectCount,
+      failedObjectCount,
+      currentObject: apiName,
+      recordCount,
+    };
+
+    if (runId != null) {
+      await connection.execute(`
+        UPDATE crm_sync_run
+        SET total_object_count = ?, completed_object_count = ?, failed_object_count = ?,
+            current_object = ?, record_count = ?
+        WHERE run_id = ?
+      `, [
+        totalObjectCount,
+        completedObjectCount,
+        failedObjectCount,
+        apiName,
+        recordCount,
+        runId,
+      ]);
+    }
+    await onProgress(snapshot);
   }
 
+  const status = failedObjectCount ? 'partial' : 'success';
   if (runId != null) {
-    const failed = results.filter((item) => item.error);
     await connection.execute(`
       UPDATE crm_sync_run
-      SET finished_at = CURRENT_TIMESTAMP, status = ?, object_count = ?, record_count = ?, error_message = ?
+      SET finished_at = CURRENT_TIMESTAMP, status = ?, object_count = ?, record_count = ?, error_message = ?,
+          total_object_count = ?, completed_object_count = ?, failed_object_count = ?, current_object = NULL
       WHERE run_id = ?
     `, [
-      failed.length ? 'partial' : 'success',
+      status,
       results.length,
       recordCount,
-      failed.length ? failed.map((item) => `${item.apiName}: ${item.error}`).join('; ') : null,
+      failedObjectCount ? results.filter((item) => item.error).map((item) => `${item.apiName}: ${item.error}`).join('; ') : null,
+      totalObjectCount,
+      completedObjectCount,
+      failedObjectCount,
       runId,
     ]);
   }
 
-  return { runId, recordCount, results };
+  await onProgress({
+    runId,
+    totalObjectCount,
+    completedObjectCount,
+    failedObjectCount,
+    currentObject: null,
+    recordCount,
+    status,
+  });
+
+  return { runId, status, recordCount, results };
 }
