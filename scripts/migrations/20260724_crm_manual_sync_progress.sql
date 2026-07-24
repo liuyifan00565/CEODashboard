@@ -1,0 +1,10 @@
+ALTER TABLE crm_sync_run
+  ADD COLUMN IF NOT EXISTS actor_user_id BIGINT NULL,
+  ADD COLUMN IF NOT EXISTS total_object_count INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS completed_object_count INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS failed_object_count INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS current_object TEXT NULL,
+  ADD COLUMN IF NOT EXISTS result JSONB NULL;
+
+CREATE INDEX IF NOT EXISTS idx_crm_sync_run_started_at
+  ON crm_sync_run (started_at DESC);

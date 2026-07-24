@@ -2305,6 +2305,7 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260723_compute_customer_identity	20260723_compute_customer_identity.sql	2026-07-23 00:00:00
 20260721_customer_master_identity	20260721_customer_master_identity.sql	2026-07-22 02:06:23
 20260723_crm_fxiaoke_sync	20260723_crm_fxiaoke_sync.sql	2026-07-23 15:40:00
+20260724_crm_manual_sync_progress	20260724_crm_manual_sync_progress.sql	2026-07-24 00:00:00
 20260721_data_maintenance_integrity	20260721_data_maintenance_integrity.sql	2026-07-22 02:06:23
 20260721_drop_dead_tables	20260721_drop_dead_tables.sql	2026-07-20 17:33:05
 20260721_drop_legacy_compute_tables	20260721_drop_legacy_compute_tables.sql	2026-07-20 17:33:05
@@ -4413,8 +4414,17 @@ CREATE TABLE IF NOT EXISTS public.crm_sync_run (
     status text DEFAULT 'running'::text NOT NULL,
     object_count integer DEFAULT 0 NOT NULL,
     record_count integer DEFAULT 0 NOT NULL,
-    error_message text
+    error_message text,
+    actor_user_id bigint,
+    total_object_count integer DEFAULT 0 NOT NULL,
+    completed_object_count integer DEFAULT 0 NOT NULL,
+    failed_object_count integer DEFAULT 0 NOT NULL,
+    current_object text,
+    result jsonb
 );
+
+CREATE INDEX IF NOT EXISTS idx_crm_sync_run_started_at
+    ON public.crm_sync_run (started_at DESC);
 
 CREATE TABLE IF NOT EXISTS public.crm_object_record (
     object_api_name text NOT NULL,

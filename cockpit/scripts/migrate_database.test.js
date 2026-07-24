@@ -70,6 +70,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'customer:20260721_customer_master_identity',
       'customer:20260723_compute_customer_identity',
       'customer:20260723_crm_fxiaoke_sync',
+      'customer:20260724_crm_manual_sync_progress',
       'daily:20260720_daily_data_correction',
       'cleanup:20260721_drop_dead_tables',
       'cleanup:20260721_drop_legacy_compute_tables',
@@ -77,6 +78,33 @@ test('uses the shared dependency order and includes account and customer-name mi
       'cleanup:20260722_drop_compute_target_table',
     ],
   );
+});
+
+test('registers CRM manual sync progress columns in the migration and fresh PostgreSQL schema', () => {
+  const migration = MIGRATIONS.find((item) => item.version === '20260724_crm_manual_sync_progress');
+  assert.equal(migration?.phase, 'customer');
+  assert.equal(MIGRATIONS[MIGRATIONS.indexOf(migration) - 1]?.version, '20260723_crm_fxiaoke_sync');
+  assert.equal(MIGRATIONS[MIGRATIONS.indexOf(migration) + 1]?.phase, 'daily');
+
+  const migrationSql = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
+  assert.match(migrationSql, /actor_user_id BIGINT/);
+  assert.match(migrationSql, /current_object TEXT/);
+  assert.match(migrationSql, /completed_object_count INTEGER/);
+  assert.match(migrationSql, /failed_object_count INTEGER/);
+  assert.match(migrationSql, /result JSONB/);
+
+  const fullInit = readFileSync(new URL('../../docker/db-init-pg/ceo_dashboard_full.sql', import.meta.url), 'utf8');
+  const crmSyncRun = fullInit.slice(
+    fullInit.indexOf('CREATE TABLE IF NOT EXISTS public.crm_sync_run'),
+    fullInit.indexOf('CREATE TABLE IF NOT EXISTS public.crm_object_record'),
+  );
+  assert.match(crmSyncRun, /actor_user_id bigint/);
+  assert.match(crmSyncRun, /total_object_count integer DEFAULT 0 NOT NULL/);
+  assert.match(crmSyncRun, /completed_object_count integer DEFAULT 0 NOT NULL/);
+  assert.match(crmSyncRun, /failed_object_count integer DEFAULT 0 NOT NULL/);
+  assert.match(crmSyncRun, /current_object text/);
+  assert.match(crmSyncRun, /result jsonb/);
+  assert.match(fullInit, /CREATE INDEX IF NOT EXISTS idx_crm_sync_run_started_at[\s\S]*ON public\.crm_sync_run \(started_at DESC\)/);
 });
 
 test('revenue attribution migration prefers fact channel department before mutable staff department', () => {
