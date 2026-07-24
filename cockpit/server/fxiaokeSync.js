@@ -3,6 +3,37 @@
 
 import { describeObject, queryObjectRecords } from './fxiaokeApi.js';
 
+const ERROR_MESSAGE_MAX_LENGTH = 300;
+
+function safeSyncErrorMessage(error, session) {
+  let message = String(error?.message ?? 'CRM object sync failed.').replace(/\s+/g, ' ').trim();
+  if (/\b(?:payload|rawRecords?)\b|"_id"\s*:|(?:\{|\[)/i.test(message)) {
+    return 'CRM object sync failed.';
+  }
+  const sensitiveValues = [
+    ...Object.values(session?.config ?? {}),
+    ...Object.values(session?.base ?? {}),
+  ]
+    .filter((value) => typeof value === 'string' && value.length >= 3)
+    .sort((a, b) => b.length - a.length);
+  for (const sensitiveValue of sensitiveValues) {
+    message = message.split(sensitiveValue).join('[REDACTED]');
+  }
+  message = message.replace(
+    /\b(appSecret|permanentCode|corpAccessToken|authorization|secret|token)\b\s*[:=]\s*[^\s,;]+/gi,
+    '$1=[REDACTED]',
+  );
+  return message.slice(0, ERROR_MESSAGE_MAX_LENGTH) || 'CRM object sync failed.';
+}
+
+function summarizedRunError(results) {
+  const message = results
+    .filter((item) => item.error)
+    .map((item) => `${item.apiName}: ${item.error}`)
+    .join('; ');
+  return message ? message.slice(0, ERROR_MESSAGE_MAX_LENGTH) : null;
+}
+
 /** 默认同步对象。仅列已确认存在且当前有查询权限的对象。 */
 export const DEFAULT_CRM_OBJECTS = Object.freeze([
   'AccountObj',            // 客户
@@ -120,6 +151,7 @@ export async function syncFxiaokeObjects(
   { runId: suppliedRunId = null, onProgress = async () => {} } = {},
 ) {
   let runId = suppliedRunId;
+  const ownsRun = suppliedRunId == null;
   if (runId == null) {
     const runRows = await connection.execute(
       'INSERT INTO crm_sync_run (status) VALUES (?) RETURNING run_id',
@@ -142,7 +174,7 @@ export async function syncFxiaokeObjects(
       result.records = await upsertRecords(connection, apiName, records);
       recordCount += result.records;
     } catch (error) {
-      result.error = error.message;
+      result.error = safeSyncErrorMessage(error, session);
       failedObjectCount += 1;
     }
     results.push(result);
@@ -176,7 +208,7 @@ export async function syncFxiaokeObjects(
   }
 
   const status = failedObjectCount ? 'partial' : 'success';
-  if (runId != null) {
+  if (ownsRun && runId != null) {
     await connection.execute(`
       UPDATE crm_sync_run
       SET finished_at = CURRENT_TIMESTAMP, status = ?, object_count = ?, record_count = ?, error_message = ?,
@@ -186,7 +218,7 @@ export async function syncFxiaokeObjects(
       status,
       results.length,
       recordCount,
-      failedObjectCount ? results.filter((item) => item.error).map((item) => `${item.apiName}: ${item.error}`).join('; ') : null,
+      failedObjectCount ? summarizedRunError(results) : null,
       totalObjectCount,
       completedObjectCount,
       failedObjectCount,

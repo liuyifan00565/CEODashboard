@@ -89,8 +89,38 @@ test('单个对象失败不中断其余对象', async () => {
   assert.equal(statements.filter(({ sql }) => /INSERT INTO crm_sync_run/.test(sql)).length, 1);
   const finalUpdate = statements.at(-1);
   assert.match(finalUpdate.sql, /UPDATE crm_sync_run/);
+  assert.match(finalUpdate.sql, /finished_at = CURRENT_TIMESTAMP/);
   assert.equal(finalUpdate.params[0], 'partial');
   assert.equal(result.status, 'partial');
+});
+
+test('legacy self-owned runs sanitize secret-bearing CRM errors before persistence', async () => {
+  const statements = [];
+  const connection = {
+    execute: async (sql, params) => {
+      statements.push({ sql, params });
+      return [[{ run_id: 17 }]];
+    },
+  };
+  const session = {
+    config: CONFIG,
+    base: { corpAccessToken: 'corp-token-sensitive' },
+    fetchImpl: async () => jsonResponse({
+      errorCode: 30002,
+      errorMessage: `secret=${CONFIG.appSecret} token=corp-token-sensitive payload={"_id":"raw-record-marker"}`,
+    }),
+  };
+
+  const result = await syncFxiaokeObjects(connection, session, ['AccountObj']);
+
+  assert.equal(result.status, 'partial');
+  assert.ok(result.results[0].error.length <= 300);
+  for (const unsafe of [CONFIG.appSecret, 'corp-token-sensitive', 'raw-record-marker']) {
+    assert.equal(result.results[0].error.includes(unsafe), false);
+  }
+  const finalUpdate = statements.find(({ sql }) => /finished_at = CURRENT_TIMESTAMP/.test(sql));
+  assert.ok(finalUpdate.params[3].length <= 300);
+  assert.equal(finalUpdate.params[3].includes('raw-record-marker'), false);
 });
 
 test('syncFxiaokeObjects reports JSON-safe incremental progress for a supplied run', async () => {
@@ -156,7 +186,8 @@ test('syncFxiaokeObjects reports JSON-safe incremental progress for a supplied r
     [2, 1, 1, 'AccountObj', 0, 7],
     [2, 2, 1, 'ProductObj', 0, 7],
   ]);
-  assert.equal(statements.filter(({ sql }) => /finished_at = CURRENT_TIMESTAMP/.test(sql)).length, 1);
+  assert.equal(statements.filter(({ sql }) => /finished_at = CURRENT_TIMESTAMP/.test(sql)).length, 0);
+  assert.equal(statements.some(({ sql }) => /SET finished_at|SET status =/.test(sql)), false);
 });
 
 test('syncFxiaokeObjects sends a success terminal progress snapshot', async () => {

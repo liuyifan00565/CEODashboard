@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-24 CST | Update content: Documented manual-sync lifecycle, 30-minute orphan protection, and CLI skip-mapping behavior. -->
 <!-- Update time: 2026-07-23 CST | Update content: Recorded the measured field-coverage difference between data/query and data/get. -->
 <!-- Update time: 2026-07-23 16:35 CST | Update content: Added the payment-based revenue recognition rule and the 2026-07-01 cutover; corrected the numeric employee ID claim. -->
 <!-- Update time: 2026-07-23 15:55 CST | Update content: Initial Fxiaoke (纷享销客) CRM integration — auth convention, landing schema, synced objects, and known gaps. -->
@@ -75,9 +76,14 @@ CRM 数据先落到独立的 `crm_*` 表，保留原始 JSON；再由映射步�
 ```
 npm run sync:crm                                   # 同步默认对象
 npm run sync:crm -- --objects=AccountObj,ProductObj # 只同步指定对象
+npm run sync:crm -- --skip-mapping                  # 只落 CRM 原始对象，不执行收入映射
 ```
 
 单个对象失败不中断整体，失败原因写入 `crm_sync_run.error_message`，退出码为 1。
+
+网页手动同步固定使用 `DEFAULT_CRM_OBJECTS` 并始终执行收入映射；`--objects` 与 `--skip-mapping` 仅保留给 CLI，不接受浏览器输入。对象同步阶段只更新对象计数与当前对象，整体批次必须等收入映射结束后才写入 `success` / `partial` / `failed` 和 `finished_at`，避免映射尚未完成时误显示为已结束。
+
+并发与重启保护：进程内已有任务时始终拒绝重复启动；服务重启后，数据库中未结束且启动未满 30 分钟的 `running` 批次继续阻止新任务。达到 30 分钟后，服务会在同一数据库事务内把所有遗留 `running` 批次标记为 `interrupted`，再创建新批次，既避免立即重复拉取，也避免状态永久卡在运行中。
 
 环境变量（`cockpit/.env.local`，禁止使用 `VITE_` 前缀，否则会被打进前端产物）：
 

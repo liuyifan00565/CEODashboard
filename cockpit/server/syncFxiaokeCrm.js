@@ -4,11 +4,9 @@
 
 import path from 'node:path';
 
-import { createDbConnection } from './db.js';
+import { executeCrmSync } from './crmSyncService.js';
 import { loadLocalEnv } from './env.js';
-import { createFxiaokeSession, fxiaokeConfigFromEnv } from './fxiaokeApi.js';
-import { DEFAULT_CRM_OBJECTS, syncFxiaokeObjects } from './fxiaokeSync.js';
-import { mapCrmRevenueToOrders } from './fxiaokeRevenueMapping.js';
+import { DEFAULT_CRM_OBJECTS } from './fxiaokeSync.js';
 
 function argValue(name) {
   const prefix = `--${name}=`;
@@ -25,16 +23,12 @@ async function main() {
   const objectsArg = argValue('objects');
   const objects = objectsArg ? objectsArg.split(',').map((item) => item.trim()).filter(Boolean) : DEFAULT_CRM_OBJECTS;
 
-  const session = await createFxiaokeSession(fxiaokeConfigFromEnv());
-  const connection = await createDbConnection();
-  try {
-    const result = await syncFxiaokeObjects(connection, session, objects);
-    const revenue = hasFlag('skip-mapping') ? null : await mapCrmRevenueToOrders(connection);
-    console.log(JSON.stringify({ ...result, revenue }, null, 2));
-    if (result.results.some((item) => item.error)) process.exitCode = 1;
-  } finally {
-    await connection.end();
-  }
+  const result = await executeCrmSync({
+    objects,
+    skipMapping: hasFlag('skip-mapping'),
+  });
+  console.log(JSON.stringify(result, null, 2));
+  if (result.status === 'partial' || result.status === 'failed') process.exitCode = 1;
 }
 
 main().catch((err) => {
