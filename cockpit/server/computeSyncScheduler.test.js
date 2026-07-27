@@ -1,4 +1,7 @@
 /*
+ 更新时间: 2026-07-27 CST
+ 更新内容: 新增默认触发点回归测试——不传 hour/minute 时锁定北京时间 06:00，
+          防止 DAILY_HOUR/DAILY_MINUTE 被改动后测试仍然全绿。
  更新时间: 2026-07-17 10:32:43 CST
  更新内容: 新增算力同步定时器的北京时间触发点计算回归测试。
 */
@@ -148,6 +151,41 @@ test('does not touch timers or mysql without external compute config', () => {
   assert.equal(result, null);
   assert.equal(markerChecks, 0);
   assert.equal(clock.timers.length, 0);
+});
+
+test('defaults the first run to Beijing 06:00 when no hour/minute is provided', () => {
+  // 2026-07-17 05:00 北京时间 = 2026-07-16T21:00:00Z，默认目标 06:00 → 1 小时后
+  const clock = captureTimers();
+  startComputeSyncScheduler({
+    now: () => new Date('2026-07-16T21:00:00Z'),
+    hasConfig: () => true,
+    markerExists: async () => false,
+    runSync: async () => ({}),
+    setTimeoutFn: clock.setTimeoutFn,
+  });
+
+  assert.equal(clock.timers[0].delay, HOUR);
+});
+
+test('reschedules the default daily run at Beijing 06:00', async () => {
+  // 2026-07-17 06:30 北京时间 = 2026-07-16T22:30:00Z，默认目标已过 → 立即补跑，下一次 23 小时 30 分钟后
+  const clock = captureTimers();
+  let syncCount = 0;
+  startComputeSyncScheduler({
+    now: () => new Date('2026-07-16T22:30:00Z'),
+    hasConfig: () => true,
+    markerExists: async () => false,
+    runSync: async () => {
+      syncCount += 1;
+      return {};
+    },
+    setTimeoutFn: clock.setTimeoutFn,
+  });
+
+  assert.equal(clock.timers[0].delay, 0);
+  await clock.timers[0].callback();
+  assert.equal(syncCount, 1);
+  assert.equal(clock.timers[1].delay, DAY - 30 * MINUTE);
 });
 
 test('keeps exactly one thirty-minute retry and rechecks the marker after a catch-up failure', async () => {
