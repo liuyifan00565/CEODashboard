@@ -57,6 +57,7 @@ import {
 import { loadLocalEnv } from './server/env.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
 import { handleComputeSyncRequest, startComputeSyncScheduler } from './server/computeSyncScheduler.js';
+import { startMorningReportScheduler } from './server/morningReport.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const projectRoot = path.dirname(__filename);
@@ -128,6 +129,7 @@ function handleHealthRequest(_req, res) {
     timestamp: new Date().toISOString(),
     aiAvailable: Boolean(process.env.DASHSCOPE_API_KEY || process.env.ALIBABA_API_KEY),
     computeConfigured: Boolean(process.env.COMPUTE_API_BASE_URL && process.env.COMPUTE_API_TOKEN),
+    morningReportConfigured: Boolean(process.env.DINGTALK_WEBHOOK_URL),
     dbConfigured: Boolean(process.env.DB_HOST && process.env.DB_PORT && process.env.DB_USERNAME && process.env.DB_PASSWORD && process.env.DB_NAME),
     imageTag: process.env.APP_IMAGE_TAG || 'unknown',
   });
@@ -482,6 +484,8 @@ export async function startServer() {
     startComputeSyncScheduler();
     // 日数据行级前后值每日清理；定时器不阻止进程退出，也不会创建业务快照。
     startDailyDataCorrectionCleanupScheduler();
+    // 钉钉经营早报：每天北京时间 08:30 推送简报/异常项/在险客户，未配置 webhook 时跳过。
+    startMorningReportScheduler();
   });
 }
 

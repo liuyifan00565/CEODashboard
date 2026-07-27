@@ -12,6 +12,7 @@
     "db:migrate": "node scripts/migrate_database.mjs",
     "db:check": "node scripts/check_database_schema.mjs",
     "sync:compute": "node server/syncComputeTokenUsage.js",
+    "report:morning": "node server/sendMorningReport.js",
     "preview": "vite preview",
     "start": "node server.js",
     "serve": "npm run build && node server.js",

@@ -49,6 +49,7 @@ const sidebarCss = readFileSync(new URL('./components/Sidebar.css', import.meta.
 const openingMetricCardsCss = readFileSync(new URL('./components/OpeningMetricCards.css', import.meta.url), 'utf8');
 const computePageSource = readFileSync(new URL('./components/ComputeUsagePage.jsx', import.meta.url), 'utf8');
 const computePageCss = readFileSync(new URL('./components/ComputeUsagePage.css', import.meta.url), 'utf8');
+const computeRiskSource = readFileSync(new URL('./lib/computeRisk.js', import.meta.url), 'utf8');
 const maintenancePageSource = readFileSync(new URL('./components/MaintenancePage.jsx', import.meta.url), 'utf8');
 const updateMonitorPageSource = maintenancePageSource.match(
   /const UpdateMonitorMaintenancePage[\s\S]*?(?=const PresaleTrialMaintenancePage)/,
@@ -118,14 +119,15 @@ test('uses neutral dark glass backgrounds without BorderGlow sweep for top compu
 });
 
 test('uses low-usage health logic and a low-balance customer card in compute overview', () => {
-  assert.match(computePageSource, /const LOW_USAGE_POINTS = 10000;/);
-  assert.match(computePageSource, /const JUDGEMENT_EXCLUDED_ACCOUNT_TYPES = \['免费版', '个人版', '试用版'\];/);
-  assert.match(computePageSource, /const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES\.some\(\(type\) => String\(row\.accountType \|\| ''\)\.includes\(type\)\);/);
-  assert.match(computePageSource, /const lowBalance = judgementAccount && usage > 0 && \(balance <= LOW_BALANCE_POINTS \|\| balance \/ usage <= BALANCE_COVERAGE_RISK\);/);
-  assert.match(computePageSource, /const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;/);
-  assert.match(computePageSource, /const zeroUsage = judgementAccount && usage <= 0;/);
-  assert.match(computePageSource, /isLowUsage: lowUsage,/);
-  assert.match(computePageSource, /isJudgementAccount: judgementAccount,/);
+  assert.match(computeRiskSource, /const LOW_USAGE_POINTS = 10000;/);
+  assert.match(computeRiskSource, /const JUDGEMENT_EXCLUDED_ACCOUNT_TYPES = \['免费版', '个人版', '试用版'\];/);
+  assert.match(computeRiskSource, /const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES\.some\(\(type\) => String\(row\.accountType \|\| ''\)\.includes\(type\)\);/);
+  assert.match(computeRiskSource, /const lowBalance = judgementAccount && usage > 0 && \(balance <= LOW_BALANCE_POINTS \|\| balance \/ usage <= BALANCE_COVERAGE_RISK\);/);
+  assert.match(computeRiskSource, /const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;/);
+  assert.match(computeRiskSource, /const zeroUsage = judgementAccount && usage <= 0;/);
+  assert.match(computeRiskSource, /isLowUsage: lowUsage,/);
+  assert.match(computeRiskSource, /isJudgementAccount: judgementAccount,/);
+  assert.match(computePageSource, /import \{ buildCustomerRiskProfile \} from '\.\.\/lib\/computeRisk';/);
   assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.doesNotMatch(computePageSource, /highRiskCount = customerRows\.filter\(\(row\) => row\.isHighRisk\)\.length;/);
   assert.doesNotMatch(computePageSource, /label:\s*'低用量客户',\s*value:\s*formatInt\(executive\.lowUsageCount\),\s*sub:\s*'定制\/启航\/至尊\/卓越'/);
@@ -816,10 +818,10 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
   assert.match(computePageSource, /executive\.metrics\.map\(\(metric\) =>/);
   assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.highUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isHighUsage\);/);
   assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.zeroUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isZeroUsage\);/);
-  assert.match(computePageSource, /const LOW_BALANCE_POINTS = 1000000;/);
-  assert.match(computePageSource, /const HIGH_USAGE_POINTS = 400000;/);
-  assert.match(computePageSource, /const LOW_REPLY_RATE = 60;/);
-  assert.match(computePageSource, /function buildCustomerRiskProfile\(row\)/);
+  assert.match(computeRiskSource, /const LOW_BALANCE_POINTS = 1000000;/);
+  assert.match(computeRiskSource, /const HIGH_USAGE_POINTS = 400000;/);
+  assert.match(computeRiskSource, /const LOW_REPLY_RATE = 60;/);
+  assert.match(computeRiskSource, /function buildCustomerRiskProfile\(row\)/);
   assert.match(computePageSource, /<th>风险标签<\/th>/);
   assert.match(computePageSource, /<th>建议动作<\/th>/);
   assert.match(computePageSource, /className=\{`cpu-risk-tag cpu-risk-tag--\$\{tag\.tone\}`\}/);
