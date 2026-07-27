@@ -45,8 +45,7 @@ const CUSTOMER_SORT_FIELDS = [
   { key: 'usage', label: '算力用量', getValue: (row) => row.usage },
   { key: 'balance', label: '算力余额', getValue: (row) => row.balance },
   { key: 'reply', label: '平均回复率', getValue: (row) => row.averageReplyRate },
-  // 未打分的客户（试用/免费版）排到最后，不与低分客户混在一起。
-  { key: 'health', label: '健康分', getValue: (row) => (row.health ? row.health.score : Number.MAX_SAFE_INTEGER) },
+  { key: 'health', label: '健康分', getValue: (row) => (row.health ? row.health.score : null) },
 ];
 const CUSTOMER_SORT_DIRECTIONS = { asc: '升序', desc: '降序' };
 const CUSTOMER_COLUMN_FILTER_ALL = 'all';
@@ -101,11 +100,12 @@ const CUSTOMER_SEGMENT_FILTERS = {
   lowUsage: 'low-usage',
   zeroUsage: 'zero-usage',
 };
+// 从经营判断下钻到问题客户时按健康分升序——先看最差的；高用量是正向分群，仍按用量看头部。
 const CUSTOMER_SEGMENT_META = {
   [CUSTOMER_SEGMENT_FILTERS.highUsage]: { label: '高用量客户', sort: 'usage-desc' },
-  [CUSTOMER_SEGMENT_FILTERS.lowBalance]: { label: '低余额客户', sort: 'balance-asc' },
-  [CUSTOMER_SEGMENT_FILTERS.lowUsage]: { label: '低用量客户', sort: 'usage-asc' },
-  [CUSTOMER_SEGMENT_FILTERS.zeroUsage]: { label: '零用量客户', sort: 'usage-asc' },
+  [CUSTOMER_SEGMENT_FILTERS.lowBalance]: { label: '低余额客户', sort: 'health-asc' },
+  [CUSTOMER_SEGMENT_FILTERS.lowUsage]: { label: '低用量客户', sort: 'health-asc' },
+  [CUSTOMER_SEGMENT_FILTERS.zeroUsage]: { label: '零用量客户', sort: 'health-asc' },
 };
 // 健康分四档是有极性的状态，用绿↔玫瑰双极色而不是分类色板；
 // 中间两档取同色相的低透明度，避免引入未登记的新色值。
@@ -303,7 +303,15 @@ function sortCustomerRows(rows, sortKey = 'usage-desc') {
   const sortMultiplier = sortDirection === 'asc' ? 1 : -1;
 
   return [...rows].sort((a, b) => {
-    const primaryDiff = sortField.getValue(a) - sortField.getValue(b);
+    const left = sortField.getValue(a);
+    const right = sortField.getValue(b);
+    // 无值的行（例如试用/免费版没有健康分）永远沉底，升序降序都一样。
+    if (left == null || right == null) {
+      if (left == null && right == null) return b.usage - a.usage;
+      return left == null ? 1 : -1;
+    }
+
+    const primaryDiff = left - right;
     if (primaryDiff !== 0) return primaryDiff * sortMultiplier;
 
     const usageDiff = b.usage - a.usage;
@@ -1169,6 +1177,7 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
                   }}
                 />
               </span>
+              <span className="cpu-hs-reason__detail">{item.detail}</span>
               <span className="cpu-hs-reason__count">{formatInt(item.count)}</span>
               <span className="cpu-hs-reason__share">{formatPct(percentOf(item.count, scoredCount))}</span>
               <span className="cpu-hs-reason__balance">{formatInt(item.balance)} 点</span>
@@ -1778,8 +1787,11 @@ export default function ComputeUsagePage({
                   <td className="cpu-table__reason">
                     {customer.health ? (
                       <>
-                        <span>{customer.health.reason}</span>
-                        {customer.health.owner && <b>{customer.health.owner}</b>}
+                        <span className="cpu-table__reason-head">
+                          {customer.health.reason}
+                          {customer.health.owner && <b>{customer.health.owner}</b>}
+                        </span>
+                        <em>{customer.health.detail}</em>
                       </>
                     ) : '不计分'}
                   </td>

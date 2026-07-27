@@ -218,6 +218,75 @@ export function resolveBand(score, config = COMPUTE_HEALTH_CONFIG) {
   return config.bands.find((band) => score >= band.min) ?? config.bands.at(-1);
 }
 
+function points(value) {
+  return `${Math.round(num(value)).toLocaleString('zh-CN')} 点`;
+}
+
+function ratioPct(value) {
+  return `${Math.round(num(value) * 100)}%`;
+}
+
+// 单客户归因细节：光说「用量不足」等于没说，要带上到底差多少。
+function resolveDetail(reason, metrics) {
+  const { achievement, dormantDays, trendRatio, balanceDays, replyRate, rechargeAgeDays, expectedDaily, dailyUsage, balance } = metrics;
+
+  switch (reason) {
+    case HEALTH_REASONS.paidNotStarted:
+      return `${Math.round(rechargeAgeDays)} 天前刚充值，${points(balance)}余额一次未用`;
+    case HEALTH_REASONS.neverUsed:
+      return `开户至今从未使用，${points(balance)}余额未动`;
+    case HEALTH_REASONS.deepDormant:
+      return `已 ${Math.round(dormantDays)} 天未使用`;
+    case HEALTH_REASONS.collapsing:
+      return `日均 ${points(dailyUsage)}，较近 30 天 ${ratioPct(1 - trendRatio)} 降幅`;
+    case HEALTH_REASONS.underUsed:
+      return `日均 ${points(dailyUsage)}，仅达期望 ${points(expectedDaily)}的 ${ratioPct(achievement)}`;
+    case HEALTH_REASONS.balanceRisk:
+      return `按当前速率余额仅够 ${Math.round(balanceDays)} 天`;
+    case HEALTH_REASONS.lowReply:
+      return `AI 回复率 ${Math.round(replyRate)}%`;
+    default:
+      return `日均 ${points(dailyUsage)}，达期望 ${points(expectedDaily)}的 ${ratioPct(achievement)}`;
+  }
+}
+
+/**
+ * 归因分组的一句话概括，口径与该组的判定条件对应。
+ * 一律取中位数而不是算术平均：达成率这类比值会被极端值带飞——
+ * 期望基准很小而实际用量很大的客户能到几千倍，均值会算出「达期望的 47594%」这种废话。
+ */
+function resolveGroupDetail(reason, members) {
+  if (!members.length) return '';
+  const median = (pick) => {
+    const values = members
+      .map((row) => pick(row.health.metrics))
+      .filter((value) => Number.isFinite(value))
+      .sort((a, b) => a - b);
+    if (!values.length) return null;
+    return values[Math.floor(values.length / 2)];
+  };
+  const totalBalance = members.reduce((sum, row) => sum + num(row.balance), 0);
+
+  switch (reason) {
+    case HEALTH_REASONS.paidNotStarted:
+      return `中位充值后 ${Math.round(median((m) => m.rechargeAgeDays) ?? 0)} 天仍未启用`;
+    case HEALTH_REASONS.neverUsed:
+      return `合计 ${points(totalBalance)}余额从未动用`;
+    case HEALTH_REASONS.deepDormant:
+      return `中位已沉睡 ${Math.round(median((m) => m.dormantDays) ?? 0)} 天`;
+    case HEALTH_REASONS.collapsing:
+      return `中位降幅 ${ratioPct(1 - (median((m) => m.trendRatio) ?? 0))}`;
+    case HEALTH_REASONS.underUsed:
+      return `中位只达期望的 ${ratioPct(median((m) => m.achievement) ?? 0)}`;
+    case HEALTH_REASONS.balanceRisk:
+      return `中位仅够 ${Math.round(median((m) => m.balanceDays) ?? 0)} 天`;
+    case HEALTH_REASONS.lowReply:
+      return `中位回复率 ${Math.round(median((m) => m.replyRate) ?? 0)}%`;
+    default:
+      return `中位达期望的 ${ratioPct(median((m) => m.achievement) ?? 0)}`;
+  }
+}
+
 /**
  * 给单个客户打分。
  * row: { accountType, usage7d, usage30d, balance, averageReplyRate, lastUsedDate,
@@ -234,16 +303,34 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
   const score = totalWeight > 0 ? Math.round(weighted / totalWeight * 100) : 0;
   const reason = resolveReason(row, context, expected, dormancy, config);
 
+  const daily7 = num(row.usage7d) / 7;
+  const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
+  const metrics = {
+    dailyUsage: daily7,
+    expectedDaily: expected.value,
+    achievement: expected.value > 0 ? daily7 / expected.value : 0,
+    dormantDays: dormancy.neverUsed ? null : dormancy.days,
+    trendRatio: daily30 > 0 ? daily7 / daily30 : null,
+    balanceDays: daily7 > 0 ? num(row.balance) / daily7 : null,
+    balance: num(row.balance),
+    replyRate: num(row.averageReplyRate),
+    rechargeAgeDays: row.recharge?.lastRechargedAt
+      ? daysBetween(row.recharge.lastRechargedAt, context.now)
+      : null,
+  };
+
   return {
     score,
     band: resolveBand(score, config),
     reason,
     ...REASON_ACTIONS[reason],
+    detail: resolveDetail(reason, metrics),
     expectedDaily: Math.round(expected.value),
     baselineSource: expected.source,
-    dailyUsage: Math.round(num(row.usage7d) / 7),
+    dailyUsage: Math.round(daily7),
     dormantDays: dormancy.neverUsed ? null : Math.round(dormancy.days),
     neverUsed: dormancy.neverUsed,
+    metrics,
     dimensions: dimensions.map((dimension) => ({
       key: dimension.key,
       weight: config.weights[dimension.key],
@@ -301,6 +388,7 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     .map(([reason, members]) => ({
       reason,
       ...REASON_ACTIONS[reason],
+      detail: resolveGroupDetail(reason, members),
       count: members.length,
       balance: members.reduce((sum, row) => sum + num(row.balance), 0),
       averageScore: Math.round(members.reduce((sum, row) => sum + row.health.score, 0) / members.length),

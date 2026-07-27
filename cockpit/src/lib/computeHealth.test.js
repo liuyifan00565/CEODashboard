@@ -198,6 +198,73 @@ test('整批汇总：只有正式版进健康分，试用免费版单独计数',
   assert.equal(result.byReason.find((item) => item.reason === HEALTH_REASONS.deepDormant).owner, '运营');
 });
 
+test('归因带具体量化细节，而不是只给一个笼统标签', () => {
+  const context = makeContext();
+
+  const underUsed = scoreCustomerHealth({
+    accountType: '启航版',
+    usage7d: 7 * 400,
+    balance: 1800000,
+    averageReplyRate: 75,
+    lastUsedDate: daysAgo(1),
+  }, context);
+  assert.equal(underUsed.reason, HEALTH_REASONS.underUsed);
+  assert.match(underUsed.detail, /日均 400 点/);
+  assert.match(underUsed.detail, /仅达期望 [\d,]+ 点的 \d+%/);
+
+  const dormant = scoreCustomerHealth({
+    accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(187),
+  }, context);
+  assert.equal(dormant.detail, '已 187 天未使用');
+
+  const paidNotStarted = scoreCustomerHealth({
+    accountType: '启航版',
+    usage7d: 0,
+    balance: 1800000,
+    lastUsedDate: null,
+    recharge: { total365: 1800000, count: 1, lastRechargedAt: daysAgo(9) },
+  }, context);
+  assert.match(paidNotStarted.detail, /9 天前刚充值/);
+  assert.match(paidNotStarted.detail, /1,800,000 点余额一次未用/);
+
+  const lowReply = scoreCustomerHealth({
+    accountType: '启航版',
+    usage7d: 7 * 5000,
+    balance: 1800000,
+    averageReplyRate: 47,
+    lastUsedDate: daysAgo(1),
+    recharge: { total365: 1800000, count: 3, lastRechargedAt: daysAgo(10) },
+  }, context);
+  assert.equal(lowReply.reason, HEALTH_REASONS.lowReply);
+  assert.equal(lowReply.detail, 'AI 回复率 47%');
+});
+
+test('归因分组用中位数概括，不被极端值带飞', () => {
+  const rows = [
+    { owner: '甲', accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(100) },
+    { owner: '乙', accountType: '卓越版', usage7d: 0, balance: 4000000, lastUsedDate: daysAgo(200) },
+    { owner: '丙', accountType: '卓越版', usage7d: 0, balance: 3000000, lastUsedDate: daysAgo(900) },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  const group = result.byReason.find((item) => item.reason === HEALTH_REASONS.deepDormant);
+  assert.equal(group.count, 3);
+  // 均值会被 900 天那条拉到 400 天；中位数取 200 天，才是这组的典型情况。
+  assert.equal(group.detail, '中位已沉睡 200 天');
+});
+
+test('达成率极高的健康客户不会把分组概括算成天文数字', () => {
+  const rows = [
+    // 期望基准很小、实际用量很大——算术平均会得出「达期望的几千倍」这种废话。
+    { owner: '甲', accountType: '企业版', usage7d: 7 * 500000, balance: 9000000, averageReplyRate: 85, lastUsedDate: daysAgo(1), recharge: { total365: 200000, count: 3, lastRechargedAt: daysAgo(20) } },
+    { owner: '乙', accountType: '企业版', usage7d: 7 * 400, balance: 900000, averageReplyRate: 85, lastUsedDate: daysAgo(1), recharge: { total365: 200000, count: 3, lastRechargedAt: daysAgo(20) } },
+    { owner: '丙', accountType: '企业版', usage7d: 7 * 450, balance: 900000, averageReplyRate: 85, lastUsedDate: daysAgo(1), recharge: { total365: 200000, count: 3, lastRechargedAt: daysAgo(20) } },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  const group = result.byReason.find((item) => item.reason === HEALTH_REASONS.healthy);
+  const percent = Number(group.detail.match(/(\d+)%/)[1]);
+  assert.ok(percent < 1000, `分组概括应为中位数量级，实际 ${group.detail}`);
+});
+
 test('权重合计为 100，配置改动不会静默失衡', () => {
   const total = Object.values(COMPUTE_HEALTH_CONFIG.weights).reduce((sum, value) => sum + value, 0);
   assert.equal(total, 100);

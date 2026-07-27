@@ -1375,7 +1375,7 @@
 
 .cpu-hs-reason {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) 58px 52px 116px 40px;
+  grid-template-columns: 108px minmax(80px, .7fr) minmax(0, 1.3fr) 58px 52px 116px 40px;
   align-items: center;
   gap: 12px;
   min-width: 0;
@@ -1421,6 +1421,16 @@
   border-radius: 5px;
 }
 
+/* 归因分组的量化概括——「用量不足」四个字不够，要说清到底差多少 */
+.cpu-hs-reason__detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cpu-hs-reason__count,
 .cpu-hs-reason__share,
 .cpu-hs-reason__balance {
@@ -1457,7 +1467,12 @@
 }
 
 .cpu-table__reason {
+  min-width: 200px;
   white-space: nowrap;
+}
+
+.cpu-table__reason-head {
+  display: block;
 }
 
 .cpu-table__reason b {
@@ -1467,13 +1482,22 @@
   font-weight: 700;
 }
 
+.cpu-table__reason em {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 1.4;
+}
+
 @media (max-width: 1180px) {
   .cpu-hs {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .cpu-hs-reason {
-    grid-template-columns: 92px minmax(0, 1fr) 48px 46px;
+    grid-template-columns: 92px minmax(60px, .6fr) minmax(0, 1.4fr) 48px 46px;
   }
 
   .cpu-hs-reason__balance,
