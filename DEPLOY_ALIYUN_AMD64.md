@@ -1,5 +1,8 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
+更新时间: 2026-07-27 CST
+更新内容: 内置算力同步定时器触发时间从北京时间 00:10 调整为 06:00。00:10 时上游平台尚未完成前一日（D-1）聚合，导致 D-1 长期落成空值、次日才被回填；06:00 已在上游收盘之后可拿到 D-1 真实数据。
+
 更新时间: 2026-07-22 CST
 更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17（`pgvector/pgvector:pg17`）。离线镜像、空卷种子（`docker/db-init-pg/`）、就绪等待（`pg_isready`）、备份（`pg_dump`）和验收 SQL 全部改为 Postgres 口径；`.env` 增加 `DB_CLIENT=postgres`，端口 5432、账号 postgres；Postgres 关闭 JIT。同时合入 `install.sh`/`update.sh` 迁移循环只执行第一条迁移的修复（清单改用 fd 3 读取）与新增的 `reinstall.sh`（见 2.3），两者的数据库操作已改为 `pg_dump`/`psql`。业务数据回退暂不可用，恢复源仍是 MySQL 备份。
 
@@ -255,7 +258,7 @@ bash update.sh /opt/ceodashboard
 
 PostgreSQL 数据使用 Docker named volume `ceodashboard_db_data`（容器内 `/var/lib/postgresql/data`）持久化；升级不会删除卷。
 
-外部算力 API 定时落库已内置在 `cockpit` 容器中：`server.js` 启动后每天北京时间 00:10 自动同步一次
+外部算力 API 定时落库已内置在 `cockpit` 容器中：`server.js` 启动后每天北京时间 06:00 自动同步一次
 （含本月 1 日至昨日的逐日开户数回填，停机漏跑的日子会在下一次运行时自动补齐），无需配置宿主机 crontab。
 未配置 `COMPUTE_API_BASE_URL`/`COMPUTE_API_TOKEN` 时自动跳过。
 

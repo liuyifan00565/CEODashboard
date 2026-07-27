@@ -79,6 +79,8 @@ test('checks the exact missed month-end window after a Beijing month rollover', 
 test('waits until today target before checking the completion marker', () => {
   const clock = captureTimers();
   startComputeSyncScheduler({
+    hour: 0,
+    minute: 10,
     now: () => new Date('2026-07-16T16:09:00Z'),
     hasConfig: () => true,
     markerExists: async () => false,
@@ -93,6 +95,8 @@ test('runs immediately after target when the expected window marker is missing',
   const clock = captureTimers();
   let syncCount = 0;
   startComputeSyncScheduler({
+    hour: 0,
+    minute: 10,
     now: () => new Date('2026-07-16T16:20:00Z'),
     hasConfig: () => true,
     markerExists: async () => false,
@@ -113,6 +117,8 @@ test('skips an already committed window after target', async () => {
   const clock = captureTimers();
   let syncCount = 0;
   startComputeSyncScheduler({
+    hour: 0,
+    minute: 10,
     now: () => new Date('2026-07-16T16:20:00Z'),
     hasConfig: () => true,
     markerExists: async () => true,
@@ -149,6 +155,8 @@ test('keeps exactly one thirty-minute retry and rechecks the marker after a catc
   let markerChecks = 0;
   let syncCount = 0;
   startComputeSyncScheduler({
+    hour: 0,
+    minute: 10,
     now: () => new Date('2026-07-16T16:20:00Z'),
     hasConfig: () => true,
     markerExists: async () => {

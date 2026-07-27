@@ -1,5 +1,11 @@
 # Compute API Integration
 
+更新时间: 2026-07-27 CST
+更新内容: 内置定时同步触发时间由北京时间 00:10 改为 06:00。00:10 距 D-1 收盘仅 10 分钟，上游平台尚未
+          完成 D-1 日聚合，`last_30_day_details` 的 D-1 行缺失/为 0，导致每次把 D-1 落成空值并写入
+          `fact_compute_platform_period` 完成标记，当日不再补跑，形成永远滞后一天的空尾；06:00 已在上游
+          收盘之后可拿到 D-1 真实数据。
+
 更新时间: 2026-07-22 CST
 更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17，算力事实表与同步脚本落库改为读写本地 Postgres；
           外部算力接口调用方式不变。
@@ -166,7 +172,7 @@ GET /api/v1/customer-management/getCustomerBoardList
 ## 定时落库脚本
 
 生产环境（`node server.js`，含阿里云容器）已内置定时器（`server/computeSyncScheduler.js`）：
-服务启动后每天北京时间 00:10 自动执行同步，等价于 `npm run sync:compute --backfill-openings` 的本月范围——
+服务启动后每天北京时间 06:00 自动执行同步，等价于 `npm run sync:compute --backfill-openings` 的本月范围——
 除常规落库外，还按本月 1 日至昨日逐日回填开户数，停机漏跑的日子会在下一次运行时自动补齐
 （跨月缺口仍需手动 `--opening-start/--opening-end` 补数）。失败后 30 分钟重试一次；
 未配置 `COMPUTE_API_BASE_URL`/`COMPUTE_API_TOKEN` 时自动跳过。开发环境（vite）不启动定时器。
