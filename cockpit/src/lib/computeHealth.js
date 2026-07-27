@@ -1,0 +1,323 @@
+// 更新时间: 2026-07-27 CST
+// 更新内容: 新增客户算力健康分引擎——版本分级基准、五维加权打分与互斥归因。
+
+// 大促月的期望上调系数；其余月份由「全年加权和 = 12」反解，保证年度总量守恒。
+// 改这里的任一系数，平峰月会自动重新配平，不会凭空放大或缩小全年期望。
+const PROMOTION_COEFFICIENTS = Object.freeze({ 5: 1.2, 6: 1.6, 10: 1.2, 11: 1.6, 12: 1.2 });
+
+function buildFestivalCoefficients(promotions = PROMOTION_COEFFICIENTS) {
+  const promotionMonths = Object.keys(promotions).map(Number);
+  const promotionTotal = Object.values(promotions).reduce((sum, value) => sum + value, 0);
+  const offPeak = (12 - promotionTotal) / (12 - promotionMonths.length);
+
+  return Object.freeze(Object.fromEntries(
+    Array.from({ length: 12 }, (_, index) => index + 1)
+      .map((month) => [month, promotions[month] ?? offPeak])
+  ));
+}
+
+// 权重与阈值集中在这里，调参不用改算法和界面。
+export const COMPUTE_HEALTH_CONFIG = Object.freeze({
+  // 五个维度的权重，合计 100；某维度无数据时按剩余权重归一化。
+  weights: Object.freeze({ usage: 35, dormancy: 25, payment: 20, balance: 10, reply: 10 }),
+  // 每个维度的「零分线 → 满分线」。
+  scales: Object.freeze({
+    usage: Object.freeze({ zero: 0.10, full: 1.0 }),      // 近7天日均 / 期望日均
+    dormancy: Object.freeze({ zero: 90, full: 3 }),        // 距最后使用天数
+    payment: Object.freeze({ zero: 180, full: 90 }),       // 距最近充值天数
+    balance: Object.freeze({ zero: 7, full: 60 }),         // 余额可支撑天数
+    reply: Object.freeze({ zero: 40, full: 80 }),          // AI 回复率
+  }),
+  // 复充次数对付费活跃度的折扣。
+  paymentFrequencyFactors: Object.freeze({ single: 0.8, repeat: 0.9, loyal: 1 }),
+  // 反推的版本套餐额度（点/年）。定制尊享版逐客户不同，走客户自付基准。
+  versionQuotas: Object.freeze({
+    企业版: 200000,
+    旗舰版: 500000,
+    卓越版: 5000000,
+    创世版: 13000000,
+    至尊版ultra: 1200000,
+    启航版: 1800000,
+  }),
+  // 归一化月度系数：全年加权和为 12，年度总量守恒，避免平峰期误判。
+  festivalCoefficients: buildFestivalCoefficients(),
+  excludedVersions: Object.freeze(['免费版', '个人版']),   // 无商业意义，不打分
+  trialVersion: '试用版',                                   // 单独口径，不并入健康分
+  noisePattern: /测试|test|codex|demo|已退/i,               // 测试账号与已退客户
+  qualifyRatio: 0.55,                                       // 及格线 = 期望日均的 55%
+  recentPaymentDays: 30,                                    // 「已付费待启用」的充值时效
+  dormancyDeepDays: 90,                                     // 深度沉睡门槛
+  trendCollapseRatio: 0.5,                                  // 近7日均 / 近30日均 低于此判断崖
+  balanceRiskDays: 15,                                      // 余额告急门槛
+  lowReplyRate: 60,
+  bands: Object.freeze([
+    Object.freeze({ key: 'healthy', label: '健康', min: 75 }),
+    Object.freeze({ key: 'fair', label: '亚健康', min: 50 }),
+    Object.freeze({ key: 'warn', label: '预警', min: 25 }),
+    Object.freeze({ key: 'dormant', label: '沉睡', min: 0 }),
+  ]),
+});
+
+export const HEALTH_REASONS = Object.freeze({
+  paidNotStarted: '已付费待启用',
+  neverUsed: '从未启用',
+  deepDormant: '深度沉睡',
+  collapsing: '断崖下滑',
+  underUsed: '用量不足',
+  balanceRisk: '余额告急',
+  lowReply: '效果不佳',
+  healthy: '健康',
+});
+
+// 归因的处置方向：分数说「多不健康」，归因说「找谁做什么」。
+export const REASON_ACTIONS = Object.freeze({
+  [HEALTH_REASONS.paidNotStarted]: { owner: '销售', action: '刚充值未启用，立即跟进开通' },
+  [HEALTH_REASONS.neverUsed]: { owner: '售中', action: '开户从未使用，排查交付与初始化' },
+  [HEALTH_REASONS.deepDormant]: { owner: '运营', action: '长期沉睡，纳入批量召回' },
+  [HEALTH_REASONS.collapsing]: { owner: '客成', action: '用量断崖，排查是否停用或换方案' },
+  [HEALTH_REASONS.underUsed]: { owner: '客成', action: '低于本版本及格线，推动场景扩用' },
+  [HEALTH_REASONS.balanceRisk]: { owner: '销售', action: '余额将尽，提醒充值' },
+  [HEALTH_REASONS.lowReply]: { owner: '客成', action: '回复率偏低，排查话术与配置' },
+  [HEALTH_REASONS.healthy]: { owner: '', action: '保持观察' },
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function num(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function clamp01(value) {
+  return Math.max(0, Math.min(1, value));
+}
+
+// 线性映射：zero 处得 0 分，full 处得满分，两端截断。full 可以小于 zero（越小越好的维度）。
+function linear(value, { zero, full }) {
+  if (zero === full) return value >= full ? 1 : 0;
+  return clamp01((value - zero) / (full - zero));
+}
+
+function daysBetween(from, to) {
+  const start = from instanceof Date ? from : new Date(from);
+  if (Number.isNaN(start.getTime())) return null;
+  return (to.getTime() - start.getTime()) / DAY_MS;
+}
+
+export function isNoiseAccount(name, config = COMPUTE_HEALTH_CONFIG) {
+  return config.noisePattern.test(String(name ?? ''));
+}
+
+export function getVersionGroup(accountType, config = COMPUTE_HEALTH_CONFIG) {
+  const version = String(accountType ?? '');
+  if (config.excludedVersions.includes(version)) return 'excluded';
+  if (version === config.trialVersion) return 'trial';
+  return 'formal';
+}
+
+export function getFestivalCoefficient(date, config = COMPUTE_HEALTH_CONFIG) {
+  return config.festivalCoefficients[date.getMonth() + 1] ?? 1;
+}
+
+/**
+ * 期望日均三级取值，有什么用什么：
+ * 1. 客户自付——近 365 天算力充值总额 ÷ 365，最贴近该客户自己买了多少
+ * 2. 版本额度——反推的套餐额度 ÷ 365
+ * 3. 同版本活跃客户日均中位数——前两者都没有时兜底
+ */
+export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFIG) {
+  const coefficient = context.festivalCoefficient;
+  const yearlyRecharge = num(row.recharge?.total365);
+  if (yearlyRecharge > 0) {
+    return { value: yearlyRecharge / 365 * coefficient, source: '客户自付' };
+  }
+
+  const quota = config.versionQuotas[String(row.accountType ?? '')];
+  if (quota > 0) {
+    return { value: quota / 365 * coefficient, source: '版本额度' };
+  }
+
+  const median = num(context.medianDailyByVersion?.[String(row.accountType ?? '')]);
+  return { value: median * coefficient, source: '同版中位数' };
+}
+
+// 本窗口有消耗即视为未沉睡；没有最后使用日期则是开户从未使用。
+function resolveDormancy(row, context) {
+  if (num(row.usage7d) > 0) return { days: 0, neverUsed: false };
+  const days = row.lastUsedDate ? daysBetween(row.lastUsedDate, context.now) : null;
+  if (days === null) return { days: Infinity, neverUsed: true };
+  return { days, neverUsed: false };
+}
+
+function scoreDimensions(row, context, expected, dormancy, config) {
+  const { scales, paymentFrequencyFactors } = config;
+  const daily7 = num(row.usage7d) / 7;
+  const balance = num(row.balance);
+  const recharge = row.recharge ?? null;
+  const rechargeAgeDays = recharge?.lastRechargedAt
+    ? daysBetween(recharge.lastRechargedAt, context.now)
+    : null;
+  const rechargeCount = num(recharge?.count);
+  const frequencyFactor = rechargeCount >= 3
+    ? paymentFrequencyFactors.loyal
+    : rechargeCount === 2 ? paymentFrequencyFactors.repeat : paymentFrequencyFactors.single;
+  // 零消耗时余额撑多久要用期望消耗速率估算，否则会得出无限续航。
+  const burnRate = daily7 > 0 ? daily7 : expected.value;
+
+  return [
+    {
+      key: 'usage',
+      value: expected.value > 0 ? linear(daily7 / expected.value, scales.usage) : null,
+    },
+    {
+      key: 'dormancy',
+      value: dormancy.days === Infinity ? 0 : linear(dormancy.days, scales.dormancy),
+    },
+    {
+      key: 'payment',
+      value: rechargeAgeDays === null ? 0 : linear(rechargeAgeDays, scales.payment) * frequencyFactor,
+    },
+    {
+      key: 'balance',
+      value: burnRate > 0 ? linear(balance / burnRate, scales.balance) : null,
+    },
+    {
+      // 零消耗时回复率恒为 0，那是「无数据」不是「效果差」，交给权重归一化处理。
+      key: 'reply',
+      value: num(row.usage7d) > 0 ? linear(num(row.averageReplyRate), scales.reply) : null,
+    },
+  ];
+}
+
+function resolveReason(row, context, expected, dormancy, config) {
+  const daily7 = num(row.usage7d) / 7;
+  const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
+  const balance = num(row.balance);
+  const replyRate = num(row.averageReplyRate);
+  const rechargeAgeDays = row.recharge?.lastRechargedAt
+    ? daysBetween(row.recharge.lastRechargedAt, context.now)
+    : null;
+
+  if (rechargeAgeDays !== null && rechargeAgeDays <= config.recentPaymentDays && daily7 <= 0) {
+    return HEALTH_REASONS.paidNotStarted;
+  }
+  if (dormancy.neverUsed) return HEALTH_REASONS.neverUsed;
+  if (dormancy.days > config.dormancyDeepDays) return HEALTH_REASONS.deepDormant;
+  if (daily30 !== null && daily30 > 0 && daily7 / daily30 < config.trendCollapseRatio) {
+    return HEALTH_REASONS.collapsing;
+  }
+  if (expected.value > 0 && daily7 < expected.value * config.qualifyRatio) {
+    return HEALTH_REASONS.underUsed;
+  }
+  if (daily7 > 0 && balance / daily7 < config.balanceRiskDays) return HEALTH_REASONS.balanceRisk;
+  if (daily7 > 0 && replyRate > 0 && replyRate < config.lowReplyRate) return HEALTH_REASONS.lowReply;
+  return HEALTH_REASONS.healthy;
+}
+
+export function resolveBand(score, config = COMPUTE_HEALTH_CONFIG) {
+  return config.bands.find((band) => score >= band.min) ?? config.bands.at(-1);
+}
+
+/**
+ * 给单个客户打分。
+ * row: { accountType, usage7d, usage30d, balance, averageReplyRate, lastUsedDate,
+ *        recharge: { total365, count, lastRechargedAt } }
+ * context: { now, festivalCoefficient, medianDailyByVersion }
+ */
+export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG) {
+  const expected = resolveExpectedDaily(row, context, config);
+  const dormancy = resolveDormancy(row, context);
+  const dimensions = scoreDimensions(row, context, expected, dormancy, config);
+  const scored = dimensions.filter((dimension) => dimension.value !== null);
+  const totalWeight = scored.reduce((sum, dimension) => sum + config.weights[dimension.key], 0);
+  const weighted = scored.reduce((sum, dimension) => sum + dimension.value * config.weights[dimension.key], 0);
+  const score = totalWeight > 0 ? Math.round(weighted / totalWeight * 100) : 0;
+  const reason = resolveReason(row, context, expected, dormancy, config);
+
+  return {
+    score,
+    band: resolveBand(score, config),
+    reason,
+    ...REASON_ACTIONS[reason],
+    expectedDaily: Math.round(expected.value),
+    baselineSource: expected.source,
+    dailyUsage: Math.round(num(row.usage7d) / 7),
+    dormantDays: dormancy.neverUsed ? null : Math.round(dormancy.days),
+    neverUsed: dormancy.neverUsed,
+    dimensions: dimensions.map((dimension) => ({
+      key: dimension.key,
+      weight: config.weights[dimension.key],
+      value: dimension.value,
+    })),
+  };
+}
+
+// 同版本活跃客户日均中位数，作为无充值也无额度时的兜底基准。
+export function buildMedianDailyByVersion(rows) {
+  const grouped = new Map();
+  rows.forEach((row) => {
+    if (num(row.usage7d) <= 0) return;
+    const version = String(row.accountType ?? '');
+    grouped.set(version, [...(grouped.get(version) ?? []), num(row.usage7d) / 7]);
+  });
+
+  return Object.fromEntries([...grouped.entries()].map(([version, values]) => {
+    const sorted = values.sort((a, b) => a - b);
+    return [version, sorted[Math.floor(sorted.length / 2)]];
+  }));
+}
+
+/**
+ * 对整批客户打分并汇总分布，供算力页直接渲染。
+ * 只有正式版进入健康分；试用版和免费版单独计数。
+ */
+export function buildComputeHealth(rows, { now = new Date() } = {}, config = COMPUTE_HEALTH_CONFIG) {
+  const cleanRows = rows.filter((row) => !isNoiseAccount(row.owner ?? row.nickName, config));
+  const formalRows = cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'formal');
+  const context = {
+    now,
+    festivalCoefficient: getFestivalCoefficient(now, config),
+    medianDailyByVersion: buildMedianDailyByVersion(formalRows),
+  };
+  const scored = formalRows.map((row) => ({ ...row, health: scoreCustomerHealth(row, context, config) }));
+
+  const byBand = config.bands.map((band) => {
+    const members = scored.filter((row) => row.health.band.key === band.key);
+    return {
+      ...band,
+      count: members.length,
+      balance: members.reduce((sum, row) => sum + num(row.balance), 0),
+      averageScore: members.length
+        ? Math.round(members.reduce((sum, row) => sum + row.health.score, 0) / members.length)
+        : 0,
+    };
+  });
+
+  const reasonMap = new Map();
+  scored.forEach((row) => {
+    reasonMap.set(row.health.reason, [...(reasonMap.get(row.health.reason) ?? []), row]);
+  });
+  const byReason = [...reasonMap.entries()]
+    .map(([reason, members]) => ({
+      reason,
+      ...REASON_ACTIONS[reason],
+      count: members.length,
+      balance: members.reduce((sum, row) => sum + num(row.balance), 0),
+      averageScore: Math.round(members.reduce((sum, row) => sum + row.health.score, 0) / members.length),
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    rows: scored,
+    byBand,
+    byReason,
+    formalCount: formalRows.length,
+    trialCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'trial').length,
+    excludedCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'excluded').length,
+    noiseCount: rows.length - cleanRows.length,
+    averageScore: scored.length
+      ? Math.round(scored.reduce((sum, row) => sum + row.health.score, 0) / scored.length)
+      : 0,
+    festivalCoefficient: context.festivalCoefficient,
+  };
+}

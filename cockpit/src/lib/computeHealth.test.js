@@ -1,0 +1,204 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  COMPUTE_HEALTH_CONFIG,
+  HEALTH_REASONS,
+  buildComputeHealth,
+  buildMedianDailyByVersion,
+  getFestivalCoefficient,
+  getVersionGroup,
+  isNoiseAccount,
+  resolveBand,
+  resolveExpectedDaily,
+  scoreCustomerHealth,
+} from './computeHealth.js';
+
+const NOW = new Date('2026-07-27T00:00:00+08:00');
+const JULY_COEFFICIENT = COMPUTE_HEALTH_CONFIG.festivalCoefficients[7];
+
+function makeContext(overrides = {}) {
+  return {
+    now: NOW,
+    festivalCoefficient: JULY_COEFFICIENT,
+    medianDailyByVersion: {},
+    ...overrides,
+  };
+}
+
+function daysAgo(days) {
+  return new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+test('节日系数按月取值并保证年度总量守恒', () => {
+  assert.equal(getFestivalCoefficient(new Date('2026-06-15T00:00:00+08:00')), 1.6);
+  // 平峰月由大促月反解得出，必然小于 1。
+  assert.ok(getFestivalCoefficient(new Date('2026-07-15T00:00:00+08:00')) < 1);
+
+  const yearTotal = Object.values(COMPUTE_HEALTH_CONFIG.festivalCoefficients)
+    .reduce((sum, value) => sum + value, 0);
+  assert.ok(Math.abs(yearTotal - 12) < 1e-9, `全年系数和应为 12，实际 ${yearTotal}`);
+});
+
+test('分群：免费版个人版不打分，试用版单列，其余为正式版', () => {
+  assert.equal(getVersionGroup('免费版'), 'excluded');
+  assert.equal(getVersionGroup('个人版'), 'excluded');
+  assert.equal(getVersionGroup('试用版'), 'trial');
+  assert.equal(getVersionGroup('启航版'), 'formal');
+});
+
+test('测试账号与已退客户识别为噪音', () => {
+  assert.equal(isNoiseAccount('VOC测试'), true);
+  assert.equal(isNoiseAccount('已退玺承福客ai-某某'), true);
+  assert.equal(isNoiseAccount('codex配置'), true);
+  assert.equal(isNoiseAccount('深圳某某科技有限公司'), false);
+});
+
+test('期望日均三级取值：客户自付优先于版本额度，再退到同版中位数', () => {
+  const paid = resolveExpectedDaily(
+    { accountType: '启航版', recharge: { total365: 3650000 } },
+    makeContext()
+  );
+  assert.equal(paid.source, '客户自付');
+  assert.equal(Math.round(paid.value), Math.round(3650000 / 365 * JULY_COEFFICIENT));
+
+  const quota = resolveExpectedDaily({ accountType: '启航版' }, makeContext());
+  assert.equal(quota.source, '版本额度');
+  assert.equal(Math.round(quota.value), Math.round(1800000 / 365 * JULY_COEFFICIENT));
+
+  const median = resolveExpectedDaily(
+    { accountType: '定制尊享版' },
+    makeContext({ medianDailyByVersion: { 定制尊享版: 2000 } })
+  );
+  assert.equal(median.source, '同版中位数');
+  assert.equal(median.value, 2000 * JULY_COEFFICIENT);
+});
+
+test('版本等级不直接加分，只通过期望基准影响达成率', () => {
+  const context = makeContext();
+  const shared = { usage7d: 500 * 7, balance: 1000000, averageReplyRate: 70, lastUsedDate: daysAgo(1) };
+  const enterprise = scoreCustomerHealth({ ...shared, accountType: '企业版' }, context);
+  const genesis = scoreCustomerHealth({ ...shared, accountType: '创世版' }, context);
+
+  // 同样日均 500 点：企业版期望低所以达成，创世版期望高所以远远不够。
+  assert.ok(enterprise.expectedDaily < genesis.expectedDaily);
+  assert.ok(enterprise.score > genesis.score);
+  assert.equal(enterprise.reason, HEALTH_REASONS.healthy);
+  assert.equal(genesis.reason, HEALTH_REASONS.underUsed);
+});
+
+test('零消耗客户排除回复率维度并按剩余权重归一化', () => {
+  const result = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 0, balance: 1800000, averageReplyRate: 0, lastUsedDate: daysAgo(10) },
+    makeContext()
+  );
+  const replyDimension = result.dimensions.find((dimension) => dimension.key === 'reply');
+  assert.equal(replyDimension.value, null, '零消耗时回复率应视为无数据');
+
+  // 剩余四维满权重合计 90，归一化后仍是 0-100 的分数。
+  assert.ok(result.score >= 0 && result.score <= 100);
+});
+
+test('归因优先级：刚充值未启用高于深度沉睡', () => {
+  const context = makeContext();
+  const paidNotStarted = scoreCustomerHealth({
+    accountType: '启航版',
+    usage7d: 0,
+    balance: 1800000,
+    lastUsedDate: null,
+    recharge: { total365: 1800000, count: 1, lastRechargedAt: daysAgo(5) },
+  }, context);
+  assert.equal(paidNotStarted.reason, HEALTH_REASONS.paidNotStarted);
+  assert.equal(paidNotStarted.owner, '销售');
+
+  const deepDormant = scoreCustomerHealth({
+    accountType: '启航版',
+    usage7d: 0,
+    balance: 60000,
+    lastUsedDate: daysAgo(200),
+    recharge: { total365: 0, count: 1, lastRechargedAt: daysAgo(400) },
+  }, context);
+  assert.equal(deepDormant.reason, HEALTH_REASONS.deepDormant);
+  assert.equal(deepDormant.owner, '运营');
+
+  // 两者都是低分，但归因和处置人完全不同——这是分数之外必须给出的信息。
+  assert.ok(paidNotStarted.score < 50 && deepDormant.score < 50);
+  assert.ok(paidNotStarted.score > deepDormant.score, '有付费行为的客户分数应高于纯僵尸');
+});
+
+test('从未使用过的客户单独归因，指向交付而非运营', () => {
+  const result = scoreCustomerHealth(
+    { accountType: '旗舰版', usage7d: 0, balance: 500000, lastUsedDate: null },
+    makeContext()
+  );
+  assert.equal(result.neverUsed, true);
+  assert.equal(result.dormantDays, null);
+  assert.equal(result.reason, HEALTH_REASONS.neverUsed);
+  assert.equal(result.owner, '售中');
+});
+
+test('断崖下滑：近7日均不足近30日均一半', () => {
+  const result = scoreCustomerHealth({
+    accountType: '卓越版',
+    usage7d: 7000,          // 日均 1000
+    usage30d: 30 * 6000,    // 日均 6000
+    balance: 5000000,
+    averageReplyRate: 75,
+    lastUsedDate: daysAgo(1),
+    recharge: { total365: 5000000, count: 2, lastRechargedAt: daysAgo(30) },
+  }, makeContext());
+  assert.equal(result.reason, HEALTH_REASONS.collapsing);
+});
+
+test('分数分档边界', () => {
+  assert.equal(resolveBand(88).key, 'healthy');
+  assert.equal(resolveBand(75).key, 'healthy');
+  assert.equal(resolveBand(74).key, 'fair');
+  assert.equal(resolveBand(50).key, 'fair');
+  assert.equal(resolveBand(49).key, 'warn');
+  assert.equal(resolveBand(25).key, 'warn');
+  assert.equal(resolveBand(24).key, 'dormant');
+  assert.equal(resolveBand(0).key, 'dormant');
+});
+
+test('同版本活跃中位数只统计有消耗客户', () => {
+  const medians = buildMedianDailyByVersion([
+    { accountType: '启航版', usage7d: 0 },
+    { accountType: '启航版', usage7d: 700 },     // 日均 100
+    { accountType: '启航版', usage7d: 2100 },    // 日均 300
+    { accountType: '启航版', usage7d: 3500 },    // 日均 500
+  ]);
+  assert.equal(medians['启航版'], 300);
+});
+
+test('整批汇总：只有正式版进健康分，试用免费版单独计数', () => {
+  const rows = [
+    { owner: '甲公司', accountType: '启航版', usage7d: 7 * 4000, balance: 1800000, averageReplyRate: 82, lastUsedDate: daysAgo(1), recharge: { total365: 1800000, count: 2, lastRechargedAt: daysAgo(40) } },
+    { owner: '乙公司', accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(200) },
+    { owner: '丙公司', accountType: '试用版', usage7d: 0, balance: 10000, lastUsedDate: null },
+    { owner: '丁公司', accountType: '免费版', usage7d: 0, balance: 2000, lastUsedDate: null },
+    { owner: 'VOC测试', accountType: '创世版', usage7d: 0, balance: 13000000, lastUsedDate: null },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+
+  assert.equal(result.formalCount, 2, '正式版只有甲乙两家');
+  assert.equal(result.trialCount, 1);
+  assert.equal(result.excludedCount, 1);
+  assert.equal(result.noiseCount, 1, '测试账号应被剔除且不计入任何分群');
+  assert.equal(result.rows.length, 2);
+
+  const bandCounts = Object.fromEntries(result.byBand.map((band) => [band.key, band.count]));
+  assert.equal(bandCounts.healthy, 1);
+  assert.equal(bandCounts.dormant, 1);
+
+  const reasons = result.byReason.map((item) => item.reason);
+  assert.ok(reasons.includes(HEALTH_REASONS.healthy));
+  assert.ok(reasons.includes(HEALTH_REASONS.deepDormant));
+  // 归因汇总带上处置人，界面不用再查一次映射表。
+  assert.equal(result.byReason.find((item) => item.reason === HEALTH_REASONS.deepDormant).owner, '运营');
+});
+
+test('权重合计为 100，配置改动不会静默失衡', () => {
+  const total = Object.values(COMPUTE_HEALTH_CONFIG.weights).reduce((sum, value) => sum + value, 0);
+  assert.equal(total, 100);
+});
