@@ -5,11 +5,13 @@ import assert from 'node:assert/strict';
 
 import {
   buildAsrMessages,
+  buildPolishMessages,
   cleanPolishedText,
   extractAsrText,
   readAudioRequest,
   resolveAudioFormat,
 } from './asr.js';
+import { VOICE_LEXICON } from './voiceLexicon.js';
 
 const serverSource = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 const viteSource = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
@@ -19,6 +21,18 @@ test('resolves audio format from header with webm fallback', () => {
   assert.equal(resolveAudioFormat({ headers: { 'x-audio-format': 'WAV' } }), 'wav');
   assert.equal(resolveAudioFormat({ headers: { 'x-audio-format': '../etc' } }), 'webm');
   assert.equal(resolveAudioFormat({ headers: {} }), 'webm');
+});
+
+test('voice lexicon feeds both ASR hotwords and polish normalization', () => {
+  assert.ok(VOICE_LEXICON.includes('年度回款总览'));
+  const asrText = buildAsrMessages('webm', 'QUJD')[0].content[0].text;
+  const polish = buildPolishMessages('把年度回款总揽给我看看');
+  for (const term of ['年度回款总览', '至尊版', '续费率']) {
+    assert.ok(asrText.includes(term), `ASR 热词缺少 ${term}`);
+    assert.ok(polish[0].content.includes(term), `润色词表缺少 ${term}`);
+  }
+  assert.match(polish[0].content, /标准写法/);
+  assert.equal(polish[1].content, '把年度回款总揽给我看看');
 });
 
 test('builds ASR messages with data URI audio and business hotwords', () => {
