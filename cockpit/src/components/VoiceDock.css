@@ -1,0 +1,107 @@
+/* 语音问答工具行:挂在 AI 对话框输入区上方,右对齐,不改动宿主布局。 */
+
+.voice-dock {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.voice-dock-pill {
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--faint);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.voice-dock-pill:hover {
+  background: var(--control-hover);
+  color: var(--txt);
+}
+
+.voice-dock-pill--on {
+  color: var(--txt);
+  border-color: color-mix(in srgb, var(--brand-purple) 45%, var(--line-2));
+  background: color-mix(in srgb, var(--brand-purple) 10%, transparent);
+}
+
+.voice-dock-pill--speaking {
+  color: var(--brand-purple);
+  border-color: color-mix(in srgb, var(--brand-purple) 45%, var(--line-2));
+}
+
+.voice-dock-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--txt);
+  cursor: pointer;
+}
+
+.voice-dock-mic:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.voice-dock-mic:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+.voice-dock-mic--recording {
+  color: var(--brand-purple);
+  border-color: color-mix(in srgb, var(--brand-purple) 60%, var(--line-2));
+  animation: voice-dock-pulse 1.6s ease-in-out infinite;
+}
+
+.voice-dock-mic--transcribing {
+  cursor: progress;
+  opacity: 1;
+}
+
+.voice-dock-timer {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-dock-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--txt) 30%, transparent);
+  border-top-color: var(--txt);
+  border-radius: 50%;
+  animation: voice-dock-spin .8s linear infinite;
+}
+
+@keyframes voice-dock-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-purple) 45%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--brand-purple) 0%, transparent); }
+}
+
+@keyframes voice-dock-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-dock-mic--recording {
+    animation: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-purple) 30%, transparent);
+  }
+
+  .voice-dock-spinner {
+    animation-duration: 1.6s;
+  }
+}

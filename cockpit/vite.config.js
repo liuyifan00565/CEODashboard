@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 
 import { handleAiAnalyzeRequest } from './server/dashscope.js'
+import { handleAiAsrRequest } from './server/asr.js'
 import { handleAiHoverCueRequest } from './server/hoverCue.js'
 import { handleComputeDataRequest, handleComputeCustomersRequest } from './server/computeDb.js'
 import { handleComputeSyncRequest } from './server/computeSyncScheduler.js'
@@ -106,6 +107,16 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
             }
             res.end(`AI 分析接口异常：${err.message}`)
+          })
+        })
+        server.middlewares.use('/api/ai/asr', (req, res) => {
+          requireAuth(handleAiAsrRequest)(req, res).catch((err) => {
+            // 未认证请求也可能走到这里,不回传 err.message 以免泄漏内部细节。
+            console.error('AI ASR route error:', err)
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: '语音识别服务暂时不可用，请稍后重试。' }))
           })
         })
         server.middlewares.use('/api/ai/hover-cue', (req, res) => {

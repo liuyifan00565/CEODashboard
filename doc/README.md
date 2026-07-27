@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-27 CST | Update content: Added the mascot voice Q&A reference. -->
 <!-- Update time: 2026-07-20 CST | Update content: Added the data-maintenance and system-governance responsibility boundary reference. -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Added the authoritative documentation index and archive boundary. -->
 
@@ -19,6 +20,7 @@ Documents directly under this directory describe the current application, data c
 - `presale-trial-delivery-dashboard.md`: presale delivery dashboard behavior.
 - `mascot-live2d.md`: active mascot runtime and assets.
 - `ai-mascot-business-assistant-design.md`: implemented business assistant behavior.
+- `fuxiaoke-voice-qa.md`: mascot voice question and answer (cloud ASR + local speech playback).
 - `repository-cleanup-plan.md`: scope and verification record for the repository cleanup.
 
 ## Archive

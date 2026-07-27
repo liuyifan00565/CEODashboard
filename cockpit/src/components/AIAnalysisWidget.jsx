@@ -9,6 +9,7 @@ import AppIcon from './AppIcon';
 import BorderGlow from './BorderGlow/BorderGlow';
 import MascotSpriteStage from './MascotSpriteStage';
 import ShinyText from './ShinyText/ShinyText';
+import VoiceDock from './VoiceDock'; // [voice]
 import {
   CHANNEL_ROI,
   CHANNELS,
@@ -216,6 +217,7 @@ export default function AIAnalysisWidget({
   const hoverCueRequestIdRef = useRef(0);
   const lastBubbleShownAtRef = useRef(0);
   const openStateRef = useRef(false);
+  const voiceDockRef = useRef(null); // [voice] 语音模块句柄,用于流结束通知
 
   const snapshot = useMemo(
     () => buildDashboardSnapshot(activeMenu, dim, channelKey, computeDataState, businessMonth),
@@ -455,6 +457,7 @@ export default function AIAnalysisWidget({
     }
 
     function handleTextPointerOver(event) {
+      if (voiceDockRef.current?.isBusy?.()) return; // [voice] 录音/识别/播报期间暂停悬浮气泡,避免顶掉语音状态
       clearTimeout(hoverCueTimerRef.current);
       const text = getHoverCueTextFromElement(event.target);
       if (!shouldRequestHoverCue(text)) {
@@ -628,6 +631,7 @@ export default function AIAnalysisWidget({
     setLoading(true);
     setMessages((current) => [...current, userMessage, assistantMessage]);
 
+    let streamFailed = false; // [voice] 供语音模块判断回答是否完整
     try {
       const response = await authAwareFetch('/api/ai/analyze', {
         method: 'POST',
@@ -649,6 +653,7 @@ export default function AIAnalysisWidget({
       }, controller.signal);
     } catch (err) {
       if (err.name !== 'AbortError') {
+        streamFailed = true; // [voice]
         const message = err.message || 'AI 分析失败，请稍后重试。';
         setError(message);
         showCompanionCue({ text: message, action: MASCOT_ACTIONS.alert }, { duration: 5200 });
@@ -659,6 +664,8 @@ export default function AIAnalysisWidget({
         ));
       }
     } finally {
+      // [voice] 被中断或失败的回答不自动播报;需在 setLoading 前同步撤防
+      voiceDockRef.current?.onStreamEnd(controller.signal.aborted || streamFailed ? 'cancelled' : 'complete');
       setLoading(false);
       abortRef.current = null;
       setMascotAction(getRestingMascotAction(true));
@@ -766,6 +773,20 @@ export default function AIAnalysisWidget({
               </div>
 
               {error && <div className="ai-error">{error}</div>}
+
+              {/* [voice] 语音问答:自包含模块(VoiceDock),宿主只传通用回调,不感知语音实现 */}
+              <VoiceDock
+                ref={voiceDockRef}
+                messages={messages}
+                loading={loading}
+                open={open}
+                businessMonth={businessMonth}
+                onDraft={setDraft}
+                onSubmit={submit}
+                onCue={(text, action, duration) => showCompanionCue({ text, action: MASCOT_ACTIONS[action] }, { openDialog: false, duration })}
+                onMascotTalk={() => playMascotAction(MASCOT_ACTIONS.talk, 0, true)}
+                onMascotRest={() => setMascotAction(getRestingMascotAction(true))}
+              />
 
               <form
                 className="ai-compose"
