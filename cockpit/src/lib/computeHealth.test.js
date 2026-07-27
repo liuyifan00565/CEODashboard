@@ -12,6 +12,7 @@ import {
   isNoiseAccount,
   resolveBand,
   resolveExpectedDaily,
+  scoreTrialConversion,
   scoreCustomerHealth,
 } from './computeHealth.js';
 
@@ -477,6 +478,69 @@ test('沉睡门槛为 60 天', () => {
   assert.equal(justUnder.scoreable, true);
   assert.equal(justOver.reason, HEALTH_REASONS.deepDormant);
   assert.equal(justOver.scoreable, false);
+});
+
+test('定制尊享版没有标称额度时用自身可支配量，不用毫无意义的同版中位数', () => {
+  // 该版本 18 个客户的年度可支配量跨 30 万倍，中位数套谁都不对。
+  const big = resolveExpectedDaily(
+    { accountType: '定制尊享版', balance: 90000000, usage30d: 30 * 100000 },
+    makeContext({ medianDailyByVersion: { 定制尊享版: 2000 } })
+  );
+  assert.equal(big.source, '自身规模');
+  // 可支配量 = 当前余额 + 年化消耗 = 9000万 + 3650万
+  assert.equal(Math.round(big.value), Math.round((90000000 + 100000 * 365) / 365 * JULY_COEFFICIENT));
+
+  const small = resolveExpectedDaily(
+    { accountType: '定制尊享版', balance: 100000, usage30d: 30 * 500 },
+    makeContext({ medianDailyByVersion: { 定制尊享版: 2000 } })
+  );
+  assert.equal(small.source, '自身规模');
+  assert.ok(small.value < big.value / 100, '规模悬殊的两个客户不该拿到同一个期望');
+});
+
+test('试用版走转化口径：按额度消耗进度分档，不需要知道试用期多长', () => {
+  const exhausted = scoreTrialConversion({ balance: 0 });
+  assert.equal(exhausted.stage.key, 'exhausted');
+  assert.equal(exhausted.owner, '销售');
+  assert.match(exhausted.detail, /已用尽/);
+
+  const engaged = scoreTrialConversion({ balance: 3000 });
+  assert.equal(engaged.stage.key, 'engaged');
+  assert.equal(engaged.score, 70);
+
+  const sampling = scoreTrialConversion({ balance: 9500 });
+  assert.equal(sampling.stage.key, 'sampling');
+
+  const idle = scoreTrialConversion({ balance: 10000 });
+  assert.equal(idle.stage.key, 'idle');
+  assert.equal(idle.owner, '售中');
+  assert.equal(idle.score, 0);
+});
+
+test('充过值的试用客户按更大的权益算进度，不只按标准赠额', () => {
+  // 赠额 1 万 + 充值 9 万，余额还剩 5 万 → 权益 10 万、已用 5 万。
+  const result = scoreTrialConversion({ balance: 50000, recharge: { total365: 90000 } });
+  assert.equal(result.granted, 140000);
+  assert.equal(result.consumed, 90000);
+  assert.equal(result.stage.key, 'engaged');
+});
+
+test('整批汇总输出试用版转化分布，覆盖此前被整群排除的人群', () => {
+  const rows = [
+    { owner: '正式甲', accountType: '启航版', usage7d: 7 * 4000, balance: 1800000, averageReplyRate: 82, lastUsedDate: daysAgo(1), recharge: { total365: 1800000, count: 2, lastRechargedAt: daysAgo(40) } },
+    { owner: '试用乙', accountType: '试用版', balance: 0 },
+    { owner: '试用丙', accountType: '试用版', balance: 10000 },
+    { owner: '试用丁', accountType: '试用版', balance: 4000 },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+
+  assert.equal(result.trialRows.length, 3);
+  const byStage = Object.fromEntries(result.trialStages.map((s) => [s.key, s.count]));
+  assert.equal(byStage.exhausted, 1);
+  assert.equal(byStage.idle, 1);
+  assert.equal(byStage.engaged, 1);
+  // 试用版不进健康分的分档与均值。
+  assert.equal(result.byBand.reduce((sum, b) => sum + b.count, 0), 1);
 });
 
 test('权重合计为 100，配置改动不会静默失衡', () => {

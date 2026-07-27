@@ -1211,6 +1211,21 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
           );
         })}
       </div>
+      <div className="cpu-hs-trial" aria-label="试用版转化进度">
+        <span className="cpu-hs-trial__title">
+          试用版 {formatInt(health.trialRows.length)} 个 · 按试用额度消耗进度分档，不并入健康分
+        </span>
+        <div className="cpu-hs-trial__grid">
+          {health.trialStages.map((stage) => (
+            <div className="cpu-hs-trial__item" key={stage.key}>
+              <b>{formatInt(stage.count)}</b>
+              <span>{stage.label}</span>
+              <em>{stage.owner}</em>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="cpu-panel-insight">
         沉睡与从未启用的客户先剥离再打分——两种状态混在同一个分母里会把活跃客户的健康度整体拉低；
         但近 30 天有充值的不剥离，刚付钱的人不算被放弃。

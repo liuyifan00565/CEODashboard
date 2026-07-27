@@ -1435,6 +1435,58 @@
   white-space: nowrap;
 }
 
+/* 试用版转化进度——3000 个客户占全体 59%，整群排除等于看不见大半个盘子 */
+.cpu-hs-trial {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--glass-cell);
+}
+
+.cpu-hs-trial__title {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cpu-hs-trial__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.cpu-hs-trial__item {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cpu-hs-trial__item b {
+  color: var(--txt);
+  font-size: 19px;
+  font-weight: 840;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-trial__item span {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cpu-hs-trial__item em {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
 .cpu-hs-reasons {
   display: grid;
   gap: 6px;

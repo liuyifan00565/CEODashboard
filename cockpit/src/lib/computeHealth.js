@@ -72,8 +72,19 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   }),
   // 归一化月度系数：全年加权和为 12，年度总量守恒，避免平峰期误判。
   festivalCoefficients: buildFestivalCoefficients(),
-  excludedVersions: Object.freeze(['免费版', '个人版']),   // 无商业意义，不打分
-  trialVersion: '试用版',                                   // 单独口径，不并入健康分
+  // 免费版与个人版不打分：511 个客户里近 7 天有消耗的是 0 个，打出来的分只是噪音。
+  excludedVersions: Object.freeze(['免费版', '个人版']),
+  // 试用版走转化口径而不是健康分——见 scoreTrialConversion。
+  trialVersion: '试用版',
+  // 试用赠额：1,150 个未动用试用账户余额同为 10,000 点，证据很硬。
+  trialGrantPoints: 10000,
+  // 试用消耗进度的分档，判定「这个试用客户离转化有多近」。
+  trialStages: Object.freeze([
+    Object.freeze({ key: 'exhausted', label: '额度用尽', min: 1, owner: '销售', action: '试用额度已用完，立即推转化' }),
+    Object.freeze({ key: 'engaged', label: '深度试用', min: 0.5, owner: '销售', action: '用掉过半，跟进转化意向' }),
+    Object.freeze({ key: 'sampling', label: '浅尝', min: 0.01, owner: '客成', action: '刚开始用，推动场景落地' }),
+    Object.freeze({ key: 'idle', label: '未启用', min: 0, owner: '售中', action: '给了额度没用，排查交付' }),
+  ]),
   noisePattern: /测试|test|codex|demo|已退/i,               // 测试账号与已退客户
   qualifyRatio: 0.55,                                       // 及格线 = 期望日均的 55%
   recentPaymentDays: 30,                                    // 「已付费待启用」的充值时效
@@ -184,8 +195,45 @@ export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFI
     };
   }
 
+  // 定制尊享版这类没有标称额度的版本，同版中位数毫无意义——18 个客户的年度可支配量
+  // 从 305 点跨到 9,230 万点（30 万倍），拿中位数套谁都不对。
+  // 改用该客户自己的年度可支配量：当前余额 + 年化消耗 = 期初余额 + 期内充值（恒等式）。
+  const disposable = num(row.balance) + num(row.usage30d) / 30 * 365;
+  if (disposable > 0) {
+    return { value: disposable / 365 * coefficient, source: '自身规模' };
+  }
+
   const median = num(context.medianDailyByVersion?.[String(row.accountType ?? '')]);
   return { value: median * coefficient, source: '同版中位数' };
+}
+
+/**
+ * 试用版走转化口径，不走健康分。
+ *
+ * 试用客户的问题不是「用得够不够」而是「离转化有多近」，衡量的是**额度消耗进度**
+ * 而不是日均达成率——后者需要知道试用期多长，而那个数据我们没有；
+ * 消耗进度只需要赠额与当前余额，绕开了这个未知数。
+ *
+ * 权益 = max(标准赠额, 充值总额 + 当前余额)：充过值的试用客户权益更大，不能只按赠额算。
+ */
+export function scoreTrialConversion(row, config = COMPUTE_HEALTH_CONFIG) {
+  const balance = num(row.balance);
+  const granted = Math.max(config.trialGrantPoints, num(row.recharge?.total365) + balance);
+  const consumed = Math.max(0, granted - balance);
+  const progress = granted > 0 ? Math.min(1, consumed / granted) : 0;
+  const stage = config.trialStages.find((item) => progress >= item.min) ?? config.trialStages.at(-1);
+
+  return {
+    progress,
+    score: Math.round(progress * 100),
+    stage,
+    ...stage,
+    granted,
+    consumed,
+    detail: balance <= 0
+      ? `${points(granted)}试用额度已用尽`
+      : `已用 ${points(consumed)} / ${points(granted)}（${Math.round(progress * 100)}%）`,
+  };
 }
 
 // 本窗口有消耗即视为未沉睡；没有最后使用日期则是开户从未使用。
@@ -505,11 +553,26 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     };
   });
 
+  // 试用版单独出转化分布：3000 个客户占全体 59%，整群排除等于看不见大半个盘子。
+  const trialRows = cleanRows
+    .filter((row) => getVersionGroup(row.accountType, config) === 'trial')
+    .map((row) => ({ ...row, trial: scoreTrialConversion(row, config) }));
+  const trialStages = config.trialStages.map((stage) => {
+    const members = trialRows.filter((row) => row.trial.stage.key === stage.key);
+    return {
+      ...stage,
+      count: members.length,
+      balance: members.reduce((sum, row) => sum + num(row.balance), 0),
+    };
+  });
+
   return {
     rows: scored,
     byBand,
     byReason,
     parkedSegments,
+    trialRows,
+    trialStages,
     formalCount: formalRows.length,
     scoredCount: activeRows.length,
     parkedCount: parkedRows.length,
