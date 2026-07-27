@@ -14,6 +14,9 @@ const MAX_SNAPSHOT_LENGTH = 28000;
 const MAX_PUBLIC_SOURCE_TITLE_LENGTH = 1000;
 const PUBLIC_WEB_EVIDENCE_TTL_MS = 30 * 60 * 1000;
 const PUBLIC_WEB_EVIDENCE_CACHE_LIMIT = 16;
+const PUBLIC_WEB_SEARCH_TIMEOUT_MS = 30_000;
+const REGISTERED_SOURCE_TIMEOUT_MS = 8_000;
+const MAX_OFFICIAL_SOURCE_HTML_LENGTH = 2_000_000;
 const MONEY_COMPARISON_EPSILON_WAN = 1e-9;
 const REVENUE_ANALYSIS_INTENTS = new Set([
   'summary',
@@ -41,6 +44,65 @@ function clonePublicWebEvidence(evidence) {
     summary: String(evidence?.summary || ''),
     sourceUrls: new Set(evidence?.sourceUrls || []),
     sourceTitles: new Map(evidence?.sourceTitles || []),
+    directlyVerifiedUrls: new Set(evidence?.directlyVerifiedUrls || []),
+  };
+}
+
+export function mergePublicWebEvidence(...evidenceItems) {
+  const plainSummaryLines = new Set();
+  const summaryLinesByUrl = new Map();
+  const sourceUrls = new Set();
+  const sourceTitlesByUrl = new Map();
+  const directlyVerifiedUrls = new Set();
+  evidenceItems.filter(Boolean).forEach((evidence) => {
+    const verifiedUrls = new Set(evidence.directlyVerifiedUrls || []);
+    for (const url of verifiedUrls) directlyVerifiedUrls.add(url);
+    String(evidence.summary || '').split(/\r?\n/).forEach((rawLine) => {
+      const line = rawLine.trim();
+      if (!line) return;
+      const url = line.match(/\bURL\s*[：:]\s*(https?:\/\/[^\s｜|]+)/i)?.[1]
+        ?.replace(/[，。；、]+$/, '');
+      if (!url) {
+        plainSummaryLines.add(line);
+        return;
+      }
+      const groupedLines = summaryLinesByUrl.get(url) || {
+        directlyVerified: new Set(),
+        unverified: new Set(),
+      };
+      groupedLines[verifiedUrls.has(url) ? 'directlyVerified' : 'unverified'].add(line);
+      summaryLinesByUrl.set(url, groupedLines);
+    });
+    for (const url of evidence.sourceUrls || []) sourceUrls.add(url);
+    for (const [url, title] of evidence.sourceTitles || []) {
+      const groupedTitles = sourceTitlesByUrl.get(url) || {
+        directlyVerified: new Set(),
+        unverified: new Set(),
+      };
+      groupedTitles[verifiedUrls.has(url) ? 'directlyVerified' : 'unverified']
+        .add(String(title || ''));
+      sourceTitlesByUrl.set(url, groupedTitles);
+    }
+  });
+  const summaryLines = [...plainSummaryLines];
+  for (const groupedLines of summaryLinesByUrl.values()) {
+    const selectedLines = groupedLines.directlyVerified.size
+      ? groupedLines.directlyVerified
+      : groupedLines.unverified;
+    summaryLines.push(...selectedLines);
+  }
+  const sourceTitles = new Map();
+  for (const [url, groupedTitles] of sourceTitlesByUrl) {
+    const selectedTitles = groupedTitles.directlyVerified.size
+      ? groupedTitles.directlyVerified
+      : groupedTitles.unverified;
+    sourceTitles.set(url, selectedTitles.size === 1 ? [...selectedTitles][0] : '');
+  }
+  return {
+    summary: summaryLines.join('\n'),
+    sourceUrls,
+    sourceTitles,
+    directlyVerifiedUrls,
   };
 }
 
@@ -1744,29 +1806,194 @@ export function buildPublicWebSearchInput(kind, month) {
   ];
 }
 
-async function fetchPublicWebEvidenceUncached({ apiKey, model, baseUrl, kind, month, signal }) {
-  const upstream = await fetch(`${baseUrl}/responses`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      input: buildPublicWebSearchInput(kind, month),
-      tools: [{ type: 'web_search' }],
-      reasoning: { effort: 'low' },
-      stream: false,
-      store: false,
-      temperature: 0.1,
-    }),
-    signal,
+function abortErrorFromSignal(signal) {
+  if (signal?.reason?.name === 'AbortError') return signal.reason;
+  const error = new Error(signal?.reason instanceof Error
+    ? signal.reason.message
+    : '请求已取消');
+  error.name = 'AbortError';
+  return error;
+}
+
+async function runWithTimeout(operation, {
+  parentSignal,
+  timeoutMs,
+  timeoutMessage,
+}) {
+  if (parentSignal?.aborted) throw abortErrorFromSignal(parentSignal);
+  const controller = new AbortController();
+  let timer;
+  let abortFromParent;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const timeoutError = new Error(timeoutMessage);
+      reject(timeoutError);
+      controller.abort(timeoutError);
+    }, timeoutMs);
   });
-  if (!upstream.ok) {
-    const detail = await upstream.text();
-    throw new Error(`联网检索失败（${upstream.status}）：${detail || upstream.statusText}`);
+  const racers = [
+    Promise.resolve().then(() => operation(controller.signal)),
+    timeoutPromise,
+  ];
+  if (parentSignal) {
+    racers.push(new Promise((_, reject) => {
+      abortFromParent = () => {
+        const abortError = abortErrorFromSignal(parentSignal);
+        controller.abort(abortError);
+        reject(abortError);
+      };
+      parentSignal.addEventListener('abort', abortFromParent, { once: true });
+    }));
   }
-  const data = await upstream.json();
+  try {
+    return await Promise.race(racers);
+  } finally {
+    clearTimeout(timer);
+    if (abortFromParent) {
+      parentSignal?.removeEventListener('abort', abortFromParent);
+    }
+  }
+}
+
+function decodeOfficialHtmlText(value) {
+  return String(value || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_match, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_match, decimal) => String.fromCodePoint(Number(decimal)))
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractOfficialPageTitle(html) {
+  const rawTitle = String(html || '').match(/<title[^>]*>([\s\S]{1,2000}?)<\/title>/i)?.[1] || '';
+  return cleanTrustedSourceTitle(decodeOfficialHtmlText(rawTitle));
+}
+
+function officialPageContainsPublicationDate(html, publishedAt) {
+  if (!isRealIsoDate(publishedAt)) return false;
+  const [year, month, day] = publishedAt.split('-');
+  const numericMonth = String(Number(month));
+  const numericDay = String(Number(day));
+  const variants = [
+    publishedAt,
+    `${year}/${month}/${day}`,
+    `${year}.${month}.${day}`,
+    `${year}年${month}月${day}日`,
+    `${year}年${numericMonth}月${numericDay}日`,
+  ];
+  return variants.some((dateText) => String(html || '').includes(dateText));
+}
+
+export async function fetchRegisteredRevenueEvidence({
+  policies,
+  signal,
+  fetchImpl = fetch,
+  timeoutMs = REGISTERED_SOURCE_TIMEOUT_MS,
+}) {
+  const candidates = (Array.isArray(policies) ? policies : []).filter((policy) => (
+    policy
+    && isRealIsoDate(policy.publishedAt)
+    && String(policy.issuer || '').trim()
+    && String(policy.name || '').trim()
+    && classifyRegisteredPolicySource(policy.url)
+  ));
+  const verified = await Promise.all(candidates.map(async (policy) => {
+    try {
+      const page = await runWithTimeout(async (requestSignal) => {
+        const response = await fetchImpl(policy.url, {
+          method: 'GET',
+          headers: {
+            Accept: 'text/html,application/xhtml+xml',
+            'User-Agent': 'CEODashboard/1.0 official-source-verifier',
+          },
+          // 登记 URL 已是最终官网地址；禁止先跟随跳转再校验，避免开放重定向触达内网。
+          redirect: 'error',
+          signal: requestSignal,
+        });
+        if (!response?.ok) return null;
+        return {
+          response,
+          html: String(await response.text()).slice(0, MAX_OFFICIAL_SOURCE_HTML_LENGTH),
+        };
+      }, {
+        parentSignal: signal,
+        timeoutMs,
+        timeoutMessage: `官网原文核验超时（${timeoutMs}ms）`,
+      });
+      if (!page) return null;
+      const { response, html } = page;
+      const finalUrl = response.url || policy.url;
+      const registeredSource = classifyRegisteredPolicySource(policy.url);
+      const finalSource = classifyRegisteredPolicySource(finalUrl);
+      if (!finalSource || finalSource.kind !== registeredSource.kind) return null;
+      const sourceTitle = extractOfficialPageTitle(html);
+      if (!sourceTitleMatches(policy.name, sourceTitle)) return null;
+      if (!officialPageContainsPublicationDate(html, policy.publishedAt)) return null;
+      return {
+        line: `日期线索：${policy.publishedAt}｜发布机构：${policy.issuer}`
+          + `｜标题：${policy.name}｜URL：${policy.url}`
+          + '｜摘要：官网原文已实时核对标题和发布日期。',
+        url: policy.url,
+        sourceTitle,
+      };
+    } catch (error) {
+      if (signal?.aborted && error?.name === 'AbortError') throw error;
+      return null;
+    }
+  }));
+  const valid = verified.filter(Boolean);
+  return {
+    summary: valid.map(({ line }) => line).join('\n'),
+    sourceUrls: new Set(valid.map(({ url }) => url)),
+    sourceTitles: new Map(valid.map(({ url, sourceTitle }) => [url, sourceTitle])),
+    directlyVerifiedUrls: new Set(valid.map(({ url }) => url)),
+  };
+}
+
+async function fetchPublicWebEvidenceUncached({
+  apiKey,
+  model,
+  baseUrl,
+  kind,
+  month,
+  signal,
+  fetchImpl = fetch,
+  timeoutMs = PUBLIC_WEB_SEARCH_TIMEOUT_MS,
+}) {
+  const data = await runWithTimeout(async (requestSignal) => {
+    const upstream = await fetchImpl(`${baseUrl}/responses`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        input: buildPublicWebSearchInput(kind, month),
+        tools: [{ type: 'web_search' }],
+        reasoning: { effort: 'low' },
+        stream: false,
+        store: false,
+        temperature: 0.1,
+      }),
+      signal: requestSignal,
+    });
+    if (!upstream.ok) {
+      const detail = await upstream.text();
+      throw new Error(`联网检索失败（${upstream.status}）：${detail || upstream.statusText}`);
+    }
+    return upstream.json();
+  }, {
+    parentSignal: signal,
+    timeoutMs,
+    timeoutMessage: `联网检索超时（${timeoutMs}ms）`,
+  });
   if (data?.error || data?.status === 'failed' || data?.status === 'incomplete') {
     throw new Error(`联网检索未完成：${data?.error?.message || data?.incomplete_details?.reason || data?.status}`);
   }
@@ -1788,6 +2015,8 @@ export async function fetchPublicWebEvidence({
   kind,
   month,
   signal,
+  fetchImpl = fetch,
+  timeoutMs = PUBLIC_WEB_SEARCH_TIMEOUT_MS,
 }) {
   // 这里只缓存与企业内部事实完全隔离的「公开主题＋月份」检索结果。
   // 数据库经营事实、判断框架与模型分析仍在每次请求中实时重建，避免旧经营数据复用。
@@ -1809,6 +2038,8 @@ export async function fetchPublicWebEvidence({
     kind,
     month,
     signal,
+    fetchImpl,
+    timeoutMs,
   });
   const storedEvidence = clonePublicWebEvidence(evidence);
   publicWebEvidenceCache.set(cacheKey, {
@@ -1944,13 +2175,33 @@ export async function handleAiAnalyzeRequest(req, res, dependencies = {}) {
     return;
   }
 
+  const controller = new AbortController();
+  const abortRequest = () => {
+    if (!controller.signal.aborted) controller.abort();
+  };
+  const clientDisconnected = () => (
+    controller.signal.aborted
+    || req.aborted === true
+    || res.destroyed === true
+  );
+  req.once?.('aborted', abortRequest);
+  res.once?.('close', () => {
+    if (!res.writableEnded && !res.writableFinished) abortRequest();
+  });
+  if (clientDisconnected()) {
+    abortRequest();
+    return;
+  }
+
   let normalized;
   try {
     normalized = normalizePayload(await readBody(req));
   } catch (err) {
+    if (clientDisconnected()) return;
     writeJson(res, 400, { error: err.message });
     return;
   }
+  if (clientDisconnected()) return;
 
   const dbKind = normalized.analysisTarget?.kind || null;
   const dbMonth = normalized.analysisTarget?.month || undefined;
@@ -1974,6 +2225,7 @@ export async function handleAiAnalyzeRequest(req, res, dependencies = {}) {
     } catch (err) {
       console.error(`[ai-analyze] ${dbKind} 权威分析上下文构建失败`, err);
     }
+    if (clientDisconnected()) return;
     if (!dbContext) {
       writeJson(res, 503, {
         error: `${dbKind === 'revenue' ? '本月回款' : '当前'}权威分析数据暂不可用，已停止生成，避免退回旧口径。`,
@@ -2000,31 +2252,49 @@ export async function handleAiAnalyzeRequest(req, res, dependencies = {}) {
   const enableSearch = normalized.analysisTarget?.webSearch === true
     && Boolean(apiKey)
     && (dbKind !== 'revenue' || revenueIntentUsesForwardEvidence(revenueIntent));
-  const controller = new AbortController();
-  req.once?.('aborted', () => controller.abort());
-  res.once?.('close', () => {
-    if (!res.writableEnded && !res.writableFinished) controller.abort();
-  });
+  if (clientDisconnected()) return;
 
   let publicWebEvidence = enableSearch
-    ? { summary: '', sourceUrls: new Set() }
+    ? { summary: '', sourceUrls: new Set(), sourceTitles: new Map() }
     : null;
   if (enableSearch) {
-    try {
-      publicWebEvidence = await fetchPublicWebEvidence({
-        apiKey,
-        model,
-        baseUrl,
-        kind: dbKind,
-        month: dbMonth,
+    const searchPromise = fetchPublicWebEvidence({
+      apiKey,
+      model,
+      baseUrl,
+      kind: dbKind,
+      month: dbMonth,
+      signal: controller.signal,
+    }).then(
+      (evidence) => ({ evidence, error: null }),
+      (error) => ({ evidence: null, error }),
+    );
+    const registeredSourcePromise = dbKind === 'revenue'
+      ? fetchRegisteredRevenueEvidence({
+        policies: dbContext?.forwardEvidence?.policyEvidence,
         signal: controller.signal,
-      });
-    } catch (err) {
-      if (err.name === 'AbortError') return;
+      }).then(
+        (evidence) => ({ evidence, error: null }),
+        (error) => ({ evidence: null, error }),
+      )
+      : Promise.resolve({ evidence: null, error: null });
+    const [searchResult, registeredSourceResult] = await Promise.all([
+      searchPromise,
+      registeredSourcePromise,
+    ]);
+    if (controller.signal.aborted) return;
+    if (searchResult.error) {
       // 外部公开信息只是补充证据，检索失败不能阻断数据库事实分析。
-      // 后续提示与来源附录会明确标记“外部判断不采信”。
-      console.error('[ai-analyze] 公开联网检索不可用，继续生成内部事实分析', err);
+      // 后续提示与来源附录会明确标记外部判断是否通过核验。
+      console.error('[ai-analyze] 公开联网检索不可用，继续生成内部事实分析', searchResult.error);
     }
+    if (registeredSourceResult.error) {
+      console.error('[ai-analyze] 登记官网原文核验不可用，继续使用登记证据', registeredSourceResult.error);
+    }
+    publicWebEvidence = mergePublicWebEvidence(
+      searchResult.evidence,
+      registeredSourceResult.evidence,
+    );
   }
 
   const messages = buildMessages({

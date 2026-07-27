@@ -12,10 +12,12 @@ const {
   createRevenueActionStreamRewriter,
   extractDatedForwardEvidence,
   fetchPublicWebEvidence,
+  fetchRegisteredRevenueEvidence,
   formatDeterministicRevenueIntentReport,
   getRevenueSourceHeading,
   handleAiAnalyzeRequest,
   localizeFactKeys,
+  mergePublicWebEvidence,
   normalizePayload,
   pipeDashScopeStream,
   pipeResponsesStream,
@@ -429,6 +431,385 @@ test('reuses successful public-only web evidence for the same model, topic, and 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('directly verifies a registered government source title and publication date', async () => {
+  const policyUrl = 'https://www.ndrc.gov.cn/xxgk/zcfb/tz/202512/t20251230_1402851.html';
+  const policyTitle = '关于2026年实施大规模设备更新和消费品以旧换新政策的通知';
+  const policy = {
+    id: 'subsidy-2026-ndrc-1745',
+    name: policyTitle,
+    issuer: '国家发展改革委、财政部',
+    documentNo: '发改环资〔2025〕1745号',
+    publishedAt: '2025-12-30',
+    url: policyUrl,
+    judgment: '全国登记政策判断。',
+  };
+  const evidence = await fetchRegisteredRevenueEvidence({
+    policies: [policy],
+    timeoutMs: 100,
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.redirect, 'error');
+      return {
+        ok: true,
+        status: 200,
+        url: policyUrl,
+        async text() {
+          return [
+            '<html><head>',
+            `<title>【${policyTitle}(发改环资〔2025〕1745号)】-国家发展和改革委员会</title>`,
+            '</head><body>发布时间：2025/12/30</body></html>',
+          ].join('');
+        },
+      };
+    },
+  });
+
+  assert.deepEqual([...evidence.sourceUrls], [policyUrl]);
+  assert.match(evidence.summary, /日期线索：2025-12-30/);
+  assert.equal(
+    evidence.sourceTitles.get(policyUrl),
+    `【${policyTitle}(发改环资〔2025〕1745号)】-国家发展和改革委员会`,
+  );
+
+  const selected = selectRevenueForwardEvidence({
+    month: '2026-07',
+    analysisDate: '2026-07-27',
+    forwardEvidence: { policyEvidence: [policy] },
+  }, evidence);
+  assert.equal(selected.liveSourceMatched, true);
+  assert.equal(getRevenueSourceHeading(selected), '官方来源（联网交叉核验）');
+});
+
+test('registered-source verification fails closed on a mismatched page or missing date', async () => {
+  const policyUrl = 'https://www.ndrc.gov.cn/xxgk/zcfb/tz/202512/t20251230_1402851.html';
+  const basePolicy = {
+    name: '关于2026年实施大规模设备更新和消费品以旧换新政策的通知',
+    issuer: '国家发展改革委、财政部',
+    publishedAt: '2025-12-30',
+    url: policyUrl,
+    judgment: '全国登记政策判断。',
+  };
+  for (const html of [
+    '<html><head><title>无关官网页面</title></head><body>发布时间：2025/12/30</body></html>',
+    `<html><head><title>${basePolicy.name}</title></head><body>未显示发布日期</body></html>`,
+  ]) {
+    const evidence = await fetchRegisteredRevenueEvidence({
+      policies: [basePolicy],
+      timeoutMs: 100,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        url: policyUrl,
+        async text() {
+          return html;
+        },
+      }),
+    });
+    assert.equal(evidence.summary, '');
+    assert.deepEqual([...evidence.sourceUrls], []);
+  }
+
+  const redirected = await fetchRegisteredRevenueEvidence({
+    policies: [basePolicy],
+    timeoutMs: 100,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      url: 'http://127.0.0.1/internal',
+      async text() {
+        return `<html><head><title>${basePolicy.name}</title></head>`
+          + '<body>发布时间：2025/12/30</body></html>';
+      },
+    }),
+  });
+  assert.equal(redirected.summary, '');
+  assert.deepEqual([...redirected.sourceUrls], []);
+
+  const bodyTimeout = fetchRegisteredRevenueEvidence({
+    policies: [basePolicy],
+    timeoutMs: 10,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      url: policyUrl,
+      text: async () => new Promise(() => {}),
+    }),
+  });
+  const timeoutOutcome = await Promise.race([
+    bodyTimeout,
+    new Promise((resolve) => setTimeout(() => resolve('still-pending'), 80)),
+  ]);
+  assert.notEqual(timeoutOutcome, 'still-pending');
+  assert.equal(timeoutOutcome.summary, '');
+});
+
+test('merging web evidence lets direct official verification replace a conflicting search summary', () => {
+  const url = 'https://www.ndrc.gov.cn/xxgk/zcfb/tz/202512/t20251230_1402851.html';
+  const merged = mergePublicWebEvidence(
+    {
+      summary: `日期线索：2025-12-30｜发布机构：国家发展改革委、财政部｜标题：登记政策｜URL：${url}｜摘要：搜索摘要。`,
+      sourceUrls: new Set([url]),
+      sourceTitles: new Map([[url, '搜索标题']]),
+    },
+    {
+      summary: `日期线索：2025-12-30｜发布机构：国家发展改革委、财政部｜标题：登记政策｜URL：${url}｜摘要：官网原文已实时核对标题和发布日期。`,
+      sourceUrls: new Set([url]),
+      sourceTitles: new Map([[url, '官网标题']]),
+      directlyVerifiedUrls: new Set([url]),
+    },
+  );
+
+  assert.doesNotMatch(merged.summary, /搜索摘要/);
+  assert.match(merged.summary, /官网原文已实时核对/);
+  assert.equal(merged.sourceTitles.get(url), '官网标题');
+});
+
+test('merging unverified web evidence preserves conflicting summaries so selection fails closed', () => {
+  const url = 'https://www.ndrc.gov.cn/xxgk/zcfb/tz/202512/t20251230_1402851.html';
+  const title = '关于2026年实施大规模设备更新和消费品以旧换新政策的通知';
+  const line = (summary) => (
+    `日期线索：2025-12-30｜发布机构：国家发展改革委、财政部`
+    + `｜标题：${title}｜URL：${url}｜摘要：${summary}`
+  );
+  const merged = mergePublicWebEvidence({
+    summary: `${line('政策继续实施。')}\n${line('政策已经终止。')}`,
+    sourceUrls: new Set([url]),
+    sourceTitles: new Map([[url, title]]),
+  });
+  assert.match(merged.summary, /政策继续实施/);
+  assert.match(merged.summary, /政策已经终止/);
+  const selected = selectRevenueForwardEvidence({
+    month: '2026-07',
+    analysisDate: '2026-07-27',
+    forwardEvidence: {
+      policyEvidence: [{
+        id: 'subsidy-2026-ndrc-1745',
+        name: title,
+        issuer: '国家发展改革委、财政部',
+        publishedAt: '2025-12-30',
+        url,
+        judgment: '登记政策判断。',
+      }],
+    },
+  }, merged);
+  assert.equal(selected.liveSourceMatched, false);
+});
+
+test('public web search timeout and parent abort cover response-body reads', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    async json() {
+      return new Promise(() => {});
+    },
+  });
+
+  try {
+    const timeoutRequest = fetchPublicWebEvidence({
+      apiKey: 'test-key',
+      model: 'test-model',
+      baseUrl: 'https://example.com/v1',
+      kind: 'revenue',
+      month: '2026-07',
+      timeoutMs: 10,
+    });
+    const timeoutOutcome = await Promise.race([
+      timeoutRequest.then(
+        () => 'resolved',
+        (error) => error,
+      ),
+      new Promise((resolve) => setTimeout(() => resolve('still-pending'), 80)),
+    ]);
+    assert.notEqual(timeoutOutcome, 'still-pending');
+    assert.match(timeoutOutcome.message, /联网检索超时/);
+
+    const parentController = new AbortController();
+    const abortedRequest = fetchPublicWebEvidence({
+        apiKey: 'test-key',
+        model: 'test-model',
+        baseUrl: 'https://example.com/v1',
+        kind: 'revenue',
+        month: '2026-08',
+        timeoutMs: 1_000,
+        signal: parentController.signal,
+      });
+    setTimeout(() => parentController.abort(), 10);
+    const abortOutcome = await Promise.race([
+      abortedRequest.then(
+        () => 'resolved',
+        (error) => error,
+      ),
+      new Promise((resolve) => setTimeout(() => resolve('still-pending'), 80)),
+    ]);
+    assert.notEqual(abortOutcome, 'still-pending');
+    assert.equal(abortOutcome.name, 'AbortError');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('web-enabled revenue handler promotes a directly verified registry page to live cross-check', async () => {
+  const previousKey = process.env.DASHSCOPE_API_KEY;
+  process.env.DASHSCOPE_API_KEY = 'test-key';
+  const originalFetch = globalThis.fetch;
+  const policyUrl = 'https://www.ndrc.gov.cn/xxgk/zcfb/tz/202512/t20251230_1402851.html';
+  const policyTitle = '关于2026年实施大规模设备更新和消费品以旧换新政策的通知';
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/responses')) {
+      return {
+        ok: true,
+        async json() {
+          return {
+            status: 'completed',
+            output: [{ type: 'message', content: [{ type: 'output_text', text: '' }] }],
+          };
+        },
+      };
+    }
+    assert.equal(String(url), policyUrl);
+    return {
+      ok: true,
+      status: 200,
+      url: policyUrl,
+      async text() {
+        return `<html><head><title>${policyTitle}-国家发展和改革委员会</title></head>`
+          + '<body>发布时间：2025/12/30</body></html>';
+      },
+    };
+  };
+
+  const req = new EventEmitter();
+  req.method = 'POST';
+  req.setEncoding = () => {};
+  const chunks = [];
+  let statusCode = null;
+  const res = {
+    writeHead(status) { statusCode = status; },
+    flushHeaders() {},
+    write(chunk) { chunks.push(String(chunk)); },
+    end(chunk) { if (chunk) chunks.push(String(chunk)); },
+  };
+  const handling = handleAiAnalyzeRequest(req, res, {
+    contextBuilders: {
+      revenue: async () => ({
+        month: '2026-07',
+        analysisDate: '2026-07-27',
+        monthTotalWan: 201.6,
+        monthTargetWan: 431.2,
+        causeEvidence: [],
+        decisionStatus: {
+          确定性结论: '本月达标暂不可判。',
+          确定性数据缺口: ['数据滞后。'],
+        },
+        recommendedActions: [{ text: '补齐数据后重算。' }],
+        forwardEvidence: {
+          policyEvidence: [{
+            id: 'subsidy-2026-ndrc-1745',
+            name: policyTitle,
+            issuer: '国家发展改革委、财政部',
+            documentNo: '发改环资〔2025〕1745号',
+            publishedAt: '2025-12-30',
+            url: policyUrl,
+            judgment: '登记政策仅作未来机会线索。',
+          }],
+        },
+      }),
+    },
+  });
+  queueMicrotask(() => {
+    req.emit('data', JSON.stringify({
+      question: '分析这张卡',
+      analysisTarget: {
+        kind: 'revenue',
+        month: '2026-07',
+        intent: 'summary',
+        webSearch: true,
+      },
+    }));
+    req.emit('end');
+  });
+
+  try {
+    await handling;
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousKey == null) delete process.env.DASHSCOPE_API_KEY;
+    else process.env.DASHSCOPE_API_KEY = previousKey;
+  }
+
+  const body = chunks.join('');
+  assert.equal(statusCode, 200);
+  assert.match(body, /【官方来源（联网交叉核验）】/);
+  assert.match(body, new RegExp(policyUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('client close during authoritative context building prevents later external requests and writes', async () => {
+  const previousKey = process.env.DASHSCOPE_API_KEY;
+  process.env.DASHSCOPE_API_KEY = 'test-key';
+  const originalFetch = globalThis.fetch;
+  let externalFetchCalls = 0;
+  globalThis.fetch = async () => {
+    externalFetchCalls += 1;
+    throw new Error('closed requests must not reach external services');
+  };
+
+  const req = new EventEmitter();
+  req.method = 'POST';
+  req.setEncoding = () => {};
+  const res = new EventEmitter();
+  let responseWrites = 0;
+  res.writableEnded = false;
+  res.writableFinished = false;
+  res.destroyed = false;
+  res.writeHead = () => { responseWrites += 1; };
+  res.flushHeaders = () => {};
+  res.write = () => { responseWrites += 1; };
+  res.end = () => { responseWrites += 1; };
+
+  const handling = handleAiAnalyzeRequest(req, res, {
+    contextBuilders: {
+      revenue: async () => {
+        res.emit('close');
+        return {
+          month: '2026-07',
+          analysisDate: '2026-07-27',
+          monthTotalWan: 201.6,
+          monthTargetWan: 431.2,
+          causeEvidence: [],
+          decisionStatus: {
+            确定性结论: '本月达标暂不可判。',
+            确定性数据缺口: ['数据滞后。'],
+          },
+          recommendedActions: [{ text: '补齐数据后重算。' }],
+          forwardEvidence: { policyEvidence: [] },
+        };
+      },
+    },
+  });
+  queueMicrotask(() => {
+    req.emit('data', JSON.stringify({
+      question: '分析这张卡',
+      analysisTarget: {
+        kind: 'revenue',
+        month: '2026-07',
+        intent: 'summary',
+        webSearch: true,
+      },
+    }));
+    req.emit('end');
+  });
+
+  try {
+    await handling;
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousKey == null) delete process.env.DASHSCOPE_API_KEY;
+    else process.env.DASHSCOPE_API_KEY = previousKey;
+  }
+
+  assert.equal(externalFetchCalls, 0);
+  assert.equal(responseWrites, 0);
 });
 
 test('deterministic revenue answers work without a model key and do not attach unrelated policy sources', async () => {
