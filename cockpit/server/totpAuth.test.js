@@ -20,13 +20,14 @@ import {
   removeTotpDevice,
   setTotpEnabled,
 } from './totpAuth.js';
+import { encryptSecret } from './secretVault.js';
 import { generateTotp, generateTotpSecret, matchTotpStep } from './totp.js';
 
 // 通用模拟连接：按 SQL 关键字路由，execute 统一返回 [rows]/[result] 以配合 queryRows。
 function makeConn({
   totpRow = null, confirmedDevices = [], deviceById = null,
   accountRow = null, insertId = 101, deleteAffected = 1, confirmedCount = null,
-  throttleRow = null,
+  throttleRow = null, existingSecrets = [],
 } = {}) {
   const executed = [];
   const conn = {
@@ -38,6 +39,7 @@ function makeConn({
         return [[{ n: confirmedCount != null ? confirmedCount : confirmedDevices.length }]];
       }
       if (/^SELECT[\s\S]*FROM dim_user_totp_device[\s\S]*confirmed_at IS NOT NULL/i.test(s)) return [confirmedDevices];
+      if (/^SELECT label, secret FROM dim_user_totp_device/i.test(s)) return [existingSecrets];
       if (/^SELECT[\s\S]*FROM dim_user_totp_device[\s\S]*id = \?/i.test(s)) return [deviceById ? [deviceById] : []];
       if (/^SELECT[\s\S]*FROM auth_login_throttle/i.test(s)) return [throttleRow ? [throttleRow] : []];
       if (/^SELECT[\s\S]*FROM dim_user_totp\b/i.test(s)) return [totpRow ? [totpRow] : []];
@@ -143,34 +145,77 @@ test('addTotpDevice requires a non-empty label', async () => {
   await assert.rejects(() => addTotpDevice(conn, USER, '   '), /设备名称/);
 });
 
-test('addTotpDevice drafts a device, returns plaintext secret, but stores it encrypted', async () => {
-  const { conn, executed } = makeConn({ insertId: 55 });
+test('addTotpDevice rejects a duplicate name up front, ignoring case and padding', async () => {
+  const { conn } = makeConn({ existingSecrets: [{ label: 'CEO 手机', secret: encryptSecret(generateTotpSecret()) }] });
+  await assert.rejects(() => addTotpDevice(conn, USER, 'CEO 手机'), /名称已存在/);
+  await assert.rejects(() => addTotpDevice(conn, USER, '  ceo 手机 '), /名称已存在/);
+});
+
+test('addTotpDevice issues a ticket and QR without writing anything to the database', async () => {
+  const { conn, executed } = makeConn({});
   const result = await addTotpDevice(conn, USER, 'CEO 手机');
-  assert.equal(result.deviceId, 55);
   assert.match(result.secret, /^[A-Z2-7]+$/);
   assert.match(result.qrDataUrl, /^data:image\/png;base64,/);
-  const insert = executed.find((e) => /^INSERT INTO dim_user_totp_device/i.test(e.sql));
-  assert.match(insert.params[2], /^v1:/, 'the stored secret is encrypted, not the plaintext');
-  assert.notEqual(insert.params[2], result.secret);
+  // 票据是加密的不透明串，且不含明文密钥。
+  assert.match(result.ticket, /^v1:/);
+  assert.equal(result.ticket.includes(result.secret), false);
+  assert.equal(result.deviceId, undefined, 'no row id — nothing was persisted');
+  assert.equal(executed.filter((e) => /^INSERT/i.test(e.sql)).length, 0);
 });
 
-test('confirmTotpDevice rejects an unknown device', async () => {
-  const { conn } = makeConn({ deviceById: null });
-  await assert.rejects(() => confirmTotpDevice(conn, USER, 999, '000000'), /设备不存在/);
+test('confirmTotpDevice rejects a tampered or foreign ticket', async () => {
+  const { conn } = makeConn({});
+  await assert.rejects(() => confirmTotpDevice(conn, USER, 'not-a-ticket', '000000'), /已失效/);
+  // 别的用户签发的票据不能被当前用户使用。
+  const otherTicket = (await addTotpDevice(conn, { id: 999, username: 'other' }, '别人的手机')).ticket;
+  await assert.rejects(() => confirmTotpDevice(conn, USER, otherTicket, '000000'), /已失效/);
 });
 
-test('confirmTotpDevice rejects a wrong code', async () => {
-  const { conn } = makeConn({ deviceById: { id: 5, secret: generateTotpSecret() } });
-  await assert.rejects(() => confirmTotpDevice(conn, USER, 5, '000000'), /验证码错误/);
+test('confirmTotpDevice rejects an expired ticket', async () => {
+  const { conn } = makeConn({});
+  const expired = encryptSecret(JSON.stringify({ u: USER.id, l: '过期设备', s: generateTotpSecret(), e: Date.now() - 1000 }));
+  await assert.rejects(() => confirmTotpDevice(conn, USER, expired, '000000'), /超时/);
 });
 
-test('confirmTotpDevice confirms the device and turns on the master switch', async () => {
-  const secret = generateTotpSecret();
-  const { conn, executed } = makeConn({ deviceById: { id: 5, secret } });
+test('confirmTotpDevice rejects a wrong code and still writes nothing', async () => {
+  const { conn, executed } = makeConn({});
+  const { ticket } = await addTotpDevice(conn, USER, 'CEO 手机');
+  await assert.rejects(() => confirmTotpDevice(conn, USER, ticket, '000000'), /验证码错误/);
+  assert.equal(executed.filter((e) => /INSERT INTO dim_user_totp_device/i.test(e.sql)).length, 0);
+});
+
+test('confirmTotpDevice re-checks the name at write time (added elsewhere meanwhile)', async () => {
+  const draftConn = makeConn({});
+  const { ticket, secret } = await addTotpDevice(draftConn.conn, USER, 'CEO 手机');
+  // 起草时还没有同名设备，确认时已经有了。
+  const { conn, executed } = makeConn({ existingSecrets: [{ label: 'CEO 手机', secret: encryptSecret(generateTotpSecret()) }] });
   const token = generateTotp(secret, { now: Date.now() });
-  assert.deepEqual(await confirmTotpDevice(conn, USER, 5, token), { ok: true });
-  assert.ok(executed.some((e) => /UPDATE dim_user_totp_device SET confirmed_at/i.test(e.sql)));
+  await assert.rejects(() => confirmTotpDevice(conn, USER, ticket, token), /名称已存在/);
+  assert.equal(executed.filter((e) => /INSERT INTO dim_user_totp_device/i.test(e.sql)).length, 0);
+});
+
+test('confirmTotpDevice persists a confirmed device (encrypted) and turns on the master switch', async () => {
+  const { conn, executed } = makeConn({ insertId: 55 });
+  const { ticket, secret } = await addTotpDevice(conn, USER, 'CEO 手机');
+  const token = generateTotp(secret, { now: Date.now() });
+  assert.deepEqual(await confirmTotpDevice(conn, USER, ticket, token), { ok: true });
+  const insert = executed.find((e) => /^INSERT INTO dim_user_totp_device/i.test(e.sql));
+  assert.match(insert.sql, /confirmed_at\) VALUES \(\?, \?, \?, NOW\(\)\)/, 'inserted already-confirmed');
+  assert.equal(insert.params[1], 'CEO 手机');
+  assert.match(insert.params[2], /^v1:/, 'the stored secret is encrypted');
+  assert.notEqual(insert.params[2], secret);
   assert.ok(executed.some((e) => /INSERT INTO dim_user_totp\b/i.test(e.sql)), 'master switch upsert to enabled');
+});
+
+test('confirmTotpDevice refuses to bind the same secret twice (ticket replay)', async () => {
+  const draftConn = makeConn({});
+  const { ticket, secret } = await addTotpDevice(draftConn.conn, USER, 'CEO 手机');
+  // 该密钥已在库中（名称不同，只有密钥重复）：重复提交同一票据不得再插入一行，
+  // 否则两行共用密钥，删除其一无法真正吊销。
+  const { conn, executed } = makeConn({ existingSecrets: [{ label: '另一台', secret: encryptSecret(secret) }] });
+  const token = generateTotp(secret, { now: Date.now() });
+  await assert.rejects(() => confirmTotpDevice(conn, USER, ticket, token), /已绑定/);
+  assert.equal(executed.filter((e) => /INSERT INTO dim_user_totp_device/i.test(e.sql)).length, 0);
 });
 
 test('removeTotpDevice rejects an unknown device', async () => {

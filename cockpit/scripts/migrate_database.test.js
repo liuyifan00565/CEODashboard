@@ -67,6 +67,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'account:20260722_ceo_role',
       'account:20260722_ceo_admin_parity',
       'account:20260724_super_admin_totp',
+      'account:20260727_totp_purge_pending_devices',
       'customer:20260717_customer_name_matching',
       'customer:20260721_customer_master_identity',
       'customer:20260723_compute_customer_identity',

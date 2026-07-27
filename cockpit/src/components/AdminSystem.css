@@ -1305,13 +1305,45 @@
 }
 
 .adm-totp__secret {
-  display: block;
-  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
   border: 1px solid var(--line-2);
   border-radius: 8px;
+  color: var(--txt);
+}
+
+.adm-totp__secret code {
+  flex: 1;
+  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 14px;
   letter-spacing: 1px;
   word-break: break-all;
+}
+
+.adm-totp__copy {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color .18s ease, background .18s ease;
+}
+
+.adm-totp__copy:hover {
   color: var(--txt);
+  background: var(--glass-cell-hover);
+}
+
+.adm-totp__copy:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus-outline);
 }

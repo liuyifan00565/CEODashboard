@@ -30,6 +30,7 @@ export default function TotpEnrollment({ onChanged }) {
   const [label, setLabel] = useState('');
   const [draft, setDraft] = useState(null); // { deviceId, secret, qrDataUrl }
   const [token, setToken] = useState('');
+  const [keyCopied, setKeyCopied] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [disableOpen, setDisableOpen] = useState(false);
@@ -64,6 +65,18 @@ export default function TotpEnrollment({ onChanged }) {
     setLabel('');
     setDraft(null);
     setToken('');
+    setKeyCopied(false);
+  }
+
+  async function handleCopyKey() {
+    if (!draft?.secret) return;
+    try {
+      await navigator.clipboard.writeText(draft.secret);
+      setKeyCopied(true);
+      setTimeout(() => setKeyCopied(false), 2000);
+    } catch {
+      report('error', '复制失败，请手动选择密钥复制');
+    }
   }
 
   async function handleAddName(event) {
@@ -86,7 +99,7 @@ export default function TotpEnrollment({ onChanged }) {
     if (!token.trim()) { report('error', '请输入验证器 App 显示的 6 位验证码'); return; }
     setBusy(true);
     try {
-      const result = await confirmTotpDevice(draft.deviceId, token.trim());
+      const result = await confirmTotpDevice(draft.ticket, token.trim());
       closeAdd();
       report('success', `已添加设备「${label.trim()}」`);
       await applyResult(result);
@@ -216,13 +229,33 @@ export default function TotpEnrollment({ onChanged }) {
         ) : (
           <form className="adm-form" onSubmit={handleAddConfirm}>
             <div className="adm-totp__step">
-              <span className="adm-totp__step-title">第 1 步 · 用验证器 App（Google Authenticator、Duo 等）扫描二维码</span>
+              <span className="adm-totp__step-title">第 1 步 · 用验证器 App（Google Authenticator、Microsoft Authenticator、Apple 密码等）扫描二维码</span>
               <div className="adm-totp__qr">
                 <img src={draft?.qrDataUrl} alt="两步验证绑定二维码" width={160} height={160} />
               </div>
               <div className="adm-totp__manual-key">
                 <span>或手动输入密钥：</span>
-                <code className="adm-totp__secret">{draft?.secret}</code>
+                <div className="adm-totp__secret">
+                  <code>{draft?.secret}</code>
+                  <button
+                    className="adm-totp__copy"
+                    type="button"
+                    onClick={handleCopyKey}
+                    aria-label={keyCopied ? '密钥已复制' : '复制密钥'}
+                    title={keyCopied ? '已复制' : '复制密钥'}
+                  >
+                    {keyCopied ? (
+                      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                        <path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                        <rect x="5.75" y="5.75" width="8" height="8" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                        <path d="M10.5 3.6a1.6 1.6 0 0 0-1.35-1.35H3.85A1.6 1.6 0 0 0 2.25 3.85v5.3A1.6 1.6 0 0 0 3.6 10.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
             <label className="adm-field adm-totp__step">

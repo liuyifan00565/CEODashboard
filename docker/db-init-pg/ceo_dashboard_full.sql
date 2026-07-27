@@ -2316,6 +2316,7 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260722_ceo_role	20260722_ceo_role.sql	2026-07-22 04:17:25
 20260722_drop_compute_target_table	20260722_drop_compute_target_table.sql	2026-07-22 03:37:05
 20260724_super_admin_totp	20260724_super_admin_totp.sql	2026-07-24 10:00:00
+20260727_totp_purge_pending_devices	20260727_totp_purge_pending_devices.sql	2026-07-27 10:00:00
 \.
 
 

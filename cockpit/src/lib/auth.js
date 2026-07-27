@@ -100,14 +100,14 @@ export async function fetchTotpDevices() {
   return requestJson('/api/auth/totp/devices', { headers: { Accept: 'application/json' }, cache: 'no-store' });
 }
 
-/** 起草一台待确认设备：返回 { deviceId, secret, otpauthUri, qrDataUrl }。 */
+/** 起草一台设备（不落库）：返回 { ticket, secret, otpauthUri, qrDataUrl }。 */
 export async function addTotpDevice(label) {
   return postJson('/api/auth/totp/devices', { label });
 }
 
-/** 确认设备：校验验证码后启用；返回最新 { enabled, devices }。 */
-export async function confirmTotpDevice(deviceId, token) {
-  return postJson('/api/auth/totp/confirm-device', { deviceId, token });
+/** 确认设备：校验验证码后落库并启用；返回最新 { enabled, devices }。 */
+export async function confirmTotpDevice(ticket, token) {
+  return postJson('/api/auth/totp/confirm-device', { ticket, token });
 }
 
 /** 删除设备（吊销其密钥）；返回最新 { enabled, devices }。 */
