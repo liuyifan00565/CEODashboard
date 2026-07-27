@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  COHORT_GRACE_DAYS,
   DELIVERY_CAPACITY_LIMIT,
   NEAR_DEADLINE_DAYS,
   PRESALE_TRIAL_VERSION_CATALOG,
   buildComparisonRows,
+  buildConversionCohorts,
   buildPresaleTrialSnapshot,
   calculateConversionRate,
   formatComparisonChange,
@@ -211,7 +213,7 @@ test('conversion deduplicates repeated usage while requiring both completion and
   assert.equal(result.kpis.convertedCustomers, 2);
   assert.equal(result.kpis.conversionBase, 7);
   assert.equal(result.kpis.cohortConvertedCustomers, 1);
-  assert.equal(result.kpis.conversionRate, 28.6);
+  assert.equal(result.kpis.poolConversionRate, 28.6);
   assert.equal(calculateConversionRate(1, 4), 25);
   assert.equal(calculateConversionRate(2, 7), 28.6);
   assert.equal(sum(result.channelConversion, 'trialPoolUsers'), 7);
@@ -361,7 +363,7 @@ test('conversion does not reuse a customer deal that happened before the monthly
   assert.equal(result.kpis.conversionRate, 0);
 });
 
-test('conversion rate uses monthly closed deals over the active trial pool', () => {
+test('pool conversion stays available as a reference metric alongside the cohort rate', () => {
   const result = snapshot({
     trials: [
       trial({
@@ -407,10 +409,120 @@ test('conversion rate uses monthly closed deals over the active trial pool', () 
 
   assert.equal(result.kpis.convertedCustomers, 1);
   assert.equal(result.kpis.conversionBase, 2);
-  assert.equal(result.kpis.conversionRate, 50);
+  assert.equal(result.kpis.poolConversionRate, 50);
+  // 顶部转化率已改为开始月份队列：7 月只开了 july-active 一条且未成交。
+  assert.equal(result.kpis.conversionRate, 0);
+  assert.equal(result.kpis.cohortStartedCustomers, 1);
   assert.equal(result.channelConversion.find((row) => row.key === 'online').trialPoolUsers, 2);
   assert.equal(result.channelConversion.find((row) => row.key === 'online').conversionRate, 50);
   assert.equal(result.channelConversion.find((row) => row.key === 'east').trialPoolUsers, 0);
+});
+
+function cohortFixture() {
+  return [
+    // 5 月队列：到期 06-02，第 20 天成交，落在到期 + 7 天内。
+    trial({
+      id: 'may-won', trialStartDate: '2026-05-02', baseExpiryDate: '2026-06-02', status: 'won',
+      trialCompletedAt: '2026-05-20 10:00:00', dealAt: '2026-05-22 15:00:00',
+    }),
+    trial({
+      id: 'may-lost', trialStartDate: '2026-05-03', baseExpiryDate: '2026-06-03', status: 'lost',
+      lostAt: '2026-05-30 10:00:00',
+    }),
+    // 延期续命：原到期 05-19，批了 30 天到 06-18，成交 06-22 落在延期后的窗内。
+    // 若只看原始到期日（05-19 + 7 = 05-26）会被误判为超窗。
+    trial({
+      id: 'may-extended-deal', trialStartDate: '2026-05-05', baseExpiryDate: '2026-05-19', status: 'won',
+      trialCompletedAt: '2026-06-20 10:00:00', dealAt: '2026-06-22 15:00:00',
+      extensions: [{ additionalDays: 30, approvedAt: '2026-05-18 10:00:00' }],
+    }),
+    // 61 天长试用：第 45 天成交，按开始日锚 30 天窗会被误判为未转化，锚到期日则正常计入。
+    trial({
+      id: 'june-long-trial-deal', trialStartDate: '2026-06-01', baseExpiryDate: '2026-08-01', status: 'won',
+      trialCompletedAt: '2026-07-14 10:00:00', dealAt: '2026-07-16 15:00:00',
+    }),
+    trial({ id: 'june-open', trialStartDate: '2026-06-02', baseExpiryDate: '2026-08-02' }),
+    // 真·超窗：到期 06-10 + 7 天 = 06-17，却拖到 07-15 才成交。
+    trial({
+      id: 'june-very-late-deal', trialStartDate: '2026-06-03', baseExpiryDate: '2026-06-10', status: 'won',
+      trialCompletedAt: '2026-06-10 10:00:00', dealAt: '2026-07-15 15:00:00',
+    }),
+    // 7 月队列：统计日时试用期还没走完。
+    trial({ id: 'july-open', trialStartDate: '2026-07-05', baseExpiryDate: '2026-08-05' }),
+  ];
+}
+
+test('conversion cohorts group by start month and count deals up to each trial expiry plus grace', () => {
+  const cohorts = buildConversionCohorts({ trials: cohortFixture(), asOfDate: '2026-07-16' });
+  assert.deepEqual(cohorts.map((row) => row.monthKey), ['2026-05', '2026-06', '2026-07']);
+
+  const may = cohorts.find((row) => row.monthKey === '2026-05');
+  assert.equal(may.startedCustomers, 3);
+  assert.equal(may.wonInWindowCustomers, 2);
+  assert.equal(may.lostCustomers, 1);
+  assert.equal(may.conversionRate, 66.7);
+  assert.equal(may.isMature, true);
+
+  // 61 天试用第 45 天成交要算转化（旧的开始日锚 30 天窗会误杀）；
+  // 到期 06-10 却拖到 07-15 的才是真超窗，只进累计成交。
+  const june = cohorts.find((row) => row.monthKey === '2026-06');
+  assert.equal(june.startedCustomers, 3);
+  assert.equal(june.wonInWindowCustomers, 1);
+  assert.equal(june.wonTotalCustomers, 2);
+  assert.equal(june.conversionRate, 33.3);
+  assert.equal(june.maturedCustomers, 1);
+  assert.equal(june.isMature, false);
+
+  const july = cohorts.find((row) => row.monthKey === '2026-07');
+  assert.equal(july.startedCustomers, 1);
+  assert.equal(july.maturedCustomers, 0);
+  assert.equal(july.pendingCustomers, 1);
+  assert.equal(july.isMature, false);
+  assert.equal(july.graceDays, COHORT_GRACE_DAYS);
+});
+
+test('approved extensions lengthen the conversion window instead of pushing the deal out of it', () => {
+  const extended = cohortFixture().filter((row) => row.id === 'may-extended-deal');
+  const withExtension = buildConversionCohorts({ trials: extended, asOfDate: '2026-07-16' })[0];
+  assert.equal(withExtension.wonInWindowCustomers, 1);
+  assert.equal(withExtension.conversionRate, 100);
+
+  // 抹掉延期后，原到期 05-19 + 7 天宽限关在 05-26，06-22 的成交就变成超窗。
+  const withoutExtension = buildConversionCohorts({
+    trials: extended.map((row) => ({ ...row, extensions: [] })),
+    asOfDate: '2026-07-16',
+  })[0];
+  assert.equal(withoutExtension.wonInWindowCustomers, 0);
+  assert.equal(withoutExtension.wonTotalCustomers, 1);
+  assert.equal(withoutExtension.conversionRate, 0);
+});
+
+test('headline conversion rate follows the selected month cohort and exposes maturity', () => {
+  const result = snapshot({ trials: cohortFixture() });
+  assert.equal(result.kpis.conversionRate, 0);
+  assert.equal(result.kpis.cohortStartedCustomers, 1);
+  assert.equal(result.kpis.cohortWonCustomers, 0);
+  assert.equal(result.kpis.cohortPendingCustomers, 1);
+  assert.equal(result.kpis.cohortIsMature, false);
+  assert.deepEqual(result.conversionTrend.map((row) => row.monthKey), ['2026-05', '2026-06', '2026-07']);
+});
+
+test('deals closed after expiry plus grace are surfaced as late conversions instead of vanishing', () => {
+  const result = snapshot({ trials: cohortFixture(), monthKey: '2026-06', asOfDate: '2026-07-16', monthLabel: '2026年6月', previousMonthLabel: '2026年5月' });
+  assert.equal(result.kpis.conversionRate, 33.3);
+  assert.equal(result.kpis.cohortStartedCustomers, 3);
+  assert.equal(result.kpis.cohortWonCustomers, 1);
+  // 真超窗的那一个仍要在卡片上点出来，否则「成交了却没算进转化率」会被当成算错。
+  assert.equal(result.kpis.cohortLateWonCustomers, 1);
+});
+
+test('month-over-month conversion compares cohorts measured at the same as-of date', () => {
+  const result = snapshot({ trials: cohortFixture(), monthKey: '2026-06', asOfDate: '2026-06-30', monthLabel: '2026年6月', previousMonthLabel: '2026年5月' });
+  const row = result.comparisonRows.find((item) => item.key === 'conversionRate');
+  // 6 月队列在 6-30 时一个都还没成交，5 月队列已经跑出 66.7%，对比必须体现这个落差。
+  assert.equal(row.currentRaw, 0);
+  assert.equal(row.previousRaw, 66.7);
+  assert.deepEqual(result.conversionTrend.map((item) => item.monthKey), ['2026-05', '2026-06']);
 });
 
 test('average trial period ends on deal date rather than trial completion date', () => {

@@ -215,6 +215,71 @@ export function calculateConversionRate(closedDeals, behaviorUsers) {
   return roundToOne((closedDeals / behaviorUsers) * 100);
 }
 
+// 队列按「试用开始月份」分组。转化窗口锚在**有效到期日**而不是开始日：本地数据里试用期
+// 从 6 天到 175 天都有（47% 超过 30 天），而成交实际都发生在到期后 2–4 天。若按开始日固定
+// 30 天，60 天试用的客户在试用期过半时就被判为未转化，试用期越长的客户越吃亏。
+// 锚到期日后，每个客户拿到「自己完整的试用期 + 宽限期」，长短试用才同口径。
+export const COHORT_GRACE_DAYS = 7;
+const COHORT_TREND_MAX_MONTHS = 12;
+
+function cohortOutcome(trial, asOfDate) {
+  if (eventOccurredBy(trial.dealAt, asOfDate)) return 'won';
+  if (eventOccurredBy(trial.cancelledAt, asOfDate) || eventOccurredBy(trial.lostAt, asOfDate)) return 'lost';
+  return 'open';
+}
+
+// 有效到期日含统计日前已批准的延期，业务上给了更长时间，考核窗口就跟着长。
+function cohortDeadline(trial, asOfDate, graceDays) {
+  const expiry = trial.effectiveExpiryDate || getEffectiveExpiryDate(trial, asOfDate);
+  return addDays(expiry, graceDays);
+}
+
+export function buildConversionCohorts({
+  trials = [],
+  asOfDate,
+  endMonthKey = '',
+  graceDays = COHORT_GRACE_DAYS,
+  maxMonths = COHORT_TREND_MAX_MONTHS,
+}) {
+  const byMonth = new Map();
+  trials.forEach((trial) => {
+    if (!trial.trialStartDate || trial.trialStartDate > asOfDate) return;
+    const key = monthKeyOf(trial.trialStartDate);
+    if (endMonthKey && key > endMonthKey) return;
+    if (!byMonth.has(key)) byMonth.set(key, []);
+    byMonth.get(key).push(trial);
+  });
+  return [...byMonth.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .slice(-maxMonths)
+    .map(([key, monthTrials]) => {
+      // 同一客户当月开多条试用只算一个队列成员，跨月再开试用则算一次新机会。
+      const members = uniqueByCustomer(monthTrials);
+      const wonInWindow = members.filter((trial) => (
+        eventOccurredBy(trial.dealAt, asOfDate)
+        && differenceInDays(trial.trialStartDate, trial.dealAt) >= 0
+        && dateOnly(trial.dealAt) <= cohortDeadline(trial, asOfDate, graceDays)
+      ));
+      const outcomes = members.map((trial) => cohortOutcome(trial, asOfDate));
+      // 队列走完观察期 = 每个成员都过了自己的「到期 + 宽限」。
+      const maturedCustomers = members.filter((trial) => cohortDeadline(trial, asOfDate, graceDays) <= asOfDate).length;
+      return {
+        monthKey: key,
+        monthLabel: toMonthLabel(key),
+        startedCustomers: members.length,
+        wonInWindowCustomers: wonInWindow.length,
+        wonTotalCustomers: outcomes.filter((outcome) => outcome === 'won').length,
+        lostCustomers: outcomes.filter((outcome) => outcome === 'lost').length,
+        openCustomers: outcomes.filter((outcome) => outcome === 'open').length,
+        maturedCustomers,
+        pendingCustomers: members.length - maturedCustomers,
+        isMature: maturedCustomers === members.length,
+        graceDays,
+        conversionRate: calculateConversionRate(wonInWindow.length, members.length),
+      };
+    });
+}
+
 export function formatComparisonChange(metricKey, currentValue, previousValue) {
   const definition = COMPARISON_DEFINITIONS[metricKey];
   if (!definition) throw new Error(`未知的交付比较指标：${metricKey}`);
@@ -383,6 +448,9 @@ export function buildPresaleTrialSnapshot({
     preparedTrials.filter((trial) => isTrialPoolMember(trial, monthStart, asOfDate)),
     (left, right) => right.trialStartDate.localeCompare(left.trialStartDate) || String(right.id).localeCompare(String(left.id)),
   );
+  const conversionTrend = buildConversionCohorts({ trials: preparedTrials, asOfDate, endMonthKey: monthKey });
+  const currentCohort = conversionTrend.find((row) => row.monthKey === monthKey) || null;
+  const previousCohort = conversionTrend.find((row) => row.monthKey === previousMonthKey(monthKey)) || null;
   const behaviorCohort = buildBehaviorCohort(preparedTrials, monthKey, asOfDate);
   const convertedCohort = behaviorCohort.filter((entry) => (
     allTrialsByCustomer.get(customerKey(entry.trial))?.some((trial) => (
@@ -420,10 +488,20 @@ export function buildPresaleTrialSnapshot({
     historicalCarryover,
     newTrials,
     convertedCustomers: wonThisMonth.length,
+    // 试用转化率改为「本月开始的试用队列 / 开始后 30 天内成交」，历史池口径降为对照。
+    conversionRate: currentCohort?.conversionRate || 0,
+    cohortStartedCustomers: currentCohort?.startedCustomers || 0,
+    cohortWonCustomers: currentCohort?.wonInWindowCustomers || 0,
+    // 超窗成交进不了转化率分子，卡片上必须点出来，否则「0% 但确实成交了」会被当成算错。
+    cohortLateWonCustomers: currentCohort
+      ? currentCohort.wonTotalCustomers - currentCohort.wonInWindowCustomers
+      : 0,
+    cohortPendingCustomers: currentCohort?.pendingCustomers || 0,
+    cohortIsMature: currentCohort ? currentCohort.isMature : true,
     conversionBase: trialPoolCustomers.length,
+    poolConversionRate: calculateConversionRate(wonThisMonth.length, trialPoolCustomers.length),
     cohortConvertedCustomers: convertedCohort.length,
     conversionCohort: behaviorCohort.length,
-    conversionRate: calculateConversionRate(wonThisMonth.length, trialPoolCustomers.length),
     forecastUserCount: forecastTrials.length,
     pricedForecastUserCount: pricedForecastTrials.length,
     expectedAmountWan,
@@ -643,7 +721,13 @@ export function buildPresaleTrialSnapshot({
     distribution,
     stages,
     riskAlerts,
-    comparisonRows: buildComparisonRows(toComparisonMetrics(kpis), previousMetrics),
+    // 上月转化率必须取本次统计日下的上月队列：上月快照按它自己的统计日算，
+    // 队列还没走完 30 天窗，直接拿来对比会把上月压成接近 0。
+    comparisonRows: buildComparisonRows(toComparisonMetrics(kpis), {
+      ...previousMetrics,
+      conversionRate: previousCohort?.conversionRate || 0,
+    }),
+    conversionTrend,
     channelConversion,
     conversionVersionBreakdown,
     conversionVersionBreakdownByChannel,

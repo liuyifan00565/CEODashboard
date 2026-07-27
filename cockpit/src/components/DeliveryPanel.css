@@ -396,6 +396,11 @@
   min-height: 360px;
 }
 
+.dlv-trend-chart {
+  min-width: 0;
+  height: 268px;
+}
+
 .dlv-card-head {
   min-width: 0;
   display: flex;

@@ -192,6 +192,130 @@ function buildConversionVersionOption({ rows, scopeName, tokens }) {
   };
 }
 
+function buildConversionTrendOption({ trend, tokens }) {
+  const labels = trend.map((row) => compactMonthLabel(row.monthLabel));
+  // 未满观察窗的月份排在末尾，实线画到最后一个成熟月，其后接虚线表示还会继续走高。
+  const lastMatureIndex = trend.reduce((last, row, index) => (row.isMature ? index : last), -1);
+  const hasPending = trend.some((row) => !row.isMature);
+  const rateOf = (row) => (row.startedCustomers > 0 ? row.conversionRate : null);
+  const matureSeriesData = trend.map((row, index) => (index <= lastMatureIndex ? rateOf(row) : null));
+  const pendingSeriesData = trend.map((row, index) => (
+    hasPending && index >= lastMatureIndex ? rateOf(row) : null
+  ));
+
+  return {
+    backgroundColor: 'transparent',
+    animationDuration: 420,
+    animationDurationUpdate: 280,
+    animationEasing: 'cubicOut',
+    aria: {
+      enabled: true,
+      description: `按试用开始月份分组的新开试用数与到期后 ${trend[0]?.graceDays || 7} 天内转化率趋势`,
+    },
+    grid: { top: 34, left: 8, right: 8, bottom: 6, containLabel: true },
+    legend: {
+      top: 0,
+      right: 0,
+      icon: 'roundRect',
+      itemWidth: 10,
+      itemHeight: 10,
+      itemGap: 14,
+      textStyle: { color: tokens.muted, fontSize: 11 },
+      data: ['新开试用', '转化率'],
+    },
+    tooltip: {
+      trigger: 'axis',
+      appendToBody: true,
+      confine: true,
+      backgroundColor: tokens.chartTooltipBg,
+      borderColor: tokens.chartTooltipBorder,
+      borderWidth: 1,
+      padding: [11, 12],
+      extraCssText: 'border-radius:12px;backdrop-filter:blur(18px) saturate(140%);box-shadow:0 14px 34px rgba(0,0,0,.34)',
+      textStyle: { color: tokens.text, fontSize: 12, fontFamily: 'inherit' },
+      formatter: (params) => {
+        const row = trend[params?.[0]?.dataIndex ?? 0];
+        if (!row) return '';
+        const line = (name, value, color) => (
+          `<div style="display:flex;justify-content:space-between;gap:22px;line-height:1.8;color:${tokens.muted}">`
+          + `<span>${name}</span><b style="color:${color || tokens.text}">${value}</b></div>`
+        );
+        return [
+          `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel}开始的试用</div>`,
+          line('新开试用', `${formatInt(row.startedCustomers)}个`),
+          line(`到期${row.graceDays}天内成交`, `${formatInt(row.wonInWindowCustomers)}个 · ${formatPct(row.conversionRate)}`, tokens.accentMid),
+          line('至今累计成交', `${formatInt(row.wonTotalCustomers)}个`),
+          line('仍在跟进 / 已流失', `${formatInt(row.openCustomers)} / ${formatInt(row.lostCustomers)}个`),
+          row.isMature
+            ? ''
+            : `<div style="margin-top:7px;color:${tokens.semanticGoal};font-size:11px">${formatInt(row.pendingCustomers)}个试用期还没走完，转化率还会继续走高</div>`,
+        ].join('');
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLine: { lineStyle: { color: tokens.chartAxis } },
+      axisTick: { show: false },
+      axisLabel: { color: tokens.muted, fontSize: 11 },
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: '新开试用',
+        nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
+        minInterval: 1,
+        splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
+        axisLabel: { color: tokens.muted, fontSize: 11 },
+      },
+      {
+        type: 'value',
+        name: '转化率',
+        nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'right' },
+        min: 0,
+        max: 100,
+        splitLine: { show: false },
+        axisLabel: { color: tokens.muted, fontSize: 11, formatter: '{value}%' },
+      },
+    ],
+    series: [
+      {
+        name: '新开试用',
+        type: 'bar',
+        yAxisIndex: 0,
+        barMaxWidth: 26,
+        itemStyle: { color: tokens.chartCyan, borderRadius: [5, 5, 0, 0], opacity: 0.62 },
+        data: trend.map((row) => row.startedCustomers),
+      },
+      {
+        name: '转化率',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: false,
+        connectNulls: false,
+        symbolSize: 7,
+        lineStyle: { width: 2.4, color: tokens.accentMid },
+        itemStyle: { color: tokens.accentMid },
+        data: matureSeriesData,
+      },
+      {
+        name: '转化率',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: false,
+        connectNulls: false,
+        symbolSize: 7,
+        symbol: 'emptyCircle',
+        legendHoverLink: false,
+        tooltip: { show: false },
+        lineStyle: { width: 2.4, color: tokens.accentLine, type: 'dashed' },
+        itemStyle: { color: tokens.accentLine },
+        data: pendingSeriesData,
+      },
+    ],
+  };
+}
+
 function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt, asOfDate, containsSeedData, showMonthControl = true }) {
   return (
     <header className="dlv-page-head">
@@ -581,6 +705,12 @@ export default function DeliveryPanel({
       : null,
     [snapshot, distributionMetric, distributionChannel, tokens, distributionTotal],
   );
+  const conversionTrendOption = useMemo(
+    () => (snapshot?.conversionTrend?.length
+      ? buildConversionTrendOption({ trend: snapshot.conversionTrend, tokens })
+      : null),
+    [snapshot, tokens],
+  );
   const chartEvents = useMemo(() => ({
     click: (params) => {
       if (params?.seriesType !== 'pie' || !params?.data?.key) return;
@@ -681,7 +811,11 @@ export default function DeliveryPanel({
             <KpiCard
               label="试用转化率"
               value={formatPct(snapshot.kpis.conversionRate)}
-              helper={`本月成交 ${formatInt(snapshot.kpis.convertedCustomers)} / 试用池 ${formatInt(snapshot.kpis.conversionBase)}个 · 队列转化 ${formatInt(snapshot.kpis.cohortConvertedCustomers)} / ${formatInt(snapshot.kpis.conversionCohort)}个`}
+              helper={`本月开始${formatInt(snapshot.kpis.cohortStartedCustomers)}个 · 到期7天内成交${formatInt(snapshot.kpis.cohortWonCustomers)}个${
+                snapshot.kpis.cohortLateWonCustomers > 0 ? ` · 另有${formatInt(snapshot.kpis.cohortLateWonCustomers)}个超窗成交` : ''
+              }${
+                snapshot.kpis.cohortIsMature ? '' : ` · ${formatInt(snapshot.kpis.cohortPendingCustomers)}个试用期未走完`
+              }`}
               tone="good"
             />
             <KpiCard
@@ -712,6 +846,20 @@ export default function DeliveryPanel({
             monthLabel={snapshot.monthLabel}
             previousMonthLabel={snapshot.previousMonthLabel}
           />
+
+          <Panel
+            className="dlv-card--conversion-trend"
+            title="每月试用转化趋势"
+            subtitle="按试用开始月份分组，成交只认试用到期后 7 天内（含已批延期）；虚线段的队列尚未走完观察期"
+          >
+            {conversionTrendOption ? (
+              <div className="dlv-trend-chart">
+                <EChart option={conversionTrendOption} style={{ height: '100%' }} />
+              </div>
+            ) : (
+              <div className="dlv-empty" role="status">暂无可对比的试用队列。</div>
+            )}
+          </Panel>
 
           <div className="dlv-overview-grid">
             <Panel
@@ -850,8 +998,8 @@ export default function DeliveryPanel({
 
             <Panel
               className="dlv-card--conversion"
-              title="按渠道试用转化率"
-              subtitle={`本月成交 ${formatInt(conversionClosedTotal)} / 试用池 ${formatInt(conversionPoolTotal)}个 · 队列转化 ${formatInt(snapshot.kpis.cohortConvertedCustomers)} / ${formatInt(conversionBehaviorTotal)}个 · 点击渠道查看成交版本占比`}
+              title="按渠道试用转化率（本月成交 / 试用池）"
+              subtitle={`本月成交 ${formatInt(conversionClosedTotal)} / 试用池 ${formatInt(conversionPoolTotal)}个 · 队列转化 ${formatInt(snapshot.kpis.cohortConvertedCustomers)} / ${formatInt(conversionBehaviorTotal)}个 · 与顶部按开始月份的队列口径不同 · 点击渠道查看成交版本占比`}
             >
               {conversionRows.length ? (
                 <div className="dlv-conversion-list" role="list" aria-label="按渠道试用行为转化明细">
