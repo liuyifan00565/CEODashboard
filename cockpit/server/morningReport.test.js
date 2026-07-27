@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 
 import {
   buildAiCommentary,
+  buildIndustryNews,
   buildMorningReportMessage,
   hasMorningReportConfig,
   sendDingTalkMarkdown,
@@ -93,6 +94,69 @@ test('无异常时输出“无”,算力快照晚于 D-2 时列入异常', () =>
   });
   assert.match(stale.text, /\*\*算力数据未更新\*\*:客户快照停留在 2026-07-24/);
   assert.match(stale.text, /算力客户数据缺失,今日无法给出在险客户清单/);
+});
+
+test('提供行业动态时在 AI 点评前渲染 📰 段,未提供则整段省略', () => {
+  const withNews = buildMorningReportMessage({
+    snapshot: SNAPSHOT,
+    customerRows: CUSTOMERS,
+    computeSnapshotDate: '2026-07-26',
+    industryNews: ['**拼多多·百亿补贴规则调整**:报名门槛变化,建议关注商家咨询量。'],
+    aiCommentary: ['**完成率略落后**:建议关注渠道投放。'],
+    now: NOW,
+  });
+  assert.match(withNews.text, /\*\*📰 昨日政策与平台动态\*\*\n\n- \*\*拼多多·百亿补贴规则调整\*\*/);
+  assert.ok(withNews.text.indexOf('📰') < withNews.text.indexOf('🧠'));
+
+  const withoutNews = buildMorningReportMessage({
+    snapshot: SNAPSHOT,
+    customerRows: CUSTOMERS,
+    computeSnapshotDate: '2026-07-26',
+    now: NOW,
+  });
+  assert.doesNotMatch(withoutNews.text, /📰/);
+});
+
+test('行业动态生成:联网搜索请求、无动态返回 null、失败返回 null', async () => {
+  const savedKey = process.env.DASHSCOPE_API_KEY;
+  process.env.DASHSCOPE_API_KEY = 'test-key';
+  try {
+    const calls = [];
+    const okFetch = async (url, init) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: '**京东·618 预售提前**:商家咨询高峰将前移。\n**市场监管总局·直播新规**:售后响应要求收紧。' } }],
+        }),
+      };
+    };
+    const lines = await buildIndustryNews({ now: NOW, fetchImpl: okFetch });
+    assert.equal(lines.length, 2);
+    assert.match(lines[0], /京东·618 预售提前/);
+
+    const body = JSON.parse(calls[0].init.body);
+    assert.equal(body.enable_search, true);
+    assert.equal(body.search_options.forced_search, true);
+    // 检索词以今天日期锚定"最近一两天",且用自然问句以保证搜索召回质量。
+    assert.match(body.messages[1].content, /今天是 2026-07-27/);
+    assert.match(body.messages[1].content, /拼多多/);
+
+    const none = await buildIndustryNews({
+      now: NOW,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '无。' } }] }) }),
+    });
+    assert.equal(none, null);
+
+    const failed = await buildIndustryNews({
+      now: NOW,
+      fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) }),
+    });
+    assert.equal(failed, null);
+  } finally {
+    if (savedKey != null) process.env.DASHSCOPE_API_KEY = savedKey; else delete process.env.DASHSCOPE_API_KEY;
+  }
 });
 
 test('提供 AI 点评时渲染 🧠 段并逐条列出', () => {
