@@ -58,7 +58,7 @@ const NEWS_PROMPT = [
   '你是电商行业情报助手,为一家 AI 电商客服公司的 CEO 早报整理昨日行业动态。',
   '只收录两类信息:一是国家或地方发布的与电商、直播带货、平台经济、消费促进相关的政策/监管文件;二是主要电商平台(淘宝/天猫、京东、拼多多、抖音电商、快手电商、小红书等)的大促活动节点、商家规则/费率变更、客服与售后考核政策。',
   '只写有可靠公开来源、发生或发布于最近两天内的事;不确定真实性或时间的一律不写,宁缺毋滥;数字没把握就省略数字只说事件。',
-  '每条格式:**平台或机构·事件短句**:一句对电商商家或客服场景的影响提示。',
+  '每条格式:**平台或机构**·事件短句:一句对电商商家或客服场景的影响提示(来源:媒体或公告名,日期)。平台或机构名必须加粗,来源与日期必须标注。',
   '最多 4 条,每行一条,不加编号;如果没有值得 CEO 知道的动态,只输出两个字:无。',
 ].join('\n');
 
@@ -246,7 +246,26 @@ function parseAiLines(content, maxLines) {
     .slice(0, maxLines);
 }
 
-async function requestIndustryNews({ newsQuestion, fetchImpl, apiKey, model, baseUrl }) {
+// 平台名加粗由代码兜底,不依赖模型自觉。
+function ensureBoldLead(line) {
+  if (line.includes('**')) return line;
+  const match = line.match(/^([^·:：]{2,24})([·:：])/);
+  return match ? `**${match[1]}**${match[2]}${line.slice(match[0].length)}` : line;
+}
+
+// 从条目的来源标注里提取日期(2026-07-26 或 7月26日),用于旧闻过滤。
+function newsLineDate(line, now) {
+  const iso = line.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  const cn = line.match(/(\d{1,2})月(\d{1,2})日/);
+  if (cn) {
+    const year = new Date(now.getTime() + BEIJING_OFFSET_MS).getUTCFullYear();
+    return `${year}-${cn[1].padStart(2, '0')}-${cn[2].padStart(2, '0')}`;
+  }
+  return '';
+}
+
+async function requestIndustryNews({ newsQuestion, fetchImpl, apiKey, model, baseUrl, now }) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), NEWS_TIMEOUT_MS);
   try {
@@ -277,11 +296,23 @@ async function requestIndustryNews({ newsQuestion, fetchImpl, apiKey, model, bas
       throw new Error(`通义接口返回 HTTP ${response.status}`);
     }
     const payload = await response.json();
-    const lines = parseAiLines(payload?.choices?.[0]?.message?.content, NEWS_MAX_LINES);
-    if (!lines.length || (lines.length === 1 && /^无[。.]?$/.test(lines[0].replace(/\*/g, '')))) {
+    const parsed = parseAiLines(payload?.choices?.[0]?.message?.content, NEWS_MAX_LINES);
+    if (!parsed.length || (parsed.length === 1 && /^无[。.]?$/.test(parsed[0].replace(/\*/g, '')))) {
       return null;
     }
-    return lines;
+    // 标注日期早于前天(D-2)的旧闻直接丢弃,防止一周前的消息混进"昨日动态"。
+    const staleBoundary = beijingYmd(now, 2);
+    const lines = parsed
+      .map(ensureBoldLead)
+      .filter((line) => {
+        const lineDate = newsLineDate(line, now);
+        if (lineDate && lineDate < staleBoundary) {
+          console.log(`[morning-report] 丢弃过期动态(${lineDate}):${line.slice(0, 40)}…`);
+          return false;
+        }
+        return true;
+      });
+    return lines.length ? lines : null;
   } finally {
     clearTimeout(timeout);
   }
@@ -301,7 +332,7 @@ export async function buildIndustryNews({ now = new Date(), fetchImpl = fetch } 
   // 联网搜索召回质量存在抖动,同一问题可能这次出货下次回「无」;重试一次对冲。
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
-      const lines = await requestIndustryNews({ newsQuestion, fetchImpl, apiKey, model, baseUrl });
+      const lines = await requestIndustryNews({ newsQuestion, fetchImpl, apiKey, model, baseUrl, now });
       if (lines) return lines;
       console.log(`[morning-report] 行业动态第 ${attempt} 次搜索无结果${attempt === 1 ? ',重试一次' : ',早报省略该段'}。`);
     } catch (err) {
@@ -443,6 +474,7 @@ export async function runMorningReportPush({ now = new Date(), fetchImpl = fetch
     computeSnapshotDate,
     news: Boolean(industryNews),
     ai: Boolean(aiCommentary),
+    text: message.text,
   };
 }
 
@@ -457,9 +489,9 @@ export function startMorningReportScheduler({ hour = DAILY_HOUR, minute = DAILY_
   function schedule(delayMs) {
     const timer = setTimeout(async () => {
       try {
-        const result = await runMorningReportPush();
+        const { text: _sentText, ...summary } = await runMorningReportPush();
         retried = false;
-        console.log(`[morning-report] ${beijingNowString()} 早报推送完成:${JSON.stringify(result)}`);
+        console.log(`[morning-report] ${beijingNowString()} 早报推送完成:${JSON.stringify(summary)}`);
         schedule(msUntilNextBeijingTime(hour, minute));
       } catch (err) {
         console.error(`[morning-report] ${beijingNowString()} 早报推送失败:${err.message}`);

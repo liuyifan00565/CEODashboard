@@ -128,13 +128,23 @@ test('行业动态生成:联网搜索请求、无动态返回 null、失败返�
         ok: true,
         status: 200,
         json: async () => ({
-          choices: [{ message: { content: '**京东·618 预售提前**:商家咨询高峰将前移。\n**市场监管总局·直播新规**:售后响应要求收紧。' } }],
+          choices: [{
+            message: {
+              content: [
+                '**京东**·618 预售提前:商家咨询高峰将前移(来源:亿邦动力,2026-07-26)。',
+                '市场监管总局·直播新规发布:售后响应要求收紧(来源:新华网,7月26日)。',
+                '**淘宝**·上周旧闻:某活动结束(来源:电商报,2026-07-20)。',
+              ].join('\n'),
+            },
+          }],
         }),
       };
     };
     const lines = await buildIndustryNews({ now: NOW, fetchImpl: okFetch });
+    // 07-20 旧闻被日期过滤丢弃;未加粗的平台名由代码兜底加粗。
     assert.equal(lines.length, 2);
-    assert.match(lines[0], /京东·618 预售提前/);
+    assert.match(lines[0], /^\*\*京东\*\*·618 预售提前/);
+    assert.match(lines[1], /^\*\*市场监管总局\*\*·直播新规发布/);
 
     const body = JSON.parse(calls[0].init.body);
     assert.equal(body.enable_search, true);

@@ -12,8 +12,11 @@ import { runMorningReportPush } from './morningReport.js';
 loadLocalEnv(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 
 try {
-  const result = await runMorningReportPush();
-  console.log(`钉钉早报推送成功:${JSON.stringify(result)}`);
+  const { text, ...summary } = await runMorningReportPush();
+  console.log('——— 已推送内容 ———');
+  console.log(text);
+  console.log('——————————————');
+  console.log(`钉钉早报推送成功:${JSON.stringify(summary)}`);
 } catch (err) {
   console.error(`钉钉早报推送失败:${err.message}`);
   process.exitCode = 1;
