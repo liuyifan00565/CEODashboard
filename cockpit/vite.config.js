@@ -28,8 +28,16 @@ import {
   requireMaintenanceWriteAccess,
   requireStrictSuperAdminMaintenanceWriteAccess,
   requireSuperAdminMaintenanceWriteAccess,
+  requireSuperAdminRole,
   requireWriteBusinessData,
 } from './server/auth.js'
+import {
+  handleTotpDeviceAddRequest,
+  handleTotpDeviceConfirmRequest,
+  handleTotpDeviceRemoveRequest,
+  handleTotpDevicesRequest,
+  handleTotpToggleRequest,
+} from './server/totpAuth.js'
 import {
   handleAdminAccountsRequest,
   handleAdminAccountDeleteRequest,
@@ -323,6 +331,26 @@ export default defineConfig({
             res.end(JSON.stringify({ error: `修改密码接口异常：${err.message}` }))
           })
         })
+        for (const [path, method, handler, label] of [
+          ['/api/auth/totp/devices', 'GET', handleTotpDevicesRequest, '两步验证设备列表'],
+          ['/api/auth/totp/devices', 'POST', handleTotpDeviceAddRequest, '两步验证添加设备'],
+          ['/api/auth/totp/confirm-device', 'POST', handleTotpDeviceConfirmRequest, '两步验证确认设备'],
+          ['/api/auth/totp/remove-device', 'POST', handleTotpDeviceRemoveRequest, '两步验证删除设备'],
+          ['/api/auth/totp/toggle', 'POST', handleTotpToggleRequest, '两步验证开关'],
+        ]) {
+          server.middlewares.use(path, (req, res, next) => {
+            if (req.method !== method) {
+              next()
+              return
+            }
+            requireSuperAdminRole(handler)(req, res).catch((err) => {
+              if (!res.headersSent) {
+                res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+              }
+              res.end(JSON.stringify({ error: `${label}接口异常：${err.message}` }))
+            })
+          })
+        }
         server.middlewares.use((req, res, next) => {
           const pathname = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`).pathname
           let handler = null

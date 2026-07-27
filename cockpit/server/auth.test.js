@@ -199,6 +199,7 @@ test('createSession and getSessionUser return the complete super-admin payload',
     displayName: 'CEO',
     role: 'super_admin',
     mustChangePassword: false,
+    totpEnabled: false,
     permissions: {
       canWriteBusinessData: true,
       canAccessMaintenance: true,
@@ -291,7 +292,8 @@ test('changeCurrentUserPassword keeps the current session and removes all other 
   assert.equal(await verifyPassword('new-password', update[1][0]), true);
   assert.ok(calls.some(([sql, params]) =>
     String(sql).includes('DELETE FROM user_session WHERE user_id = ? AND session_token <> ?')
-      && params[1] === 'keep-this-token'));
+      // 用当前会话令牌的哈希做保留条件，而非明文。
+      && /^[0-9a-f]{64}$/.test(params[1]) && params[1] !== 'keep-this-token'));
   const audit = calls.find(([sql]) => String(sql).startsWith('INSERT INTO admin_audit_log'));
   assert.match(audit[0], /action_type, status/);
   assert.match(audit[0], /target_type, target_id, metadata_json, error_summary/);
@@ -354,11 +356,13 @@ test('changeCurrentUserPassword skips current-password check for a forced first 
   assert.equal(calls.at(-1)[0], 'commit');
 });
 
-test('deleteSession issues a token-scoped delete', async () => {
+test('deleteSession issues a token-scoped delete keyed by the hashed token', async () => {
   const { conn, execs } = makeConn();
   await deleteSession(conn, 'token-to-remove');
   assert.match(execs[0].sql, /DELETE FROM user_session WHERE session_token = \?/);
-  assert.deepEqual(execs[0].params, ['token-to-remove']);
+  // 落库/查询用的是 sha256 哈希，而非明文令牌。
+  assert.match(execs[0].params[0], /^[0-9a-f]{64}$/);
+  assert.notEqual(execs[0].params[0], 'token-to-remove');
 });
 
 test('requireAuth returns 401 before a protected presale reader runs', async () => {

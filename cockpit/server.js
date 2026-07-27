@@ -27,8 +27,16 @@ import {
   requireMaintenanceWriteAccess,
   requireStrictSuperAdminMaintenanceWriteAccess,
   requireSuperAdminMaintenanceWriteAccess,
+  requireSuperAdminRole,
   requireWriteBusinessData,
 } from './server/auth.js';
+import {
+  handleTotpDeviceAddRequest,
+  handleTotpDeviceConfirmRequest,
+  handleTotpDeviceRemoveRequest,
+  handleTotpDevicesRequest,
+  handleTotpToggleRequest,
+} from './server/totpAuth.js';
 import {
   handleAdminAccountsRequest,
   handleAdminAccountDeleteRequest,
@@ -321,6 +329,27 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ error: `修改密码接口异常：${err.message}` }));
     });
     return;
+  }
+
+  {
+    const totpRoutes = [
+      ['/api/auth/totp/devices', 'GET', handleTotpDevicesRequest, '两步验证设备列表'],
+      ['/api/auth/totp/devices', 'POST', handleTotpDeviceAddRequest, '两步验证添加设备'],
+      ['/api/auth/totp/confirm-device', 'POST', handleTotpDeviceConfirmRequest, '两步验证确认设备'],
+      ['/api/auth/totp/remove-device', 'POST', handleTotpDeviceRemoveRequest, '两步验证删除设备'],
+      ['/api/auth/totp/toggle', 'POST', handleTotpToggleRequest, '两步验证开关'],
+    ];
+    const totpRoute = totpRoutes.find(([path, method]) => url.pathname === path && req.method === method);
+    if (totpRoute) {
+      const [, , handler, label] = totpRoute;
+      requireSuperAdminRole(handler)(req, res).catch((err) => {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        }
+        res.end(JSON.stringify({ error: `${label}接口异常：${err.message}` }));
+      });
+      return;
+    }
   }
 
   if (url.pathname === '/api/admin/accounts' && (req.method === 'GET' || req.method === 'POST')) {

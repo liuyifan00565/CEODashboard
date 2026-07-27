@@ -42,7 +42,9 @@ services:
   cockpit:
     build: ./cockpit
     restart: unless-stopped
-    # 复用已有 .env.local（含 DASHSCOPE_* 通义密钥）；下面的 environment 会覆盖其中的 DB_* 指向容器内 db
+    # 复用已有 .env.local（含 DASHSCOPE_* 通义密钥、以及两步验证密钥加密的 AUTH_SECRET_KEY）；
+    # 生产必须在 .env.local 配置 AUTH_SECRET_KEY（openssl rand -hex 32），否则两步验证密钥加解密会报错。
+    # 下面的 environment 会覆盖其中的 DB_* 指向容器内 db
     env_file:
       - path: ./cockpit/.env.local
         required: false

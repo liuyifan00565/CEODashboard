@@ -1,13 +1,22 @@
 /*
- * 更新时间: 2026-07-17 18:00:00 CST
- * 更新内容: 引入超级管理员、管理员、员工三级权限，生产禁用自动登录并增加强制改密门禁。
+ * 更新时间: 2026-07-24 20:00:00 CST
+ * 更新内容: 三级权限 + 强制改密门禁；登录接入超级管理员两步验证（TOTP，按设备）。
+ *          安全加固：会话令牌以 sha256 哈希落库（仅明文入 Cookie）；两步验证密钥静态加密；
+ *          口令防重放（记录已用时间步）；密码登录失败按用户名限流锁定。
  */
-import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 import { createDbConnection, queryRows } from './db.js';
+import { decryptSecret, encryptSecret, isEncryptedSecret } from './secretVault.js';
+import { matchTotpStep } from './totp.js';
 
 const scrypt = promisify(scryptCallback);
+
+// 会话令牌为 256 位随机数，本身即高熵，落库只存其 sha256（避免库泄露即可复用活动会话）。
+function hashSessionToken(token) {
+  return createHash('sha256').update(String(token)).digest('hex');
+}
 
 const SESSION_COOKIE = 'ceo_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -30,6 +39,14 @@ const EMPTY_PERMISSIONS = Object.freeze({
   canBulkImport: false,
   canClearData: false,
 });
+
+// 两步验证连续失败达到阈值后锁定一段时间，遏制对 6 位口令的暴力尝试。
+const TOTP_MAX_FAILED_ATTEMPTS = 5;
+const TOTP_LOCK_MS = 15 * 60 * 1000;
+
+// 密码登录失败按用户名限流；阈值较两步验证更宽松，锁定为短时（存在被恶意锁定的取舍，内部系统可接受）。
+const LOGIN_MAX_FAILED_ATTEMPTS = 10;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
 
 export async function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
@@ -179,6 +196,7 @@ export function toUserPayload(row) {
     displayName: row.display_name,
     role: row.role,
     mustChangePassword: Number(row.must_change_password) === 1,
+    totpEnabled: Number(row.totp_enabled) === 1,
     permissions: permissionsFromRow(row),
   };
 }
@@ -225,9 +243,11 @@ async function findUserByUsername(connection, username) {
     connection,
     `SELECT u.user_id, u.username, u.password_hash, u.display_name, u.role, u.is_enabled,
             u.must_change_password, r.can_write_business_data, r.can_access_maintenance,
-            r.can_manage_accounts, r.can_bulk_import, r.can_clear_data
+            r.can_manage_accounts, r.can_bulk_import, r.can_clear_data,
+            COALESCE(t.is_enabled, 0) AS totp_enabled
      FROM dim_user u
      LEFT JOIN dim_role r ON r.role_key = u.role
+     LEFT JOIN dim_user_totp t ON t.user_id = u.user_id
      WHERE u.username = ?
      LIMIT 1`,
     [username],
@@ -258,7 +278,7 @@ export async function createSession(connection, userId) {
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
   await connection.execute(
     'INSERT INTO user_session (session_token, user_id, expires_at) VALUES (?, ?, ?)',
-    [token, userId, expiresAt],
+    [hashSessionToken(token), userId, expiresAt],
   );
   return token;
 }
@@ -269,13 +289,15 @@ export async function getSessionUser(connection, token) {
     connection,
     `SELECT u.user_id, u.username, u.display_name, u.role, u.is_enabled,
             u.must_change_password, r.can_write_business_data, r.can_access_maintenance,
-            r.can_manage_accounts, r.can_bulk_import, r.can_clear_data
+            r.can_manage_accounts, r.can_bulk_import, r.can_clear_data,
+            COALESCE(t.is_enabled, 0) AS totp_enabled
      FROM user_session s
      JOIN dim_user u ON u.user_id = s.user_id
      LEFT JOIN dim_role r ON r.role_key = u.role
+     LEFT JOIN dim_user_totp t ON t.user_id = u.user_id
      WHERE s.session_token = ? AND s.expires_at > NOW()
      LIMIT 1`,
-    [token],
+    [hashSessionToken(token)],
   );
   const user = rows[0];
   if (!user || Number(user.is_enabled) !== 1) return null;
@@ -284,7 +306,7 @@ export async function getSessionUser(connection, token) {
 
 export async function deleteSession(connection, token) {
   if (!token) return;
-  await connection.execute('DELETE FROM user_session WHERE session_token = ?', [token]);
+  await connection.execute('DELETE FROM user_session WHERE session_token = ?', [hashSessionToken(token)]);
 }
 
 function authError(message, statusCode, code) {
@@ -329,7 +351,7 @@ export async function changeCurrentUserPassword(connection, {
     );
     await connection.execute(
       'DELETE FROM user_session WHERE user_id = ? AND session_token <> ?',
-      [userId, currentSessionToken],
+      [userId, hashSessionToken(currentSessionToken)],
     );
     await connection.execute(
       `INSERT INTO admin_audit_log (
@@ -351,7 +373,129 @@ export async function changeCurrentUserPassword(connection, {
   }
 }
 
-/** POST /api/auth/login { username, password } */
+async function getTotpState(connection, userId) {
+  const rows = await queryRows(
+    connection,
+    `SELECT user_id, is_enabled, failed_attempts, locked_until
+     FROM dim_user_totp WHERE user_id = ? LIMIT 1`,
+    [userId],
+  );
+  return rows[0] || null;
+}
+
+async function getConfirmedTotpDevices(connection, userId) {
+  return queryRows(
+    connection,
+    `SELECT id, secret, last_used_step FROM dim_user_totp_device
+     WHERE user_id = ? AND confirmed_at IS NOT NULL`,
+    [userId],
+  );
+}
+
+/**
+ * 密码通过后评估两步验证：未启用（主开关关闭）直接放行；已启用则要求验证器 App 的 6 位口令，
+ * 连续失败达到阈值锁定。同一账号可绑定多台设备，各自独立密钥（静态加密），任一设备的口令都可通过。
+ * 防重放：口令只在其时间步严格新于该设备已记录的步长时才通过。返回状态由登录接口翻译为 HTTP 响应。
+ */
+export async function resolveTotpChallenge(connection, user, token) {
+  const state = await getTotpState(connection, user.user_id);
+  if (!state || Number(state.is_enabled) !== 1) return { status: 'passed' };
+
+  const devices = await getConfirmedTotpDevices(connection, user.user_id);
+  if (devices.length === 0) return { status: 'passed' };
+
+  const now = Date.now();
+  if (state.locked_until && new Date(state.locked_until).getTime() > now) {
+    return { status: 'locked', retryAfterSeconds: Math.ceil((new Date(state.locked_until).getTime() - now) / 1000) };
+  }
+
+  const provided = String(token || '').trim();
+  if (!provided) return { status: 'required' };
+
+  let matched;
+  let matchedStep;
+  if (/^\d{6}$/.test(provided)) {
+    for (const device of devices) {
+      const secret = decryptSecret(device.secret);
+      const step = matchTotpStep(secret, provided, { now });
+      // 拒绝重复或更旧的口令：仅当匹配步长严格大于该设备已用步长才接受。
+      if (step != null && (device.last_used_step == null || step > Number(device.last_used_step))) {
+        matched = device;
+        matchedStep = step;
+        // 历史明文密钥登录成功后就地加密，平滑迁移既有设备。
+        if (!isEncryptedSecret(device.secret)) {
+          await connection.execute('UPDATE dim_user_totp_device SET secret = ? WHERE id = ?', [encryptSecret(secret), device.id]);
+        }
+        break;
+      }
+    }
+  }
+
+  if (matched) {
+    await connection.execute(
+      'UPDATE dim_user_totp_device SET last_used_at = NOW(), last_used_step = ? WHERE id = ?',
+      [matchedStep, matched.id],
+    );
+    await connection.execute(
+      'UPDATE dim_user_totp SET failed_attempts = 0, locked_until = NULL, updated_at = NOW() WHERE user_id = ?',
+      [user.user_id],
+    );
+    return { status: 'passed' };
+  }
+
+  const attempts = Number(state.failed_attempts) + 1;
+  const lock = attempts >= TOTP_MAX_FAILED_ATTEMPTS;
+  await connection.execute(
+    // 锁定时把计数清零，解锁后重新计数，避免解锁即刻再次被单次失败锁死。
+    'UPDATE dim_user_totp SET failed_attempts = ?, locked_until = ?, updated_at = NOW() WHERE user_id = ?',
+    [lock ? 0 : attempts, lock ? new Date(now + TOTP_LOCK_MS) : null, user.user_id],
+  );
+  return lock
+    ? { status: 'locked', retryAfterSeconds: Math.ceil(TOTP_LOCK_MS / 1000) }
+    : { status: 'invalid' };
+}
+
+// —— 密码登录失败限流：按用户名统计连续失败，达到阈值锁定短时 —— //
+
+/** 是否处于锁定期。 */
+export async function checkLoginLock(connection, username) {
+  const rows = await queryRows(
+    connection,
+    'SELECT locked_until FROM auth_login_throttle WHERE username = ? LIMIT 1',
+    [username],
+  );
+  const lockedUntil = rows[0]?.locked_until;
+  if (lockedUntil && new Date(lockedUntil).getTime() > Date.now()) {
+    return { locked: true, retryAfterSeconds: Math.ceil((new Date(lockedUntil).getTime() - Date.now()) / 1000) };
+  }
+  return { locked: false };
+}
+
+/** 记录一次失败；达到阈值则锁定并返回 locked。 */
+export async function recordLoginFailure(connection, username) {
+  const rows = await queryRows(
+    connection,
+    'SELECT failed_attempts FROM auth_login_throttle WHERE username = ? LIMIT 1',
+    [username],
+  );
+  const attempts = Number(rows[0]?.failed_attempts || 0) + 1;
+  const lock = attempts >= LOGIN_MAX_FAILED_ATTEMPTS;
+  await connection.execute(
+    `INSERT INTO auth_login_throttle (username, failed_attempts, locked_until, updated_at)
+     VALUES (?, ?, ?, NOW())
+     ON CONFLICT (username) DO UPDATE SET failed_attempts = EXCLUDED.failed_attempts,
+       locked_until = EXCLUDED.locked_until, updated_at = NOW()`,
+    [username, lock ? 0 : attempts, lock ? new Date(Date.now() + LOGIN_LOCK_MS) : null],
+  );
+  return lock ? { locked: true, retryAfterSeconds: Math.ceil(LOGIN_LOCK_MS / 1000) } : { locked: false };
+}
+
+/** 密码正确后清除限流计数。 */
+export async function clearLoginThrottle(connection, username) {
+  await connection.execute('DELETE FROM auth_login_throttle WHERE username = ?', [username]);
+}
+
+/** POST /api/auth/login { username, password, token? } */
 export async function handleAuthLoginRequest(req, res) {
   let body;
   try {
@@ -370,11 +514,44 @@ export async function handleAuthLoginRequest(req, res) {
 
   const connection = await createDbConnection();
   try {
+    const loginLock = await checkLoginLock(connection, username);
+    if (loginLock.locked) {
+      sendJson(res, 429, { error: '登录失败次数过多，请稍后再试', code: 'LOGIN_LOCKED', retryAfterSeconds: loginLock.retryAfterSeconds });
+      return;
+    }
+
     const user = await findUserByUsername(connection, username);
     if (!user || Number(user.is_enabled) !== 1 || !(await verifyPassword(password, user.password_hash))) {
+      const failure = await recordLoginFailure(connection, username);
+      if (failure.locked) {
+        sendJson(res, 429, { error: '登录失败次数过多，请稍后再试', code: 'LOGIN_LOCKED', retryAfterSeconds: failure.retryAfterSeconds });
+        return;
+      }
       sendJson(res, 401, { error: '账号或密码错误' });
       return;
     }
+    // 密码正确即清除限流；两步验证有独立的失败锁定。
+    await clearLoginThrottle(connection, username);
+
+    const challenge = await resolveTotpChallenge(connection, user, body?.token);
+    if (challenge.status === 'required') {
+      sendJson(res, 200, { totpRequired: true });
+      return;
+    }
+    if (challenge.status === 'locked') {
+      sendJson(res, 429, {
+        error: '验证码错误次数过多，请稍后再试',
+        code: 'TOTP_LOCKED',
+        totpRequired: true,
+        retryAfterSeconds: challenge.retryAfterSeconds,
+      });
+      return;
+    }
+    if (challenge.status === 'invalid') {
+      sendJson(res, 401, { error: '两步验证码错误', code: 'TOTP_INVALID', totpRequired: true });
+      return;
+    }
+
     const token = await createSession(connection, user.user_id);
     setSessionCookie(req, res, token, SESSION_TTL_MS / 1000);
     clearSkipAutoLoginCookie(req, res);
@@ -568,6 +745,17 @@ export function requireStrictSuperAdminMaintenanceWriteAccess(handler, dependenc
 
 export function requireAccountManagement(handler, dependencies) {
   return requireSuperAdminPermission('canManageAccounts', '当前账号无账户管理权限', handler, dependencies);
+}
+
+// 两步验证配置严格限定 super_admin 本人（不含 CEO 视角），故单独门禁而非复用 SYSTEM_ADMIN_ROLES。
+export function requireSuperAdminRole(handler, dependencies) {
+  return requireAuth((req, res) => {
+    if (req.user?.role !== 'super_admin') {
+      sendJson(res, 403, { error: '两步验证仅限超级管理员配置' });
+      return undefined;
+    }
+    return handler(req, res);
+  }, dependencies);
 }
 
 export function requireBulkImportAccess(handler, dependencies) {
