@@ -1254,15 +1254,15 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       ORDER BY year_month
     `, [factWindow.yearStart, factWindow.yearEndExclusive]) : Promise.resolve([]),
     useRevenueMonthly ? queryRows(connection, `
-      SELECT year_month, 'special' AS structure_key,
-             COALESCE(source_name_raw, '特殊渠道') AS structure_name,
+      -- 玺承、特殊渠道等结构行统一并入「特殊渠道」展示口径；名称固定，不借用当年第一条结构行的名字。
+      SELECT year_month, 'special' AS structure_key, '特殊渠道' AS structure_name,
              ROUND(SUM(net_amount_yuan) / 10000, 2) AS recovered_wan
       FROM fact_revenue_channel_monthly
       WHERE year_month LIKE CONCAT(CAST(? AS TEXT), '%')
         AND year_month <= ?
         AND record_level = 'structure'
-      GROUP BY year_month, COALESCE(source_name_raw, '特殊渠道')
-      ORDER BY year_month, structure_name
+      GROUP BY year_month
+      ORDER BY year_month
     `, [latestYear, latestMonth]) : Promise.resolve([]),
     useRevenueOrders ? queryRows(connection, `
       SELECT to_char(o.stat_date, 'YYYY-MM-DD') AS day_key,

@@ -847,6 +847,30 @@ test('uses authoritative monthly company facts without double-counting order row
   ]);
 });
 
+// 玺承并入特殊渠道展示口径：年度只有一条结构行，名称固定为「特殊渠道」而不是玺承。
+test('merges every structure row into the special channel bucket', () => {
+  const snapshot = mapDashboardRowsToSnapshot({
+    latestMonth: '2026-06',
+    useRevenueMonthly: true,
+    channels: [{ channel_id: 3001, channel_key: 'online', channel_name: '线上' }],
+    monthlyRevenueTotals: [{ year_month: '2026-06', recovered_wan: 295 }],
+    revenueStructureRows: [
+      { year_month: '2026-01', structure_key: 'special', structure_name: '特殊渠道', recovered_wan: 223.96 },
+      { year_month: '2026-05', structure_key: 'special', structure_name: '特殊渠道', recovered_wan: 100 },
+    ],
+  });
+
+  assert.deepEqual(snapshot.revenueStructure.year, [{ key: 'special', name: '特殊渠道', recovered: 324 }]);
+});
+
+// 结构行名称由 SQL 固定为「特殊渠道」，避免年度汇总借用当年第一条结构行（2026-01 玺承）的名字。
+test('annual structure label never borrows an individual structure row name', () => {
+  const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
+
+  assert.match(source, /'special' AS structure_key, '特殊渠道' AS structure_name/);
+  assert.doesNotMatch(source, /COALESCE\(source_name_raw, '特殊渠道'\) AS structure_name/);
+});
+
 test('pre-aggregates renewal facts before joining version sales', () => {
   const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
 
