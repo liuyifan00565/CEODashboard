@@ -1,5 +1,9 @@
 /*
  更新时间: 2026-07-27 CST
+ 更新内容: 行业动态拆为两路定向检索并行——平台动态(淘宝/京东/拼多多等,最多 3 条,排前)
+          与行业政策(最多 2 条)各自独立检索、独立重试后合并,避免单路混合检索时
+          平台活动被政策类新闻挤出搜索前排;段名改为「昨日平台动态与政策」。
+ 更新时间: 2026-07-27 CST
  更新内容: 在险客户口径调整——零用量按已流失剔除,点名清单改为「近期用量暴减」客户:
           以 5-10 天前同月快照为基线,近区间日均消耗跌破此前日均一半判暴减
           (此前日均 ≥ 5000 点/天才纳入);历史快照不足时提示待积累并保留总量统计。
@@ -41,7 +45,6 @@ const AI_COMMENTARY_TIMEOUT_MS = 45 * 1000;
 const AI_MAX_LINES = 5;
 const AI_SNAPSHOT_MAX_LENGTH = 12000;
 const NEWS_TIMEOUT_MS = 60 * 1000;
-const NEWS_MAX_LINES = 4;
 // 用量暴减检测:客户快照的 deduct_points 是"本月累计"口径,暴减按日均速率比较——
 // 基线取 5-10 天前同月最近快照(当月至少已过 7 天),近区间日均 ≤ 此前日均一半判暴减,
 // 此前日均 ≥ 5000 点/天才纳入,过滤小账户噪音。阈值如需调整改这里即可。
@@ -63,16 +66,46 @@ const AI_COMMENTARY_PROMPT = [
   '输出中文。',
 ].join('\n');
 
-// 行业动态段:联网搜索昨日电商政策与平台活动,宁缺毋滥。
-// 注意:提示词经过 A/B 验证——再叠加更多"不得编造/格式管制"条款会把模型推向
-// 恒定输出「无」的过度保守;数字纪律保留为一句软约束即可。
-const NEWS_PROMPT = [
-  '你是电商行业情报助手,为一家 AI 电商客服公司的 CEO 早报整理昨日行业动态。',
-  '只收录两类信息:一是国家或地方发布的与电商、直播带货、平台经济、消费促进相关的政策/监管文件;二是主要电商平台(淘宝/天猫、京东、拼多多、抖音电商、快手电商、小红书等)的大促活动节点、商家规则/费率变更、客服与售后考核政策。',
-  '只写有可靠公开来源、发生或发布于最近两天内的事;不确定真实性或时间的一律不写,宁缺毋滥;数字没把握就省略数字只说事件。',
+// 行业动态段:平台动态与行业政策拆成两路定向检索并行执行——单路混合检索时
+// 政策类新闻常把平台活动挤出搜索前排,拆路后平台动态有专属检索配额。
+// 提示词经过 A/B 验证:叠加过多"不得编造/格式管制"条款会把模型推向恒定输出「无」
+// 的过度保守;数字纪律保留为一句软约束即可。
+const NEWS_SHARED_RULES = [
+  '只写有可靠公开来源的事;不确定真实性或时间的一律不写,宁缺毋滥;数字没把握就省略数字只说事件。',
   '每条格式:**平台或机构**·事件短句:一句对电商商家或客服场景的影响提示(来源:媒体或公告名,日期)。平台或机构名必须加粗,来源与日期必须标注。',
-  '最多 4 条,每行一条,不加编号;如果没有值得 CEO 知道的动态,只输出两个字:无。',
-].join('\n');
+  '每行一条,不加编号;如果没有值得 CEO 知道的动态,只输出两个字:无。',
+];
+const NEWS_SCOPES = [
+  {
+    key: 'platform',
+    maxLines: 3,
+    maxAttempts: 3,
+    // 活动是持续数周的窗口,"旧"的判定放宽到 7 天;政策路维持 2 天严格线。
+    staleDays: 7,
+    systemPrompt: [
+      '你是电商行业情报助手,为一家 AI 电商客服公司的 CEO 早报整理国内电商平台动态。',
+      '只收录主要电商平台(淘宝/天猫、京东、拼多多、抖音电商、快手电商、小红书等)正在进行或即将开始的大促活动(含报名与截止节点)、平台补贴,以及最近一周内发布的商家规则/费率/客服考核变更。',
+      '活动需当前有效或即将开始,已结束的活动不要写。',
+      ...NEWS_SHARED_RULES,
+      '最多 3 条。',
+    ].join('\n'),
+    buildQuestion: (today) => `今天是 ${today}(北京时间)。淘宝、天猫、京东、拼多多、抖音电商、快手、小红书现在正在进行或即将开始哪些大促活动?最近有什么商家规则、费率或平台补贴变更?请按要求整理成早报动态。`,
+  },
+  {
+    key: 'policy',
+    maxLines: 2,
+    maxAttempts: 3,
+    staleDays: 2,
+    systemPrompt: [
+      '你是电商行业情报助手,为一家 AI 电商客服公司的 CEO 早报整理行业政策动态。',
+      '只收录国家或地方发布的与电商、直播带货、平台经济、消费促进相关的政策、监管文件或行政处罚。',
+      '只写发生或发布于最近两天内的事。',
+      ...NEWS_SHARED_RULES,
+      '最多 2 条。',
+    ].join('\n'),
+    buildQuestion: (today) => `今天是 ${today}(北京时间)。最近一两天国家或地方有什么与电商、直播带货、平台经济、消费促进相关的新政策、监管文件或行政处罚?请按要求整理成早报动态。`,
+  },
+];
 
 export function morningReportConfigFromEnv() {
   return {
@@ -334,7 +367,7 @@ function newsLineDate(line, now) {
   return '';
 }
 
-async function requestIndustryNews({ newsQuestion, fetchImpl, apiKey, model, baseUrl, now }) {
+async function requestIndustryNews({ systemPrompt, question, maxLines, staleDays, fetchImpl, apiKey, model, baseUrl, now }) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), NEWS_TIMEOUT_MS);
   try {
@@ -347,8 +380,8 @@ async function requestIndustryNews({ newsQuestion, fetchImpl, apiKey, model, bas
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: NEWS_PROMPT },
-          { role: 'user', content: newsQuestion },
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: question },
         ],
         stream: false,
         enable_thinking: false,
@@ -365,12 +398,12 @@ async function requestIndustryNews({ newsQuestion, fetchImpl, apiKey, model, bas
       throw new Error(`通义接口返回 HTTP ${response.status}`);
     }
     const payload = await response.json();
-    const parsed = parseAiLines(payload?.choices?.[0]?.message?.content, NEWS_MAX_LINES);
+    const parsed = parseAiLines(payload?.choices?.[0]?.message?.content, maxLines);
     if (!parsed.length || (parsed.length === 1 && /^无[。.]?$/.test(parsed[0].replace(/\*/g, '')))) {
       return null;
     }
-    // 标注日期早于前天(D-2)的旧闻直接丢弃,防止一周前的消息混进"昨日动态"。
-    const staleBoundary = beijingYmd(now, 2);
+    // 标注日期早于各路时限的旧闻直接丢弃(平台活动 7 天、政策 2 天)。
+    const staleBoundary = beijingYmd(now, staleDays);
     const lines = parsed
       .map(ensureBoldLead)
       .filter((line) => {
@@ -396,19 +429,37 @@ export async function buildIndustryNews({ now = new Date(), fetchImpl = fetch } 
 
   // 检索词用自然问句:日期串开头的 query 会让联网搜索召回垃圾结果,模型只能回「无」。
   const today = beijingYmd(now, 0);
-  const newsQuestion = `今天是 ${today}(北京时间)。最近一两天电商行业有什么新政策发布?淘宝、天猫、京东、拼多多、抖音电商、快手、小红书有什么新活动、大促节点或商家规则变更?请按要求整理成早报动态。`;
 
-  // 联网搜索召回质量存在抖动,同一问题可能这次出货下次回「无」;重试一次对冲。
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    try {
-      const lines = await requestIndustryNews({ newsQuestion, fetchImpl, apiKey, model, baseUrl, now });
-      if (lines) return lines;
-      console.log(`[morning-report] 行业动态第 ${attempt} 次搜索无结果${attempt === 1 ? ',重试一次' : ',早报省略该段'}。`);
-    } catch (err) {
-      console.error(`[morning-report] 行业动态第 ${attempt} 次请求失败:${err.message}`);
+  // 两路定向检索并行;每路内部重试一次对冲搜索召回抖动。平台路排在前面。
+  const scopeResults = await Promise.all(NEWS_SCOPES.map(async (scope) => {
+    for (let attempt = 1; attempt <= scope.maxAttempts; attempt += 1) {
+      try {
+        const lines = await requestIndustryNews({
+          systemPrompt: scope.systemPrompt,
+          question: scope.buildQuestion(today),
+          maxLines: scope.maxLines,
+          staleDays: scope.staleDays,
+          fetchImpl,
+          apiKey,
+          model,
+          baseUrl,
+          now,
+        });
+        if (lines) return lines;
+        console.log(`[morning-report] 行业动态(${scope.key})第 ${attempt} 次搜索无结果${attempt < scope.maxAttempts ? ',重试' : ''}。`);
+      } catch (err) {
+        console.error(`[morning-report] 行业动态(${scope.key})第 ${attempt} 次请求失败:${err.message}`);
+      }
     }
+    return null;
+  }));
+
+  const merged = [...new Set(scopeResults.filter(Boolean).flat())];
+  if (!merged.length) {
+    console.log('[morning-report] 两路行业动态均无结果,早报省略该段。');
+    return null;
   }
-  return null;
+  return merged;
 }
 
 // 目标缺口与回款环比来自 kpiDerived 既有口径,不新造指标。
@@ -451,7 +502,7 @@ export function buildMorningReportMessage({ snapshot, customerRows = [], compute
     '**🚨 在险客户**',
     ...riskLines.map((text) => `- ${text}`),
     ...(Array.isArray(industryNews) && industryNews.length
-      ? ['**📰 昨日政策与平台动态**', ...industryNews.map((text) => `- ${text}`)]
+      ? ['**📰 昨日平台动态与政策**', ...industryNews.map((text) => `- ${text}`)]
       : []),
     ...(Array.isArray(aiCommentary) && aiCommentary.length
       ? ['**🧠 AI 点评**', ...aiCommentary.map((text) => `- ${text}`)]
