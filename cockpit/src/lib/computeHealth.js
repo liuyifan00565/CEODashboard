@@ -45,11 +45,15 @@ export function buildFestivalCoefficients(promotions = PROMOTION_COEFFICIENTS) {
 
 // 权重与阈值集中在这里，调参不用改算法和界面。
 export const COMPUTE_HEALTH_CONFIG = Object.freeze({
-  // 五个维度的权重，合计 100；某维度无数据时按剩余权重归一化。
-  weights: Object.freeze({ usage: 35, dormancy: 25, payment: 20, balance: 10, reply: 10 }),
+  // 六个维度的权重，合计 100；某维度无数据时按剩余权重归一化。
+  // 「用得怎么样」拆成强度(usage)与趋势(trend)两项共 45——趋势是最早的流失信号，
+  // 只进归因不进分数的话，用量腰斩的客户分数会纹丝不动。
+  // 回复率只占 5：它多半是可修的配置问题，不代表客户要流失。
+  weights: Object.freeze({ usage: 30, trend: 15, dormancy: 20, payment: 20, balance: 10, reply: 5 }),
   // 每个维度的「零分线 → 满分线」。
   scales: Object.freeze({
     usage: Object.freeze({ zero: 0.10, full: 1.0 }),      // 近7天日均 / 期望日均
+    trend: Object.freeze({ zero: 0.3, full: 1.0 }),        // 近7日均 / 近30日均
     dormancy: Object.freeze({ zero: DORMANCY_THRESHOLD_DAYS, full: 3 }), // 距最后使用天数
     payment: Object.freeze({ zero: 180, full: 90 }),       // 距最近充值天数
     balance: Object.freeze({ zero: 7, full: 60 }),         // 余额可支撑天数
@@ -191,6 +195,7 @@ function resolveDormancy(row, context) {
 function scoreDimensions(row, context, expected, dormancy, config) {
   const { scales, paymentFrequencyFactors } = config;
   const daily7 = num(row.usage7d) / 7;
+  const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
   const balance = num(row.balance);
   const recharge = row.recharge ?? null;
   const rechargeAgeDays = recharge?.lastRechargedAt
@@ -200,13 +205,17 @@ function scoreDimensions(row, context, expected, dormancy, config) {
   const frequencyFactor = rechargeCount >= 3
     ? paymentFrequencyFactors.loyal
     : rechargeCount === 2 ? paymentFrequencyFactors.repeat : paymentFrequencyFactors.single;
-  // 零消耗时余额撑多久要用期望消耗速率估算，否则会得出无限续航。
-  const burnRate = daily7 > 0 ? daily7 : expected.value;
 
   return [
     {
       key: 'usage',
       value: expected.value > 0 ? linear(daily7 / expected.value, scales.usage) : null,
+    },
+    {
+      // 近 30 天也没有消耗时无从比较，交给沉睡维度表达；
+      // 近7天归零但近30天有量的恰好是断崖下滑，比值 0 得 0 分，必须计入。
+      key: 'trend',
+      value: daily30 > 0 ? linear(daily7 / daily30, scales.trend) : null,
     },
     {
       key: 'dormancy',
@@ -217,13 +226,16 @@ function scoreDimensions(row, context, expected, dormancy, config) {
       value: rechargeAgeDays === null ? 0 : linear(rechargeAgeDays, scales.payment) * frequencyFactor,
     },
     {
+      // 零消耗客户「余额能撑很久」是不用造成的假象，不是健康。
+      // 这一维只在有消耗时才成立，否则判为无数据让出权重——
+      // 否则从未启用的客户会靠这一项白拿满分。
       key: 'balance',
-      value: burnRate > 0 ? linear(balance / burnRate, scales.balance) : null,
+      value: daily7 > 0 ? linear(balance / daily7, scales.balance) : null,
     },
     {
       // 零消耗时回复率恒为 0，那是「无数据」不是「效果差」，交给权重归一化处理。
       key: 'reply',
-      value: num(row.usage7d) > 0 ? linear(num(row.averageReplyRate), scales.reply) : null,
+      value: daily7 > 0 ? linear(num(row.averageReplyRate), scales.reply) : null,
     },
   ];
 }

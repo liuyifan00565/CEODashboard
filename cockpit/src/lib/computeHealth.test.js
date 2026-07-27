@@ -99,16 +99,53 @@ test('版本等级不直接加分，只通过期望基准影响达成率', () =>
   assert.equal(genesis.reason, HEALTH_REASONS.underUsed);
 });
 
-test('零消耗客户排除回复率维度并按剩余权重归一化', () => {
+test('零消耗客户同时让出回复率与余额续航两个维度', () => {
   const result = scoreCustomerHealth(
     { accountType: '启航版', usage7d: 0, balance: 1800000, averageReplyRate: 0, lastUsedDate: daysAgo(10) },
     makeContext()
   );
-  const replyDimension = result.dimensions.find((dimension) => dimension.key === 'reply');
-  assert.equal(replyDimension.value, null, '零消耗时回复率应视为无数据');
-
-  // 剩余四维满权重合计 90，归一化后仍是 0-100 的分数。
+  const byKey = Object.fromEntries(result.dimensions.map((d) => [d.key, d.value]));
+  assert.equal(byKey.reply, null, '零消耗时回复率是无数据不是效果差');
+  // 「余额能撑很久」在零消耗客户身上是不用造成的假象，不能当健康算。
+  assert.equal(byKey.balance, null);
   assert.ok(result.score >= 0 && result.score <= 100);
+});
+
+test('从未启用且无充值的客户得 0 分，不靠余额续航白拿分', () => {
+  const result = scoreCustomerHealth(
+    { accountType: '创世版', usage7d: 0, balance: 13000000, averageReplyRate: 85, lastUsedDate: null },
+    makeContext()
+  );
+  // 用量 0、从未使用、无充值；余额与回复率让出权重 → 三个 0 分维度，总分必须是 0。
+  assert.equal(result.score, 0);
+});
+
+test('用量趋势进入打分：腰斩的客户分数必须掉下来', () => {
+  const context = makeContext();
+  const base = {
+    accountType: '创世版',
+    balance: 13000000,
+    averageReplyRate: 78,
+    lastUsedDate: daysAgo(1),
+    recharge: { total365: 32000000, count: 3, lastRechargedAt: daysAgo(32) },
+  };
+  // 两者近 7 天用量相同、达成率都超 100%，唯一差别是近 30 天的对比基数。
+  const steady = scoreCustomerHealth({ ...base, usage7d: 7 * 97500, usage30d: 30 * 95000 }, context);
+  const collapsing = scoreCustomerHealth({ ...base, usage7d: 7 * 97500, usage30d: 30 * 260000 }, context);
+
+  const trendOf = (result) => result.dimensions.find((d) => d.key === 'trend').value;
+  assert.equal(trendOf(steady), 1);
+  assert.ok(trendOf(collapsing) < 0.2, `腰斩客户的趋势得分应接近 0，实际 ${trendOf(collapsing)}`);
+  assert.equal(collapsing.reason, HEALTH_REASONS.collapsing);
+  assert.ok(steady.score - collapsing.score >= 12, `趋势权重应实际拉开差距，实际差 ${steady.score - collapsing.score}`);
+});
+
+test('近30天也无消耗时趋势无从比较，让出权重给沉睡维度表达', () => {
+  const result = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 0, usage30d: 0, balance: 1800000, lastUsedDate: daysAgo(40) },
+    makeContext()
+  );
+  assert.equal(result.dimensions.find((d) => d.key === 'trend').value, null);
 });
 
 test('归因优先级：刚充值未启用高于深度沉睡', () => {
