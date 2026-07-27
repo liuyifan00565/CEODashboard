@@ -5,6 +5,7 @@ import {
   COMPUTE_HEALTH_CONFIG,
   HEALTH_REASONS,
   buildComputeHealth,
+  buildFestivalCoefficients,
   buildMedianDailyByVersion,
   getFestivalCoefficient,
   getVersionGroup,
@@ -30,14 +31,25 @@ function daysAgo(days) {
   return new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
 }
 
-test('节日系数按月取值并保证年度总量守恒', () => {
-  assert.equal(getFestivalCoefficient(new Date('2026-06-15T00:00:00+08:00')), 1.6);
-  // 平峰月由大促月反解得出，必然小于 1。
-  assert.ok(getFestivalCoefficient(new Date('2026-07-15T00:00:00+08:00')) < 1);
+test('节日系数默认关闭：所有月份都是 1，不给期望乘无依据的系数', () => {
+  // 曾按 618/双11 直觉配过大促系数，但落库日表反向否定了它
+  // （2026-06 日均 387 万 < 2026-07 日均 571 万），数据不足以标定就先不配。
+  Object.values(COMPUTE_HEALTH_CONFIG.festivalCoefficients).forEach((value) => {
+    assert.equal(value, 1);
+  });
+  assert.equal(getFestivalCoefficient(new Date('2026-06-15T00:00:00+08:00')), 1);
+  assert.equal(getFestivalCoefficient(new Date('2026-07-15T00:00:00+08:00')), 1);
+});
 
-  const yearTotal = Object.values(COMPUTE_HEALTH_CONFIG.festivalCoefficients)
-    .reduce((sum, value) => sum + value, 0);
-  assert.ok(Math.abs(yearTotal - 12) < 1e-9, `全年系数和应为 12，实际 ${yearTotal}`);
+test('节日系数机制仍可用：填回大促表会自动配平平峰月，全年和恒为 12', () => {
+  const enabled = buildFestivalCoefficients({ 6: 1.6, 11: 1.6, 5: 1.2, 10: 1.2, 12: 1.2 });
+  assert.equal(enabled[6], 1.6);
+  assert.ok(enabled[7] < 1, '平峰月由反解得出，必然小于 1');
+
+  [COMPUTE_HEALTH_CONFIG.festivalCoefficients, enabled].forEach((table) => {
+    const yearTotal = Object.values(table).reduce((sum, value) => sum + value, 0);
+    assert.ok(Math.abs(yearTotal - 12) < 1e-9, `全年系数和应为 12，实际 ${yearTotal}`);
+  });
 });
 
 test('分群：免费版个人版不打分，试用版单列，其余为正式版', () => {

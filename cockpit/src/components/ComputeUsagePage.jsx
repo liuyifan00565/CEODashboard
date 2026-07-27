@@ -1214,8 +1214,11 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
       <div className="cpu-panel-insight">
         沉睡与从未启用的客户先剥离再打分——两种状态混在同一个分母里会把活跃客户的健康度整体拉低；
         但近 30 天有充值的不剥离，刚付钱的人不算被放弃。
-        期望日均按版本分级：客户自付充值 &gt; 版本套餐额度 &gt; 同版本活跃中位数，
-        并乘当月节日系数 {health.festivalCoefficient.toFixed(2)}。点击任一分组可下钻到客户明细。
+        期望日均按版本分级：客户自付充值 &gt; 版本套餐额度 &gt; 同版本活跃中位数
+        {health.festivalCoefficient === 1
+          ? '，节日系数当前未启用（历史用量不足以标定，不给期望乘无依据的系数）'
+          : `，并乘当月节日系数 ${health.festivalCoefficient.toFixed(2)}`}
+        。点击任一分组可下钻到客户明细。
       </div>
     </Panel>
   );

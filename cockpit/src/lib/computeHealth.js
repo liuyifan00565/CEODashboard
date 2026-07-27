@@ -16,11 +16,23 @@ const CHURN_THRESHOLD_DAYS = 180;
 // 归因排行里「前 N 个客户覆盖多少金额」的 N，也是运营一次能拉的清单长度。
 export const TOP_LIST_SIZE = 20;
 
-// 大促月的期望上调系数；其余月份由「全年加权和 = 12」反解，保证年度总量守恒。
-// 改这里的任一系数，平峰月会自动重新配平，不会凭空放大或缩小全年期望。
-const PROMOTION_COEFFICIENTS = Object.freeze({ 5: 1.2, 6: 1.6, 10: 1.2, 11: 1.6, 12: 1.2 });
+/**
+ * 大促月的期望上调系数；其余月份由「全年加权和 = 12」反解，保证年度总量守恒。
+ *
+ * 2026-07-27 起默认关闭（空表 → 反解后所有月份都是 1.0）。
+ * 曾按 618/双11 的直觉设为 { 5: 1.2, 6: 1.6, 10: 1.2, 11: 1.6, 12: 1.2 }，
+ * 但落库日表不支持这个假设：2026-06（618 大促月）日均 3,872,152 点，
+ * 2026-07（平峰月）日均 5,711,633 点——7 月反而高 47%，
+ * 而该配置预期 6 月应当是 7 月的 2.15 倍，方向正好相反。
+ *
+ * 只有两个月数据、且平台在持续新增客户，季节性与业务增长分不开，
+ * 所以不是「反过来配」而是「先不配」——不给所有客户的期望乘一个没有依据的系数。
+ * 等日表攒满一年能做同比后，用真实数据标定并填回本表即自动生效，
+ * 平峰月会重新配平，年度总量仍然守恒。
+ */
+const PROMOTION_COEFFICIENTS = Object.freeze({});
 
-function buildFestivalCoefficients(promotions = PROMOTION_COEFFICIENTS) {
+export function buildFestivalCoefficients(promotions = PROMOTION_COEFFICIENTS) {
   const promotionMonths = Object.keys(promotions).map(Number);
   const promotionTotal = Object.values(promotions).reduce((sum, value) => sum + value, 0);
   const offPeak = (12 - promotionTotal) / (12 - promotionMonths.length);
