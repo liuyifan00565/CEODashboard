@@ -1,19 +1,23 @@
 /*
- * 福小客语音问答的唯一挂载组件:内聚麦克风录音、云识别回填、回答播报与小人联动编排。
+ * 福小客语音问答的唯一挂载组件:内聚麦克风录音、云识别回填、回答播报、小人联动与右 Alt 快捷键。
+ * 常驻挂载在宿主根部以便对话框关闭时也能收到快捷键;工具行 UI 经 portal 渲染进对话框的占位节点。
  * 宿主(AIAnalysisWidget)只传通用回调,不感知语音实现;本组件不 import 宿主任何内部模块。
  * 识别默认「确认后发送」;改 AUTO_SEND 为 true 可切换为识别即发送。
  */
 import { useEffect, useImperativeHandle, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 import useSpeech from '../lib/voice/useSpeech';
 import useVoiceInput, { isVoiceInputSupported } from '../lib/voice/useVoiceInput';
 import './VoiceDock.css';
 
 const AUTO_SEND = false;
+const HOTKEY_CODE = 'AltRight';
+const HOTKEY_TAP_MS = 600;
 
 const NOTICE_CUES = {
   recording: { text: '我在听，您请讲…', action: 'think', duration: 61000 },
-  transcribing: { text: '正在识别…', action: 'think', duration: 16000 },
+  transcribing: { text: '正在识别和整理…', action: 'think', duration: 16000 },
   'warn-limit': { text: '快到时长上限了，到点我会自动收音', action: 'think', duration: 5000 },
   cancelled: { text: '已取消录音', action: 'talk', duration: 1400 },
   denied: { text: '麦克风未授权，您可以直接打字问我', action: 'alert', duration: 5200 },
@@ -42,9 +46,9 @@ function findLastAssistantMessage(messages) {
 }
 
 function micButtonLabels(state) {
-  if (state === 'recording') return { title: '点击结束并识别', aria: '结束录音' };
-  if (state === 'transcribing') return { title: '正在识别…', aria: '正在识别' };
-  return { title: '点击说话（60 秒内）', aria: '开始语音提问' };
+  if (state === 'recording') return { title: '点击结束并识别（或按右 Alt）', aria: '结束录音' };
+  if (state === 'transcribing') return { title: '正在识别和整理…', aria: '正在识别' };
+  return { title: '点击说话，60 秒内（快捷键:右 Alt）', aria: '开始语音提问' };
 }
 
 export default function VoiceDock({
@@ -52,8 +56,10 @@ export default function VoiceDock({
   loading,
   open,
   businessMonth,
+  slot,
   onDraft,
   onSubmit,
+  onOpenDialog,
   onCue,
   onMascotTalk,
   onMascotRest,
@@ -137,11 +143,12 @@ export default function VoiceDock({
     speechStopRef.current();
   }, [loading]);
 
-  // 切换经营月份 / 关闭对话框:停播报、停录音。
+  // 切换经营月份 / 关闭对话框:停播报、停录音,并撤防自动播报。
   const monthRef = useRef(businessMonth);
   useEffect(() => {
     if (monthRef.current === businessMonth && open) return;
     monthRef.current = businessMonth;
+    armedRef.current = false;
     speechStopRef.current();
     voiceCancelRef.current();
   }, [businessMonth, open]);
@@ -156,6 +163,53 @@ export default function VoiceDock({
     voice.start();
   }
 
+  // 右 Alt 快捷键:对话框关着时先打开再开录;录音中再按一次收音送识别。
+  function hotkeyToggle() {
+    if (loading || voice.state === 'transcribing') return;
+    if (voice.state === 'recording') {
+      voice.stopAndSend();
+      return;
+    }
+    if (!open) onOpenDialog?.();
+    if (speech.speaking) speech.stop();
+    voice.start();
+  }
+
+  const hotkeyToggleRef = useRef(hotkeyToggle);
+  hotkeyToggleRef.current = hotkeyToggle;
+
+  useEffect(() => {
+    if (!micSupported) return undefined;
+    let downAt = 0;
+    let combo = false;
+
+    function onKeyDown(event) {
+      if (event.code === HOTKEY_CODE) {
+        if (!event.repeat) {
+          downAt = Date.now();
+          combo = false;
+        }
+        return;
+      }
+      // 右 Alt 按住期间按了别的键(如 AltGr 组合输入):不算点按,避免误触发。
+      if (downAt) combo = true;
+    }
+
+    function onKeyUp(event) {
+      if (event.code !== HOTKEY_CODE) return;
+      const cleanTap = downAt && !combo && Date.now() - downAt < HOTKEY_TAP_MS;
+      downAt = 0;
+      if (cleanTap) hotkeyToggleRef.current();
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [micSupported]);
+
   function handleSpeakerClick() {
     if (voice.state !== 'idle') return;
     if (speech.speaking) {
@@ -169,8 +223,9 @@ export default function VoiceDock({
   const lastAssistant = findLastAssistantMessage(messages);
   const micLabels = micButtonLabels(voice.state);
   if (!micSupported && !speech.supported) return null;
+  if (!slot) return null;
 
-  return (
+  return createPortal(
     <div className="voice-dock" aria-label="语音问答工具">
       {speech.supported && (
         <button
@@ -216,6 +271,7 @@ export default function VoiceDock({
           )}
         </button>
       )}
-    </div>
+    </div>,
+    slot,
   );
 }

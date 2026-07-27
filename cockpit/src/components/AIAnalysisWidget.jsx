@@ -218,6 +218,7 @@ export default function AIAnalysisWidget({
   const lastBubbleShownAtRef = useRef(0);
   const openStateRef = useRef(false);
   const voiceDockRef = useRef(null); // [voice] 语音模块句柄,用于流结束通知
+  const [voiceSlot, setVoiceSlot] = useState(null); // [voice] 对话框内语音工具行的 portal 目标
 
   const snapshot = useMemo(
     () => buildDashboardSnapshot(activeMenu, dim, channelKey, computeDataState, businessMonth),
@@ -774,19 +775,8 @@ export default function AIAnalysisWidget({
 
               {error && <div className="ai-error">{error}</div>}
 
-              {/* [voice] 语音问答:自包含模块(VoiceDock),宿主只传通用回调,不感知语音实现 */}
-              <VoiceDock
-                ref={voiceDockRef}
-                messages={messages}
-                loading={loading}
-                open={open}
-                businessMonth={businessMonth}
-                onDraft={setDraft}
-                onSubmit={submit}
-                onCue={(text, action, duration) => showCompanionCue({ text, action: MASCOT_ACTIONS[action] }, { openDialog: false, duration })}
-                onMascotTalk={() => playMascotAction(MASCOT_ACTIONS.talk, 0, true)}
-                onMascotRest={() => setMascotAction(getRestingMascotAction(true))}
-              />
+              {/* [voice] 语音工具行占位:VoiceDock 常驻组件根部,UI 经 portal 渲染到这里 */}
+              <div ref={setVoiceSlot} />
 
               <form
                 className="ai-compose"
@@ -821,6 +811,22 @@ export default function AIAnalysisWidget({
           </BorderGlow>
         </div>
       )}
+
+      {/* [voice] 语音问答:常驻挂载以支持右 Alt 快捷键;宿主只传通用回调,不感知语音实现 */}
+      <VoiceDock
+        ref={voiceDockRef}
+        slot={voiceSlot}
+        messages={messages}
+        loading={loading}
+        open={open}
+        businessMonth={businessMonth}
+        onDraft={setDraft}
+        onSubmit={submit}
+        onOpenDialog={openAiDialog}
+        onCue={(text, action, duration) => showCompanionCue({ text, action: MASCOT_ACTIONS[action] }, { openDialog: false, duration })}
+        onMascotTalk={() => playMascotAction(MASCOT_ACTIONS.talk, 0, true)}
+        onMascotRest={() => setMascotAction(getRestingMascotAction(open))}
+      />
     </div>
   );
 }

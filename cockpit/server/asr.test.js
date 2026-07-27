@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import {
   buildAsrMessages,
+  cleanPolishedText,
   extractAsrText,
   readAudioRequest,
   resolveAudioFormat,
@@ -40,6 +41,14 @@ test('extracts transcription from string or array content', () => {
     '渠道完成率',
   );
   assert.equal(extractAsrText({}), '');
+});
+
+test('cleans polished text and falls back to the raw transcript when it goes off the rails', () => {
+  assert.equal(cleanPolishedText('“本月回款完成率怎么样？”', '原始转写'), '本月回款完成率怎么样？');
+  assert.equal(cleanPolishedText('  整理后的问题。 ', '原始转写'), '整理后的问题。');
+  // 空输出或长度失控(模型跑偏开始回答问题)回退原稿。
+  assert.equal(cleanPolishedText('', '原始转写'), '原始转写');
+  assert.equal(cleanPolishedText('答'.repeat(500), '原始转写'), '原始转写');
 });
 
 test('rejects audio body beyond the limit before buffering it', async () => {
