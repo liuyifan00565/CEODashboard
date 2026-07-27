@@ -23,6 +23,7 @@ import {
 import MaintenanceImportDialog from './MaintenanceImportDialog.jsx';
 import PendingRevenueDialog from './PendingRevenueDialog.jsx';
 import GlassSelect from './GlassSelect.jsx';
+import CrmSyncControl from './CrmSyncControl.jsx';
 
 const DEFAULT_MAINTENANCE_YEAR = chinaReportingDateKey().slice(0, 4);
 const REPORTING_YEAR = Number(DEFAULT_MAINTENANCE_YEAR);
@@ -441,7 +442,14 @@ function formatUpdateMonitorAge(value, nowMs = Date.now()) {
   return `${Math.floor(hours / 24)} 天前`;
 }
 
-const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenancePage({ monitor, lastLoadedAt }, ref) {
+const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenancePage({
+  monitor,
+  lastLoadedAt,
+  user,
+  completedRunIds,
+  onRefreshMonitor,
+  onDataChanged,
+}, ref) {
   const groups = monitor?.groups ?? EMPTY_ARRAY;
   const summary = monitor?.summary ?? {};
   const [selectedFilters, setSelectedFilters] = useState([]);
@@ -473,6 +481,14 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
         meta={`检查时间 ${formatMonitorCheckedAt(monitor?.checkedAt)} · 当前日期 ${monitor?.today ?? '—'} · 日级要求 ${monitor?.expectedDailyDate ?? '—'} · 数据拉取 ${formatUpdateMonitorAge(lastLoadedAt || monitor?.checkedAt, relativeNow)}`}
         className="mnt-main-panel"
       >
+        <CrmSyncControl
+          user={user}
+          completedRunIds={completedRunIds}
+          onCompleted={() => {
+            onRefreshMonitor?.();
+            onDataChanged?.();
+          }}
+        />
         <div className="mnt-update-summary" aria-label="数据更新汇总">
           {UPDATE_MONITOR_SUMMARY.map((item) => {
             const selected = selectedFilters.includes(item.key);
@@ -1808,7 +1824,11 @@ const PAGE_RENDERERS = {
   'delivery-maintenance': DeliveryMaintenancePage,
 };
 
-export default function MaintenancePage({ activePage = 'target-maintenance', onDataChanged }) {
+export default function MaintenancePage({
+  activePage = 'target-maintenance',
+  user,
+  onDataChanged,
+}) {
   const [statusByPage, setStatusByPage] = useState({});
   const [importOpen, setImportOpen] = useState(false);
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
@@ -1821,6 +1841,7 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const pageRef = useRef(null);
+  const completedCrmSyncRunIdsRef = useRef(new Set());
   const observedPlanningDateRef = useRef(chinaReportingDateKey());
   const Page = PAGE_RENDERERS[activePage] ?? TargetMaintenancePage;
   const isReadonlyPage = READONLY_MAINTENANCE_PAGES.has(activePage);
@@ -1978,7 +1999,14 @@ export default function MaintenancePage({ activePage = 'target-maintenance', onD
   const pageProps = (() => {
     const d = data || {};
     switch (activePage) {
-      case 'update-monitor-maintenance': return { monitor: d, lastLoadedAt };
+      case 'update-monitor-maintenance': return {
+        monitor: d,
+        lastLoadedAt,
+        user,
+        completedRunIds: completedCrmSyncRunIdsRef.current,
+        onRefreshMonitor: () => setDataVersion((v) => v + 1),
+        onDataChanged,
+      };
       case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate, financeReconciliation: d.financeReconciliation, onPendingAssigned: handleImported };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };
       case 'org-maintenance': return { departments: d.departments, users: d.users, performanceYear: d.performanceYear };

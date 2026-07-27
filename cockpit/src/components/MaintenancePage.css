@@ -2091,3 +2091,161 @@
 .mnt-period-cell--cost .mnt-mini-line--slot {
   min-height: 34px;
 }
+
+.mnt-crm-sync {
+  --mnt-crm-sync-track: var(--panel-2);
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 16px;
+  color: var(--txt);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+
+.mnt-crm-sync__header,
+.mnt-crm-sync__progress-head,
+.mnt-crm-sync__dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mnt-crm-sync__header p,
+.mnt-crm-sync__status p,
+.mnt-crm-sync__dialog-body p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.mnt-crm-sync__button {
+  flex: 0 0 auto;
+}
+
+.mnt-crm-sync__button:focus-visible,
+.mnt-crm-sync__dialog-actions .mnt-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-outline);
+}
+
+.mnt-crm-sync__status {
+  min-height: 22px;
+}
+
+.mnt-crm-sync__progress-head span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mnt-crm-sync__progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 10px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--mnt-crm-sync-track);
+  border: 0;
+  border-radius: 999px;
+}
+
+.mnt-crm-sync__progress::-webkit-progress-bar {
+  background: var(--mnt-crm-sync-track);
+  border-radius: inherit;
+}
+
+.mnt-crm-sync__progress::-webkit-progress-value {
+  background: var(--brand-purple);
+  border-radius: inherit;
+  transition: width 180ms ease;
+}
+
+.mnt-crm-sync__progress::-moz-progress-bar {
+  background: var(--brand-purple);
+  border-radius: inherit;
+  transition: width 180ms ease;
+}
+
+.mnt-crm-sync__facts {
+  display: flex;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+}
+
+.mnt-crm-sync__facts div {
+  display: flex;
+  gap: 6px;
+}
+
+.mnt-crm-sync__facts dt {
+  color: var(--muted);
+}
+
+.mnt-crm-sync__facts dd {
+  margin: 0;
+  color: var(--txt);
+  font-variant-numeric: tabular-nums;
+}
+
+.mnt-crm-sync__outcome {
+  display: grid;
+  gap: 4px;
+}
+
+.mnt-crm-sync__outcome span {
+  color: var(--muted);
+}
+
+.mnt-crm-sync__outcome--success strong {
+  color: var(--good);
+}
+
+.mnt-crm-sync__outcome--warning strong,
+.mnt-crm-sync__outcome--warning .mnt-crm-sync__error-summary {
+  color: var(--semantic-warning);
+}
+
+.mnt-crm-sync__outcome--error strong,
+.mnt-crm-sync__request-error {
+  color: var(--semantic-risk);
+}
+
+.mnt-crm-sync__request-error {
+  overflow-wrap: anywhere;
+}
+
+.mnt-crm-sync__dialog {
+  color: var(--txt);
+}
+
+.mnt-crm-sync__dialog-body {
+  padding: 0 24px 20px;
+}
+
+.mnt-crm-sync__dialog-actions {
+  padding: 0 24px 24px;
+}
+
+@media (max-width: 720px) {
+  .mnt-crm-sync {
+    padding: 14px;
+  }
+
+  .mnt-crm-sync__button,
+  .mnt-crm-sync__dialog-actions .mnt-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mnt-crm-sync__progress::-webkit-progress-value,
+  .mnt-crm-sync__progress::-moz-progress-bar {
+    transition: none;
+  }
+}

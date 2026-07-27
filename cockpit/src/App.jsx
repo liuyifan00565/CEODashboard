@@ -684,6 +684,7 @@ export default function App() {
                 ) : (
                   <MaintenancePage
                     activePage={activeMaintenanceMenu}
+                    user={authState.user}
                     onBack={handleMaintenanceBack}
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
                   />

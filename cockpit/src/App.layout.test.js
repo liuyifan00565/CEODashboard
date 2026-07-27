@@ -433,7 +433,7 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.doesNotMatch(appSource, /loadComputeData\(\)[\s\S]*?dashboardDataState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
   // 客户概览升级为主看板页面（isCustomerPage 分支），维护台恢复独立的客户业务工作簿导入页。
   assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'daily-data-correction'[\s\S]*?<DailyDataCorrectionPage[\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCustomerPage \? \([\s\S]*?<CustomerManagementPage \/>[\s\S]*?\) : isComputePage \? \(/);
-  assert.match(maintenancePageSource, /export default function MaintenancePage\(\{ activePage = 'target-maintenance', onDataChanged \}\)/);
+  assert.match(maintenancePageSource, /export default function MaintenancePage\(\{[\s\S]*?activePage = 'target-maintenance',[\s\S]*?user,[\s\S]*?onDataChanged,[\s\S]*?\}\)/);
   assert.match(maintenancePageSource, /function handleImported\(\) \{[\s\S]*?onDataChanged\?\.\(\);/);
   assert.match(maintenancePageSource, /setDataVersion\(\(v\) => v \+ 1\);[\s\S]*?markSaved\(\);[\s\S]*?onDataChanged\?\.\(\);/);
   assert.match(maintenancePageSource, /const PAGE_RENDERERS = \{/);
@@ -515,7 +515,14 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageSource, /const READONLY_MAINTENANCE_PAGES = new Set\(\['update-monitor-maintenance'\]\);/);
   assert.match(maintenancePageSource, /const UpdateMonitorMaintenancePage = forwardRef\(function UpdateMonitorMaintenancePage/);
   assert.match(maintenancePageSource, /'update-monitor-maintenance': UpdateMonitorMaintenancePage/);
-  assert.match(maintenancePageSource, /case 'update-monitor-maintenance': return \{ monitor: d, lastLoadedAt \};/);
+  assert.match(maintenancePageSource, /export default function MaintenancePage\(\{[\s\S]*?user,[\s\S]*?onDataChanged,[\s\S]*?\}\)/);
+  assert.match(
+    maintenancePageSource,
+    /case 'update-monitor-maintenance': return \{[\s\S]*?monitor: d,[\s\S]*?lastLoadedAt,[\s\S]*?user,[\s\S]*?completedRunIds: completedCrmSyncRunIdsRef\.current,[\s\S]*?onRefreshMonitor: \(\) => setDataVersion\(\(v\) => v \+ 1\),[\s\S]*?onDataChanged,[\s\S]*?\};/,
+  );
+  assert.match(maintenancePageSource, /const completedCrmSyncRunIdsRef = useRef\(new Set\(\)\);/);
+  assert.match(updateMonitorPageSource, /<CrmSyncControl[\s\S]*?user=\{user\}[\s\S]*?completedRunIds=\{completedRunIds\}[\s\S]*?onCompleted=\{\(\) => \{[\s\S]*?onRefreshMonitor\?\.\(\);[\s\S]*?onDataChanged\?\.\(\);[\s\S]*?\}\}/);
+  assert.match(appSource, /<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?user=\{authState\.user\}/);
   assert.match(maintenancePageSource, /const isReadonlyPage = READONLY_MAINTENANCE_PAGES\.has\(activePage\);/);
   assert.match(maintenancePageSource, /showWriteActions=\{!isReadonlyPage\}/);
   assert.match(maintenancePageSource, /数据组更新状态/);

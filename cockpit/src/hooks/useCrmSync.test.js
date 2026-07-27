@@ -79,6 +79,25 @@ test('stops polling at terminal statuses and deduplicates completion by run ID',
   assert.deepEqual(harness.completions, [status]);
 });
 
+test('shared completion ledger prevents a terminal callback after controller remount', async () => {
+  const status = { runId: 18, status: 'partial' };
+  const completedRunIds = new Set();
+  const completions = [];
+
+  for (let mount = 0; mount < 2; mount += 1) {
+    const controller = createCrmSyncPollingController({
+      fetchStatus: async () => status,
+      completedRunIds,
+      onComplete: (sync) => completions.push(sync),
+    });
+    await controller.start();
+    controller.dispose();
+  }
+
+  assert.deepEqual(completions, [status]);
+  assert.deepEqual([...completedRunIds], [status.runId]);
+});
+
 test('keeps confirmation open and exposes the start error', async () => {
   const failure = Object.assign(new Error('CRM sync is not configured.'), { code: 'CRM_SYNC_NOT_CONFIGURED' });
   const harness = createHarness({ startSync: async () => { throw failure; } });

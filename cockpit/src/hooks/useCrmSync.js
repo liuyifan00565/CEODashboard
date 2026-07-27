@@ -20,6 +20,7 @@ export function createCrmSyncPollingController({
   startSync = startCrmSync,
   onChange = () => {},
   onComplete = () => {},
+  completedRunIds = new Set(),
   schedule = globalThis.setTimeout,
   clearTimer = globalThis.clearTimeout,
 } = {}) {
@@ -27,7 +28,6 @@ export function createCrmSyncPollingController({
   let timer = null;
   let snapshot = initialSnapshot();
   let statusRequestGeneration = 0;
-  const completedRunIds = new Set();
 
   function update(patch) {
     if (disposed) return;
@@ -113,7 +113,7 @@ export function createCrmSyncPollingController({
   };
 }
 
-export function useCrmSync({ enabled = true, onComplete } = {}) {
+export function useCrmSync({ enabled = true, onComplete, completedRunIds } = {}) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const controllerRef = useRef(null);
   const onCompleteRef = useRef(onComplete);
@@ -122,6 +122,7 @@ export function useCrmSync({ enabled = true, onComplete } = {}) {
   useEffect(() => {
     const controller = createCrmSyncPollingController({
       enabled,
+      completedRunIds,
       onChange: setSnapshot,
       onComplete: (sync) => onCompleteRef.current?.(sync),
     });
@@ -132,7 +133,7 @@ export function useCrmSync({ enabled = true, onComplete } = {}) {
       controller.dispose();
       if (controllerRef.current === controller) controllerRef.current = null;
     };
-  }, [enabled]);
+  }, [enabled, completedRunIds]);
 
   const invoke = useCallback((action) => (...args) => controllerRef.current?.[action](...args), []);
 
