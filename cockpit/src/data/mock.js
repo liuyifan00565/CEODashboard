@@ -1170,6 +1170,7 @@ export const MENU = [
   { key: 'compute', name: '算力用量分析', channelKey: 'all' },
   { key: 'delivery', name: '售前与试用', channelKey: 'all', icon: 'delivery' },
   { key: 'customers', name: '客户概览', channelKey: 'all', icon: 'accounts' },
+  { key: 'current-customers', name: '当前客户', channelKey: 'all', icon: 'accounts' },
 ];
 
 // 数据维护侧栏扁平化：不再按"数据状态/主数据/计划/业务事实"细分小组（一组一两项太碎），

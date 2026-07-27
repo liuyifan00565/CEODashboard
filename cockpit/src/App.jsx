@@ -70,6 +70,7 @@ const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
 const loadCustomerManagementPageChunk = () => import('./components/CustomerManagementPage');
+const loadCurrentCustomersPageChunk = () => import('./components/CurrentCustomersPage');
 const loadCustomerWorkbookMaintenancePageChunk = () => import('./components/CustomerWorkbookMaintenancePage');
 const loadDailyDataCorrectionPageChunk = () => import('./components/DailyDataCorrectionPage');
 const loadDeliveryPanelChunk = () => import('./components/DeliveryPanel');
@@ -79,6 +80,7 @@ const loadAdminAccountsPageChunk = () => import('./components/AdminAccountsPage'
 const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
 const CustomerManagementPage = lazy(loadCustomerManagementPageChunk);
+const CurrentCustomersPage = lazy(loadCurrentCustomersPageChunk);
 const CustomerWorkbookMaintenancePage = lazy(loadCustomerWorkbookMaintenancePageChunk);
 const DailyDataCorrectionPage = lazy(loadDailyDataCorrectionPageChunk);
 const DeliveryPanel = lazy(loadDeliveryPanelChunk);
@@ -134,6 +136,7 @@ export default function App() {
   const isMaintenancePage = maintenanceMode;
   const isComputePage = activeMenu === 'compute';
   const isCustomerPage = activeMenu === 'customers';
+  const isCurrentCustomersPage = activeMenu === 'current-customers';
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
   const sidebarBrandMeta = formatBusinessAsOfDate(analysisMeta.businessAsOfDate)
@@ -255,6 +258,7 @@ export default function App() {
     if (dashboardDataState.status !== 'ready') return;
     loadComputeUsagePageChunk();
     loadCustomerManagementPageChunk();
+    loadCurrentCustomersPageChunk();
     loadCustomerWorkbookMaintenancePageChunk();
     loadDailyDataCorrectionPageChunk();
     loadDeliveryPanelChunk();
@@ -691,6 +695,8 @@ export default function App() {
                 )
               ) : isCustomerPage ? (
                 <CustomerManagementPage />
+              ) : isCurrentCustomersPage ? (
+                <CurrentCustomersPage />
               ) : isComputePage ? (
                 <ComputeUsagePage
                   searchTerm={searchTerm}

@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-27 CST | Update content: Added the live current-customer dashboard integration reference. -->
 <!-- Update time: 2026-07-24 CST | Update content: Added the super-admin two-factor authentication (TOTP) reference. -->
 <!-- Update time: 2026-07-23 CST | Update content: Added the Fxiaoke CRM integration reference. -->
 <!-- Update time: 2026-07-20 CST | Update content: Added the data-maintenance and system-governance responsibility boundary reference. -->
@@ -18,6 +19,7 @@ Documents directly under this directory describe the current application, data c
 - `cost-maintenance-channel-cost-schema.md`: cost maintenance storage and calculations.
 - `compute-token-usage-schema.md`: compute usage data model.
 - `compute-api-integration.md`: external compute API integration.
+- `current-customer-dashboard.md`: live current-customer API proxy, filters, fields, and dashboard behavior.
 - `crm-fxiaoke-integration.md`: Fxiaoke CRM authentication convention, landing schema, and synced objects.
 - `crm-schema/`: generated per-object CRM field reference (no business data; financial option lists redacted).
 - `operating-overview-channel-structure.md`: operating overview channel definitions.

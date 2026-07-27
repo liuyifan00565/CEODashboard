@@ -65,17 +65,18 @@ test('combines version rows using aggregated recovery baselines', () => {
   );
 });
 
-test('defines overview, compute usage, presale/trial dashboard and customer overview on the main nav', () => {
+test('defines overview, compute, delivery, customer overview and current customers on the main nav', () => {
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '售前与试用', '客户概览']
+    ['经营总览', '算力用量分析', '售前与试用', '客户概览', '当前客户']
   );
   assert.deepEqual(
     MENU.map((item) => getDashboardChannelKey(item.key)),
-    ['all', 'all', 'all', 'all']
+    ['all', 'all', 'all', 'all', 'all']
   );
   // 客户概览升级为主看板页面（customers），不再藏在数据维护里。
   assert.equal(MENU.some((item) => item.key === 'customers'), true);
+  assert.equal(MENU.some((item) => item.key === 'current-customers'), true);
 });
 
 test('groups the complete data maintenance responsibility map', () => {
@@ -91,7 +92,7 @@ test('groups the complete data maintenance responsibility map', () => {
   assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '售前与试用', '客户概览']
+    ['经营总览', '算力用量分析', '售前与试用', '客户概览', '当前客户']
   );
 });
 

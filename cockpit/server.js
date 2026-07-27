@@ -58,6 +58,7 @@ import {
 } from './server/adminDataRollback.js';
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
 import { handleCustomerManagementRequest } from './server/customerManagement.js';
+import { handleCurrentCustomersRequest } from './server/currentCustomersApi.js';
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js';
 import {
   handleDailyDataCorrectionRequest,
@@ -177,6 +178,16 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `全量用户数据接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/current-customers' && req.method === 'GET') {
+    requireAuth(handleCurrentCustomersRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `当前客户接口异常：${err.message}` }));
     });
     return;
   }
