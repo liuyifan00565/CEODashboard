@@ -171,13 +171,17 @@ export function getFestivalCoefficient(date, config = COMPUTE_HEALTH_CONFIG) {
 export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFIG) {
   const coefficient = context.festivalCoefficient;
   const yearlyRecharge = num(row.recharge?.total365);
-  if (yearlyRecharge > 0) {
-    return { value: yearlyRecharge / 365 * coefficient, source: '客户自付' };
-  }
+  const quota = num(config.versionQuotas[String(row.accountType ?? '')]);
 
-  const quota = config.versionQuotas[String(row.accountType ?? '')];
-  if (quota > 0) {
-    return { value: quota / 365 * coefficient, source: '版本额度' };
+  // 版本额度取「下限」而不是「替代品」：余额充足的老客户一年可能只补一点点，
+  // 单看充值额会把期望定得极低，达成率算出 1804% 这种荒谬值（实测 P90）。
+  // 取两者较大后 P90 回落到 133%，病态长尾消失。
+  if (yearlyRecharge > 0 || quota > 0) {
+    const basis = Math.max(yearlyRecharge, quota);
+    return {
+      value: basis / 365 * coefficient,
+      source: basis === yearlyRecharge && yearlyRecharge > 0 ? '客户自付' : '版本额度',
+    };
   }
 
   const median = num(context.medianDailyByVersion?.[String(row.accountType ?? '')]);

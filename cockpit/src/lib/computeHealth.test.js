@@ -86,6 +86,25 @@ test('期望日均三级取值：客户自付优先于版本额度，再退到�
   assert.equal(median.value, 2000 * JULY_COEFFICIENT);
 });
 
+test('版本额度是下限不是替代品：少充值的老客户不会被定出极低期望', () => {
+  // 创世版客户一年只补了 10 万点（余额还厚），单看充值会把期望定成 274 点/天，
+  // 达成率能算出上千倍的荒谬值。取版本额度兜底后回到该版本应有的水平。
+  const thin = resolveExpectedDaily(
+    { accountType: '创世版', recharge: { total365: 100000 } },
+    makeContext()
+  );
+  assert.equal(Math.round(thin.value), Math.round(13000000 / 365 * JULY_COEFFICIENT));
+  assert.equal(thin.source, '版本额度');
+
+  // 充值超过版本额度的客户仍按自己实际买的算。
+  const heavy = resolveExpectedDaily(
+    { accountType: '创世版', recharge: { total365: 36500000 } },
+    makeContext()
+  );
+  assert.equal(Math.round(heavy.value), Math.round(36500000 / 365 * JULY_COEFFICIENT));
+  assert.equal(heavy.source, '客户自付');
+});
+
 test('版本等级不直接加分，只通过期望基准影响达成率', () => {
   const context = makeContext();
   const shared = { usage7d: 500 * 7, balance: 1000000, averageReplyRate: 70, lastUsedDate: daysAgo(1) };
