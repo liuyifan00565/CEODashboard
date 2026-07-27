@@ -1,5 +1,9 @@
 /*
  更新时间: 2026-07-27 CST
+ 更新内容: 在险客户口径调整——零用量按已流失剔除,点名清单改为「近期用量暴减」客户:
+          以 5-10 天前同月快照为基线,近区间日均消耗跌破此前日均一半判暴减
+          (此前日均 ≥ 5000 点/天才纳入);历史快照不足时提示待积累并保留总量统计。
+ 更新时间: 2026-07-27 CST
  更新内容: 新增「昨日政策与平台动态」段——通义 enable_search 联网搜索昨日电商政策与
           平台(淘宝/京东/拼多多等)活动,宁缺毋滥,无动态或搜索失败时整段省略,
           与 AI 点评并行请求互不阻塞。
@@ -20,7 +24,7 @@
 import crypto from 'node:crypto';
 
 import { buildBusinessBrief } from '../src/lib/businessBrief.js';
-import { buildCustomerRiskProfile } from '../src/lib/computeRisk.js';
+import { buildCustomerRiskProfile, JUDGEMENT_EXCLUDED_ACCOUNT_TYPES } from '../src/lib/computeRisk.js';
 import { createDbConnection, queryRows } from './db.js';
 import { buildDashboardSnapshot } from './dashboardData.js';
 import { loadComputeDbCustomerPage } from './computeDb.js';
@@ -33,12 +37,20 @@ const DAILY_HOUR = 8;
 const DAILY_MINUTE = 30;
 const CUSTOMER_PAGE_SIZE = 500;
 const MAX_CUSTOMER_PAGES = 20;
-const TOP_LOW_BALANCE = 3;
 const AI_COMMENTARY_TIMEOUT_MS = 45 * 1000;
 const AI_MAX_LINES = 5;
 const AI_SNAPSHOT_MAX_LENGTH = 12000;
 const NEWS_TIMEOUT_MS = 60 * 1000;
 const NEWS_MAX_LINES = 4;
+// 用量暴减检测:客户快照的 deduct_points 是"本月累计"口径,暴减按日均速率比较——
+// 基线取 5-10 天前同月最近快照(当月至少已过 7 天),近区间日均 ≤ 此前日均一半判暴减,
+// 此前日均 ≥ 5000 点/天才纳入,过滤小账户噪音。阈值如需调整改这里即可。
+const USAGE_CRASH_MIN_GAP_DAYS = 5;
+const USAGE_CRASH_MAX_GAP_DAYS = 10;
+const USAGE_CRASH_MIN_BASELINE_DAY = 7;
+const USAGE_CRASH_MIN_PRIOR_DAILY = 5000;
+const USAGE_CRASH_DROP_RATIO = 0.5;
+const TOP_USAGE_CRASH = 3;
 
 // AI 点评的风格与安全约束:爆款摘要体(结论加粗先行),数字只准来自快照。
 const AI_COMMENTARY_PROMPT = [
@@ -126,7 +138,62 @@ function buildAnomalyLines({ snapshot, computeSnapshotDate, now }) {
   return anomalies;
 }
 
-function buildRiskLines(customerRows) {
+function daysBetweenYmd(fromYmd, toYmd) {
+  return Math.round((Date.parse(`${toYmd}T00:00:00Z`) - Date.parse(`${fromYmd}T00:00:00Z`)) / (24 * 60 * 60 * 1000));
+}
+
+// 从历史快照日期里挑暴减基线:与最新快照同月、间隔 5-10 天、当月至少已过 7 天;取最近的一个。
+export function pickCrashBaselineDate(snapshotDates, latestDate) {
+  if (!latestDate) return '';
+  const candidates = (snapshotDates || [])
+    .filter((date) => date && date < latestDate && date.slice(0, 7) === latestDate.slice(0, 7))
+    .filter((date) => Number(date.slice(8, 10)) >= USAGE_CRASH_MIN_BASELINE_DAY)
+    .filter((date) => {
+      const gap = daysBetweenYmd(date, latestDate);
+      return gap >= USAGE_CRASH_MIN_GAP_DAYS && gap <= USAGE_CRASH_MAX_GAP_DAYS;
+    })
+    .sort();
+  return candidates.at(-1) || '';
+}
+
+// 暴减判定:近区间日均消耗跌破此前日均的一半(deduct_points 为本月累计,需换算日均)。
+export function detectUsageCrash({ customerRows = [], baselineUsageByPhone = {}, baselineDate, latestDate }) {
+  if (!baselineDate || !latestDate) return null;
+  const baselineDay = Number(baselineDate.slice(8, 10));
+  const gapDays = daysBetweenYmd(baselineDate, latestDate);
+  if (!baselineDay || gapDays <= 0) return null;
+
+  const crashes = [];
+  const seenPhones = new Set();
+  for (const row of customerRows) {
+    const phone = String(row.phone || '');
+    if (!phone || seenPhones.has(phone)) continue;
+    seenPhones.add(phone);
+    if (JUDGEMENT_EXCLUDED_ACCOUNT_TYPES.some((type) => String(row.accountType || '').includes(type))) continue;
+
+    const baselineUsage = Number(baselineUsageByPhone[phone]);
+    if (!Number.isFinite(baselineUsage) || baselineUsage <= 0) continue;
+    const priorDaily = baselineUsage / baselineDay;
+    if (priorDaily < USAGE_CRASH_MIN_PRIOR_DAILY) continue;
+
+    const intervalUsage = Math.max(0, (Number(row.usage) || 0) - baselineUsage);
+    const recentDaily = intervalUsage / gapDays;
+    if (recentDaily > priorDaily * USAGE_CRASH_DROP_RATIO) continue;
+
+    crashes.push({
+      phone,
+      owner: row.owner || phone,
+      accountType: row.accountType || '未标记版本',
+      priorDaily: Math.round(priorDaily),
+      recentDaily: Math.round(recentDaily),
+      dropPercent: Math.round((1 - recentDaily / priorDaily) * 100),
+    });
+  }
+
+  return crashes.sort((a, b) => b.dropPercent - a.dropPercent || b.priorDaily - a.priorDaily);
+}
+
+function buildRiskLines(customerRows, usageCrash) {
   if (!customerRows.length) {
     return ['算力客户数据缺失,今日无法给出在险客户清单。'];
   }
@@ -135,27 +202,28 @@ function buildRiskLines(customerRows) {
     .map((row) => ({ row, profile: buildCustomerRiskProfile(row) }))
     .filter((entry) => entry.profile.isJudgementAccount);
   const lowBalance = judged.filter((entry) => entry.profile.isLowBalance);
-  const zeroUsage = judged.filter((entry) => entry.profile.isZeroUsage);
+  // 零用量按已流失处理,不计入在险客户(本月累计口径下零用量=整月未使用)。
   const lowUsage = judged.filter((entry) => entry.profile.isLowUsage && !entry.profile.isZeroUsage);
+  const activeJudged = judged.filter((entry) => !entry.profile.isZeroUsage);
 
+  const crashCount = Array.isArray(usageCrash) ? `**${usageCrash.length}** 家` : '待数据积累';
   const lines = [
-    `低余额 **${lowBalance.length}** 家 · 零用量 **${zeroUsage.length}** 家 · 低用量 **${lowUsage.length}** 家(共 ${judged.length} 家纳入判断)。`,
+    `用量暴减 ${crashCount} · 低余额 **${lowBalance.length}** 家 · 低用量 **${lowUsage.length}** 家(共 ${activeJudged.length} 家纳入判断,零用量已按流失剔除)。`,
   ];
 
-  const topLowBalance = [...lowBalance]
-    .sort((a, b) => (Number(a.row.balance) || 0) - (Number(b.row.balance) || 0))
-    .slice(0, TOP_LOW_BALANCE);
-  topLowBalance.forEach((entry) => {
-    const name = entry.row.owner || entry.row.phone || '未命名客户';
-    const accountType = entry.row.accountType || '未标记版本';
-    lines.push(`**${name}**(${accountType})余额仅 ${formatWanPoints(entry.row.balance)} → ${entry.profile.action}`);
-  });
+  if (Array.isArray(usageCrash)) {
+    usageCrash.slice(0, TOP_USAGE_CRASH).forEach((entry) => {
+      lines.push(`**${entry.owner}**(${entry.accountType})日均用量 ${formatWanPoints(entry.priorDaily)} → ${formatWanPoints(entry.recentDaily)},降 ${entry.dropPercent}% → 客成回访排查`);
+    });
+  } else {
+    lines.push('暴减检测需同月 5 天以上的历史快照,当前数据不足,先看低余额与低用量总量。');
+  }
 
   return lines;
 }
 
-// 匿名化 AI 输入:客户名单不出境到模型,只传计数与低余额条目的版本/用量/余额。
-function buildAiSnapshotForCommentary({ snapshot, customerRows }) {
+// 匿名化 AI 输入:客户名单不出境到模型,只传计数与匿名化的暴减/风险统计。
+function buildAiSnapshotForCommentary({ snapshot, customerRows, usageCrash }) {
   const judged = customerRows
     .map((row) => ({ row, profile: buildCustomerRiskProfile(row) }))
     .filter((entry) => entry.profile.isJudgementAccount);
@@ -174,31 +242,32 @@ function buildAiSnapshotForCommentary({ snapshot, customerRows }) {
       .map(({ key, name, units, recovered }) => ({ key, name, units, recovered })),
     openingAccountMetrics: snapshot?.openingAccountMetrics ?? [],
     computeRisk: {
-      judged: judged.length,
+      judged: judged.filter((entry) => !entry.profile.isZeroUsage).length,
       lowBalance: lowBalance.length,
-      zeroUsage: judged.filter((entry) => entry.profile.isZeroUsage).length,
       lowUsage: judged.filter((entry) => entry.profile.isLowUsage && !entry.profile.isZeroUsage).length,
-      highRisk: judged.filter((entry) => entry.profile.isHighRisk).length,
-      topLowBalance: [...lowBalance]
-        .sort((a, b) => (Number(a.row.balance) || 0) - (Number(b.row.balance) || 0))
-        .slice(0, 5)
-        .map((entry) => ({
-          accountType: entry.row.accountType,
-          usage: entry.row.usage,
-          balance: entry.row.balance,
-        })),
+      highRisk: judged.filter((entry) => entry.profile.isHighRisk && !entry.profile.isZeroUsage).length,
+      // 零用量按已流失处理,不作为在险客户;仅告知模型剔除口径。
+      zeroUsageChurnedExcluded: judged.filter((entry) => entry.profile.isZeroUsage).length,
+      usageCrash: Array.isArray(usageCrash)
+        ? usageCrash.slice(0, 5).map(({ accountType, priorDaily, recentDaily, dropPercent }) => ({
+            accountType,
+            priorDaily,
+            recentDaily,
+            dropPercent,
+          }))
+        : null,
     },
   };
 }
 
-export async function buildAiCommentary({ snapshot, customerRows = [], fetchImpl = fetch }) {
+export async function buildAiCommentary({ snapshot, customerRows = [], usageCrash = null, fetchImpl = fetch }) {
   const { apiKey, model, baseUrl } = getDashScopeConfig();
   if (!apiKey) {
     console.log('[morning-report] 未配置 DASHSCOPE_API_KEY,早报跳过 AI 点评段。');
     return null;
   }
 
-  const snapshotText = JSON.stringify(buildAiSnapshotForCommentary({ snapshot, customerRows }))
+  const snapshotText = JSON.stringify(buildAiSnapshotForCommentary({ snapshot, customerRows, usageCrash }))
     .slice(0, AI_SNAPSHOT_MAX_LENGTH);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), AI_COMMENTARY_TIMEOUT_MS);
@@ -357,7 +426,7 @@ function buildGapLine(snapshot) {
     : `**本月目标已达成**${momText}。`;
 }
 
-export function buildMorningReportMessage({ snapshot, customerRows = [], computeSnapshotDate = '', industryNews = null, aiCommentary = null, now = new Date() }) {
+export function buildMorningReportMessage({ snapshot, customerRows = [], computeSnapshotDate = '', usageCrash = null, industryNews = null, aiCommentary = null, now = new Date() }) {
   const dateLabel = beijingDateLabel(now);
   const brief = buildBusinessBrief({
     meta: snapshot?.meta,
@@ -369,7 +438,7 @@ export function buildMorningReportMessage({ snapshot, customerRows = [], compute
   const briefLines = brief.facts.length ? brief.facts.map((fact) => fact.text) : [brief.text];
   const gapLine = buildGapLine(snapshot);
   const anomalies = buildAnomalyLines({ snapshot, computeSnapshotDate, now });
-  const riskLines = buildRiskLines(customerRows);
+  const riskLines = buildRiskLines(customerRows, usageCrash);
 
   const paragraphs = [
     `### ☀️ 经营早报 · ${dateLabel}`,
@@ -440,14 +509,32 @@ export async function runMorningReportPush({ now = new Date(), fetchImpl = fetch
   const connection = await createDbConnection();
   let snapshot;
   let computeSnapshotDate = '';
+  let baselineDate = '';
+  let baselineUsageByPhone = {};
   try {
     snapshot = await buildDashboardSnapshot(connection, { now: now.getTime() });
     try {
       const dateRows = await queryRows(connection, `
-        SELECT DATE_FORMAT(MAX(snapshot_date), '%Y-%m-%d') AS snapshotDate
+        SELECT DISTINCT DATE_FORMAT(snapshot_date, '%Y-%m-%d') AS snapshotDate
         FROM fact_compute_customer_snapshot
+        ORDER BY snapshotDate
       `);
-      computeSnapshotDate = dateRows[0]?.snapshotDate || '';
+      const snapshotDates = dateRows.map((row) => row.snapshotDate);
+      computeSnapshotDate = snapshotDates.at(-1) || '';
+      baselineDate = pickCrashBaselineDate(snapshotDates, computeSnapshotDate);
+      if (baselineDate) {
+        const baselineRows = await queryRows(connection, `
+          SELECT phone, SUM(deduct_points) AS baselineUsage
+          FROM fact_compute_customer_snapshot
+          WHERE snapshot_date = ?
+          GROUP BY phone
+        `, [baselineDate]);
+        baselineUsageByPhone = Object.fromEntries(
+          baselineRows.map((row) => [String(row.phone), Number(row.baselineUsage) || 0]),
+        );
+      } else {
+        console.log('[morning-report] 无满足条件的同月历史快照(间隔 5-10 天),暴减检测跳过。');
+      }
     } catch (err) {
       console.error(`[morning-report] 算力快照日期读取失败:${err.message}`);
     }
@@ -462,16 +549,22 @@ export async function runMorningReportPush({ now = new Date(), fetchImpl = fetch
     console.error(`[morning-report] 算力客户读取失败,早报降级为无在险客户清单:${err.message}`);
   }
 
+  const usageCrash = baselineDate
+    ? detectUsageCrash({ customerRows, baselineUsageByPhone, baselineDate, latestDate: computeSnapshotDate })
+    : null;
+
   const [industryNews, aiCommentary] = await Promise.all([
     buildIndustryNews({ now, fetchImpl }),
-    buildAiCommentary({ snapshot, customerRows, fetchImpl }),
+    buildAiCommentary({ snapshot, customerRows, usageCrash, fetchImpl }),
   ]);
-  const message = buildMorningReportMessage({ snapshot, customerRows, computeSnapshotDate, industryNews, aiCommentary, now });
+  const message = buildMorningReportMessage({ snapshot, customerRows, computeSnapshotDate, usageCrash, industryNews, aiCommentary, now });
   await sendDingTalkMarkdown({ webhookUrl, secret, ...message, fetchImpl, now });
   return {
     title: message.title,
     customers: customerRows.length,
     computeSnapshotDate,
+    crashBaselineDate: baselineDate || null,
+    crashes: Array.isArray(usageCrash) ? usageCrash.length : null,
     news: Boolean(industryNews),
     ai: Boolean(aiCommentary),
     text: message.text,

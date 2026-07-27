@@ -11,7 +11,9 @@ import {
   buildAiCommentary,
   buildIndustryNews,
   buildMorningReportMessage,
+  detectUsageCrash,
   hasMorningReportConfig,
+  pickCrashBaselineDate,
   sendDingTalkMarkdown,
   signDingTalkWebhookUrl,
   startMorningReportScheduler,
@@ -47,11 +49,16 @@ const CUSTOMERS = [
   { owner: '试用客户', accountType: '试用版', phone: '13800000005', usage: 0, balance: 0, averageReplyRate: 0 },
 ];
 
+const USAGE_CRASH = [
+  { phone: '13800000001', owner: '客户甲', accountType: '卓越版', priorDaily: 21429, recentDaily: 10000, dropPercent: 53 },
+];
+
 test('早报消息包含简报、异常项与在险客户三段,并与页面口径一致', () => {
   const message = buildMorningReportMessage({
     snapshot: SNAPSHOT,
     customerRows: CUSTOMERS,
     computeSnapshotDate: '2026-07-26',
+    usageCrash: USAGE_CRASH,
     now: NOW,
   });
 
@@ -64,13 +71,61 @@ test('早报消息包含简报、异常项与在险客户三段,并与页面口�
   assert.match(message.text, /\*\*回款进度落后时间进度 5\.4 个百分点\*\*:本月完成率 81\.3%/);
   assert.match(message.text, /\*\*渠道 ROI 告警\*\*:代理 1\.6\(低于 2\)/);
   assert.doesNotMatch(message.text, /线上 3\.2/);
-  // 试用版不纳入判断:4 家入判,低余额 2(甲/乙)、零用量 1(丙)、低用量 1(丁)。
-  assert.match(message.text, /低余额 \*\*2\*\* 家 · 零用量 \*\*1\*\* 家 · 低用量 \*\*1\*\* 家\(共 4 家纳入判断\)/);
-  // 低余额按余额升序:乙(32 万点)在前,甲(90 万点)在后。
-  assert.match(message.text, /\*\*客户乙\*\*\(启航版\)余额仅 32 万点 → 余额预警跟进/);
-  assert.match(message.text, /\*\*客户甲\*\*\(卓越版\)余额仅 90 万点 → 销售提醒充值/);
+  // 试用版不纳入判断,零用量(丙)按流失剔除:3 家入判,低余额 2(甲/乙)、低用量 1(丁)。
+  assert.match(message.text, /用量暴减 \*\*1\*\* 家 · 低余额 \*\*2\*\* 家 · 低用量 \*\*1\*\* 家\(共 3 家纳入判断,零用量已按流失剔除\)/);
+  // 点名清单为暴减客户,带日均前后对比与降幅。
+  assert.match(message.text, /\*\*客户甲\*\*\(卓越版\)日均用量 2\.1 万点 → 1 万点,降 53% → 客成回访排查/);
+  assert.doesNotMatch(message.text, /余额仅/);
   // 未提供 AI 点评时不渲染该段。
   assert.doesNotMatch(message.text, /AI 点评/);
+});
+
+test('暴减基线挑选:同月、间隔 5-10 天、当月至少已过 7 天', () => {
+  assert.equal(pickCrashBaselineDate(['2026-07-19', '2026-07-21', '2026-07-26'], '2026-07-26'), '2026-07-21');
+  // 间隔不足 5 天:无基线。
+  assert.equal(pickCrashBaselineDate(['2026-07-24', '2026-07-26'], '2026-07-26'), '');
+  // 跨月不比较(累计口径月初清零)。
+  assert.equal(pickCrashBaselineDate(['2026-06-27', '2026-07-03'], '2026-07-03'), '');
+  // 基线日过早(当月未满 7 天)不作基线。
+  assert.equal(pickCrashBaselineDate(['2026-07-05', '2026-07-11'], '2026-07-11'), '');
+});
+
+test('暴减判定:日均腰斩才命中,小账户与排除版本不误报', () => {
+  const crashes = detectUsageCrash({
+    latestDate: '2026-07-26',
+    baselineDate: '2026-07-21',
+    baselineUsageByPhone: {
+      13800000001: 450000, // 甲:此前日均 21429,近 5 天日均 10000 → 暴减 53%
+      13800000002: 100000, // 乙:此前日均 4762,低于 5000 门槛 → 不纳入
+      13800000005: 300000, // 试用客户:排除版本 → 不纳入
+    },
+    customerRows: [
+      { phone: '13800000001', owner: '客户甲', accountType: '卓越版', usage: 500000 },
+      { phone: '13800000002', owner: '客户乙', accountType: '启航版', usage: 120000 },
+      { phone: '13800000005', owner: '试用客户', accountType: '试用版', usage: 300000 },
+      { phone: '13800000006', owner: '新客户', accountType: '卓越版', usage: 800000 }, // 无基线 → 跳过
+    ],
+  });
+  assert.equal(crashes.length, 1);
+  assert.equal(crashes[0].owner, '客户甲');
+  assert.equal(crashes[0].priorDaily, 21429);
+  assert.equal(crashes[0].recentDaily, 10000);
+  assert.equal(crashes[0].dropPercent, 53);
+
+  // 无基线日期时返回 null(检测不可用,而非 0 家)。
+  assert.equal(detectUsageCrash({ customerRows: [], baselineUsageByPhone: {}, baselineDate: '', latestDate: '2026-07-26' }), null);
+});
+
+test('历史快照不足时在险客户段提示待积累', () => {
+  const message = buildMorningReportMessage({
+    snapshot: SNAPSHOT,
+    customerRows: CUSTOMERS,
+    computeSnapshotDate: '2026-07-26',
+    usageCrash: null,
+    now: NOW,
+  });
+  assert.match(message.text, /用量暴减 待数据积累 · 低余额 \*\*2\*\* 家/);
+  assert.match(message.text, /暴减检测需同月 5 天以上的历史快照/);
 });
 
 test('无异常时输出“无”,算力快照晚于 D-2 时列入异常', () => {
@@ -202,11 +257,12 @@ test('AI 点评生成:成功解析多行、无 key 或上游失败时返回 null
     const lines = await buildAiCommentary({ snapshot: SNAPSHOT, customerRows: CUSTOMERS, fetchImpl: okFetch });
     assert.deepEqual(lines, ['**第一条**:解读。', '**第二条**:建议。', '**第三条**:观察。']);
 
-    // 请求为非流式,输入含匿名化风险统计,不含客户名或手机号。
+    // 请求为非流式,输入含匿名化风险统计(零用量剔除后 3 家),不含客户名或手机号。
     const body = JSON.parse(calls[0].init.body);
     assert.equal(body.stream, false);
     assert.equal(body.enable_thinking, false);
-    assert.match(body.messages[1].content, /"judged":4/);
+    assert.match(body.messages[1].content, /"judged":3/);
+    assert.match(body.messages[1].content, /"zeroUsageChurnedExcluded":1/);
     assert.doesNotMatch(body.messages[1].content, /客户乙|13800000002/);
 
     const failed = await buildAiCommentary({
