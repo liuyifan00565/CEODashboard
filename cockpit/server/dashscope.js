@@ -72,7 +72,7 @@ function normalizePayload(rawBody) {
   return { question, snapshot };
 }
 
-function getDashScopeConfig() {
+export function getDashScopeConfig() {
   const apiKey = process.env.DASHSCOPE_API_KEY || process.env.ALIBABA_API_KEY || '';
   return {
     apiKey,

@@ -1,4 +1,6 @@
 // 更新时间: 2026-07-27 CST
+// 更新内容: 版式改爆款摘要体后同步断言;新增缺口/环比行与 AI 点评段(生成、降级、渲染)测试。
+// 更新时间: 2026-07-27 CST
 // 更新内容: 新增钉钉经营早报单元测试——消息拼装口径、异常项规则、加签 URL、
 //          发送错误处理与未配置时定时器跳过。
 import test from 'node:test';
@@ -6,6 +8,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
 import {
+  buildAiCommentary,
   buildMorningReportMessage,
   hasMorningReportConfig,
   sendDingTalkMarkdown,
@@ -19,7 +22,7 @@ const NOW = new Date('2026-07-27T00:30:00Z');
 const SNAPSHOT = {
   meta: { monthLabel: '7月', businessAsOfDate: '2026-07-26' },
   kpi: { monthRecovered: 812.5, monthTarget: 1000 },
-  kpiDerived: { monthCompletion: 81.3 },
+  kpiDerived: { monthCompletion: 81.3, monthGap: 187.5, monthMoM: 12.3 },
   operatingOverviewMetrics: { monthPaceDelta: -5.4 },
   channelRoi: [
     { name: '代理', roi: 1.6, warn: true },
@@ -52,17 +55,21 @@ test('早报消息包含简报、异常项与在险客户三段,并与页面口�
   });
 
   assert.equal(message.title, '经营早报 7月27日');
-  assert.match(message.text, /### 经营早报 · 7月27日/);
+  assert.match(message.text, /### ☀️ 经营早报 · 7月27日/);
   assert.match(message.text, /数据截止 2026-07-26/);
+  assert.match(message.text, /\*\*📊 经营大盘\*\*/);
   assert.match(message.text, /7月回款 812\.5 万，目标 1000 万，完成率 81\.3%/);
-  assert.match(message.text, /本月回款完成率 81\.3%,落后时间进度 5\.4 个百分点/);
-  assert.match(message.text, /渠道 ROI 低于 2:代理 1\.6/);
+  assert.match(message.text, /\*\*距月度目标还差 187\.5 万\*\*,回款环比上月 \+12\.3%/);
+  assert.match(message.text, /\*\*回款进度落后时间进度 5\.4 个百分点\*\*:本月完成率 81\.3%/);
+  assert.match(message.text, /\*\*渠道 ROI 告警\*\*:代理 1\.6\(低于 2\)/);
   assert.doesNotMatch(message.text, /线上 3\.2/);
   // 试用版不纳入判断:4 家入判,低余额 2(甲/乙)、零用量 1(丙)、低用量 1(丁)。
-  assert.match(message.text, /低余额 2 家、零用量 1 家、低用量 1 家\(共 4 家纳入判断\)/);
+  assert.match(message.text, /低余额 \*\*2\*\* 家 · 零用量 \*\*1\*\* 家 · 低用量 \*\*1\*\* 家\(共 4 家纳入判断\)/);
   // 低余额按余额升序:乙(32 万点)在前,甲(90 万点)在后。
-  assert.match(message.text, /低余额第 1:客户乙\(启航版\)余额 32 万点/);
-  assert.match(message.text, /低余额第 2:客户甲\(卓越版\)余额 90 万点,销售提醒充值/);
+  assert.match(message.text, /\*\*客户乙\*\*\(启航版\)余额仅 32 万点 → 余额预警跟进/);
+  assert.match(message.text, /\*\*客户甲\*\*\(卓越版\)余额仅 90 万点 → 销售提醒充值/);
+  // 未提供 AI 点评时不渲染该段。
+  assert.doesNotMatch(message.text, /AI 点评/);
 });
 
 test('无异常时输出“无”,算力快照晚于 D-2 时列入异常', () => {
@@ -76,7 +83,7 @@ test('无异常时输出“无”,算力快照晚于 D-2 时列入异常', () =>
     computeSnapshotDate: '2026-07-25',
     now: NOW,
   });
-  assert.match(healthy.text, /\*\*二、异常项\*\*\n\n- 无。/);
+  assert.match(healthy.text, /\*\*⚠️ 异常雷达\*\*\n\n- ✅ 今日无异常。/);
 
   const stale = buildMorningReportMessage({
     snapshot: SNAPSHOT,
@@ -84,8 +91,64 @@ test('无异常时输出“无”,算力快照晚于 D-2 时列入异常', () =>
     computeSnapshotDate: '2026-07-24',
     now: NOW,
   });
-  assert.match(stale.text, /算力客户数据未更新,快照仍停留在 2026-07-24/);
+  assert.match(stale.text, /\*\*算力数据未更新\*\*:客户快照停留在 2026-07-24/);
   assert.match(stale.text, /算力客户数据缺失,今日无法给出在险客户清单/);
+});
+
+test('提供 AI 点评时渲染 🧠 段并逐条列出', () => {
+  const message = buildMorningReportMessage({
+    snapshot: SNAPSHOT,
+    customerRows: CUSTOMERS,
+    computeSnapshotDate: '2026-07-26',
+    aiCommentary: ['**完成率略落后**:建议关注代理渠道投放效率。', '**低余额客户集中在启航版**:建议客成分批跟进。'],
+    now: NOW,
+  });
+  assert.match(message.text, /\*\*🧠 AI 点评\*\*/);
+  assert.match(message.text, /- \*\*完成率略落后\*\*:建议关注代理渠道投放效率。/);
+  assert.match(message.text, /- \*\*低余额客户集中在启航版\*\*:建议客成分批跟进。/);
+});
+
+test('AI 点评生成:成功解析多行、无 key 或上游失败时返回 null', async () => {
+  const savedKey = process.env.DASHSCOPE_API_KEY;
+  const savedAlibaba = process.env.ALIBABA_API_KEY;
+  process.env.DASHSCOPE_API_KEY = 'test-key';
+  delete process.env.ALIBABA_API_KEY;
+  try {
+    const calls = [];
+    const okFetch = async (url, init) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: '1. **第一条**:解读。\n- **第二条**:建议。\n\n**第三条**:观察。' } }],
+        }),
+      };
+    };
+    const lines = await buildAiCommentary({ snapshot: SNAPSHOT, customerRows: CUSTOMERS, fetchImpl: okFetch });
+    assert.deepEqual(lines, ['**第一条**:解读。', '**第二条**:建议。', '**第三条**:观察。']);
+
+    // 请求为非流式,输入含匿名化风险统计,不含客户名或手机号。
+    const body = JSON.parse(calls[0].init.body);
+    assert.equal(body.stream, false);
+    assert.equal(body.enable_thinking, false);
+    assert.match(body.messages[1].content, /"judged":4/);
+    assert.doesNotMatch(body.messages[1].content, /客户乙|13800000002/);
+
+    const failed = await buildAiCommentary({
+      snapshot: SNAPSHOT,
+      customerRows: CUSTOMERS,
+      fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({}) }),
+    });
+    assert.equal(failed, null);
+
+    delete process.env.DASHSCOPE_API_KEY;
+    const noKey = await buildAiCommentary({ snapshot: SNAPSHOT, customerRows: CUSTOMERS, fetchImpl: okFetch });
+    assert.equal(noKey, null);
+  } finally {
+    if (savedKey != null) process.env.DASHSCOPE_API_KEY = savedKey; else delete process.env.DASHSCOPE_API_KEY;
+    if (savedAlibaba != null) process.env.ALIBABA_API_KEY = savedAlibaba;
+  }
 });
 
 test('空快照回落到简报兜底文案,不抛异常', () => {
