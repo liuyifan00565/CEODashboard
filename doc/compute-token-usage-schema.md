@@ -1,5 +1,10 @@
 # 算力 Token 用量建表说明
 
+更新时间: 2026-07-27 CST
+更新内容: `fact_compute_customer_snapshot` 增列健康分输入——`user_id`、近 7/30 天用量、
+          `last_used_date`、近 365 天算力充值聚合（迁移 `20260727_compute_customer_health`）；
+          客户明细改单次大页拉取，不再翻页。
+
 更新时间: 2026-07-17 11:50:00 CST
 更新内容: 定时落库窗口固定截止北京时间 D-1 完整日，月初自动回落到上月完整月。
 
@@ -38,6 +43,7 @@
 - `fact_compute_platform_period` 使用 `(start_time, end_time)` 作为周期唯一键。
 - `fact_compute_usage_daily` 新库使用 `stat_date` 唯一键；旧库如果已存在该表，脚本只补字段和索引，不强制重建数据。
 - `fact_compute_customer_summary_period` 使用 `(start_time, end_time)` 作为周期唯一键。
+- `fact_compute_customer_snapshot` 另存健康分输入列：`user_id`（外部平台稳定主键，也是关联充值流水的唯一途径）、`deduct_points_7d` / `deduct_points_30d`（近 7/30 个完整日窗口用量，与整月累计 `deduct_points` 并存）、`last_used_date`（来自 `/api/v1/power/unused-customers`，NULL 表示开户后从未使用）、`recharge_points_365d` / `recharge_count` / `last_recharged_at`（来自 `/api/v1/recharge/history`，只统计 `recharge_type = 充值点数` 且金额为正的流水）。口径与用途见 `compute-customer-health-score.md`。
 - `fact_compute_customer_snapshot` 使用 `(snapshot_date, phone, nick_name, level)` 做客户快照唯一键，兼容手机号已脱敏但客户名可区分的场景，同时保留同一客户在试用版和正式版之间的合法差异；接口未返回 `level` 时统一写入 0，避免唯一键中的 `NULL` 失效。
 - `fact_compute_level_deduct_period` 使用 `(start_time, end_time, level)` 作为唯一键。
 - `fact_compute_usage_range_period` 使用 `(start_time, end_time, usage_range)` 作为唯一键。

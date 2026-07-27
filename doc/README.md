@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-27 CST | Update content: Added the customer compute health score reference. -->
 <!-- Update time: 2026-07-20 CST | Update content: Added the data-maintenance and system-governance responsibility boundary reference. -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Added the authoritative documentation index and archive boundary. -->
 
@@ -15,6 +16,7 @@ Documents directly under this directory describe the current application, data c
 - `cost-maintenance-channel-cost-schema.md`: cost maintenance storage and calculations.
 - `compute-token-usage-schema.md`: compute usage data model.
 - `compute-api-integration.md`: external compute API integration.
+- `compute-customer-health-score.md`: customer compute health score model, version-tiered baselines, and attribution.
 - `operating-overview-channel-structure.md`: operating overview channel definitions.
 - `presale-trial-delivery-dashboard.md`: presale delivery dashboard behavior.
 - `mascot-live2d.md`: active mascot runtime and assets.

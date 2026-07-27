@@ -1,5 +1,10 @@
 # Compute API Integration
 
+更新时间: 2026-07-27 CST
+更新内容: 客户明细改单次大页拉取修复分页漂移（旧翻页方式漏采 26% 客户）；新增算力充值流水
+          `/api/v1/recharge/history` 与未使用客户 `/api/v1/power/unused-customers` 两个接口的
+          字段、分页上限与过滤口径；记录软件授权/过期状态目前无接口来源。
+
 更新时间: 2026-07-20 10:45:00 CST
 更新内容: `/api/compute-data` 新增本地终态快照完整性校验：平台汇总、客户汇总、日趋势必须齐全，
           有客户时必须存在客户快照，各来源最新窗口必须一致且不得落后北京时间两天以上；不满足时
@@ -141,6 +146,28 @@ COMPUTE_CUSTOMER_BOARD_PATH
 - `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的算力表（`fact_compute_platform_period`、`fact_compute_customer_summary_period`、`fact_compute_usage_daily`、`fact_compute_level_deduct_period`、`fact_compute_usage_range_period`、`fact_compute_customer_snapshot`、`fact_opening_account_daily`），返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）、`computeResourceHealth`，SQL 与 `/api/dashboard-data` 的算力段互为镜像，口径一致。首页开户卡使用的 `computeOverview.monthOpeningCustomers`（北京时间 D-1 所在报告月内 `SUM(opening_count)`）与 `yesterdayOpeningCustomers`（严格取 D-1）来自 `fact_opening_account_daily`。前端在 `/api/dashboard-data` 成功后后台调用该接口。接口返回 200 前会校验平台汇总、客户汇总和日趋势均存在；客户总数大于 0 时还要求客户快照存在；四类来源的最新日期必须一致，且最新日不得早于北京时间 D-2。缺失、错窗或过期时返回 503 和 `syncStatus`，提示运行同步脚本，不向前端发送半残指标。
 - `/api/compute-customers?page=&pageSize=`（`server/computeDb.js`）：直读 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日并分页，返回 `{ rows, total, page, pageSize }`（含 `salesOwner`/`successOwner` 真实负责人）。`App` 在 `/api/compute-data` 就绪后，于后台按 `pageSize=200` 从 `page=1` 开始循环调用该接口，每页到达后立即按手机号合并进客户表（不整体替换、不阻塞其它区块渲染），直到某页返回的行数少于 `pageSize` 或已合并数量达到 `total` 为止。该流程不依赖算力页是否已经打开；算力页只展示同步状态和已合并结果。
 - `POST /api/compute-sync`（`server/computeSyncScheduler.js` 的 `handleComputeSyncRequest`，需要 `canWriteBusinessData` 权限）：手动触发一次与每日定时任务相同的外部算力 API 拉取 + 落库（`runScheduledComputeSync`）。未配置外部算力接口时返回 503；已有同步在进行中时返回 409（模块级变量防止并发重复拉取/写入）；成功后返回落库结果 JSON。系统管理 → 全量数据管理页的“手动同步 token 用量”按钮（`AdminDataPage.jsx`）调用该接口，成功后通过 `onComputeSyncComplete` 回调 `App.jsx` 重新加载 `/api/compute-data` 并重置算力页客户分页同步状态。
+
+## 客户明细的分页陷阱（2026-07-27）
+
+`getCustomerBoardList` 按用量降序返回，而零消耗客户全部并列且没有稳定 tiebreaker。翻页时行会在页与页之间漂移：实测近 7 天窗口 5082 条按 500/页翻 11 页，去重后只剩 3744 个唯一客户，**漏采 26%**，且漏掉的几乎全是零消耗客户——正是健康分最关心的那一批。
+
+同步脚本因此改为**单次大页请求**（`page_size` 取配置值与 20000 的较大者），不分页就没有漂移；实测一次返回 5082 条不到 1 秒。若返回行数少于接口给出的 `total`，直接抛错终止，不静默落一份残缺快照。
+
+## 健康分相关接口（2026-07-27 接入）
+
+这两个接口来自服务管理系统「客户管理」菜单，不在原交接文档 `token_usage_api_readme.md` 中：
+
+```text
+GET /api/v1/recharge/history?page=&page_size=
+GET /api/v1/power/unused-customers?page=&page_size=&account_level=&start_date=&end_date=&nick_name=&phone=&shop_name=&sales_manager=&customer_manager=
+```
+
+- `recharge/history`：算力充值流水，`user_id` 可与客户明细直接关联（实测匹配率 97.4%）。**单页上限 10 万**。返回 `user_id / recharge_amount / before_recharge_amount / after_recharge_amount / recharge_type / created_at / recharge_account`（未脱敏手机号）`/ recharge_account_name / account_level / recharge_user`。**只有 `recharge_type = 充值点数` 是算力充值**，其余约 93% 是「充值千牛商品同步余额」；流水中还有负数扣减与 0 值记录，聚合时必须同时过滤类型与金额符号。接口按时间倒序返回，同步脚本翻到超出 365 天即停，不遍历全部 60 万条历史。
+- `power/unused-customers`：窗口内未消耗算力的客户，**日期参数是 `YYYY-MM-DD` 字符串而不是 unix 时间戳**，**单页上限 100**（超过返回空列表且 `total` 变为 undefined）。取它只为拿 `last_used_date`——算力看板本身不提供最后使用日期。另返回 `remark` / `web_remark` 运营备注与 `customer_management_id`。翻页有轻微漂移，按 `user_id` 去重。
+
+两者任一失败都不阻断主流程落库，对应字段留空即可，健康分会自动退到次级基准。指标定义见 `compute-customer-health-score.md`。
+
+**软件授权 / 过期状态目前无任何接口来源**——三个接口的返回字段中都没有该项。
 
 页面数据新鲜度等于最近一次 `npm run sync:compute` 的落库时间（当前按每日执行设计）。允许 D-2 作为定时任务短暂延迟的容忍线；早于 D-2 即视为过期。算力加载状态为错误时，页面只展示接口错误，不读取或渲染 `src/data/mock.js` 中的内置示例指标。外部接口的实时请求逻辑仍保留在 `server/computeApi.js`，仅供同步脚本和排查外部接口配置使用，不再参与页面加载。
 

@@ -20,6 +20,8 @@ import {
   getComputeUsageTrend,
   getComputeVersionConsumption,
 } from '../data/mock';
+import { buildComputeHealth } from '../lib/computeHealth';
+import { COLOR } from '../lib/format';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
 
@@ -28,6 +30,7 @@ const SEARCH_KEYWORDS = {
   trend: ['趋势', '年', '月', '日', '日期', '自动回复', '商品同步', '容量', '供需', '利用率', '峰值'],
   version: ['版本', '试用版', '企业版', '旗舰版', '卓越版', '创世版', '启航版', '版本效率'],
   distribution: ['分布', '用量', '客户占比', '高消耗', '零用量', '激活'],
+  healthScore: ['健康分', '健康', '亚健康', '预警', '沉睡', '归因', '主因', '待启用', '未启用', '断崖', '充值', '基准'],
   health: ['构成', 'OCR', 'VOC', '视频', '拦截', '对话测试', '组件消耗'],
   customer: ['客户', '排行', '手机号', '负责人', '平均回复率', '风险', '建议动作', '低余额', '低用量', '高消耗'],
 };
@@ -42,6 +45,8 @@ const CUSTOMER_SORT_FIELDS = [
   { key: 'usage', label: '算力用量', getValue: (row) => row.usage },
   { key: 'balance', label: '算力余额', getValue: (row) => row.balance },
   { key: 'reply', label: '平均回复率', getValue: (row) => row.averageReplyRate },
+  // 未打分的客户（试用/免费版）排到最后，不与低分客户混在一起。
+  { key: 'health', label: '健康分', getValue: (row) => (row.health ? row.health.score : Number.MAX_SAFE_INTEGER) },
 ];
 const CUSTOMER_SORT_DIRECTIONS = { asc: '升序', desc: '降序' };
 const CUSTOMER_COLUMN_FILTER_ALL = 'all';
@@ -102,6 +107,18 @@ const CUSTOMER_SEGMENT_META = {
   [CUSTOMER_SEGMENT_FILTERS.lowUsage]: { label: '低用量客户', sort: 'usage-asc' },
   [CUSTOMER_SEGMENT_FILTERS.zeroUsage]: { label: '零用量客户', sort: 'usage-asc' },
 };
+// 健康分四档是有极性的状态，用绿↔玫瑰双极色而不是分类色板；
+// 中间两档取同色相的低透明度，避免引入未登记的新色值。
+// 每一档都带文字标签，identity 不依赖颜色（绿/红是色盲高风险对）。
+const HEALTH_BAND_COLORS = {
+  healthy: COLOR.good,
+  fair: `${COLOR.good}7A`,
+  warn: `${COLOR.warn}7A`,
+  dormant: COLOR.warn,
+};
+// 归因是排名不是身份，统一用品牌紫，只把「健康」一档区分出来。
+const HEALTH_REASON_BAR_COLOR = CATEGORICAL.violet;
+const HEALTHY_REASON = '健康';
 
 function formatInt(value) {
   return Number(value).toLocaleString('zh-CN');
@@ -214,20 +231,26 @@ function buildCustomerRiskProfile(row) {
   };
 }
 
-function decorateCustomerRow(row, index) {
+// user_id 是外部平台的稳定主键；旧快照没有该字段时退回手机号。
+function customerHealthKey(row) {
+  return String(row.userId || row.phone || '');
+}
+
+function decorateCustomerRow(row, index, healthByKey) {
   return {
     ...row,
     rowKey: row.rowKey ?? `${row.phone}-${index}`,
+    health: healthByKey.get(customerHealthKey(row)) ?? null,
     ...buildCustomerRiskProfile(row),
   };
 }
 
 // rows must already be sorted by usage desc — its only caller passes
 // getComputeCustomerRows(), which sorts on the same key.
-function buildCustomerTableRows(rows) {
+function buildCustomerTableRows(rows, healthByKey) {
   if (!rows.length) return [];
 
-  return rows.map((row, index) => decorateCustomerRow(row, index));
+  return rows.map((row, index) => decorateCustomerRow(row, index, healthByKey));
 }
 
 function buildInitialCustomerColumnFilters() {
@@ -252,6 +275,11 @@ function filterCustomerRowsByColumnFilters(rows, filters) {
     const selectedValue = filters[field.key] ?? CUSTOMER_COLUMN_FILTER_ALL;
     return selectedValue === CUSTOMER_COLUMN_FILTER_ALL || row[field.key] === selectedValue;
   }));
+}
+
+function filterCustomerRowsByReason(rows, reasonFilter) {
+  if (!reasonFilter) return rows;
+  return rows.filter((row) => row.health?.reason === reasonFilter);
 }
 
 function filterCustomerRowsBySegment(rows, segmentFilter) {
@@ -1075,6 +1103,88 @@ function Panel({ className = '', title, sub, active, animate = true, panelRef = 
   );
 }
 
+function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
+  const scoredCount = health.rows.length;
+  const topReasonCount = Math.max(...health.byReason.map((item) => item.count), 1);
+
+  return (
+    <Panel
+      className="cpu-panel--health-score"
+      title="客户健康分"
+      sub="正式版客户 · 分数说多不健康，归因说为什么"
+      active={active}
+    >
+      <div className="cpu-hs">
+        <div className="cpu-hs__hero">
+          <strong>{health.averageScore}</strong>
+          <span>平均健康分</span>
+          <em>
+            {formatInt(scoredCount)} 个正式版客户参与打分 · 试用版 {formatInt(health.trialCount)} 个单列口径 ·
+            免费与个人版 {formatInt(health.excludedCount)} 个不打分 · 已剔除测试与已退账号 {formatInt(health.noiseCount)} 个
+          </em>
+        </div>
+
+        <div className="cpu-hs-bands" aria-label="健康分分档分布">
+          <div className="cpu-hs-bands__strip">
+            {health.byBand.filter((band) => band.count > 0).map((band) => (
+              <span
+                key={band.key}
+                className="cpu-hs-bands__seg"
+                style={{ flexGrow: band.count, background: HEALTH_BAND_COLORS[band.key] }}
+                title={`${band.label} ${formatInt(band.count)} 个`}
+              />
+            ))}
+          </div>
+          <ul className="cpu-hs-bands__legend">
+            {health.byBand.map((band) => (
+              <li key={band.key}>
+                <i style={{ background: HEALTH_BAND_COLORS[band.key] }} aria-hidden="true" />
+                <span>{band.label}</span>
+                <b>{formatInt(band.count)}</b>
+                <em>{formatPct(percentOf(band.count, scoredCount))}</em>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <div className="cpu-hs-reasons" aria-label="低分归因分布">
+        {health.byReason.map((item) => {
+          const selected = activeReason === item.reason;
+          return (
+            <button
+              type="button"
+              key={item.reason}
+              className={`cpu-hs-reason${selected ? ' cpu-hs-reason--active' : ''}`}
+              aria-pressed={selected}
+              aria-label={`筛选${item.reason}客户并跳转到明细表`}
+              onClick={() => onSelectReason(item.reason)}
+            >
+              <span className="cpu-hs-reason__name">{item.reason}</span>
+              <span className="cpu-hs-reason__bar" aria-hidden="true">
+                <i
+                  style={{
+                    width: `${Math.max(2, percentOf(item.count, topReasonCount))}%`,
+                    background: item.reason === HEALTHY_REASON ? COLOR.good : HEALTH_REASON_BAR_COLOR,
+                  }}
+                />
+              </span>
+              <span className="cpu-hs-reason__count">{formatInt(item.count)}</span>
+              <span className="cpu-hs-reason__share">{formatPct(percentOf(item.count, scoredCount))}</span>
+              <span className="cpu-hs-reason__balance">{formatInt(item.balance)} 点</span>
+              <span className="cpu-hs-reason__owner">{item.owner || '—'}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="cpu-panel-insight">
+        期望日均按版本分级：客户自付充值 &gt; 版本套餐额度 &gt; 同版本活跃中位数，
+        并乘当月节日系数 {health.festivalCoefficient.toFixed(2)}。点击任一归因可下钻到客户明细。
+      </div>
+    </Panel>
+  );
+}
+
 function CustomerColumnHeader({
   label,
   filterKey,
@@ -1179,6 +1289,7 @@ export default function ComputeUsagePage({
   const [customerSort, setCustomerSort] = useState('usage-desc');
   const [customerColumnFilters, setCustomerColumnFilters] = useState(() => buildInitialCustomerColumnFilters());
   const [customerSegmentFilter, setCustomerSegmentFilter] = useState(CUSTOMER_SEGMENT_FILTER_ALL);
+  const [customerReasonFilter, setCustomerReasonFilter] = useState('');
   const [openCustomerColumnFilter, setOpenCustomerColumnFilter] = useState(null);
   const [customerPage, setCustomerPage] = useState(1);
   const [customerPageSize, setCustomerPageSize] = useState(DEFAULT_CUSTOMER_PAGE_SIZE);
@@ -1191,9 +1302,22 @@ export default function ComputeUsagePage({
   const distribution = getComputeUsageDistribution();
   const resourceHealth = getComputeResourceHealth();
   const customers = getComputeCustomerRows();
-  const customerRows = useMemo(
-    () => buildCustomerTableRows(customers),
+  // 近 7 天窗口要等同步脚本落库；没有该口径时不渲染会误导人的健康分。
+  const hasSevenDayUsage = useMemo(
+    () => customers.some((row) => Number(row.usage7d) > 0),
     [customers]
+  );
+  const health = useMemo(
+    () => (hasSevenDayUsage ? buildComputeHealth(customers, { now: new Date() }) : null),
+    [customers, hasSevenDayUsage]
+  );
+  const healthByKey = useMemo(
+    () => new Map((health?.rows ?? []).map((row) => [customerHealthKey(row), row.health])),
+    [health]
+  );
+  const customerRows = useMemo(
+    () => buildCustomerTableRows(customers, healthByKey),
+    [customers, healthByKey]
   );
   const executive = useMemo(
     () => buildExecutiveSnapshot({ overview, trend, customerRows }),
@@ -1271,8 +1395,11 @@ export default function ComputeUsagePage({
     [customerRows, customerColumnFilters]
   );
   const filteredCustomers = useMemo(
-    () => filterCustomerRowsBySegment(columnFilteredCustomers, customerSegmentFilter),
-    [columnFilteredCustomers, customerSegmentFilter]
+    () => filterCustomerRowsByReason(
+      filterCustomerRowsBySegment(columnFilteredCustomers, customerSegmentFilter),
+      customerReasonFilter
+    ),
+    [columnFilteredCustomers, customerSegmentFilter, customerReasonFilter]
   );
   const sortedCustomers = useMemo(
     () => sortCustomerRows(filteredCustomers, customerSort),
@@ -1290,7 +1417,10 @@ export default function ComputeUsagePage({
   const customerRangeStart = customerTotal ? customerStartIndex + 1 : 0;
   const customerPageRows = sortedCustomers.slice(customerStartIndex, customerEndIndex);
   const customerPageNumbers = getCustomerPageNumbers(safeCustomerPage, customerPageCount);
-  const customerFilterLabel = CUSTOMER_SEGMENT_META[customerSegmentFilter]?.label ?? '';
+  const customerFilterLabel = [
+    CUSTOMER_SEGMENT_META[customerSegmentFilter]?.label,
+    customerReasonFilter,
+  ].filter(Boolean).join(' · ');
   const tableTotalNote = `已同步去重 ${formatInt(customers.length)} 条 · 接口总客户 ${formatInt(overview.customerCount)}`;
 
   function resetCustomerPage() {
@@ -1327,7 +1457,20 @@ export default function ComputeUsagePage({
 
   function clearCustomerSegmentFilter() {
     setCustomerSegmentFilter(CUSTOMER_SEGMENT_FILTER_ALL);
+    setCustomerReasonFilter('');
     resetCustomerPage();
+  }
+
+  function applyCustomerReasonFilter(nextReason) {
+    const selected = customerReasonFilter === nextReason ? '' : nextReason;
+    setCustomerReasonFilter(selected);
+    // 归因下钻默认按健康分升序，最差的排最前面。
+    setCustomerSort(selected ? 'health-asc' : 'usage-desc');
+    setOpenCustomerColumnFilter(null);
+    resetCustomerPage();
+    window.requestAnimationFrame?.(() => {
+      customerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   function updateCustomerPage(nextPage) {
@@ -1435,6 +1578,20 @@ export default function ComputeUsagePage({
           ))}
         </div>
       </section>
+
+      {health ? (
+        <HealthScorePanel
+          health={health}
+          active={matchesTerm(SEARCH_KEYWORDS.healthScore, searchTerm)}
+          activeReason={customerReasonFilter}
+          onSelectReason={applyCustomerReasonFilter}
+        />
+      ) : (
+        <div className="cpu-sync cpu-sync--loading" role="status">
+          <span>客户健康分等待近 7 天口径落库</span>
+          <b>执行 npm run sync:compute 后自动出现；在此之前不展示会误导的分数。</b>
+        </div>
+      )}
 
       <div className="cpu-grid">
         <Panel
@@ -1584,6 +1741,14 @@ export default function ComputeUsagePage({
                   activeSortDirection={activeSortDirection}
                   onSortChange={updateCustomerSort}
                 />
+                <CustomerSortableHeader
+                  label="健康分"
+                  sortFieldKey="health"
+                  activeSortField={activeSortField}
+                  activeSortDirection={activeSortDirection}
+                  onSortChange={updateCustomerSort}
+                />
+                <th>主因</th>
                 <th>风险标签</th>
                 <th>建议动作</th>
               </tr>
@@ -1599,6 +1764,25 @@ export default function ComputeUsagePage({
                   <td>{formatInt(customer.usage)}</td>
                   <td>{formatInt(customer.balance)}</td>
                   <td>{formatPct(customer.averageReplyRate)}</td>
+                  <td className="cpu-table__score">
+                    {customer.health ? (
+                      <span
+                        className="cpu-score-chip"
+                        style={{ borderColor: HEALTH_BAND_COLORS[customer.health.band.key] }}
+                        title={`${customer.health.band.label} · 期望日均 ${formatInt(customer.health.expectedDaily)} 点（${customer.health.baselineSource}）· 实际日均 ${formatInt(customer.health.dailyUsage)} 点`}
+                      >
+                        {customer.health.score}
+                      </span>
+                    ) : '—'}
+                  </td>
+                  <td className="cpu-table__reason">
+                    {customer.health ? (
+                      <>
+                        <span>{customer.health.reason}</span>
+                        {customer.health.owner && <b>{customer.health.owner}</b>}
+                      </>
+                    ) : '不计分'}
+                  </td>
                   <td>
                     <span className="cpu-risk-tags">
                       {customer.riskTags.map((tag) => (
