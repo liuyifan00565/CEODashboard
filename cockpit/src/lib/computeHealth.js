@@ -1,6 +1,11 @@
 // 更新时间: 2026-07-27 CST
 // 更新内容: 新增客户算力健康分引擎——版本分级基准、五维加权打分与互斥归因。
 
+// 沉睡门槛：既是「剥离出健康分分母」的界线，也是沉睡维度打分刻度的零分线。
+// 两者必须同源——否则超过门槛的客户已被剥离，刻度上那段区间永远用不到，
+// 活跃客户在该维度最差也只能扣到三分之二。
+const DORMANCY_THRESHOLD_DAYS = 60;
+
 // 大促月的期望上调系数；其余月份由「全年加权和 = 12」反解，保证年度总量守恒。
 // 改这里的任一系数，平峰月会自动重新配平，不会凭空放大或缩小全年期望。
 const PROMOTION_COEFFICIENTS = Object.freeze({ 5: 1.2, 6: 1.6, 10: 1.2, 11: 1.6, 12: 1.2 });
@@ -23,7 +28,7 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   // 每个维度的「零分线 → 满分线」。
   scales: Object.freeze({
     usage: Object.freeze({ zero: 0.10, full: 1.0 }),      // 近7天日均 / 期望日均
-    dormancy: Object.freeze({ zero: 90, full: 3 }),        // 距最后使用天数
+    dormancy: Object.freeze({ zero: DORMANCY_THRESHOLD_DAYS, full: 3 }), // 距最后使用天数
     payment: Object.freeze({ zero: 180, full: 90 }),       // 距最近充值天数
     balance: Object.freeze({ zero: 7, full: 60 }),         // 余额可支撑天数
     reply: Object.freeze({ zero: 40, full: 80 }),          // AI 回复率
@@ -46,15 +51,21 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   noisePattern: /测试|test|codex|demo|已退/i,               // 测试账号与已退客户
   qualifyRatio: 0.55,                                       // 及格线 = 期望日均的 55%
   recentPaymentDays: 30,                                    // 「已付费待启用」的充值时效
-  dormancyDeepDays: 90,                                     // 深度沉睡门槛
+  // 超过这个天数没有算力消耗即判沉睡，并从健康分的分母中剥离：
+  // 沉睡客户和活跃客户是两种状态，混在一个分母里会把活跃客户的健康度整体拉低，平均分就不能读了。
+  // 但近 30 天有充值的客户不剥离——刚付钱的人按定义不是被放弃的人，
+  // 否则最紧急的「已付费待启用」反而会消失在沉睡堆里。
+  dormancyDeepDays: DORMANCY_THRESHOLD_DAYS,
   trendCollapseRatio: 0.5,                                  // 近7日均 / 近30日均 低于此判断崖
   balanceRiskDays: 15,                                      // 余额告急门槛
   lowReplyRate: 60,
+  // 最低档叫「危急」不叫「沉睡」：沉睡是「超过 60 天没动静」的独立状态，已单独剥离；
+  // 这一档指的是仍在用但分数极低的活跃客户，两者不是一回事。
   bands: Object.freeze([
     Object.freeze({ key: 'healthy', label: '健康', min: 75 }),
     Object.freeze({ key: 'fair', label: '亚健康', min: 50 }),
     Object.freeze({ key: 'warn', label: '预警', min: 25 }),
-    Object.freeze({ key: 'dormant', label: '沉睡', min: 0 }),
+    Object.freeze({ key: 'critical', label: '危急', min: 0 }),
   ]),
 });
 
@@ -303,6 +314,9 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
   const score = totalWeight > 0 ? Math.round(weighted / totalWeight * 100) : 0;
   const reason = resolveReason(row, context, expected, dormancy, config);
 
+  // 沉睡与从未启用的客户仍然打分（明细表要能查到），但不进健康分的分布与均值口径。
+  const scoreable = reason !== HEALTH_REASONS.deepDormant && reason !== HEALTH_REASONS.neverUsed;
+
   const daily7 = num(row.usage7d) / 7;
   const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
   const metrics = {
@@ -323,6 +337,7 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     score,
     band: resolveBand(score, config),
     reason,
+    scoreable,
     ...REASON_ACTIONS[reason],
     detail: resolveDetail(reason, metrics),
     expectedDaily: Math.round(expected.value),
@@ -367,9 +382,12 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     medianDailyByVersion: buildMedianDailyByVersion(formalRows),
   };
   const scored = formalRows.map((row) => ({ ...row, health: scoreCustomerHealth(row, context, config) }));
+  // 沉睡与从未启用的客户先剥离出去，剩下的活跃客户才是健康分要描述的对象。
+  const activeRows = scored.filter((row) => row.health.scoreable);
+  const parkedRows = scored.filter((row) => !row.health.scoreable);
 
   const byBand = config.bands.map((band) => {
-    const members = scored.filter((row) => row.health.band.key === band.key);
+    const members = activeRows.filter((row) => row.health.band.key === band.key);
     return {
       ...band,
       count: members.length,
@@ -381,7 +399,7 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   });
 
   const reasonMap = new Map();
-  scored.forEach((row) => {
+  activeRows.forEach((row) => {
     reasonMap.set(row.health.reason, [...(reasonMap.get(row.health.reason) ?? []), row]);
   });
   const byReason = [...reasonMap.entries()]
@@ -395,17 +413,36 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     }))
     .sort((a, b) => b.count - a.count);
 
+  // 被剥离的两类各自成一段，仍然可点击下钻——剥离是不进分母，不是从视野里消失。
+  const parkedSegments = [
+    { reason: HEALTH_REASONS.deepDormant, label: '沉睡客户', note: `超过 ${config.dormancyDeepDays} 天无消耗` },
+    { reason: HEALTH_REASONS.neverUsed, label: '从未启用', note: '开户至今零消耗' },
+  ].map((segment) => {
+    const members = parkedRows.filter((row) => row.health.reason === segment.reason);
+    return {
+      ...segment,
+      ...REASON_ACTIONS[segment.reason],
+      count: members.length,
+      balance: members.reduce((sum, row) => sum + num(row.balance), 0),
+      detail: resolveGroupDetail(segment.reason, members),
+    };
+  });
+
   return {
     rows: scored,
     byBand,
     byReason,
+    parkedSegments,
     formalCount: formalRows.length,
+    scoredCount: activeRows.length,
+    parkedCount: parkedRows.length,
     trialCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'trial').length,
     excludedCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'excluded').length,
     noiseCount: rows.length - cleanRows.length,
-    averageScore: scored.length
-      ? Math.round(scored.reduce((sum, row) => sum + row.health.score, 0) / scored.length)
+    averageScore: activeRows.length
+      ? Math.round(activeRows.reduce((sum, row) => sum + row.health.score, 0) / activeRows.length)
       : 0,
+    dormancyThresholdDays: config.dormancyDeepDays,
     festivalCoefficient: context.festivalCoefficient,
   };
 }

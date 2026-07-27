@@ -114,7 +114,7 @@ const HEALTH_BAND_COLORS = {
   healthy: COLOR.good,
   fair: `${COLOR.good}7A`,
   warn: `${COLOR.warn}7A`,
-  dormant: COLOR.warn,
+  critical: COLOR.warn,
 };
 // 归因是排名不是身份，统一用品牌紫，只把「健康」一档区分出来。
 const HEALTH_REASON_BAR_COLOR = CATEGORICAL.violet;
@@ -1112,14 +1112,14 @@ function Panel({ className = '', title, sub, active, animate = true, panelRef = 
 }
 
 function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
-  const scoredCount = health.rows.length;
+  const scoredCount = health.scoredCount;
   const topReasonCount = Math.max(...health.byReason.map((item) => item.count), 1);
 
   return (
     <Panel
       className="cpu-panel--health-score"
       title="客户健康分"
-      sub="正式版客户 · 分数说多不健康，归因说为什么"
+      sub={`活跃正式版客户 · 超过 ${health.dormancyThresholdDays} 天无消耗的已剥离出分母`}
       active={active}
     >
       <div className="cpu-hs">
@@ -1127,7 +1127,8 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
           <strong>{health.averageScore}</strong>
           <span>平均健康分</span>
           <em>
-            {formatInt(scoredCount)} 个正式版客户参与打分 · 试用版 {formatInt(health.trialCount)} 个单列口径 ·
+            正式版 {formatInt(health.formalCount)} 个，剥离沉睡与从未启用 {formatInt(health.parkedCount)} 个后，
+            {formatInt(scoredCount)} 个活跃客户参与打分 · 试用版 {formatInt(health.trialCount)} 个单列口径 ·
             免费与个人版 {formatInt(health.excludedCount)} 个不打分 · 已剔除测试与已退账号 {formatInt(health.noiseCount)} 个
           </em>
         </div>
@@ -1154,6 +1155,28 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
             ))}
           </ul>
         </div>
+      </div>
+
+      <div className="cpu-hs-parked" aria-label="已剥离出健康分口径的客户">
+        {health.parkedSegments.map((segment) => {
+          const selected = activeReason === segment.reason;
+          return (
+            <button
+              type="button"
+              key={segment.reason}
+              className={`cpu-hs-parked__item${selected ? ' cpu-hs-parked__item--active' : ''}`}
+              aria-pressed={selected}
+              aria-label={`筛选${segment.label}并跳转到明细表`}
+              onClick={() => onSelectReason(segment.reason)}
+            >
+              <span className="cpu-hs-parked__label">{segment.label}</span>
+              <b>{formatInt(segment.count)}</b>
+              <span className="cpu-hs-parked__note">{segment.note}</span>
+              <span className="cpu-hs-parked__detail">{segment.detail}</span>
+              <span className="cpu-hs-parked__owner">{segment.owner}</span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="cpu-hs-reasons" aria-label="低分归因分布">
@@ -1187,8 +1210,10 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
         })}
       </div>
       <div className="cpu-panel-insight">
+        沉睡与从未启用的客户先剥离再打分——两种状态混在同一个分母里会把活跃客户的健康度整体拉低；
+        但近 30 天有充值的不剥离，刚付钱的人不算被放弃。
         期望日均按版本分级：客户自付充值 &gt; 版本套餐额度 &gt; 同版本活跃中位数，
-        并乘当月节日系数 {health.festivalCoefficient.toFixed(2)}。点击任一归因可下钻到客户明细。
+        并乘当月节日系数 {health.festivalCoefficient.toFixed(2)}。点击任一分组可下钻到客户明细。
       </div>
     </Panel>
   );

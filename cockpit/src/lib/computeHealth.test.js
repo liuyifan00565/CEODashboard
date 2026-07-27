@@ -157,8 +157,8 @@ test('分数分档边界', () => {
   assert.equal(resolveBand(50).key, 'fair');
   assert.equal(resolveBand(49).key, 'warn');
   assert.equal(resolveBand(25).key, 'warn');
-  assert.equal(resolveBand(24).key, 'dormant');
-  assert.equal(resolveBand(0).key, 'dormant');
+  assert.equal(resolveBand(24).key, 'critical');
+  assert.equal(resolveBand(0).key, 'critical');
 });
 
 test('同版本活跃中位数只统计有消耗客户', () => {
@@ -189,13 +189,14 @@ test('整批汇总：只有正式版进健康分，试用免费版单独计数',
 
   const bandCounts = Object.fromEntries(result.byBand.map((band) => [band.key, band.count]));
   assert.equal(bandCounts.healthy, 1);
-  assert.equal(bandCounts.dormant, 1);
+  assert.equal(bandCounts.critical, 0, '沉睡客户已剥离出分档口径');
 
   const reasons = result.byReason.map((item) => item.reason);
   assert.ok(reasons.includes(HEALTH_REASONS.healthy));
-  assert.ok(reasons.includes(HEALTH_REASONS.deepDormant));
-  // 归因汇总带上处置人，界面不用再查一次映射表。
-  assert.equal(result.byReason.find((item) => item.reason === HEALTH_REASONS.deepDormant).owner, '运营');
+  // 沉睡的乙公司走剥离段，不进归因排行。归因汇总带上处置人，界面不用再查一次映射表。
+  const dormantSegment = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.deepDormant);
+  assert.equal(dormantSegment.count, 1);
+  assert.equal(dormantSegment.owner, '运营');
 });
 
 test('归因带具体量化细节，而不是只给一个笼统标签', () => {
@@ -246,7 +247,7 @@ test('归因分组用中位数概括，不被极端值带飞', () => {
     { owner: '丙', accountType: '卓越版', usage7d: 0, balance: 3000000, lastUsedDate: daysAgo(900) },
   ];
   const result = buildComputeHealth(rows, { now: NOW });
-  const group = result.byReason.find((item) => item.reason === HEALTH_REASONS.deepDormant);
+  const group = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.deepDormant);
   assert.equal(group.count, 3);
   // 均值会被 900 天那条拉到 400 天；中位数取 200 天，才是这组的典型情况。
   assert.equal(group.detail, '中位已沉睡 200 天');
@@ -263,6 +264,77 @@ test('达成率极高的健康客户不会把分组概括算成天文数字', ()
   const group = result.byReason.find((item) => item.reason === HEALTH_REASONS.healthy);
   const percent = Number(group.detail.match(/(\d+)%/)[1]);
   assert.ok(percent < 1000, `分组概括应为中位数量级，实际 ${group.detail}`);
+});
+
+test('沉睡与从未启用的客户剥离出健康分分母，但仍可查到', () => {
+  const rows = [
+    { owner: '活跃甲', accountType: '启航版', usage7d: 7 * 4000, balance: 1800000, averageReplyRate: 82, lastUsedDate: daysAgo(1), recharge: { total365: 1800000, count: 2, lastRechargedAt: daysAgo(40) } },
+    { owner: '沉睡乙', accountType: '启航版', usage7d: 0, balance: 1800000, lastUsedDate: daysAgo(80) },
+    { owner: '沉睡丙', accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(300) },
+    { owner: '从未启用丁', accountType: '旗舰版', usage7d: 0, balance: 500000, lastUsedDate: null },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+
+  assert.equal(result.formalCount, 4);
+  assert.equal(result.parkedCount, 3, '两个沉睡 + 一个从未启用被剥离');
+  assert.equal(result.scoredCount, 1, '只有活跃客户进入健康分口径');
+  // 平均分只看活跃客户；把沉睡的算进来会被拉到 20 分出头，读不出经营含义。
+  assert.ok(result.averageScore >= 75, `活跃客户平均分应保持高位，实际 ${result.averageScore}`);
+
+  // 分档与归因都不再包含被剥离的两类。
+  assert.equal(result.byBand.reduce((sum, band) => sum + band.count, 0), 1);
+  assert.equal(result.byReason.some((item) => item.reason === HEALTH_REASONS.deepDormant), false);
+  assert.equal(result.byReason.some((item) => item.reason === HEALTH_REASONS.neverUsed), false);
+
+  // 剥离不等于消失：单独成段，带数量、余额与处置人。
+  const dormant = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.deepDormant);
+  assert.equal(dormant.count, 2);
+  assert.equal(dormant.balance, 6800000);
+  assert.equal(dormant.owner, '运营');
+  const neverUsed = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.neverUsed);
+  assert.equal(neverUsed.count, 1);
+  assert.equal(neverUsed.owner, '售中');
+
+  // 明细表仍要查得到这些客户的分数与主因。
+  assert.equal(result.rows.length, 4);
+  assert.equal(result.rows.find((row) => row.owner === '沉睡丙').health.reason, HEALTH_REASONS.deepDormant);
+});
+
+test('近 30 天有充值的客户不被当成沉睡剥离', () => {
+  const rows = [
+    // 从未使用，但 9 天前刚充值：这是最紧急的一类，剥离掉就看不见了。
+    { owner: '刚充值甲', accountType: '启航版', usage7d: 0, balance: 1800000, lastUsedDate: null, recharge: { total365: 1800000, count: 1, lastRechargedAt: daysAgo(9) } },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+
+  assert.equal(result.parkedCount, 0);
+  assert.equal(result.scoredCount, 1);
+  assert.equal(result.byReason[0].reason, HEALTH_REASONS.paidNotStarted);
+  assert.equal(result.byReason[0].owner, '销售');
+});
+
+test('沉睡打分刻度的零分线与剥离门槛同源，不留用不到的区间', () => {
+  assert.equal(
+    COMPUTE_HEALTH_CONFIG.scales.dormancy.zero,
+    COMPUTE_HEALTH_CONFIG.dormancyDeepDays,
+    '超过门槛的客户已被剥离，刻度零分线若更远，活跃客户在该维度永远扣不满'
+  );
+});
+
+test('沉睡门槛为 60 天', () => {
+  const context = makeContext();
+  const justUnder = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 0, balance: 1800000, lastUsedDate: daysAgo(59) },
+    context
+  );
+  const justOver = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 0, balance: 1800000, lastUsedDate: daysAgo(61) },
+    context
+  );
+  assert.notEqual(justUnder.reason, HEALTH_REASONS.deepDormant);
+  assert.equal(justUnder.scoreable, true);
+  assert.equal(justOver.reason, HEALTH_REASONS.deepDormant);
+  assert.equal(justOver.scoreable, false);
 });
 
 test('权重合计为 100，配置改动不会静默失衡', () => {

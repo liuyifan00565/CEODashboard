@@ -1367,6 +1367,74 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 剥离出健康分口径的两类客户——不进分母，但要留在视野里且能下钻 */
+.cpu-hs-parked {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.cpu-hs-parked__item {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background .18s ease, border-color .18s ease;
+}
+
+.cpu-hs-parked__item:hover,
+.cpu-hs-parked__item:focus-visible,
+.cpu-hs-parked__item--active {
+  border-color: var(--line-2);
+  border-style: solid;
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-parked__label {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 760;
+  white-space: nowrap;
+}
+
+.cpu-hs-parked__item b {
+  color: var(--txt);
+  font-size: 19px;
+  font-weight: 840;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-parked__note,
+.cpu-hs-parked__detail,
+.cpu-hs-parked__owner {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cpu-hs-parked__note {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.cpu-hs-parked__detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cpu-hs-parked__owner {
+  white-space: nowrap;
+}
+
 .cpu-hs-reasons {
   display: grid;
   gap: 6px;
@@ -1493,6 +1561,10 @@
 
 @media (max-width: 1180px) {
   .cpu-hs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cpu-hs-parked {
     grid-template-columns: minmax(0, 1fr);
   }
 
