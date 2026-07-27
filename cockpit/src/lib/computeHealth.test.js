@@ -115,7 +115,7 @@ test('归因优先级：刚充值未启用高于深度沉睡', () => {
     accountType: '启航版',
     usage7d: 0,
     balance: 60000,
-    lastUsedDate: daysAgo(200),
+    lastUsedDate: daysAgo(120),
     recharge: { total365: 0, count: 1, lastRechargedAt: daysAgo(400) },
   }, context);
   assert.equal(deepDormant.reason, HEALTH_REASONS.deepDormant);
@@ -174,7 +174,7 @@ test('同版本活跃中位数只统计有消耗客户', () => {
 test('整批汇总：只有正式版进健康分，试用免费版单独计数', () => {
   const rows = [
     { owner: '甲公司', accountType: '启航版', usage7d: 7 * 4000, balance: 1800000, averageReplyRate: 82, lastUsedDate: daysAgo(1), recharge: { total365: 1800000, count: 2, lastRechargedAt: daysAgo(40) } },
-    { owner: '乙公司', accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(200) },
+    { owner: '乙公司', accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(120) },
     { owner: '丙公司', accountType: '试用版', usage7d: 0, balance: 10000, lastUsedDate: null },
     { owner: '丁公司', accountType: '免费版', usage7d: 0, balance: 2000, lastUsedDate: null },
     { owner: 'VOC测试', accountType: '创世版', usage7d: 0, balance: 13000000, lastUsedDate: null },
@@ -214,9 +214,9 @@ test('归因带具体量化细节，而不是只给一个笼统标签', () => {
   assert.match(underUsed.detail, /仅达期望 [\d,]+ 点的 \d+%/);
 
   const dormant = scoreCustomerHealth({
-    accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(187),
+    accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(120),
   }, context);
-  assert.equal(dormant.detail, '已 187 天未使用');
+  assert.equal(dormant.detail, '已 120 天未使用，余额尚有 5,000,000 点');
 
   const paidNotStarted = scoreCustomerHealth({
     accountType: '启航版',
@@ -242,15 +242,15 @@ test('归因带具体量化细节，而不是只给一个笼统标签', () => {
 
 test('归因分组用中位数概括，不被极端值带飞', () => {
   const rows = [
-    { owner: '甲', accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(100) },
-    { owner: '乙', accountType: '卓越版', usage7d: 0, balance: 4000000, lastUsedDate: daysAgo(200) },
-    { owner: '丙', accountType: '卓越版', usage7d: 0, balance: 3000000, lastUsedDate: daysAgo(900) },
+    { owner: '甲', accountType: '卓越版', usage7d: 0, balance: 5000, lastUsedDate: daysAgo(200) },
+    { owner: '乙', accountType: '卓越版', usage7d: 0, balance: 4000, lastUsedDate: daysAgo(300) },
+    { owner: '丙', accountType: '卓越版', usage7d: 0, balance: 3000, lastUsedDate: daysAgo(900) },
   ];
   const result = buildComputeHealth(rows, { now: NOW });
-  const group = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.deepDormant);
+  const group = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.churned);
   assert.equal(group.count, 3);
-  // 均值会被 900 天那条拉到 400 天；中位数取 200 天，才是这组的典型情况。
-  assert.equal(group.detail, '中位已沉睡 200 天');
+  // 均值会被 900 天那条拉到 467 天；中位数取 300 天，才是这组的典型情况。
+  assert.match(group.detail, /中位已沉睡 300 天/);
 });
 
 test('达成率极高的健康客户不会把分组概括算成天文数字', () => {
@@ -270,7 +270,7 @@ test('沉睡与从未启用的客户剥离出健康分分母，但仍可查到',
   const rows = [
     { owner: '活跃甲', accountType: '启航版', usage7d: 7 * 4000, balance: 1800000, averageReplyRate: 82, lastUsedDate: daysAgo(1), recharge: { total365: 1800000, count: 2, lastRechargedAt: daysAgo(40) } },
     { owner: '沉睡乙', accountType: '启航版', usage7d: 0, balance: 1800000, lastUsedDate: daysAgo(80) },
-    { owner: '沉睡丙', accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(300) },
+    { owner: '沉睡丙', accountType: '卓越版', usage7d: 0, balance: 5000000, lastUsedDate: daysAgo(120) },
     { owner: '从未启用丁', accountType: '旗舰版', usage7d: 0, balance: 500000, lastUsedDate: null },
   ];
   const result = buildComputeHealth(rows, { now: NOW });
@@ -319,6 +319,46 @@ test('沉睡打分刻度的零分线与剥离门槛同源，不留用不到的�
     COMPUTE_HEALTH_CONFIG.dormancyDeepDays,
     '超过门槛的客户已被剥离，刻度零分线若更远，活跃客户在该维度永远扣不满'
   );
+});
+
+test('沉睡再按 180 天切成「待召回」与「已流失」，两者动作不同', () => {
+  const context = makeContext();
+  const recallable = scoreCustomerHealth(
+    { accountType: '卓越版', usage7d: 0, balance: 2000000, lastUsedDate: daysAgo(120) },
+    context
+  );
+  const churned = scoreCustomerHealth(
+    { accountType: '卓越版', usage7d: 0, balance: 9800, lastUsedDate: daysAgo(300) },
+    context
+  );
+
+  assert.equal(recallable.reason, HEALTH_REASONS.deepDormant);
+  assert.match(recallable.action, /重点召回/);
+  assert.equal(churned.reason, HEALTH_REASONS.churned);
+  assert.match(churned.action, /不投人力/);
+  // 两段都不进健康分分母，但在明细里必须能区分开——人均余额差 3.8 倍，动作完全不同。
+  assert.equal(recallable.scoreable, false);
+  assert.equal(churned.scoreable, false);
+  assert.match(recallable.detail, /余额尚有/);
+  assert.match(churned.detail, /余额仅剩/);
+});
+
+test('剥离段分三格：待召回、已流失、从未启用', () => {
+  const rows = [
+    { owner: '待召回甲', accountType: '卓越版', usage7d: 0, balance: 2000000, lastUsedDate: daysAgo(90) },
+    { owner: '已流失乙', accountType: '卓越版', usage7d: 0, balance: 9800, lastUsedDate: daysAgo(300) },
+    { owner: '已流失丙', accountType: '启航版', usage7d: 0, balance: 9900, lastUsedDate: daysAgo(400) },
+    { owner: '从未启用丁', accountType: '旗舰版', usage7d: 0, balance: 500000, lastUsedDate: null },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+
+  assert.equal(result.parkedSegments.length, 3);
+  assert.equal(result.parkedCount, 4);
+  assert.equal(result.scoredCount, 0);
+  const bySegment = Object.fromEntries(result.parkedSegments.map((item) => [item.reason, item]));
+  assert.equal(bySegment[HEALTH_REASONS.deepDormant].count, 1);
+  assert.equal(bySegment[HEALTH_REASONS.churned].count, 2);
+  assert.equal(bySegment[HEALTH_REASONS.neverUsed].count, 1);
 });
 
 test('沉睡门槛为 60 天', () => {

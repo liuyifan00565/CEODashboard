@@ -6,6 +6,13 @@
 // 活跃客户在该维度最差也只能扣到三分之二。
 const DORMANCY_THRESHOLD_DAYS = 60;
 
+// 流失线：沉睡超过这个天数即视为实质死亡，与「沉睡待召回」分开。
+// 依据是余额中位数的断崖——180 天以内各桶还有 20–160 万，
+// 180–270 / 270–365 / 365+ 三桶塌到 9,847 / 9,992 / 9,872 点并完全走平，
+// 且 365 天以上近一年只有 4% 再充过值（其余各桶 33–75%）。
+// 两段人均余额差 3.8 倍（71.8 万 vs 18.8 万），混在一格会把运营人力稀释掉。
+const CHURN_THRESHOLD_DAYS = 180;
+
 // 大促月的期望上调系数；其余月份由「全年加权和 = 12」反解，保证年度总量守恒。
 // 改这里的任一系数，平峰月会自动重新配平，不会凭空放大或缩小全年期望。
 const PROMOTION_COEFFICIENTS = Object.freeze({ 5: 1.2, 6: 1.6, 10: 1.2, 11: 1.6, 12: 1.2 });
@@ -56,6 +63,7 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   // 但近 30 天有充值的客户不剥离——刚付钱的人按定义不是被放弃的人，
   // 否则最紧急的「已付费待启用」反而会消失在沉睡堆里。
   dormancyDeepDays: DORMANCY_THRESHOLD_DAYS,
+  dormancyChurnedDays: CHURN_THRESHOLD_DAYS,
   trendCollapseRatio: 0.5,                                  // 近7日均 / 近30日均 低于此判断崖
   balanceRiskDays: 15,                                      // 余额告急门槛
   lowReplyRate: 60,
@@ -72,7 +80,8 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
 export const HEALTH_REASONS = Object.freeze({
   paidNotStarted: '已付费待启用',
   neverUsed: '从未启用',
-  deepDormant: '深度沉睡',
+  churned: '已流失',
+  deepDormant: '沉睡待召回',
   collapsing: '断崖下滑',
   underUsed: '用量不足',
   balanceRisk: '余额告急',
@@ -84,7 +93,8 @@ export const HEALTH_REASONS = Object.freeze({
 export const REASON_ACTIONS = Object.freeze({
   [HEALTH_REASONS.paidNotStarted]: { owner: '销售', action: '刚充值未启用，立即跟进开通' },
   [HEALTH_REASONS.neverUsed]: { owner: '售中', action: '开户从未使用，排查交付与初始化' },
-  [HEALTH_REASONS.deepDormant]: { owner: '运营', action: '长期沉睡，纳入批量召回' },
+  [HEALTH_REASONS.churned]: { owner: '运营', action: '余额已见底，只做批量策略不投人力' },
+  [HEALTH_REASONS.deepDormant]: { owner: '运营', action: '沉睡但余额尚存，重点召回' },
   [HEALTH_REASONS.collapsing]: { owner: '客成', action: '用量断崖，排查是否停用或换方案' },
   [HEALTH_REASONS.underUsed]: { owner: '客成', action: '低于本版本及格线，推动场景扩用' },
   [HEALTH_REASONS.balanceRisk]: { owner: '销售', action: '余额将尽，提醒充值' },
@@ -213,6 +223,7 @@ function resolveReason(row, context, expected, dormancy, config) {
     return HEALTH_REASONS.paidNotStarted;
   }
   if (dormancy.neverUsed) return HEALTH_REASONS.neverUsed;
+  if (dormancy.days > config.dormancyChurnedDays) return HEALTH_REASONS.churned;
   if (dormancy.days > config.dormancyDeepDays) return HEALTH_REASONS.deepDormant;
   if (daily30 !== null && daily30 > 0 && daily7 / daily30 < config.trendCollapseRatio) {
     return HEALTH_REASONS.collapsing;
@@ -246,8 +257,10 @@ function resolveDetail(reason, metrics) {
       return `${Math.round(rechargeAgeDays)} 天前刚充值，${points(balance)}余额一次未用`;
     case HEALTH_REASONS.neverUsed:
       return `开户至今从未使用，${points(balance)}余额未动`;
+    case HEALTH_REASONS.churned:
+      return `已 ${Math.round(dormantDays)} 天未使用，余额仅剩 ${points(balance)}`;
     case HEALTH_REASONS.deepDormant:
-      return `已 ${Math.round(dormantDays)} 天未使用`;
+      return `已 ${Math.round(dormantDays)} 天未使用，余额尚有 ${points(balance)}`;
     case HEALTH_REASONS.collapsing:
       return `日均 ${points(dailyUsage)}，较近 30 天 ${ratioPct(1 - trendRatio)} 降幅`;
     case HEALTH_REASONS.underUsed:
@@ -283,8 +296,10 @@ function resolveGroupDetail(reason, members) {
       return `中位充值后 ${Math.round(median((m) => m.rechargeAgeDays) ?? 0)} 天仍未启用`;
     case HEALTH_REASONS.neverUsed:
       return `合计 ${points(totalBalance)}余额从未动用`;
+    case HEALTH_REASONS.churned:
+      return `中位已沉睡 ${Math.round(median((m) => m.dormantDays) ?? 0)} 天，余额中位仅 ${points(median((m) => m.balance) ?? 0)}`;
     case HEALTH_REASONS.deepDormant:
-      return `中位已沉睡 ${Math.round(median((m) => m.dormantDays) ?? 0)} 天`;
+      return `中位已沉睡 ${Math.round(median((m) => m.dormantDays) ?? 0)} 天，余额中位 ${points(median((m) => m.balance) ?? 0)}`;
     case HEALTH_REASONS.collapsing:
       return `中位降幅 ${ratioPct(1 - (median((m) => m.trendRatio) ?? 0))}`;
     case HEALTH_REASONS.underUsed:
@@ -314,8 +329,12 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
   const score = totalWeight > 0 ? Math.round(weighted / totalWeight * 100) : 0;
   const reason = resolveReason(row, context, expected, dormancy, config);
 
-  // 沉睡与从未启用的客户仍然打分（明细表要能查到），但不进健康分的分布与均值口径。
-  const scoreable = reason !== HEALTH_REASONS.deepDormant && reason !== HEALTH_REASONS.neverUsed;
+  // 沉睡、流失与从未启用的客户仍然打分（明细表要能查到），但不进健康分的分布与均值口径。
+  const scoreable = ![
+    HEALTH_REASONS.deepDormant,
+    HEALTH_REASONS.churned,
+    HEALTH_REASONS.neverUsed,
+  ].includes(reason);
 
   const daily7 = num(row.usage7d) / 7;
   const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
@@ -415,7 +434,16 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
 
   // 被剥离的两类各自成一段，仍然可点击下钻——剥离是不进分母，不是从视野里消失。
   const parkedSegments = [
-    { reason: HEALTH_REASONS.deepDormant, label: '沉睡客户', note: `超过 ${config.dormancyDeepDays} 天无消耗` },
+    {
+      reason: HEALTH_REASONS.deepDormant,
+      label: '沉睡待召回',
+      note: `${config.dormancyDeepDays}–${config.dormancyChurnedDays} 天无消耗，余额还在`,
+    },
+    {
+      reason: HEALTH_REASONS.churned,
+      label: '已流失',
+      note: `超过 ${config.dormancyChurnedDays} 天无消耗，余额见底`,
+    },
     { reason: HEALTH_REASONS.neverUsed, label: '从未启用', note: '开户至今零消耗' },
   ].map((segment) => {
     const members = parkedRows.filter((row) => row.health.reason === segment.reason);
@@ -443,6 +471,7 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
       ? Math.round(activeRows.reduce((sum, row) => sum + row.health.score, 0) / activeRows.length)
       : 0,
     dormancyThresholdDays: config.dormancyDeepDays,
+    churnThresholdDays: config.dormancyChurnedDays,
     festivalCoefficient: context.festivalCoefficient,
   };
 }

@@ -1370,7 +1370,7 @@
 /* 剥离出健康分口径的两类客户——不进分母，但要留在视野里且能下钻 */
 .cpu-hs-parked {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 10px;
   min-width: 0;
 }
