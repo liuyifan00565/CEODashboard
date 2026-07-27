@@ -27,6 +27,7 @@
     "pg": "^8.22.0",
     "pixi-live2d-display": "^0.4.0",
     "pixi.js": "^6.5.10",
+    "qrcode": "^1.5.4",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "xlsx": "^0.18.5"

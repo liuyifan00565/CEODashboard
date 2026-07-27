@@ -1,4 +1,9 @@
 /*
+ 更新时间: 2026-07-27 CST
+ 更新内容: 定时同步时间从北京时间 00:10 调整为 06:00。00:10 距报告日（D-1）收盘仅 10 分钟，
+          外部平台尚未完成 D-1 日聚合，导致每次都把 D-1 落成空值并写入完成标记，当日不再补跑，
+          形成永远滞后一天的空尾（次日才被 last_30_day 全量回填修正）。06:00 已在上游收盘之后，
+          可一次性拿到 D-1 的真实数据。
  更新时间: 2026-07-17 10:32:43 CST
  更新内容: 新增生产环境内置的算力同步定时器——server.js 启动后每天北京时间 00:10 自动执行一次
           外部算力 API 落库（等价于 npm run sync:compute --backfill-openings 的本月范围），
@@ -19,8 +24,8 @@ import {
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const RETRY_DELAY_MS = 30 * 60 * 1000;
-const DAILY_HOUR = 0;
-const DAILY_MINUTE = 10;
+const DAILY_HOUR = 6;
+const DAILY_MINUTE = 0;
 
 function beijingNowString(now = new Date()) {
   return new Date(now.getTime() + BEIJING_OFFSET_MS).toISOString().replace('T', ' ').slice(0, 19);
