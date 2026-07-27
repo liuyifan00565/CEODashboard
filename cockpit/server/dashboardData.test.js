@@ -119,6 +119,10 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   assert.equal(snapshot.kpi.operationsCost, 77);
   assert.equal(snapshot.kpi.laborCost, 109);
   assert.equal(snapshot.kpiDerived.roi, 2.8);
+  // 费比分母统一为不含税回款：186 ÷ (520 ÷ 1.06) = 37.9%，线上 71 ÷ (244 ÷ 1.06) = 30.8%。
+  assert.equal(snapshot.kpiDerived.costRatio, 37.9);
+  assert.equal(snapshot.channelRoi.find((row) => row.key === 'online').costRatio, 30.8);
+  assert.equal(snapshot.channelExpenseRatio.find((row) => row.key === 'online').costRatio, 30.8);
   assert.equal(snapshot.kpiDerived.monthCompletion, 125);
   assert.equal(snapshot.kpiDerived.yearCompletion, 10.7);
   assert.equal(snapshot.operatingOverviewMetrics.remainingMonthlyRequired, 726);

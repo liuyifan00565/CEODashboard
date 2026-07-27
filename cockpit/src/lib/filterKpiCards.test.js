@@ -43,17 +43,18 @@ test('places monthly and annual target labels on the same subtitle line as their
   assert.doesNotMatch(annual.sub, / · /);
 });
 
-test('shows the cost ratio percentage as the main value on the cost card', () => {
+// 费比 = 费用 ÷ 不含税回款：156 ÷ (486 ÷ 1.06) = 34.0%。
+test('shows the tax-exclusive cost ratio percentage as the main value on the cost card', () => {
   const cards = getFilteredKpiCards({ dim: 'month', dateRange: ['2026-06-01', '2026-06-30'] });
   const cost = byKey(cards, 'cost');
 
   assert.equal(cost.value, 156);
   assert.equal(cost.unit, '万');
-  assert.equal(cost.displayValue, 32.1);
+  assert.equal(cost.displayValue, 34);
   assert.equal(cost.displayUnit, '%');
   assert.equal(cost.displayDecimals, 1);
   assert.match(cost.sub, /全渠道费用 156 万/);
-  assert.match(cost.sub, /费比 32.1%/);
+  assert.match(cost.sub, /费比 34%/);
 });
 
 test('marks channel cost cards as current channel investment with all-channel total context', () => {

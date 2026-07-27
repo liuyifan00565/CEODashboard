@@ -61,6 +61,13 @@ function pct(part, total) {
   return num(total) ? round1((num(part) / num(total)) * 100) : 0;
 }
 
+// 费比分母统一使用不含税回款：含税回款 ÷ 1.06（增值税率 6%）。
+const EXPENSE_RATIO_VAT_DIVISOR = 1.06;
+
+function expenseRatio(cost, recovered) {
+  return pct(cost, num(recovered) / EXPENSE_RATIO_VAT_DIVISOR);
+}
+
 function monthNumber(yearMonth) {
   return Number(String(yearMonth || '').slice(5, 7)) || 1;
 }
@@ -313,7 +320,7 @@ function makeKpiDerived(kpi) {
     yearCompletion: pct(kpi.yearRecovered, kpi.yearTarget),
     yearGap: Math.max(0, round0(kpi.yearTarget - kpi.yearRecovered)),
     yearYoY: kpi.lastYearSameRecovered ? round1(((kpi.yearRecovered - kpi.lastYearSameRecovered) / kpi.lastYearSameRecovered) * 100) : 0,
-    costRatio: pct(kpi.totalCost, kpi.monthRecovered),
+    costRatio: expenseRatio(kpi.totalCost, kpi.monthRecovered),
     channelRoi: kpi.totalCost ? round2(kpi.monthRecovered / kpi.totalCost) : 0,
     roi: kpi.totalCost ? round2(kpi.monthRecovered / kpi.totalCost) : 0,
   };
@@ -407,7 +414,7 @@ function makeChannelRoi({ channelRows, channelCosts }) {
       recovered: channel.recovered,
       investment,
       roi,
-      costRatio: pct(investment, channel.recovered),
+      costRatio: expenseRatio(investment, channel.recovered),
       warn: roi > 0 && roi < 2,
       strong: roi >= 3,
     };
@@ -429,7 +436,7 @@ function makeChannelExpenseRatio({ channelRows, channelCosts }) {
       adCost: operationsCost,
       laborCost,
       cost,
-      costRatio: pct(cost, channel.recovered),
+      costRatio: expenseRatio(cost, channel.recovered),
       roi,
       basis: 'fee',
       warn: roi > 0 && roi < 2,

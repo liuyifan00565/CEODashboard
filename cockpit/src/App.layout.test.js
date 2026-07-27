@@ -1481,6 +1481,6 @@ test('data-maintenance sidebar 只保留业务维护分组，系统治理独立�
   assert.match(permissionsSource, /function buildSystemMenu\(user\) \{[\s\S]*?name: '全量数据管理'[\s\S]*?section: '系统管理'[\s\S]*?name: '日数据修正'[\s\S]*?name: '账户管理'[\s\S]*?return items;/);
 });
 
-test('swaps the total-investment and ad ROI cards so ROI renders first', () => {
-  assert.match(appSource, /<AdRoiCard searchTerm=\{searchTerm\} onOpen=\{handleOpenCard\} costCard=\{card\} key=\{`\$\{card\.key\}-roi`\}\s*\/>\s*\)\)\}\s*\{financeKpiCards\.map\(\(card\) => \(\s*<ChannelCostSummaryCard/);
+test('renders the conversion rate card ahead of the total-investment card', () => {
+  assert.match(appSource, /<ConversionRateCard searchTerm=\{searchTerm\} monthKey=\{analysisMeta\.businessMonth\} \/>\s*\{financeKpiCards\.map\(\(card\) => \(\s*<ChannelCostSummaryCard/);
 });

@@ -29,7 +29,7 @@ import KpiModal from './components/KpiModal';
 import MonthlyTrend from './components/MonthlyTrend';
 import VersionFinancePanel from './components/VersionFinancePanel';
 import OpeningMetricCards from './components/OpeningMetricCards';
-import AdRoiCard from './components/AdRoiCard';
+import ConversionRateCard from './components/ConversionRateCard';
 import ChannelExpenseRatioCards, { ChannelCostSummaryCard } from './components/ChannelExpenseRatioCards';
 import './components/ChannelSourcePanel.css';
 import OperatingOverview from './components/OperatingOverview';
@@ -737,9 +737,7 @@ export default function App() {
 
                 <div className="dash-overview-kpis" data-anim>
                   <OpeningMetricCards searchTerm={searchTerm} onOpenSecondary={handleOpenCard} />
-                  {financeKpiCards.map((card) => (
-                    <AdRoiCard searchTerm={searchTerm} onOpen={handleOpenCard} costCard={card} key={`${card.key}-roi`} />
-                  ))}
+                  <ConversionRateCard searchTerm={searchTerm} monthKey={analysisMeta.businessMonth} />
                   {financeKpiCards.map((card) => (
                     <ChannelCostSummaryCard
                       searchTerm={searchTerm}

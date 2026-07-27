@@ -60,6 +60,13 @@ export const KPI = {
   // ROI = 回款 / 运营成本
 };
 
+// 费比分母统一使用不含税回款：含税回款 ÷ 1.06（增值税率 6%）。
+const EXPENSE_RATIO_VAT_DIVISOR = 1.06;
+
+export function taxExclusiveRecovered(recovered) {
+  return Number(recovered) / EXPENSE_RATIO_VAT_DIVISOR;
+}
+
 export const KPI_DERIVED = {
   monthCompletion: +(KPI.monthRecovered / KPI.monthTarget * 100).toFixed(1), // 83.8
   monthGap: KPI.monthTarget - KPI.monthRecovered,                            // 94
@@ -67,7 +74,7 @@ export const KPI_DERIVED = {
   yearCompletion: +(KPI.yearRecovered / KPI.yearTarget * 100).toFixed(1),    // 53.8
   yearGap: KPI.yearTarget - KPI.yearRecovered,                               // 2680
   yearYoY: +((KPI.yearRecovered - KPI.lastYearSameRecovered) / KPI.lastYearSameRecovered * 100).toFixed(1), // +13.0
-  costRatio: +(KPI.totalCost / KPI.monthRecovered * 100).toFixed(1),         // 32.1 费比
+  costRatio: +(KPI.totalCost / taxExclusiveRecovered(KPI.monthRecovered) * 100).toFixed(1), // 34.0 费比
   channelRoi: +(KPI.monthRecovered / KPI.totalCost).toFixed(2),              // 3.12 销售投入 ROI
   roi: +(KPI.monthRecovered / KPI.totalCost).toFixed(2),                     // 3.12 总成本 ROI
 };
@@ -124,7 +131,7 @@ export const CHANNEL_ROI = CHANNELS.map((channel) => {
     recovered: channel.recovered,
     investment,
     roi,
-    costRatio: +(investment / channel.recovered * 100).toFixed(1),
+    costRatio: +(investment / taxExclusiveRecovered(channel.recovered) * 100).toFixed(1),
     warn: roi < 2,
     strong: roi >= 3,
   };
@@ -149,7 +156,7 @@ export const CHANNEL_EXPENSE_RATIO = CHANNELS.map((channel) => {
     adCost: cost,
     laborCost: 0,
     cost,
-    costRatio: channel.recovered ? +(cost / channel.recovered * 100).toFixed(1) : 0,
+    costRatio: channel.recovered ? +(cost / taxExclusiveRecovered(channel.recovered) * 100).toFixed(1) : 0,
     roi,
     basis: 'fee',
     warn: roi > 0 && roi < 2,
@@ -877,25 +884,6 @@ export function getDailyRevenueTrend() {
 
 export function getYearlyTrend() {
   return YEARLY_TREND;
-}
-
-// 总成本 ROI 小卡：环比读取 COST_TREND 上一条（上月）总成本 + KPI.lastMonthRecovered。
-export function getAdRoiMetric() {
-  const previousRow = COST_TREND.length > 1 ? COST_TREND[COST_TREND.length - 2] : null;
-  const previousTotalCost = Number(previousRow?.totalCost) || 0;
-  const previousRoi = previousTotalCost ? KPI.lastMonthRecovered / previousTotalCost : 0;
-  const roi = KPI_DERIVED.roi;
-  const delta = previousRoi ? +(((roi - previousRoi) / previousRoi) * 100).toFixed(1) : 0;
-
-  return {
-    key: 'ad-roi',
-    title: '总成本ROI',
-    value: roi,
-    unit: '',
-    delta,
-    compareLabel: '较上月',
-    keywords: ['总成本ROI', 'ROI', '投入产出比', '总成本'],
-  };
 }
 
 export function getAnnualRhythmPoints() {

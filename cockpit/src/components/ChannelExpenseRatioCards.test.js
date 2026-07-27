@@ -1,4 +1,8 @@
 /*
+ * 更新时间: 2026-07-27 CST
+ * 更新内容: 广告 ROI 卡替换为试用转化率卡，锁定总投入卡与转化率卡的相邻顺序。
+ */
+/*
  * 更新时间: 2026-07-16 23:59:00 CST
  * 更新内容: 锁定总投入可点击卡有上移反馈，普通费比展示卡不使用上移反馈。
  */
@@ -12,7 +16,7 @@ import assert from 'node:assert/strict';
 
 const componentSource = readFileSync(new URL('./ChannelExpenseRatioCards.jsx', import.meta.url), 'utf8');
 const cssSource = readFileSync(new URL('./ChannelExpenseRatioCards.css', import.meta.url), 'utf8');
-const adRoiSource = readFileSync(new URL('./AdRoiCard.jsx', import.meta.url), 'utf8');
+const conversionRateSource = readFileSync(new URL('./ConversionRateCard.jsx', import.meta.url), 'utf8');
 const channelSourceCss = readFileSync(new URL('./ChannelSourcePanel.css', import.meta.url), 'utf8');
 const appSource = readFileSync(new URL('../App.jsx', import.meta.url), 'utf8');
 
@@ -42,24 +46,25 @@ test('renders four independent expense ratio cards beside the trend without a vi
   assert.match(cssSource, /\.channel-cost-card__detail\s*{[^}]*justify-content:\s*space-between/s);
 });
 
-test('keeps separate total cost and ad ROI cards after moving channel ratios', () => {
+test('keeps separate total cost and conversion rate cards after moving channel ratios', () => {
   assert.match(appSource, /import ChannelExpenseRatioCards, { ChannelCostSummaryCard } from '\.\/components\/ChannelExpenseRatioCards';/);
   assert.match(appSource, /<ChannelCostSummaryCard[^>]*costCard={card}/);
-  assert.match(appSource, /<AdRoiCard[^>]*costCard={card}/);
-  // ROI 卡和总投入卡互换了位置：ROI 卡先渲染。
-  assert.ok(appSource.indexOf('<AdRoiCard') < appSource.indexOf('<ChannelCostSummaryCard'));
+  assert.doesNotMatch(appSource, /AdRoiCard/);
+  // 转化率卡取代原 ROI 卡的位置，仍排在总投入卡之前。
+  assert.ok(appSource.indexOf('<ConversionRateCard') < appSource.indexOf('<ChannelCostSummaryCard'));
   assert.equal(appSource.match(/<ChannelExpenseRatioCards/g)?.length, 1);
   assert.doesNotMatch(appSource, /dash-cost-overview-card/);
   assert.match(componentSource, /export function ChannelCostSummaryCard/);
   assert.match(cssSource, /\.channel-cost-summary-card\s*{[^}]*display:\s*grid/s);
   assert.match(cssSource, /\.channel-cost-summary-card:hover,\s*[\s\S]*?\.channel-cost-summary-card:focus-visible\s*\{[\s\S]*?transform:\s*translateY\(-2px\)/);
   assert.doesNotMatch(cssRuleBody(cssSource, '.channel-cost-card:hover'), /transform:/);
-  // ROI 卡复用总投入费比卡的样式类，保持两卡格式一致。
-  assert.match(adRoiSource, /className="channel-cost-card channel-cost-summary-card"/);
-  assert.match(adRoiSource, /<span className="channel-cost-card__unit">x<\/span>/);
+  // 转化率卡复用开户卡版式（含 sparkline），与相邻卡片保持一致。
+  assert.match(conversionRateSource, /className="opening-metric-card conversion-rate-card"/);
+  assert.match(conversionRateSource, /<span className="opening-metric-card__unit">%<\/span>/);
+  assert.match(conversionRateSource, /<Sparkline trend=\{trend\} \/>/);
 });
 
-test('lays out two opening cards, total cost and ad ROI as four equal overview columns', () => {
+test('lays out two opening cards, total cost and conversion rate as four equal overview columns', () => {
   assert.match(channelSourceCss, /\.dash-overview-kpis\s*{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/s);
   assert.match(channelSourceCss, /\.dash-overview-kpis\s*>\s*\.opening-metric-cards\s*{[^}]*display:\s*contents/s);
   assert.doesNotMatch(channelSourceCss, /\.dash-overview-kpis\s*>\s*\.dash-cost-overview-card/);
