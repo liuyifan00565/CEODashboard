@@ -25,6 +25,7 @@ import {
   requireClearDataAccess,
   requireMaintenanceAccess,
   requireMaintenanceWriteAccess,
+  requireStrictSuperAdminMaintenanceWriteAccess,
   requireSuperAdminMaintenanceWriteAccess,
   requireWriteBusinessData,
 } from './server/auth.js';
@@ -58,6 +59,7 @@ import { loadLocalEnv } from './server/env.js';
 import { handleHealthRequest } from './server/health.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
 import { handleComputeSyncRequest, startComputeSyncScheduler } from './server/computeSyncScheduler.js';
+import { handleCrmSyncStartRequest, handleCrmSyncStatusRequest } from './server/crmSyncApi.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const projectRoot = path.dirname(__filename);
@@ -197,6 +199,26 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `算力手动同步接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/crm-sync/status' && req.method === 'GET') {
+    requireStrictSuperAdminMaintenanceWriteAccess(handleCrmSyncStatusRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `CRM sync status request failed: ${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/crm-sync' && req.method === 'POST') {
+    requireStrictSuperAdminMaintenanceWriteAccess(handleCrmSyncStartRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `CRM sync request failed: ${err.message}` }));
     });
     return;
   }
