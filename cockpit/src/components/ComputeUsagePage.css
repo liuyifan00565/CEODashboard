@@ -1443,7 +1443,7 @@
 
 .cpu-hs-reason {
   display: grid;
-  grid-template-columns: 108px minmax(80px, .7fr) minmax(0, 1.3fr) 58px 52px 116px 40px;
+  grid-template-columns: 108px minmax(80px, .7fr) minmax(0, 1.3fr) 52px 124px 78px 40px;
   align-items: center;
   gap: 12px;
   min-width: 0;
@@ -1508,10 +1508,16 @@
   text-align: right;
 }
 
-.cpu-hs-reason__share,
 .cpu-hs-reason__balance {
   color: var(--muted);
   font-size: 12px;
+}
+
+/* 「前20 覆盖 x%」——一眼看出这条归因的运营清单要拉多长 */
+.cpu-hs-reason__share {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .cpu-hs-reason__owner {
@@ -1569,7 +1575,7 @@
   }
 
   .cpu-hs-reason {
-    grid-template-columns: 92px minmax(60px, .6fr) minmax(0, 1.4fr) 48px 46px;
+    grid-template-columns: 92px minmax(60px, .6fr) minmax(0, 1.4fr) 46px 74px;
   }
 
   .cpu-hs-reason__balance,

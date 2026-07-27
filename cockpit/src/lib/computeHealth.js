@@ -13,6 +13,9 @@ const DORMANCY_THRESHOLD_DAYS = 60;
 // 两段人均余额差 3.8 倍（71.8 万 vs 18.8 万），混在一格会把运营人力稀释掉。
 const CHURN_THRESHOLD_DAYS = 180;
 
+// 归因排行里「前 N 个客户覆盖多少金额」的 N，也是运营一次能拉的清单长度。
+export const TOP_LIST_SIZE = 20;
+
 // 大促月的期望上调系数；其余月份由「全年加权和 = 12」反解，保证年度总量守恒。
 // 改这里的任一系数，平峰月会自动重新配平，不会凭空放大或缩小全年期望。
 const PROMOTION_COEFFICIENTS = Object.freeze({ 5: 1.2, 6: 1.6, 10: 1.2, 11: 1.6, 12: 1.2 });
@@ -91,13 +94,16 @@ export const HEALTH_REASONS = Object.freeze({
 
 // 归因的处置方向：分数说「多不健康」，归因说「找谁做什么」。
 export const REASON_ACTIONS = Object.freeze({
-  [HEALTH_REASONS.paidNotStarted]: { owner: '销售', action: '刚充值未启用，立即跟进开通' },
+  // timeCritical：有硬时间窗、且清单可穷尽的两类，排序时置顶。
+  // 「余额告急」按定义余额就低，纯按金额排序会永远把它压到最后，
+  // 但它是唯一会在几天内直接停摆的一类，压到最后就等于看不见。
+  [HEALTH_REASONS.paidNotStarted]: { owner: '销售', action: '刚充值未启用，立即跟进开通', timeCritical: true },
   [HEALTH_REASONS.neverUsed]: { owner: '售中', action: '开户从未使用，排查交付与初始化' },
   [HEALTH_REASONS.churned]: { owner: '运营', action: '余额已见底，只做批量策略不投人力' },
   [HEALTH_REASONS.deepDormant]: { owner: '运营', action: '沉睡但余额尚存，重点召回' },
   [HEALTH_REASONS.collapsing]: { owner: '客成', action: '用量断崖，排查是否停用或换方案' },
   [HEALTH_REASONS.underUsed]: { owner: '客成', action: '低于本版本及格线，推动场景扩用' },
-  [HEALTH_REASONS.balanceRisk]: { owner: '销售', action: '余额将尽，提醒充值' },
+  [HEALTH_REASONS.balanceRisk]: { owner: '销售', action: '余额将尽，提醒充值', timeCritical: true },
   [HEALTH_REASONS.lowReply]: { owner: '客成', action: '回复率偏低，排查话术与配置' },
   [HEALTH_REASONS.healthy]: { owner: '', action: '保持观察' },
 });
@@ -309,7 +315,7 @@ function resolveGroupDetail(reason, members) {
     case HEALTH_REASONS.lowReply:
       return `中位回复率 ${Math.round(median((m) => m.replyRate) ?? 0)}%`;
     default:
-      return `中位达期望的 ${ratioPct(median((m) => m.achievement) ?? 0)}`;
+      return '';
   }
 }
 
@@ -418,19 +424,34 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   });
 
   const reasonMap = new Map();
-  activeRows.forEach((row) => {
-    reasonMap.set(row.health.reason, [...(reasonMap.get(row.health.reason) ?? []), row]);
-  });
+  activeRows
+    // 「健康」不进归因排行：它不需要任何动作，占一行纯属浪费；
+    // 而且分档条里已有「健康」一档，两个同名不同义的数字（无短板 vs 分数≥75）放在一起只会看混。
+    .filter((row) => row.health.reason !== HEALTH_REASONS.healthy)
+    .forEach((row) => {
+      reasonMap.set(row.health.reason, [...(reasonMap.get(row.health.reason) ?? []), row]);
+    });
   const byReason = [...reasonMap.entries()]
-    .map(([reason, members]) => ({
-      reason,
-      ...REASON_ACTIONS[reason],
-      detail: resolveGroupDetail(reason, members),
-      count: members.length,
-      balance: members.reduce((sum, row) => sum + num(row.balance), 0),
-      averageScore: Math.round(members.reduce((sum, row) => sum + row.health.score, 0) / members.length),
-    }))
-    .sort((a, b) => b.count - a.count);
+    .map(([reason, members]) => {
+      const balance = members.reduce((sum, row) => sum + num(row.balance), 0);
+      // 按余额降序取前 20 个能覆盖这条归因多少钱——直接回答「运营清单要拉多长」。
+      const topBalance = [...members]
+        .sort((a, b) => num(b.balance) - num(a.balance))
+        .slice(0, TOP_LIST_SIZE)
+        .reduce((sum, row) => sum + num(row.balance), 0);
+      return {
+        reason,
+        ...REASON_ACTIONS[reason],
+        detail: resolveGroupDetail(reason, members),
+        count: members.length,
+        balance,
+        topShare: balance > 0 ? topBalance / balance : 1,
+        averageScore: Math.round(members.reduce((sum, row) => sum + row.health.score, 0) / members.length),
+      };
+    })
+    // 有硬时间窗的先排（几天内就会停摆或错过跟进窗口），其余按涉及余额降序——
+    // 先看钱最多的，不是人最多的。
+    .sort((a, b) => Number(Boolean(b.timeCritical)) - Number(Boolean(a.timeCritical)) || b.balance - a.balance);
 
   // 被剥离的两类各自成一段，仍然可点击下钻——剥离是不进分母，不是从视野里消失。
   const parkedSegments = [

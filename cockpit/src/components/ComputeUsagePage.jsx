@@ -20,7 +20,7 @@ import {
   getComputeUsageTrend,
   getComputeVersionConsumption,
 } from '../data/mock';
-import { buildComputeHealth } from '../lib/computeHealth';
+import { buildComputeHealth, TOP_LIST_SIZE } from '../lib/computeHealth';
 import { COLOR } from '../lib/format';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
@@ -116,9 +116,8 @@ const HEALTH_BAND_COLORS = {
   warn: `${COLOR.warn}7A`,
   critical: COLOR.warn,
 };
-// 归因是排名不是身份，统一用品牌紫，只把「健康」一档区分出来。
+// 归因排行是排名不是身份，统一用品牌紫，identity 由行首文字承担。
 const HEALTH_REASON_BAR_COLOR = CATEGORICAL.violet;
-const HEALTHY_REASON = '健康';
 
 function formatInt(value) {
   return Number(value).toLocaleString('zh-CN');
@@ -1113,7 +1112,8 @@ function Panel({ className = '', title, sub, active, animate = true, panelRef = 
 
 function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
   const scoredCount = health.scoredCount;
-  const topReasonCount = Math.max(...health.byReason.map((item) => item.count), 1);
+  // 条形按涉及余额，与排序键一致——否则条长和排序看着对不上。
+  const topReasonBalance = Math.max(...health.byReason.map((item) => item.balance), 1);
 
   return (
     <Panel
@@ -1195,15 +1195,17 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
               <span className="cpu-hs-reason__bar" aria-hidden="true">
                 <i
                   style={{
-                    width: `${Math.max(2, percentOf(item.count, topReasonCount))}%`,
-                    background: item.reason === HEALTHY_REASON ? COLOR.good : HEALTH_REASON_BAR_COLOR,
+                    width: `${Math.max(2, percentOf(item.balance, topReasonBalance))}%`,
+                    background: HEALTH_REASON_BAR_COLOR,
                   }}
                 />
               </span>
               <span className="cpu-hs-reason__detail">{item.detail}</span>
               <span className="cpu-hs-reason__count">{formatInt(item.count)}</span>
-              <span className="cpu-hs-reason__share">{formatPct(percentOf(item.count, scoredCount))}</span>
               <span className="cpu-hs-reason__balance">{formatInt(item.balance)} 点</span>
+              <span className="cpu-hs-reason__share" title={`按余额排序看前 ${TOP_LIST_SIZE} 个客户，可覆盖这条归因 ${formatPct(item.topShare * 100)} 的金额`}>
+                前{TOP_LIST_SIZE} {formatPct(item.topShare * 100)}
+              </span>
               <span className="cpu-hs-reason__owner">{item.owner || '—'}</span>
             </button>
           );

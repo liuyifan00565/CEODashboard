@@ -191,8 +191,9 @@ test('整批汇总：只有正式版进健康分，试用免费版单独计数',
   assert.equal(bandCounts.healthy, 1);
   assert.equal(bandCounts.critical, 0, '沉睡客户已剥离出分档口径');
 
+  // 「健康」不进归因排行——它不需要动作，健康客户数由分档条承担。
   const reasons = result.byReason.map((item) => item.reason);
-  assert.ok(reasons.includes(HEALTH_REASONS.healthy));
+  assert.equal(reasons.includes(HEALTH_REASONS.healthy), false);
   // 沉睡的乙公司走剥离段，不进归因排行。归因汇总带上处置人，界面不用再查一次映射表。
   const dormantSegment = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.deepDormant);
   assert.equal(dormantSegment.count, 1);
@@ -253,17 +254,50 @@ test('归因分组用中位数概括，不被极端值带飞', () => {
   assert.match(group.detail, /中位已沉睡 300 天/);
 });
 
-test('达成率极高的健康客户不会把分组概括算成天文数字', () => {
+test('归因排行按涉及余额排序，并给出前 20 个客户的金额覆盖率', () => {
   const rows = [
-    // 期望基准很小、实际用量很大——算术平均会得出「达期望的几千倍」这种废话。
-    { owner: '甲', accountType: '企业版', usage7d: 7 * 500000, balance: 9000000, averageReplyRate: 85, lastUsedDate: daysAgo(1), recharge: { total365: 200000, count: 3, lastRechargedAt: daysAgo(20) } },
-    { owner: '乙', accountType: '企业版', usage7d: 7 * 400, balance: 900000, averageReplyRate: 85, lastUsedDate: daysAgo(1), recharge: { total365: 200000, count: 3, lastRechargedAt: daysAgo(20) } },
-    { owner: '丙', accountType: '企业版', usage7d: 7 * 450, balance: 900000, averageReplyRate: 85, lastUsedDate: daysAgo(1), recharge: { total365: 200000, count: 3, lastRechargedAt: daysAgo(20) } },
+    // 效果不佳：人少但钱多。
+    { owner: '大户甲', accountType: '创世版', usage7d: 7 * 40000, balance: 12000000, averageReplyRate: 45, lastUsedDate: daysAgo(1), recharge: { total365: 13000000, count: 3, lastRechargedAt: daysAgo(20) } },
+    // 余额告急：人更多但钱少。
+    ...Array.from({ length: 4 }, (_, index) => ({
+      owner: `小户${index}`, accountType: '企业版', usage7d: 7 * 1000, balance: 5000,
+      averageReplyRate: 85, lastUsedDate: daysAgo(1),
+      recharge: { total365: 200000, count: 3, lastRechargedAt: daysAgo(20) },
+    })),
   ];
   const result = buildComputeHealth(rows, { now: NOW });
-  const group = result.byReason.find((item) => item.reason === HEALTH_REASONS.healthy);
-  const percent = Number(group.detail.match(/(\d+)%/)[1]);
-  assert.ok(percent < 1000, `分组概括应为中位数量级，实际 ${group.detail}`);
+
+  // 「余额告急」按定义余额就低，纯金额排序会永远把它压到最后，所以有硬时间窗的先排。
+  assert.equal(result.byReason[0].reason, HEALTH_REASONS.balanceRisk);
+  assert.equal(result.byReason[0].timeCritical, true);
+  // 其余按涉及余额降序。
+  assert.equal(result.byReason[1].reason, HEALTH_REASONS.lowReply);
+  assert.equal(result.byReason[1].count, 1);
+
+  // 成员不足 20 个时前 20 覆盖全部金额。
+  assert.equal(result.byReason[0].topShare, 1);
+  assert.equal(result.byReason[1].topShare, 1);
+
+  // 没有时间窗的归因不置顶。
+  assert.equal(result.byReason[1].timeCritical, undefined);
+});
+
+test('归因分组超过 20 个成员时覆盖率反映头部集中度', () => {
+  // 一个大户 + 30 个小户，全部落在「效果不佳」。
+  const rows = [
+    { owner: '巨户', accountType: '创世版', usage7d: 7 * 40000, balance: 90000000, averageReplyRate: 45, lastUsedDate: daysAgo(1), recharge: { total365: 13000000, count: 3, lastRechargedAt: daysAgo(20) } },
+    // 余额要够撑 15 天以上，否则会被优先级更高的「余额告急」截走。
+    ...Array.from({ length: 30 }, (_, index) => ({
+      owner: `小户${index}`, accountType: '创世版', usage7d: 7 * 40000, balance: 1000000,
+      averageReplyRate: 45, lastUsedDate: daysAgo(1),
+      recharge: { total365: 13000000, count: 3, lastRechargedAt: daysAgo(20) },
+    })),
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  const group = result.byReason.find((item) => item.reason === HEALTH_REASONS.lowReply);
+  assert.equal(group.count, 31);
+  // 前 20 个 = 巨户 9000 万 + 19 个小户 1900 万，占总额 1.2 亿的 90.8%。
+  assert.ok(group.topShare > 0.9 && group.topShare < 0.92, `实际 ${group.topShare}`);
 });
 
 test('沉睡与从未启用的客户剥离出健康分分母，但仍可查到', () => {
