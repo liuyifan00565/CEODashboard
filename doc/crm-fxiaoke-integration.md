@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-27 CST | Update content: Added the super-admin manual-sync operator flow, required/optional server configuration, status meanings, polling/concurrency behavior, and safe troubleshooting. -->
 <!-- Update time: 2026-07-24 CST | Update content: Documented manual-sync lifecycle, 30-minute orphan protection, and CLI skip-mapping behavior. -->
 <!-- Update time: 2026-07-23 CST | Update content: Recorded the measured field-coverage difference between data/query and data/get. -->
 <!-- Update time: 2026-07-23 16:35 CST | Update content: Added the payment-based revenue recognition rule and the 2026-07-01 cutover; corrected the numeric employee ID claim. -->
@@ -73,6 +74,39 @@ CRM 数据先落到独立的 `crm_*` 表，保留原始 JSON；再由映射步�
 
 ## 运行
 
+### 网页手动同步
+
+入口位于 **数据维护 → 数据更新监控 → CRM 数据同步**。按钮只对角色严格等于 `super_admin` 的账号显示，接口也执行同样的严格角色校验；`ceo`、`admin`、`employee` 等其他角色均不能查看或调用。点击“从 CRM 同步”后必须在确认框中再次确认，确认文案会说明固定同步 23 类已授权对象，并按 **2026-08-01** 起的 CRM 回款口径更新收入映射。
+
+任务由服务端后台执行，离开页面不会取消。页面每 2 秒查询一次状态，刷新或重新进入“数据更新监控”后会恢复当前批次及最近结果。运行中再次发起时接口返回 `409` 和当前批次，页面接管该批次继续展示进度，不会启动第二个任务。`success` 与 `partial` 结束后，页面会同时刷新更新监控和经营看板数据。
+
+状态含义：
+
+| 状态 | 含义与操作 |
+| --- | --- |
+| `running` | 后台仍在同步对象或执行收入映射；等待页面轮询更新，不要重复发起。 |
+| `success` | 23 类对象与收入映射均完成；页面刷新监控和经营数据。 |
+| `partial` | 批次完成，但至少一个对象因授权或接口问题失败；已成功的对象和记录仍保留，页面刷新数据并显示脱敏后的失败摘要。 |
+| `failed` | 批次已经预留，但后续执行未能完成，例如收入映射失败；排查后重新发起。 |
+| `interrupted` | 服务进程中断后留下的运行批次已被超时保护标记为中断；确认没有旧任务仍在执行后重新发起。 |
+
+网页入口不接受凭据、对象列表、`--skip-mapping` 或其他同步参数。CRM 凭据只由服务端环境读取，永不进入浏览器请求、前端状态或前端构建产物。
+
+服务端必须配置以下四个环境键（本地使用 `cockpit/.env.local`，部署环境使用服务器私有环境文件）：
+
+```text
+FXIAOKE_APP_ID
+FXIAOKE_APP_SECRET
+FXIAOKE_PERMANENT_CODE
+FXIAOKE_USER_ID
+```
+
+`FXIAOKE_DOMAIN` 可选，未配置时默认使用 `open.fxiaoke.com`。所有 CRM 环境键都禁止使用 `VITE_` 前缀，也禁止提交到 Git。若配置缺失，启动请求会在预留批次前返回安全的 `503` 错误，数据库不会因此新增一个 `failed` 批次；先在服务端补齐上述四项并重启 Node 服务，不要把值粘贴到浏览器。若结果为 `partial`，根据脱敏后的对象失败摘要检查纷享销客自建应用的对象级 `data/query` 授权以及“CRM对象通用接口 → 对象描述接口”授权；只补缺失授权后重新同步，不要扩大到写入类权限。
+
+### CLI
+
+CLI 仍可用于运维和定向诊断：
+
 ```
 npm run sync:crm                                   # 同步默认对象
 npm run sync:crm -- --objects=AccountObj,ProductObj # 只同步指定对象
@@ -84,12 +118,6 @@ npm run sync:crm -- --skip-mapping                  # 只落 CRM 原始对象，
 网页手动同步固定使用 `DEFAULT_CRM_OBJECTS` 并始终执行收入映射；`--objects` 与 `--skip-mapping` 仅保留给 CLI，不接受浏览器输入。对象同步阶段只更新对象计数与当前对象，整体批次必须等收入映射结束后才写入 `success` / `partial` / `failed` 和 `finished_at`，避免映射尚未完成时误显示为已结束。
 
 并发与重启保护：进程内已有任务时始终拒绝重复启动；服务重启后，数据库中未结束且启动未满 30 分钟的 `running` 批次继续阻止新任务。达到 30 分钟后，服务会在同一数据库事务内把所有遗留 `running` 批次标记为 `interrupted`，再创建新批次，既避免立即重复拉取，也避免状态永久卡在运行中。
-
-环境变量（`cockpit/.env.local`，禁止使用 `VITE_` 前缀，否则会被打进前端产物）：
-
-```
-FXIAOKE_APP_ID / FXIAOKE_APP_SECRET / FXIAOKE_PERMANENT_CODE / FXIAOKE_USER_ID / FXIAOKE_DOMAIN
-```
 
 ## 收入口径（fact_revenue_order）
 

@@ -207,34 +207,57 @@ function isRecentRunningRow(row) {
     || String(row?.is_recent).toLowerCase() === 'true';
 }
 
-async function reserveRun(connection, { actorUserId, objects }) {
+async function withRunLock(connection, operation) {
   let transactionStarted = false;
   try {
     await connection.beginTransaction();
     transactionStarted = true;
     await connection.execute('LOCK TABLE crm_sync_run IN EXCLUSIVE MODE');
-
-    const runningResult = await connection.execute(`
-      SELECT run_id, started_at, status,
-             started_at > CURRENT_TIMESTAMP - (? * INTERVAL '1 millisecond') AS is_recent
-      FROM crm_sync_run
-      WHERE status = 'running'
-      ORDER BY started_at DESC, run_id DESC
-      FOR UPDATE
-    `, [CRM_SYNC_ORPHAN_TIMEOUT_MS]);
-    const runningRows = firstRows(runningResult);
-
-    if (runningRows.some(isRecentRunningRow)) throw conflictError();
-    if (runningRows.length) {
-      const interruptedResult = await connection.execute(`
-        UPDATE crm_sync_run
-        SET finished_at = CURRENT_TIMESTAMP, status = 'interrupted',
-            current_object = NULL, error_message = 'Interrupted after service restart timeout.'
-        WHERE status = 'running'
-      `);
-      if (affectedRows(interruptedResult) !== runningRows.length) throw conflictError();
+    const result = await operation();
+    await connection.commit();
+    transactionStarted = false;
+    return result;
+  } catch (error) {
+    if (transactionStarted) {
+      try {
+        await connection.rollback();
+      } catch {
+        // Preserve the original run-state error.
+      }
     }
+    throw error;
+  }
+}
 
+async function repairStaleRunningRows(connection) {
+  const runningResult = await connection.execute(`
+    SELECT run_id, started_at, status,
+           started_at > CURRENT_TIMESTAMP - (? * INTERVAL '1 millisecond') AS is_recent
+    FROM crm_sync_run
+    WHERE status = 'running'
+    ORDER BY started_at DESC, run_id DESC
+    FOR UPDATE
+  `, [CRM_SYNC_ORPHAN_TIMEOUT_MS]);
+  const runningRows = firstRows(runningResult);
+
+  const hasRecentRun = runningRows.some(isRecentRunningRow);
+  if (!hasRecentRun && runningRows.length) {
+    const interruptedResult = await connection.execute(`
+      UPDATE crm_sync_run
+      SET finished_at = CURRENT_TIMESTAMP, status = 'interrupted',
+          current_object = NULL, error_message = 'Interrupted after service restart timeout.'
+      WHERE status = 'running'
+    `);
+    if (affectedRows(interruptedResult) !== runningRows.length) throw conflictError();
+  }
+
+  return { hasRecentRun };
+}
+
+async function reserveRun(connection, { actorUserId, objects }) {
+  return withRunLock(connection, async () => {
+    const { hasRecentRun } = await repairStaleRunningRows(connection);
+    if (hasRecentRun) throw conflictError();
     const insertResult = await connection.execute(`
       INSERT INTO crm_sync_run
         (actor_user_id, started_at, status, total_object_count,
@@ -248,19 +271,8 @@ async function reserveRun(connection, { actorUserId, objects }) {
     const row = firstRows(insertResult)[0];
     if (!row?.run_id) throw new Error('CRM sync run creation did not return a run ID.');
 
-    await connection.commit();
-    transactionStarted = false;
     return normalizePersistedStatus(row);
-  } catch (error) {
-    if (transactionStarted) {
-      try {
-        await connection.rollback();
-      } catch {
-        // Preserve the original reservation error.
-      }
-    }
-    throw error;
-  }
+  });
 }
 
 async function finalizeRun(connection, status, objectSummary) {
@@ -462,18 +474,21 @@ export function createCrmSyncService(dependencies = {}) {
 
       const connection = await deps.createConnection();
       try {
-        const result = await connection.execute(`
-          SELECT run_id, started_at, finished_at, status, actor_user_id,
-                 total_object_count, completed_object_count, failed_object_count,
-                 current_object, record_count, error_message, result
-          FROM crm_sync_run
-          ORDER BY started_at DESC, run_id DESC
-          LIMIT 1
-        `);
-        return normalizePersistedStatus(
-          firstRows(result)[0],
-          collectSensitiveValues(deps.getConfig()),
-        );
+        return await withRunLock(connection, async () => {
+          await repairStaleRunningRows(connection);
+          const result = await connection.execute(`
+            SELECT run_id, started_at, finished_at, status, actor_user_id,
+                   total_object_count, completed_object_count, failed_object_count,
+                   current_object, record_count, error_message, result
+            FROM crm_sync_run
+            ORDER BY started_at DESC, run_id DESC
+            LIMIT 1
+          `);
+          return normalizePersistedStatus(
+            firstRows(result)[0],
+            collectSensitiveValues(deps.getConfig()),
+          );
+        });
       } finally {
         await connection.end();
       }

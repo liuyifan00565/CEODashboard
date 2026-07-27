@@ -147,3 +147,13 @@ test('local empty-volume initialization records every required schema phase', ()
   // pg_dump 会重排 COALESCE 的括号，这里只锁定推导优先级的先后顺序。
   assert.match(fullInitSource, /channel_department\.department_id[\s\S]{0,120}channel_department_alias\.department_id[\s\S]{0,120}staff\.department_id/);
 });
+
+test('full PostgreSQL seed keeps one newline convention so COPY blocks remain importable', () => {
+  const crlfCount = fullInitSource.match(/\r\n/g)?.length ?? 0;
+  const bareLfCount = fullInitSource.match(/(?<!\r)\n/g)?.length ?? 0;
+
+  assert.ok(
+    crlfCount === 0 || bareLfCount === 0,
+    `seed mixes ${crlfCount} CRLF and ${bareLfCount} LF line endings`,
+  );
+});

@@ -454,6 +454,46 @@ test('getStatus returns the latest persisted run when no task is active', async 
   assert.equal(db.closed, true);
 });
 
+test('getStatus atomically interrupts an expired persisted running run', async () => {
+  const db = createFakeDb({
+    rows: [{
+      run_id: 90,
+      status: 'running',
+      started_at: '2026-07-24 09:00:00',
+      finished_at: null,
+      actor_user_id: 12,
+      total_object_count: 23,
+      completed_object_count: 3,
+      failed_object_count: 0,
+      current_object: 'AccountObj',
+      record_count: 80,
+      error_message: null,
+      result: null,
+      is_recent: false,
+    }],
+  });
+  const service = createCrmSyncService(dependencies({
+    createConnection: async () => db.connection,
+  }));
+
+  const status = await service.getStatus();
+
+  assert.equal(status.status, 'interrupted');
+  assert.equal(status.finishedAt, '2026-07-24 11:00:00');
+  const events = db.calls.map((call) => (
+    call.type === 'execute'
+      ? call.sql.match(/^(LOCK|SELECT|UPDATE)/)?.[1]
+      : call.type.toUpperCase()
+  )).filter(Boolean);
+  assert.deepEqual(events, ['BEGIN', 'LOCK', 'SELECT', 'UPDATE', 'SELECT', 'COMMIT', 'END']);
+  const runningSelect = db.calls.find(
+    (call) => call.type === 'execute' && /WHERE status = 'running'/.test(call.sql),
+  );
+  assert.match(runningSelect.sql, /CURRENT_TIMESTAMP/);
+  assert.deepEqual(runningSelect.params, [CRM_SYNC_ORPHAN_TIMEOUT_MS]);
+  assert.equal(db.closed, true);
+});
+
 test('invalid persisted status and unsafe legacy error text are normalized before returning status', async () => {
   const db = createFakeDb({
     rows: [{
