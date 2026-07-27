@@ -61,13 +61,23 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   }),
   // 复充次数对付费活跃度的折扣。
   paymentFrequencyFactors: Object.freeze({ single: 0.8, repeat: 0.9, loyal: 1 }),
-  // 反推的版本套餐额度（点/年）。定制尊享版逐客户不同，走客户自付基准。
+  /**
+   * 版本年度额度（点）。只收录**未动用账户余额众数有足够样本支撑**的版本——
+   * 拿一个错的额度当分母，比没有额度更糟。
+   *
+   * 启航版：68 个未动用账户中 11 个余额为 1,800,000、6 个为 1,782,000，证据充分。
+   *
+   * 已剔除的版本与原因：
+   * - 企业版（原记 200,000）：138 个未动用账户的余额众数是 **10,000**（59 个），
+   *   是试用赠额量级而非套餐额度，原值高估约 20 倍。
+   * - 旗舰版（原记 500,000）：141 个未动用账户众数同为 **10,000**（29 个），高估约 50 倍。
+   *   两者合计 544 个客户此前被按错误标准判定，中位达成率只有 31%/32%——
+   *   不是客户用得少，是及格线定高了几十倍。
+   * - 卓越版 / 创世版 / 至尊版ultra：未动用账户仅 23 / 2 / 9 个，众数无统计意义。
+   *
+   * 拿到官方「版本 ↔ 价格 ↔ 积分额度 ↔ 服务期」表后应直接替换本表。
+   */
   versionQuotas: Object.freeze({
-    企业版: 200000,
-    旗舰版: 500000,
-    卓越版: 5000000,
-    创世版: 13000000,
-    至尊版ultra: 1200000,
     启航版: 1800000,
   }),
   // 归一化月度系数：全年加权和为 12，年度总量守恒，避免平峰期误判。
@@ -195,16 +205,19 @@ export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFI
     };
   }
 
-  // 定制尊享版这类没有标称额度的版本，同版中位数毫无意义——18 个客户的年度可支配量
-  // 从 305 点跨到 9,230 万点（30 万倍），拿中位数套谁都不对。
-  // 改用该客户自己的年度可支配量：当前余额 + 年化消耗 = 期初余额 + 期内充值（恒等式）。
-  const disposable = num(row.balance) + num(row.usage30d) / 30 * 365;
-  if (disposable > 0) {
-    return { value: disposable / 365 * coefficient, source: '自身规模' };
+  // 没有可信额度的版本，退到「同版本活跃客户日均中位数」——
+  // 这是有数据支撑的现实水平，好过套一个来源不明的额度。
+  const median = num(context.medianDailyByVersion?.[String(row.accountType ?? '')]);
+  if (median > 0) {
+    return { value: median * coefficient, source: '同版中位数' };
   }
 
-  const median = num(context.medianDailyByVersion?.[String(row.accountType ?? '')]);
-  return { value: median * coefficient, source: '同版中位数' };
+  // 同版本也没有活跃样本时（例如定制尊享版这类逐客户不同的版本），
+  // 退到该客户自身的年度可支配量：当前余额 + 年化消耗 = 期初余额 + 期内充值（恒等式）。
+  const disposable = num(row.balance) + num(row.usage30d) / 30 * 365;
+  return disposable > 0
+    ? { value: disposable / 365 * coefficient, source: '自身规模' }
+    : { value: 0, source: '无基准' };
 }
 
 /**

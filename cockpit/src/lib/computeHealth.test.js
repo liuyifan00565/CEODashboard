@@ -87,30 +87,47 @@ test('期望日均三级取值：客户自付优先于版本额度，再退到�
   assert.equal(median.value, 2000 * JULY_COEFFICIENT);
 });
 
+test('额度表只收录证据充分的版本，来源不明的额度不如没有', () => {
+  // 企业版原记 200,000、旗舰版 500,000，但两者未动用账户的余额众数都是 10,000
+  // （试用赠额量级），原值高估 20-50 倍，已从表中剔除。
+  assert.equal(COMPUTE_HEALTH_CONFIG.versionQuotas.企业版, undefined);
+  assert.equal(COMPUTE_HEALTH_CONFIG.versionQuotas.旗舰版, undefined);
+  // 启航版 68 个未动用账户中 17 个余额在 178-180 万，证据充分，保留。
+  assert.equal(COMPUTE_HEALTH_CONFIG.versionQuotas.启航版, 1800000);
+
+  // 无可信额度的版本退到同版本活跃中位数，而不是套一个来源不明的数。
+  const fallback = resolveExpectedDaily(
+    { accountType: '企业版' },
+    makeContext({ medianDailyByVersion: { 企业版: 194 } })
+  );
+  assert.equal(fallback.source, '同版中位数');
+  assert.equal(fallback.value, 194 * JULY_COEFFICIENT);
+});
+
 test('版本额度是下限不是替代品：少充值的老客户不会被定出极低期望', () => {
-  // 创世版客户一年只补了 10 万点（余额还厚），单看充值会把期望定成 274 点/天，
+  // 启航版客户一年只补了 10 万点（余额还厚），单看充值会把期望定成 274 点/天，
   // 达成率能算出上千倍的荒谬值。取版本额度兜底后回到该版本应有的水平。
   const thin = resolveExpectedDaily(
-    { accountType: '创世版', recharge: { total365: 100000 } },
+    { accountType: '启航版', recharge: { total365: 100000 } },
     makeContext()
   );
-  assert.equal(Math.round(thin.value), Math.round(13000000 / 365 * JULY_COEFFICIENT));
+  assert.equal(Math.round(thin.value), Math.round(1800000 / 365 * JULY_COEFFICIENT));
   assert.equal(thin.source, '版本额度');
 
   // 充值超过版本额度的客户仍按自己实际买的算。
   const heavy = resolveExpectedDaily(
-    { accountType: '创世版', recharge: { total365: 36500000 } },
+    { accountType: '启航版', recharge: { total365: 7300000 } },
     makeContext()
   );
-  assert.equal(Math.round(heavy.value), Math.round(36500000 / 365 * JULY_COEFFICIENT));
+  assert.equal(Math.round(heavy.value), Math.round(7300000 / 365 * JULY_COEFFICIENT));
   assert.equal(heavy.source, '客户自付');
 });
 
 test('版本等级不直接加分，只通过期望基准影响达成率', () => {
   const context = makeContext();
   const shared = { usage7d: 500 * 7, balance: 1000000, averageReplyRate: 70, lastUsedDate: daysAgo(1) };
-  const enterprise = scoreCustomerHealth({ ...shared, accountType: '企业版' }, context);
-  const genesis = scoreCustomerHealth({ ...shared, accountType: '创世版' }, context);
+  const enterprise = scoreCustomerHealth({ ...shared, accountType: '企业版', recharge: { total365: 200000 } }, context);
+  const genesis = scoreCustomerHealth({ ...shared, accountType: '创世版', recharge: { total365: 13000000 } }, context);
 
   // 同样日均 500 点：企业版期望低所以达成，创世版期望高所以远远不够。
   assert.ok(enterprise.expectedDaily < genesis.expectedDaily);
@@ -134,7 +151,7 @@ test('零消耗客户同时让出回复率与余额续航两个维度', () => {
 test('从未启用且无充值的客户得 0 分，不靠余额续航白拿分', () => {
   const result = scoreCustomerHealth(
     { accountType: '创世版', usage7d: 0, balance: 13000000, averageReplyRate: 85, lastUsedDate: null },
-    makeContext()
+    makeContext({ medianDailyByVersion: { 创世版: 26000 } })
   );
   // 用量 0、从未使用、无充值；余额与回复率让出权重 → 三个 0 分维度，总分必须是 0。
   assert.equal(result.score, 0);
@@ -480,22 +497,28 @@ test('沉睡门槛为 60 天', () => {
   assert.equal(justOver.scoreable, false);
 });
 
-test('定制尊享版没有标称额度时用自身可支配量，不用毫无意义的同版中位数', () => {
-  // 该版本 18 个客户的年度可支配量跨 30 万倍，中位数套谁都不对。
+test('同版本也没有活跃样本时，退到该客户自身的年度可支配量', () => {
+  // 定制尊享版逐客户不同，若该版本当期没有活跃客户可参照，
+  // 用「当前余额 + 年化消耗」（恒等于期初余额 + 期内充值）兜底。
   const big = resolveExpectedDaily(
     { accountType: '定制尊享版', balance: 90000000, usage30d: 30 * 100000 },
-    makeContext({ medianDailyByVersion: { 定制尊享版: 2000 } })
+    makeContext()
   );
   assert.equal(big.source, '自身规模');
-  // 可支配量 = 当前余额 + 年化消耗 = 9000万 + 3650万
   assert.equal(Math.round(big.value), Math.round((90000000 + 100000 * 365) / 365 * JULY_COEFFICIENT));
 
   const small = resolveExpectedDaily(
     { accountType: '定制尊享版', balance: 100000, usage30d: 30 * 500 },
-    makeContext({ medianDailyByVersion: { 定制尊享版: 2000 } })
+    makeContext()
   );
   assert.equal(small.source, '自身规模');
   assert.ok(small.value < big.value / 100, '规模悬殊的两个客户不该拿到同一个期望');
+
+  // 什么都没有的客户明确标注无基准，不硬凑一个数。
+  assert.deepEqual(
+    resolveExpectedDaily({ accountType: '定制尊享版', balance: 0, usage30d: 0 }, makeContext()),
+    { value: 0, source: '无基准' }
+  );
 });
 
 test('试用版走转化口径：按额度消耗进度分档，不需要知道试用期多长', () => {
