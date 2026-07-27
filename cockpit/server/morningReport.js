@@ -1,5 +1,10 @@
 /*
  更新时间: 2026-07-27 CST
+ 更新内容: 平台动态改为"每平台一个专属检索位"——淘宝/天猫、京东、拼多多、抖音各自
+          独立检索并各出最重要 1 条,按固定顺序排列,保证核心平台每天有名额;
+          旧闻过滤只看"来源日期",正文里的活动起止时间不再误杀进行中的活动;
+          段名去掉"昨日"改为「平台动态与政策」。
+ 更新时间: 2026-07-27 CST
  更新内容: 行业动态拆为两路定向检索并行——平台动态(淘宝/京东/拼多多等,最多 3 条,排前)
           与行业政策(最多 2 条)各自独立检索、独立重试后合并,避免单路混合检索时
           平台活动被政策类新闻挤出搜索前排;段名改为「昨日平台动态与政策」。
@@ -75,22 +80,23 @@ const NEWS_SHARED_RULES = [
   '每条格式:**平台或机构**·事件短句:一句对电商商家或客服场景的影响提示(来源:媒体或公告名,日期)。平台或机构名必须加粗,来源与日期必须标注。',
   '每行一条,不加编号;如果没有值得 CEO 知道的动态,只输出两个字:无。',
 ];
+// 每个平台一个专属检索位,保证淘宝/京东/拼多多每天都有名额,不受搜索排名挤压。
+const PLATFORM_NEWS_TARGETS = ['淘宝/天猫', '京东', '拼多多', '抖音电商'];
 const NEWS_SCOPES = [
-  {
-    key: 'platform',
-    maxLines: 3,
-    maxAttempts: 3,
-    // 活动是持续数周的窗口,"旧"的判定放宽到 7 天;政策路维持 2 天严格线。
+  ...PLATFORM_NEWS_TARGETS.map((platform) => ({
+    key: `platform:${platform}`,
+    maxLines: 1,
+    maxAttempts: 2,
+    // 平台路的旧闻过滤只针对"来源日期",放宽到 7 天;活动本身是持续窗口。
     staleDays: 7,
     systemPrompt: [
-      '你是电商行业情报助手,为一家 AI 电商客服公司的 CEO 早报整理国内电商平台动态。',
-      '只收录主要电商平台(淘宝/天猫、京东、拼多多、抖音电商、快手电商、小红书等)正在进行或即将开始的大促活动(含报名与截止节点)、平台补贴,以及最近一周内发布的商家规则/费率/客服考核变更。',
-      '活动需当前有效或即将开始,已结束的活动不要写。',
+      '你是电商行业情报助手,为一家 AI 电商客服公司的 CEO 早报整理平台动态。',
+      `只关注${platform}:正在进行或即将开始的大促活动(写明起止或截止时间)、平台补贴,以及最近一周内发布的商家规则/费率/客服考核变更;已结束的活动不要写。`,
       ...NEWS_SHARED_RULES,
-      '最多 3 条。',
+      '只输出最重要的 1 条。',
     ].join('\n'),
-    buildQuestion: (today) => `今天是 ${today}(北京时间)。淘宝、天猫、京东、拼多多、抖音电商、快手、小红书现在正在进行或即将开始哪些大促活动?最近有什么商家规则、费率或平台补贴变更?请按要求整理成早报动态。`,
-  },
+    buildQuestion: (today) => `今天是 ${today}(北京时间)。${platform}现在正在进行或即将开始哪些大促活动?最近一周有什么商家规则、费率或平台补贴变更?请挑最重要的一条按要求输出。`,
+  })),
   {
     key: 'policy',
     maxLines: 2,
@@ -355,11 +361,15 @@ function ensureBoldLead(line) {
   return match ? `**${match[1]}**${match[2]}${line.slice(match[0].length)}` : line;
 }
 
-// 从条目的来源标注里提取日期(2026-07-26 或 7月26日),用于旧闻过滤。
+// 只从"来源"标注里提取日期(2026-07-26 或 7月26日)用于旧闻过滤——
+// 正文里的活动起止时间(如"7月15日开始")不参与过滤,避免误杀进行中的活动。
 function newsLineDate(line, now) {
-  const iso = line.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const sourceIndex = line.indexOf('来源');
+  if (sourceIndex < 0) return '';
+  const segment = line.slice(sourceIndex);
+  const iso = segment.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
-  const cn = line.match(/(\d{1,2})月(\d{1,2})日/);
+  const cn = segment.match(/(\d{1,2})月(\d{1,2})日/);
   if (cn) {
     const year = new Date(now.getTime() + BEIJING_OFFSET_MS).getUTCFullYear();
     return `${year}-${cn[1].padStart(2, '0')}-${cn[2].padStart(2, '0')}`;
@@ -502,7 +512,7 @@ export function buildMorningReportMessage({ snapshot, customerRows = [], compute
     '**🚨 在险客户**',
     ...riskLines.map((text) => `- ${text}`),
     ...(Array.isArray(industryNews) && industryNews.length
-      ? ['**📰 昨日平台动态与政策**', ...industryNews.map((text) => `- ${text}`)]
+      ? ['**📰 平台动态与政策**', ...industryNews.map((text) => `- ${text}`)]
       : []),
     ...(Array.isArray(aiCommentary) && aiCommentary.length
       ? ['**🧠 AI 点评**', ...aiCommentary.map((text) => `- ${text}`)]

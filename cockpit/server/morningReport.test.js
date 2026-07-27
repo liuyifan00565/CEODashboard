@@ -160,7 +160,7 @@ test('提供行业动态时在 AI 点评前渲染 📰 段,未提供则整段省
     aiCommentary: ['**完成率略落后**:建议关注渠道投放。'],
     now: NOW,
   });
-  assert.match(withNews.text, /\*\*📰 昨日平台动态与政策\*\*\n\n- \*\*拼多多·百亿补贴规则调整\*\*/);
+  assert.match(withNews.text, /\*\*📰 平台动态与政策\*\*\n\n- \*\*拼多多·百亿补贴规则调整\*\*/);
   assert.ok(withNews.text.indexOf('📰') < withNews.text.indexOf('🧠'));
 
   const withoutNews = buildMorningReportMessage({
@@ -172,49 +172,45 @@ test('提供行业动态时在 AI 点评前渲染 📰 段,未提供则整段省
   assert.doesNotMatch(withoutNews.text, /📰/);
 });
 
-test('行业动态生成:平台/政策两路检索合并且平台在前,无动态与失败返回 null', async () => {
+test('行业动态生成:每平台专属检索位按固定顺序合并,来源日期过滤不误杀进行中活动', async () => {
   const savedKey = process.env.DASHSCOPE_API_KEY;
   process.env.DASHSCOPE_API_KEY = 'test-key';
   try {
     const calls = [];
-    // 平台路(问句含"快手")返回平台动态与一条旧闻;政策路(问句含"监管文件")返回政策。
     const okFetch = async (url, init) => {
       calls.push({ url, init });
       const question = JSON.parse(init.body).messages[1].content;
-      const isPlatform = question.includes('快手');
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: isPlatform
-                ? [
-                    '**京东**·618 预售提前:商家咨询高峰将前移(来源:亿邦动力,2026-07-26)。',
-                    '**淘宝**·过期活动:某活动早已结束(来源:电商报,2026-07-19)。',
-                  ].join('\n')
-                : '市场监管总局·直播新规发布:售后响应要求收紧(来源:新华网,7月26日)。',
-            },
-          }],
-        }),
-      };
+      let content = '无。';
+      if (question.includes('淘宝/天猫')) {
+        // 正文含 7月15日(早于 7 天线)但来源日期新鲜:只看来源日期,不得误杀。
+        content = '**淘宝**·狂暑季进行中,7月15日至8月5日:夏季大促催付与售后高峰(来源:淘宝官方,2026-07-26)。';
+      } else if (question.includes('京东')) {
+        // 来源日期超出 7 天线:应被丢弃,该平台位为空。
+        content = '**京东**·某旧规则调整:内容(来源:京东公告,2026-06-01)。';
+      } else if (question.includes('抖音电商')) {
+        content = '**抖音电商**·商品细则修订意见征集:影响客服自动回复配置(来源:规则中心,7月22日)。';
+      } else if (question.includes('监管文件')) {
+        content = '市场监管总局·反垄断处罚:平台规则或调整(来源:新华网,7月26日)。';
+      }
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) };
     };
-    const lines = await buildIndustryNews({ now: NOW, fetchImpl: okFetch });
-    // 两路各出一条(07-19 超出平台路 7 天时限被丢弃),平台路在前;未加粗的机构名由代码兜底加粗。
-    assert.equal(calls.length, 2);
-    assert.equal(lines.length, 2);
-    assert.match(lines[0], /^\*\*京东\*\*·618 预售提前/);
-    assert.match(lines[1], /^\*\*市场监管总局\*\*·直播新规发布/);
 
+    const lines = await buildIndustryNews({ now: NOW, fetchImpl: okFetch });
+    // 淘宝保留(来源新鲜)、京东被来源日期过滤、拼多多无、抖音保留、政策保留(兜底加粗);顺序固定。
+    assert.equal(lines.length, 3);
+    assert.match(lines[0], /^\*\*淘宝\*\*·狂暑季进行中/);
+    assert.match(lines[1], /^\*\*抖音电商\*\*·商品细则修订/);
+    assert.match(lines[2], /^\*\*市场监管总局\*\*·反垄断处罚/);
+
+    const questions = calls.map((call) => JSON.parse(call.init.body).messages[1].content);
+    assert.ok(questions.some((q) => q.includes('淘宝/天猫')));
+    assert.ok(questions.some((q) => q.includes('拼多多')));
     for (const call of calls) {
       const body = JSON.parse(call.init.body);
       assert.equal(body.enable_search, true);
       assert.equal(body.search_options.forced_search, true);
       assert.match(body.messages[1].content, /今天是 2026-07-27/);
     }
-    const questions = calls.map((call) => JSON.parse(call.init.body).messages[1].content);
-    assert.ok(questions.some((q) => q.includes('拼多多')));
-    assert.ok(questions.some((q) => q.includes('监管文件')));
 
     const none = await buildIndustryNews({
       now: NOW,
