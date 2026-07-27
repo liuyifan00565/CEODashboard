@@ -111,12 +111,19 @@ function toMonthLabel(monthKey) {
   return `${year}年${month}月`;
 }
 
+// 队列转化率要等整批试用走完观察期才出最终数，3 个月的试用期意味着 5 月队列到 8 月才成熟；
+// 只给「本月/上月」两个选项会让任何一个成熟队列都选不到，因此回溯到最近 4 个月。
+const MONTH_OPTION_COUNT = 4;
+
 function buildMonthOptions(currentMonthKey) {
-  const previousKey = previousMonthKey(currentMonthKey);
-  return [
-    { value: currentMonthKey, label: '本月' },
-    { value: previousKey, label: '上月' },
-  ];
+  const options = [];
+  let key = currentMonthKey;
+  for (let index = 0; index < MONTH_OPTION_COUNT; index += 1) {
+    const label = index === 0 ? '本月' : index === 1 ? '上月' : toMonthLabel(key);
+    options.push({ value: key, label });
+    key = previousMonthKey(key);
+  }
+  return options;
 }
 
 function groupRowsByTrial(rows, mapper) {

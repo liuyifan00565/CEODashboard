@@ -1258,17 +1258,21 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /历史延续\$\{formatInt\(snapshot\.kpis\.historicalCarryover\)\}/);
   assert.match(deliveryPanelSource, /结束点为成交日/);
 
-  assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<ComparisonBand[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?成交版本占比[\s\S]*?按渠道试用转化率[\s\S]*?<ExtensionPanel/);
-  assert.match(deliveryPanelSource, /function ComparisonSlope[\s\S]*?row\.label[\s\S]*?row\.status[\s\S]*?row\.changeLabel[\s\S]*?row\.previousLabel[\s\S]*?row\.currentLabel/);
-  assert.match(deliveryPanelSource, /function getComparisonDirection[\s\S]*?return 'up'[\s\S]*?return 'down'[\s\S]*?return 'flat'/);
-  assert.match(deliveryPanelSource, /function ComparisonSlope[\s\S]*?row\.currentRaw[\s\S]*?row\.previousRaw[\s\S]*?currentPointY[\s\S]*?ariaLabel/);
-  assert.match(deliveryPanelSource, /className=\{`dlv-slope dlv-slope--\$\{tone\} dlv-slope--\$\{direction\}`\}[\s\S]*?<line className="dlv-slope__line" x1="4%" y1="50%" x2="96%" y2=\{currentPointY\}[\s\S]*?dlv-slope__point--previous[\s\S]*?dlv-slope__point--current/);
-  assert.match(deliveryPanelSource, /compactMonthLabel\(previousMonthLabel\)[\s\S]*?row\.previousLabel[\s\S]*?compactMonthLabel\(monthLabel\)[\s\S]*?row\.currentLabel/);
-  assert.match(deliveryPanelSource, /连线只看方向，环比看幅度；风险和周期下降为改善/);
+  assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<TrialInventoryBar[\s\S]*?<ComparisonBand[\s\S]*?每月试用转化趋势[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?各版本试用转化[\s\S]*?按渠道试用转化率[\s\S]*?<ExtensionPanel/);
+  assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?row\.label[\s\S]*?row\.status[\s\S]*?row\.changeLabel[\s\S]*?point\.label/);
+  // 折线要画满 4 个月并把最新一个月标为当前点，环比结论由数据层给出
+  assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?row\.points\.map[\s\S]*?is-current/);
+  assert.match(deliveryPanelSource, /className=\{`dlv-slope dlv-slope--\$\{tone\}`\}[\s\S]*?<polyline className="dlv-slope__line"[\s\S]*?dlv-slope__point--previous[\s\S]*?dlv-slope__point--current/);
+  assert.match(deliveryPanelSource, /compactMonthLabel\(point\.monthLabel\)[\s\S]*?point\.label/);
+  assert.match(deliveryPanelSource, /折线看走势，右上角环比看最近一个月的幅度；风险和周期下降为改善/);
+  // 存量视角与队列视角必须同时在页面上
+  assert.match(deliveryPanelSource, /累计试用用户[\s\S]*?累计转化率/);
+  assert.match(deliveryPanelSource, /灰底为试用数，填充为其中成交数/);
+  assert.match(deliveryPanelSource, /已延期 \{candidate\.extensionCount\} 次 · 累计 \{candidate\.extensionDays\} 天/);
   assert.doesNotMatch(deliveryPanelSource, /交付执行明细|配置人员完成情况/);
-  assert.match(deliveryPanelSource, /className="dlv-card--conversion"[\s\S]*?row\.expectedAmountWan[\s\S]*?row\.currentTrials[\s\S]*?row\.closedDeals[\s\S]*?row\.trialPoolUsers[\s\S]*?row\.cohortClosedDeals[\s\S]*?row\.trialBehaviorUsers[\s\S]*?row\.conversionRate/);
-  assert.match(deliveryPanelSource, /function buildConversionVersionOption[\s\S]*?type: 'pie'[\s\S]*?conversionVersionBreakdown/);
-  assert.match(deliveryPanelSource, /id="delivery-conversion-version-card" aria-live="polite"[\s\S]*?conversionVersionOption \?[\s\S]*?<div className="dlv-version-share-body">[\s\S]*?: <EmptyBlock text=\{`\$\{conversionScopeName\}暂无成交版本数据`\} \/>/);
+  // 渠道行主口径为队列，池口径退为对照列
+  assert.match(deliveryPanelSource, /className="dlv-card--conversion"[\s\S]*?row\.expectedAmountWan[\s\S]*?row\.currentTrials[\s\S]*?row\.cohortWonCustomers[\s\S]*?row\.cohortStartedCustomers[\s\S]*?row\.closedDeals[\s\S]*?row\.poolConversionRate[\s\S]*?row\.conversionRate/);
+  assert.match(deliveryPanelSource, /id="delivery-conversion-version-card" aria-live="polite"[\s\S]*?versionFunnelRows\.length \?[\s\S]*?dlv-version-funnel__track[\s\S]*?dlv-version-funnel__fill[\s\S]*?: <EmptyBlock text=\{`\$\{conversionScopeName\}暂无试用队列`\} \/>/);
 
   assert.match(deliveryPanelSource, /dataState\.status === 'loading' && <LoadingView \/>/);
   assert.match(deliveryPanelSource, /<DataState status="error"[\s\S]*?setReloadKey/);
@@ -1280,7 +1284,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /className=\{`dlv-legend-row[\s\S]*?aria-pressed=\{item\.key === distributionChannel\}[\s\S]*?setDistributionChannel\(\(current\) => current === item\.key \? null : item\.key\)/);
   assert.match(deliveryPanelSource, /const conversionRows = snapshot\?\.channelConversion \?\? \[\];/);
   assert.match(deliveryPanelSource, /const \[distributionChannel, setDistributionChannel\] = useState\(null\);[\s\S]*?const \[conversionChannel, setConversionChannel\] = useState\(''\);[\s\S]*?const \[extensionStatusFilter, setExtensionStatusFilter\] = useState\('all'\);/);
-  assert.match(deliveryPanelSource, /const conversionVersionRows = useMemo\([\s\S]*?conversionChannel[\s\S]*?snapshot\?\.conversionVersionBreakdownByChannel\?\.\[conversionChannel\][\s\S]*?snapshot\?\.conversionVersionBreakdown[\s\S]*?\[conversionChannel, snapshot\]/);
+  assert.match(deliveryPanelSource, /const versionFunnelRows = useMemo\([\s\S]*?conversionChannel[\s\S]*?snapshot\?\.versionFunnelByChannel\?\.\[conversionChannel\][\s\S]*?snapshot\?\.versionFunnel[\s\S]*?\[conversionChannel, snapshot\]/);
   assert.match(deliveryPanelSource, /className=\{`dlv-conversion-row\$\{row\.channelKey === conversionChannel \? ' is-selected' : ''\}`\}[\s\S]{0,180}?role="listitem"/);
   assert.match(deliveryPanelSource, /className="dlv-row-hit"[\s\S]{0,100}?type="button"[\s\S]{0,160}?aria-pressed=\{row\.channelKey === conversionChannel\}[\s\S]{0,120}?aria-controls="delivery-conversion-version-card"/);
   assert.match(deliveryPanelSource, /setConversionChannel\(\(current\) => current === row\.channelKey \? '' : row\.channelKey\)/);
@@ -1300,7 +1304,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelCss, /\.dlv-stage-labels\s*\{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
   assert.match(deliveryPanelCss, /\.dlv-version-drawer\s*\{[\s\S]*?border: 1px solid var\(--line-2\);[\s\S]*?backdrop-filter: var\(--glass-blur\);[\s\S]*?box-shadow: var\(--glass-shadow\);/);
   assert.match(deliveryPanelCss, /\.dlv-comparison-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\);/);
-  assert.match(deliveryPanelCss, /\.dlv-slope\s*\{[\s\S]*?grid-template-rows: auto 28px 15px;/);
+  assert.match(deliveryPanelCss, /\.dlv-slope\s*\{[\s\S]*?grid-template-rows: auto 30px 15px;/);
   assert.match(deliveryPanelCss, /\.dlv-slope__line\s*\{[\s\S]*?animation: dlv-slope-draw \.22s ease-out forwards;/);
   assert.match(deliveryPanelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.dlv-slope__line,[\s\S]*?animation: none;[\s\S]*?stroke-dashoffset: 0;/);
   assert.match(deliveryPanelCss, /@media \(max-width: 1200px\)[\s\S]*?\.dlv-comparison-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}[\s\S]*?\.dlv-overview-grid,[\s\S]*?\.dlv-execution-grid \{ grid-template-columns: 1fr; \}/);
@@ -1309,7 +1313,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelCss, /\.dlv-legend-row:focus-visible[\s\S]*?outline:\s*2px solid var\(--focus-outline\);/);
   assert.match(deliveryPanelCss, /\.dlv-row-hit:focus-visible[\s\S]*?outline:\s*2px solid var\(--focus-outline\);/);
   assert.match(deliveryPanelCss, /\.dlv-conversion-row\.is-selected[\s\S]*?box-shadow:\s*inset 3px 0 0 var\(--accent-mid\);/);
-  assert.match(deliveryPanelCss, /\.dlv-version-share-legend[\s\S]*?\.dlv-version-share-row/);
+  assert.match(deliveryPanelCss, /\.dlv-version-funnel__track[\s\S]*?\.dlv-version-funnel__fill/);
   assert.match(deliveryPanelCss, /\.dlv-panel\s*\{[\s\S]*?overflow:\s*visible;/);
   assert.match(deliveryPanelSource, /className="dlv-version-rows" role="table"/);
   assert.doesNotMatch(deliveryPanelSource, /<table className="dlv-customer-table">/);

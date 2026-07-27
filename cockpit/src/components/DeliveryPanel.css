@@ -230,7 +230,7 @@
 .dlv-slope {
   min-width: 0;
   display: grid;
-  grid-template-rows: auto 28px 15px;
+  grid-template-rows: auto 30px 15px;
   gap: 2px;
   margin: 0;
   color: var(--muted);
@@ -347,9 +347,15 @@
   font-weight: 720;
 }
 
-.dlv-slope__values span:first-child b {
+/* 4 个月并排：只有最新一个月是重点，其余压成参照色 */
+.dlv-slope__values span b {
   color: var(--muted);
   font-weight: 620;
+}
+
+.dlv-slope__values span.is-current b {
+  color: var(--txt);
+  font-weight: 760;
 }
 
 @keyframes dlv-slope-draw {
@@ -399,6 +405,164 @@
 .dlv-trend-chart {
   min-width: 0;
   height: 268px;
+}
+
+/* 存量总览条：累计试用用户及其去向 */
+.dlv-inventory {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 16px 20px;
+  border-radius: 18px;
+  background: transparent;
+  border: 1px solid var(--line-2);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+
+.dlv-inventory__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dlv-inventory__head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.dlv-inventory__head p {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.dlv-inventory__total {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.dlv-inventory__total em {
+  margin-left: 3px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.dlv-inventory__bar {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+}
+
+.dlv-inventory__seg {
+  min-width: 4px;
+  border-radius: 3px;
+}
+
+.dlv-inventory__seg--info,
+.dlv-inventory__dot--info { background: var(--semantic-capacity); }
+.dlv-inventory__seg--warn,
+.dlv-inventory__dot--warn { background: var(--semantic-goal); }
+.dlv-inventory__seg--good,
+.dlv-inventory__dot--good { background: var(--accent-mid); }
+.dlv-inventory__seg--risk,
+.dlv-inventory__dot--risk { background: var(--chart-cyan); }
+
+.dlv-inventory__legend {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+}
+
+.dlv-inventory__legend div {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.dlv-inventory__legend dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.dlv-inventory__legend dd {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dlv-inventory__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+/* 各版本试用转化漏斗：灰底为试用数，填充比例为转化率 */
+.dlv-version-funnel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dlv-version-funnel__row header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+
+.dlv-version-funnel__row header b {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.dlv-version-funnel__track {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--glass-cell-hover, rgba(255, 255, 255, .08));
+  border: 1px solid var(--line-2);
+  overflow: hidden;
+}
+
+.dlv-version-funnel__fill {
+  display: block;
+  height: 100%;
+  border-radius: 6px 0 0 6px;
+  transition: width .28s ease;
+}
+
+.dlv-version-funnel__fill--0 { background: var(--accent-start); }
+.dlv-version-funnel__fill--1 { background: var(--semantic-capacity); }
+.dlv-version-funnel__fill--2 { background: var(--accent-mid); }
+.dlv-version-funnel__fill--3 { background: var(--accent-line); }
+
+.dlv-version-funnel__row footer {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dlv-extension-row__meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dlv-extension-row__none {
+  opacity: .6;
 }
 
 .dlv-card-head {
@@ -481,8 +645,7 @@
   padding-inline: 12px;
 }
 
-.dlv-distribution-body,
-.dlv-version-share-body {
+.dlv-distribution-body {
   flex: 1;
   min-height: 0;
   display: grid;
@@ -542,55 +705,6 @@
   font-size: 11px;
   white-space: nowrap;
 }
-
-.dlv-version-share-legend {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.dlv-version-share-row {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 43px;
-  border-bottom: 1px solid var(--line);
-}
-
-.dlv-version-share-row:last-child { border-bottom: 0; }
-
-.dlv-version-share-row > span:nth-child(2) {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dlv-version-share-row b,
-.dlv-version-share-row em {
-  color: var(--txt);
-  font-size: 11px;
-  font-style: normal;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.dlv-version-share-row b { font-weight: 680; }
-.dlv-version-share-row em { min-width: 45px; color: var(--faint); text-align: right; }
-
-.dlv-version-share-swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent-start);
-}
-
-.dlv-version-share-swatch--1 { background: var(--semantic-capacity); }
-.dlv-version-share-swatch--2 { background: var(--accent-mid); }
-.dlv-version-share-swatch--3 { background: var(--accent-line); }
 
 .dlv-legend-row {
   width: 100%;
