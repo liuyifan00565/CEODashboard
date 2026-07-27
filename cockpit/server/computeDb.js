@@ -85,25 +85,48 @@ function beijingYearMonth(now = new Date()) {
 }
 
 const CUSTOMER_ROW_SELECT = `
-  SELECT s.phone AS phone, s.nick_name AS owner,
+  SELECT s.phone AS phone, s.nick_name AS owner, s.user_id AS userId,
          COALESCE(l.level_name, '') AS accountType,
          s.deduct_points AS \`usage\`, s.pool_points AS balance, s.avg_ai_reply_rate AS averageReplyRate,
          COALESCE(s.sales_manager, '') AS salesOwner, COALESCE(s.customer_manager, '') AS successOwner,
-         s.video_deduct_points AS videoUsage, s.voc_deduct_points AS vocUsage
+         s.video_deduct_points AS videoUsage, s.voc_deduct_points AS vocUsage,
+         s.deduct_points_7d AS usage7d, s.deduct_points_30d AS usage30d,
+         s.last_used_date AS lastUsedDate,
+         s.recharge_points_365d AS rechargeTotal365d, s.recharge_count AS rechargeCount,
+         s.last_recharged_at AS lastRechargedAt
   FROM fact_compute_customer_snapshot s
   LEFT JOIN dim_compute_level l ON l.level = s.level
   WHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
   ORDER BY s.deduct_points DESC
 `;
 
+// 驱动把 DATE 列取成本地时区的 Date 对象，直接序列化会偏一天；按本地日历截成 YYYY-MM-DD。
+function dateOnly(value) {
+  if (!value) return null;
+  if (!(value instanceof Date)) return String(value).slice(0, 10);
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function mapCustomerRow(row) {
+  const { rechargeTotal365d, rechargeCount, lastRechargedAt, ...rest } = row;
   return {
-    ...row,
+    ...rest,
     usage: round0(row.usage),
     balance: round0(row.balance),
     averageReplyRate: percentValue(row.averageReplyRate),
     videoUsage: round0(row.videoUsage),
     vocUsage: round0(row.vocUsage),
+    usage7d: round0(row.usage7d),
+    usage30d: round0(row.usage30d),
+    lastUsedDate: dateOnly(row.lastUsedDate),
+    recharge: {
+      total365: round0(rechargeTotal365d),
+      count: round0(rechargeCount),
+      lastRechargedAt: lastRechargedAt ? new Date(lastRechargedAt).toISOString() : null,
+    },
   };
 }
 

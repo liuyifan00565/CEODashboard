@@ -69,7 +69,74 @@ test('buildOpeningBackfillRange uses current Beijing month through yesterday', (
   });
 });
 
-test('loadExternalComputeTokenUsageSnapshot reads every customer page once', async () => {
+// 三个窗口的 start_time：月窗口、近7天、近30天，终点同为 D-1 23:59:59。
+const MONTH_WINDOW_START = 1782835200;
+const WINDOW_7D_START = 1783526400;
+const WINDOW_30D_START = 1781539200;
+
+function buildSnapshotFetchImpl({ calls, customerRowsByWindow, shortPage = false }) {
+  return async (url, options) => {
+    calls.push({ url, options });
+    const parsedUrl = new URL(url);
+    const { pathname, searchParams } = parsedUrl;
+    const startTime = Number(searchParams.get('start_time'));
+
+    if (pathname.endsWith('/getPlatformBoard')) {
+      return jsonResponse({
+        total: 100,
+        incr: 5,
+        deduct: 10,
+        last_30_day_details: [{ date: 20260715, deduct: 10, incr: 5 }],
+        last_30_day_pool: [{ date: 20260715, pool: 100 }],
+      });
+    }
+
+    if (pathname.endsWith('/unused-customers')) {
+      return jsonResponse({
+        total: 1,
+        list: [{ user_id: 2, last_used_date: '2026-05-01T00:00:00+08:00' }],
+      });
+    }
+
+    if (pathname.endsWith('/recharge/history')) {
+      return jsonResponse({
+        total: 3,
+        list: [
+          { user_id: 1, recharge_type: '充值点数', recharge_amount: 5000, created_at: '2026-07-10T12:00:00+08:00' },
+          // 千牛商品同步余额不是算力充值，必须被过滤掉。
+          { user_id: 1, recharge_type: '充值千牛商品同步余额', recharge_amount: 999999, created_at: '2026-07-11T12:00:00+08:00' },
+          // 负数是扣减，不能算成充值。
+          { user_id: 3, recharge_type: '充值点数', recharge_amount: -200, created_at: '2026-07-12T12:00:00+08:00' },
+          // 超过 365 天的流水不计入基准。
+          { user_id: 1, recharge_type: '充值点数', recharge_amount: 70000, created_at: '2024-01-01T12:00:00+08:00' },
+        ],
+      });
+    }
+
+    // 开户数请求只取 new_customer_num，page_size 固定为 1。
+    if (searchParams.get('page_size') === '1') {
+      return jsonResponse({ new_customer_num: 154, customer_list: { total: 0, list: [] } });
+    }
+
+    const rows = customerRowsByWindow[startTime] ?? [];
+    return jsonResponse({
+      customer_num: 3,
+      new_customer_num: 154,
+      customer_list: {
+        total: shortPage ? rows.length + 1 : rows.length,
+        list: rows,
+      },
+      level_deduct_details: { details: [{ level: 9, deduct: 30 }] },
+      range_customer_details: { details: [{ range: '算力用量=0', num: 1 }] },
+    });
+  };
+}
+
+function jsonResponse(data) {
+  return { ok: true, status: 200, json: async () => ({ status_code: 200, data }) };
+}
+
+test('loadExternalComputeTokenUsageSnapshot 单次大页拉取三个窗口并合并健康分输入', async () => {
   const calls = [];
   const snapshot = await loadExternalComputeTokenUsageSnapshot({
     baseUrl: 'https://pre.zhihuige.cc/csrc/',
@@ -78,62 +145,75 @@ test('loadExternalComputeTokenUsageSnapshot reads every customer page once', asy
     customerBoardPath: '/csrc/api/v1/customer-management/getCustomerBoardList',
     customerPageSize: 2,
     now: new Date('2026-07-16T10:00:00+08:00'),
-    fetchImpl: async (url, options) => {
-      calls.push({ url, options });
-      const parsedUrl = new URL(url);
-      const isPlatform = parsedUrl.pathname.endsWith('/getPlatformBoard');
-      const page = Number(parsedUrl.searchParams.get('page') || 0);
-      const customerRowsByPage = {
-        1: [
-          { phone: '1', nick_name: '一号', level: 9, deduct: 30, pool: 300 },
-          { phone: '2', nick_name: '二号', level: 2, deduct: 20, pool: 200 },
+    fetchImpl: buildSnapshotFetchImpl({
+      calls,
+      customerRowsByWindow: {
+        [MONTH_WINDOW_START]: [
+          { user_id: 1, phone: '1', nick_name: '一号', level: 9, deduct: 300, pool: 300 },
+          { user_id: 2, phone: '2', nick_name: '二号', level: 2, deduct: 20, pool: 200 },
+          { user_id: 3, phone: '3', nick_name: '三号', level: 6, deduct: 10, pool: 100 },
         ],
-        2: [
-          { phone: '3', nick_name: '三号', level: 6, deduct: 10, pool: 100 },
+        [WINDOW_7D_START]: [
+          { user_id: 1, deduct: 70 },
+          { user_id: 3, deduct: 0 },
         ],
-      };
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          status_code: 200,
-          data: isPlatform
-            ? {
-              total: 100,
-              incr: 5,
-              deduct: 10,
-              last_30_day_details: [{ date: 20260715, deduct: 10, incr: 5 }],
-              last_30_day_pool: [{ date: 20260715, pool: 100 }],
-            }
-            : {
-              customer_num: 3,
-              new_customer_num: 154,
-              customer_list: {
-                total: 3,
-                list: customerRowsByPage[page] ?? [],
-              },
-              level_deduct_details: { details: [{ level: 9, deduct: 30 }] },
-              range_customer_details: { details: [{ range: '算力用量=0', num: 1 }] },
-            },
-        }),
-      };
-    },
+        [WINDOW_30D_START]: [
+          { user_id: 1, deduct: 300 },
+          { user_id: 3, deduct: 10 },
+        ],
+      },
+    }),
   });
 
-  const customerPages = calls
+  // 每个窗口只发一次请求，永不翻页——翻页正是客户漏采的根因。
+  const boardCalls = calls
     .filter((call) => new URL(call.url).pathname.endsWith('/getCustomerBoardList'))
-    .filter((call) => new URL(call.url).searchParams.get('page_size') === '2')
-    .map((call) => new URL(call.url).searchParams.get('page'));
-  assert.deepEqual(customerPages, ['1', '2']);
+    .filter((call) => new URL(call.url).searchParams.get('page_size') !== '1');
+  assert.equal(boardCalls.length, 3, '月窗口 + 近7天 + 近30天，各一次');
+  assert.equal(boardCalls.every((call) => new URL(call.url).searchParams.get('page') === '1'), true);
   assert.equal(calls.every((call) => call.options.headers['x-token'] === 'secret-token'), true);
+
   assert.equal(snapshot.customerRows.length, 3);
-  assert.equal(snapshot.customerBoard.new_customer_num, 154);
+  const first = snapshot.customerRows.find((row) => row.user_id === 1);
+  assert.equal(first.deduct_7d, 70);
+  assert.equal(first.deduct_30d, 300);
+  assert.equal(first.recharge_total_365d, 5000, '只累加算力充值且在 365 天内的正向流水');
+  assert.equal(first.recharge_count, 1);
+  assert.equal(first.last_used_date, null, '有消耗的客户不在未使用列表里');
+
+  const second = snapshot.customerRows.find((row) => row.user_id === 2);
+  assert.equal(second.deduct_7d, 0, '近7天窗口没返回该客户即视为零消耗');
+  assert.equal(second.last_used_date, '2026-05-01');
+
+  const third = snapshot.customerRows.find((row) => row.user_id === 3);
+  assert.equal(third.recharge_total_365d, 0, '负数扣减不能算成充值');
+
   assert.deepEqual(snapshot.openingDailyRows, [{ date: '2026-07-15', openingCount: 154 }]);
   assert.deepEqual(snapshot.window, {
-    start_time: 1782835200,
+    start_time: MONTH_WINDOW_START,
     end_time: 1784131199,
     snapshot_date: '2026-07-15',
   });
+});
+
+test('loadExternalComputeTokenUsageSnapshot 单页没取全客户时直接报错而不是静默丢数据', async () => {
+  await assert.rejects(
+    loadExternalComputeTokenUsageSnapshot({
+      baseUrl: 'https://pre.zhihuige.cc/csrc/',
+      token: 'secret-token',
+      platformBoardPath: '/csrc/api/v1/customer-management/getPlatformBoard',
+      customerBoardPath: '/csrc/api/v1/customer-management/getCustomerBoardList',
+      now: new Date('2026-07-16T10:00:00+08:00'),
+      fetchImpl: buildSnapshotFetchImpl({
+        calls: [],
+        shortPage: true,
+        customerRowsByWindow: {
+          [MONTH_WINDOW_START]: [{ user_id: 1, phone: '1', nick_name: '一号', level: 9, deduct: 300, pool: 300 }],
+        },
+      }),
+    }),
+    /单页容量不足以取全客户明细/
+  );
 });
 
 test('loadExternalOpeningDailyRows reads one customer summary per day', async () => {
@@ -234,12 +314,14 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
     [1781539200, 1784044800, 1784131199, 1784131199],
   ]);
   assert.equal(customerInserts.length, 3);
-  assert.match(customerInserts[0].sql, /snapshot_date, phone, nick_name, level/);
+  assert.match(customerInserts[0].sql, /snapshot_date, user_id, phone, nick_name, level/);
+  assert.match(customerInserts[0].sql, /deduct_points_7d, deduct_points_30d, last_used_date/);
+  assert.match(customerInserts[0].sql, /recharge_points_365d, recharge_count, last_recharged_at/);
   assert.match(customerInserts[0].sql, /ON DUPLICATE KEY UPDATE/);
-  assert.deepEqual(customerInserts.map((entry) => entry.params.slice(0, 4)), [
-    ['2026-07-15', '138****0000', '同名客户', 2],
-    ['2026-07-15', '138****0000', '同名客户', 9],
-    ['2026-07-15', '139****0000', '缺版本客户', 0],
+  assert.deepEqual(customerInserts.map((entry) => entry.params.slice(0, 5)), [
+    ['2026-07-15', 0, '138****0000', '同名客户', 2],
+    ['2026-07-15', 0, '138****0000', '同名客户', 9],
+    ['2026-07-15', 0, '139****0000', '缺版本客户', 0],
   ]);
   assert.deepEqual(openingDeletes.map((entry) => entry.params), [['2026-07-15']]);
   assert.deepEqual(openingInserts.map((entry) => entry.params), [['2026-07-15', 13]]);
