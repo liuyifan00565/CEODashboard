@@ -13,7 +13,7 @@ const DORMANCY_THRESHOLD_DAYS = 60;
 // 两段人均余额差 3.8 倍（71.8 万 vs 18.8 万），混在一格会把运营人力稀释掉。
 const CHURN_THRESHOLD_DAYS = 180;
 
-// 归因排行里「前 N 个客户覆盖多少金额」的 N，也是运营一次能拉的清单长度。
+// 归因排行里「前 N 个客户覆盖多少算力」的 N，也是运营一次能拉的清单长度。
 export const TOP_LIST_SIZE = 20;
 
 /**
@@ -152,7 +152,7 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   ]),
   noisePattern: /测试|test|codex|demo|已退/i,               // 测试账号与已退客户
   // 退款/停用会写在运营备注里而不是客户名里——只查客户名会漏掉 5 个已退款客户共 1,234 万点，
-  // 其中一家 457 万点正被算进「沉睡待召回」的可召回金额。
+  // 其中一家 457 万点正被算进「沉睡待召回」的可召回算力。
   opsRemarkNoisePattern: /已退|退款/i,
   // 及格线 = 期望日均的 70%；乘上 expectationDiscount 后等于套餐日均的 38.5%
   // （16800 元套餐 20 万积分约 211 点/天）。
@@ -170,7 +170,7 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   // 加上这条后 98 人 → 56 人，剔出的 42 人合计 2.16 亿。
   rampMinAchievement: 0.20,
   // 余额续航门槛。从 15 天放宽到 30 天：这不是风险指标而是**销售触发器**——
-  // 命中的客户达成率中位 283%、是用得最狠快把钱花完的一批，在预付费生意里这是续费管道。
+  // 命中的客户达成率中位 283%、是用得最狠快把额度用完的一批，在预付费生意里这是续费管道。
   // 15 天只圈住 13 人 163 万点，30 天圈住 36 人 620 万点。
   balanceRiskDays: 30,
   // 回复率门槛从 60 收到 55：回复率 <55 的 89 人复购率 7.9%，全体基线 20.0%。
@@ -196,8 +196,8 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   bands: Object.freeze([
     Object.freeze({ key: 'digesting', label: '在消化', min: 75 }),
     Object.freeze({ key: 'slow', label: '消化偏慢', min: 45 }),
-    Object.freeze({ key: 'settling', label: '钱在沉淀', min: 20 }),
-    Object.freeze({ key: 'stuck', label: '钱基本不动', min: 0 }),
+    Object.freeze({ key: 'settling', label: '算力在沉淀', min: 20 }),
+    Object.freeze({ key: 'stuck', label: '算力基本不动', min: 0 }),
   ]),
   /**
    * 沉淀积分的分档，作为版面上的第二根轴（列）。
@@ -232,7 +232,7 @@ export const HEALTH_REASONS = Object.freeze({
 });
 
 // 归因对应的动作。timeCritical 的一类有硬时间窗且清单可穷尽，排序时置顶——
-// 「余额告急」按定义余额就低，纯按金额排序会永远把它压到最后，
+// 「余额告急」按定义余额就低，纯按算力排序会永远把它压到最后，
 // 但它是唯一会在几天内直接停摆的一类，压到最后就等于看不见。
 export const REASON_ACTIONS = Object.freeze({
   [HEALTH_REASONS.expired]: { action: '合同到期、余额冻结，销售谈续约——未用完的额度就是筹码' },
@@ -293,7 +293,7 @@ function daysBetween(from, to) {
  *
  * 只查客户名会漏：退款通常写在运营备注里而不是改客户名。实测 5 个备注写着
  * 「已退款 / 已退款」的正式客户共 1,234 万点仍留在盘子里，其中一家 457 万点
- * 正被算进「沉睡待召回」的可召回金额——运营会去追一个已经退款的客户。
+ * 正被算进「沉睡待召回」的可召回算力——运营会去追一个已经退款的客户。
  */
 export function isNoiseAccount(name, config = COMPUTE_HEALTH_CONFIG, opsRemark = '') {
   if (config.noisePattern.test(String(name ?? ''))) return true;
@@ -545,7 +545,7 @@ export function isExpired(row, context) {
  * 单位是**算力点数**，不是钱。库里没有价格表，定制尊享版是一客一议面议，
  * 任何「点 → 元」的换算都只能拿单一套餐当锚点（16,800 元 / 20 万积分），
  * 而握着 17.2% 余额的 19 家定制尊享版价格未知——换算出来的元数会系统性偏错。
- * 所以口径一律给点数与占比，不给金额。
+ * 所以口径一律给点数与占比，不做任何金额换算。
  *
  * 这是版面的第二根轴，也是「先做谁」的唯一排序键。分数量的是速率，
  * 沉淀量的是存量，速率永远排不出存量——实测按分数升序取 20 人只覆盖 5.1% 的沉淀，
@@ -606,8 +606,8 @@ function resolveReason(row, context, expected, dormancy, config) {
     return HEALTH_REASONS.underUsed;
   }
   // 余额告急与低回复率不再是归因。
-  // 余额告急命中的客户达成率中位 283%——是用得最狠、快把钱花完的一批，
-  // 在预付费生意里这是续费管道不是风险，硬塞进「问题排行」还被置顶（占 0.1% 的钱排第一行）纯属误导。
+  // 余额告急命中的客户达成率中位 283%——是用得最狠、快把额度用完的一批，
+  // 在预付费生意里这是续费管道不是风险，硬塞进「问题排行」还被置顶（占 0.1% 的算力排第一行）纯属误导。
   // 低回复率与达成率秩相关只有 0.067，是独立的一根轴，但排在优先级最末导致
   // 显示出来的 63 人中位达成率 122%、中位健康分 95——在问题排行上展示全盘最健康的一批人。
   // 两者都改为横切标记，见 scoreCustomerHealth 的 markers。
@@ -833,8 +833,8 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   const totalSink = activeRows.reduce((sum, row) => sum + row.health.sink, 0)
     + parkedRows.reduce((sum, row) => sum + num(row.balance), 0);
 
-  // 每一档都必须同时给出「多少人」和「多少钱」。只有人数没有金额的档是没用的——
-  // 旧版面最大的字给了人数，而停放区最大的一笔钱（9,240 万）在版面上任何地方都不出现。
+  // 每一档都必须同时给出「多少人」和「多少算力」。只有人数没有算力的档是没用的——
+  // 旧版面最大的字给了人数，而停放区最大的一笔算力（9,240 万点）在版面上任何地方都不出现。
   const byBand = config.bands.map((band) => {
     const members = activeRows.filter((row) => row.health.band.key === band.key);
     const balance = members.reduce((sum, row) => sum + num(row.balance), 0);
@@ -853,7 +853,7 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   });
 
   // 分档 × 沉淀积分的交叉表：**分数选人群，沉淀积分决定先做谁。**
-  // 停放区作为第 5 行进表——不打分不等于从「哪批人、多少钱」里消失，
+  // 停放区作为第 5 行进表——不打分不等于从「哪批人、多少算力」里消失，
   // 珠海市连盛 1,551 万点从未启用，在全口径沉淀里排进前 20。
   const parkedAsRow = { key: 'parked', label: '已停放（沉睡/流失/从未启用）' };
   const crossTable = [...config.bands, parkedAsRow].map((band) => {
@@ -899,7 +899,7 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   const byReason = [...reasonMap.entries()]
     .map(([reason, members]) => {
       const balance = members.reduce((sum, row) => sum + num(row.balance), 0);
-      // 按余额降序取前 20 个能覆盖这条归因多少钱——直接回答「运营清单要拉多长」。
+      // 按余额降序取前 20 个能覆盖这条归因多少算力——直接回答「运营清单要拉多长」。
       const topBalance = [...members]
         .sort((a, b) => num(b.balance) - num(a.balance))
         .slice(0, TOP_LIST_SIZE)
@@ -916,7 +916,7 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     })
     // 一律按涉及余额降序。此前「有硬时间窗的先排」把「余额告急」顶到第一行，
     // 而那一档只占排行总余额的 0.1%（163 万），下面压着 9.97 亿的用量不足——
-    // 排序 hack 制造的紧迫感和钱的分布完全脱节。余额告急现已改为续费触发器标记。
+    // 排序 hack 制造的紧迫感和算力的分布完全脱节。余额告急现已改为续费触发器标记。
     .sort((a, b) => b.balance - a.balance);
 
   // 被剥离的两类各自成一段，仍然可点击下钻——剥离是不进分母，不是从视野里消失。
@@ -953,9 +953,9 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
       detail: resolveGroupDetail(segment.reason, members),
     };
   })
-    // 按金额降序，不按硬编码顺序。此前三档是字面量数组从不排序，
-    // 今天的顺序恰好等于金额降序纯属巧合——版面最大的整数（已流失 190 人）
-    // 挂在钱第二少的一档上，而最大的一笔钱（沉睡 9,240 万）根本没被渲染。
+    // 按算力降序，不按硬编码顺序。此前三档是字面量数组从不排序，
+    // 今天的顺序恰好等于算力降序纯属巧合——版面最大的整数（已流失 190 人）
+    // 挂在算力第二少的一档上，而最大的一笔算力（沉睡 9,240 万点）根本没被渲染。
     .sort((a, b) => b.balance - a.balance);
 
   // 试用版单独出转化分布：3000 个客户占全体 59%，整群排除等于看不见大半个盘子。
@@ -990,9 +990,9 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     totalBalance: allBalance,
     focusScoreBelow: config.focusScoreBelow,
     focusSinkAtLeast: config.focusSinkAtLeast,
-    // 给 CEO 的一个数字：**金额加权健康分**。人数平均分会被大量小客户拉高，
-    // 金额加权才说得清「人还行、钱不行」——实测人数平均 46 分、金额加权 42 分。
-    moneyWeightedScore: allBalance > 0 ? Math.round(100 * (1 - totalSink / allBalance)) : 0,
+    // 给 CEO 的一个数字：**算力加权健康分**。人数平均分会被大量小客户拉高，
+    // 按算力加权才说得清「人还行、算力不行」——实测人数平均 55 分、算力加权 41 分。
+    powerWeightedScore: allBalance > 0 ? Math.round(100 * (1 - totalSink / allBalance)) : 0,
     trialCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'trial').length,
     excludedCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'excluded').length,
     noiseCount: rows.length - cleanRows.length,

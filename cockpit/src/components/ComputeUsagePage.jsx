@@ -148,7 +148,7 @@ function percentOf(numerator, denominator) {
   return round1((Number(numerator) || 0) / base * 100);
 }
 
-// 积分金额在亿/万量级之间横跨四个数量级，逐位打印读不出规模。
+// 算力点数在亿/万量级之间横跨四个数量级，逐位打印读不出规模。
 // 只给数量级，具体数字放 title——CEO 要的是「3.1 亿 vs 3,000 万」的差别。
 function formatPoints(value) {
   const amount = Math.round(Number(value) || 0);
@@ -1151,10 +1151,10 @@ function HealthScorePanel({
     >
       <div className="cpu-hs">
         <div className="cpu-hs__hero">
-          <strong>{health.moneyWeightedScore}</strong>
-          <span>金额加权健康分</span>
+          <strong>{health.powerWeightedScore}</strong>
+          <span>算力加权健康分</span>
           <em>
-            人数平均分 {health.averageScore} 分——两个一起看才说得清「人还行、钱不行」：
+            人数平均分 {health.averageScore} 分——两个一起看才说得清「人还行、算力不行」：
             账上 {formatPoints(health.totalBalance)}，按当前速度一年后还有 {formatPoints(health.totalSink)}
             （{formatPct(percentOf(health.totalSink, health.totalBalance))}）烧不掉。
             <br />
@@ -1165,7 +1165,7 @@ function HealthScorePanel({
         </div>
 
         <div className="cpu-hs-bands" aria-label="健康分分档分布">
-          {/* 条宽按沉淀积分而不是人数：人数最多的档往往不是钱最多的档，
+          {/* 条宽按沉淀积分而不是人数：人数最多的档往往不是算力最多的档，
               按人数画会把「296 个各自沉淀几万」画得比「12 个各自沉淀两千万」更宽。 */}
           <div className="cpu-hs-bands__strip">
             {health.byBand.filter((band) => band.sink > 0).map((band) => (
@@ -1223,10 +1223,10 @@ function HealthScorePanel({
       ) : null}
 
       {/* 分档 × 沉淀积分交叉表。停放区作为第 5 行进表——
-          不打分不等于从「哪批人、多少钱」里消失。 */}
+          不打分不等于从「哪批人、多少算力」里消失。 */}
       <div className="cpu-hs-cross" aria-label="健康分档与沉淀积分交叉分布">
         <table>
-          <caption>分档 × 一年后烧不掉的金额（人数 · 沉淀）</caption>
+          <caption>分档 × 一年后烧不掉的算力（人数 · 沉淀点数）</caption>
           <thead>
             <tr>
               <th scope="col">分档</th>
@@ -1280,7 +1280,7 @@ function HealthScorePanel({
               onClick={() => onSelectReason(segment.reason)}
             >
               <span className="cpu-hs-parked__label">{segment.label}</span>
-              {/* 主数字给金额不给人数：三档里人数最多的恰好是钱最少的，
+              {/* 主数字给算力不给人数：三档里人数最多的恰好是算力最少的，
                   按人数排版会把 CEO 引向价值最低的一档。 */}
               <b title={`${formatInt(segment.balance)} 点`}>{formatPoints(segment.balance)}</b>
               <span className="cpu-hs-parked__note">
@@ -1320,7 +1320,7 @@ function HealthScorePanel({
               <span className="cpu-hs-reason__detail">{item.detail}</span>
               <span className="cpu-hs-reason__count">{formatInt(item.count)}</span>
               <span className="cpu-hs-reason__balance">{formatInt(item.balance)} 点</span>
-              <span className="cpu-hs-reason__share" title={`按余额排序看前 ${TOP_LIST_SIZE} 个客户，可覆盖这条归因 ${formatPct(item.topShare * 100)} 的金额`}>
+              <span className="cpu-hs-reason__share" title={`按余额排序看前 ${TOP_LIST_SIZE} 个客户，可覆盖这条归因 ${formatPct(item.topShare * 100)} 的算力`}>
                 前{TOP_LIST_SIZE} {formatPct(item.topShare * 100)}
               </span>
             </button>
