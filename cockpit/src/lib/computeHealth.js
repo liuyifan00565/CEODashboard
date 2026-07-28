@@ -45,19 +45,41 @@ export function buildFestivalCoefficients(promotions = PROMOTION_COEFFICIENTS) {
 
 // 权重与阈值集中在这里，调参不用改算法和界面。
 export const COMPUTE_HEALTH_CONFIG = Object.freeze({
-  // 五个维度的权重，合计 100；某维度无数据时按剩余权重归一化。
-  // 「用得怎么样」拆成强度(usage)与趋势(trend)两项共 55——趋势是最早的流失信号，
-  // 只进归因不进分数的话，用量腰斩的客户分数会纹丝不动。
-  // 回复率只占 5：它多半是可修的配置问题，不代表客户要流失。
-  // 充值流水口径不准，付费活跃维度已整体移除，其 20 分摊回用量、趋势与余额三项。
-  weights: Object.freeze({ usage: 35, trend: 20, dormancy: 25, balance: 15, reply: 5 }),
+  /**
+   * 两个维度，等权 50/50。这一分只回答一件事：**客户预付的这笔算力，
+   * 正在被烧掉还是躺在账上。**
+   *
+   * 从五维砍到两维是实测的结果，不是简化偏好。旧结构 dormancy(25)+balance(15)+reply(5)
+   * 共 45 分权重，抹平后对分数排序的贡献分别只有 0.0006 / 0.0163 / 0.0092——
+   * 85.9% 的客户开局白送 40 分，1120 人里 1026 人 dormancy 恒等满分。
+   * 纯 usage 单维就能复现旧五维分 ρ=0.9182，即另外 45 分只值 0.0249。
+   *
+   * 两维各自的消融贡献是 0.12 与 0.11（门槛 0.03），互相秩相关 0.62（红线 0.85）：
+   * 一个量 30 天速率，一个量 365 天存量，不是同一件事。
+   * 达成率 ≥100% 但消化率 <20% 的有 75 人握 3.04 亿——只看速率会整批漏掉。
+   *
+   * 被砍掉的三维没有消失，只是改了身份：沉睡继续当**剥离规则**（超期不进分母），
+   * 回复率与断崖下滑降级为**横切标记**，余额续航改成**销售触发器**。
+   * 它们本来就不该占分数权重——尤其 balance，旧刻度「余额撑得越久分越高」
+   * 与业务命题完全相反（续航↔达成率秩相关 −0.912），等于给沉淀发奖。
+   */
+  weights: Object.freeze({ usage: 50, digest: 50 }),
   // 每个维度的「零分线 → 满分线」。
   scales: Object.freeze({
-    usage: Object.freeze({ zero: 0.10, full: 1.0 }),      // 近7天日均 / 期望日均
+    // 近30天日均 / 期望日均。零分线 0.10 不动：实测 [0,0.05) 与 [0.05,0.10) 两段
+    // 沉淀率同为 93~99%、复购率置信区间重叠，0.05 处没有断点；沉淀率要过 0.10 才开始真的下行。
+    // 满分线 1.00 是结构锚点不是拟合值——达成率 ≥1.0 的 378 人沉淀金额精确为 0。
+    usage: Object.freeze({ zero: 0.10, full: 1.0 }),
+    // 近365天消耗 / 年度额度。零分线 0.02 是全刻度最大的一跳：
+    // [0,0.02) 的 166 人沉淀率 90%、复购率 10.2%，紧邻的 [0.02,0.05) 沉淀率立刻塌到 59%。
+    // 满分线 0.55 = expectationDiscount，与 usage 满分线同源：
+    // 「按公司定的期望水位连续烧满一年」正好是额度的 55%。
+    digest: Object.freeze({ zero: 0.02, full: 0.55 }),
+  }),
+  // 断崖下滑与回复率虽不进分数，判定仍需刻度——它们是横切标记的阈值。
+  markerScales: Object.freeze({
     trend: Object.freeze({ zero: 0.3, full: 1.0 }),        // 近7日均 / 近30日均
     dormancy: Object.freeze({ zero: DORMANCY_THRESHOLD_DAYS, full: 3 }), // 距最后使用天数
-    balance: Object.freeze({ zero: 7, full: 60 }),         // 余额可支撑天数
-    reply: Object.freeze({ zero: 40, full: 80 }),          // AI 回复率
   }),
   // 期望折扣：年度额度摊到每天后打 55%，作为「应该用到」的水位。
   // 与 qualifyRatio 相乘决定实际及格线：0.55 × 0.70 = 套餐日均的 38.5%。
@@ -88,17 +110,31 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   excludedVersions: Object.freeze(['免费版', '个人版']),
   // 试用版走转化口径而不是健康分——见 scoreTrialConversion。
   trialVersion: '试用版',
-  // 试用赠额：1,150 个未动用试用账户余额同为 10,000 点，证据很硬。
-  trialGrantPoints: 10000,
-  // 试用只分三档——每档对应一个真正不同的动作。
-  // 曾在「已用 ≥50%」处再切一刀分出「深度试用/浅尝」，但那条线没有任何依据，
-  // 且两档的业务动作完全相同（都是跟进转化），已合并。
+  /**
+   * 试用赠额。**10,200 不是 10,000**：取 428 个真实零消耗账户（余额即赠额原值）
+   * 的众数，10,200 有 148 个、10,000 只有 106 个。
+   *
+   * 此处曾写「1,150 个未动用试用账户余额同为 10,000 点，证据很硬」——该结论复现不了，
+   * 当前快照里余额恰为 10,000 的试用账户只有 115 个。
+   *
+   * 这个常量只用于兜底：赠额优先按客户自己拿到过的点数还原，只有还原不出时才用它。
+   * 实测只有 71% 的试用账户落在 9,900–11,000，另有 10.6% 在 1.1万–3万、6.5% 在 3万–10万，
+   * 硬套单一赠额本身就是错的。
+   */
+  trialGrantPoints: 10200,
+  // 试用三档按**是否还在用**分，不按消耗进度分。
+  // 旧的「额度用尽/已启用/未启用」有两个毛病：一是消耗量算错（见 scoreTrialConversion），
+  // 二是「已启用」2,400 人里消耗从 1 点到 9,999 点都有、近30天还在用的只有 9.6%，
+  // 等于把一个死池子叫成「已启用」。
   trialStages: Object.freeze([
-    Object.freeze({ key: 'exhausted', label: '额度用尽', min: 1, action: '试用额度已用完，最强转化信号' }),
-    Object.freeze({ key: 'started', label: '已启用', min: 0.0001, action: '用起来了，跟进转化意向' }),
-    Object.freeze({ key: 'idle', label: '未启用', min: 0, action: '给了额度一点没动，排查交付' }),
+    Object.freeze({ key: 'active', label: '还在用', action: '近 30 天有消耗，跟进转化意向' }),
+    Object.freeze({ key: 'stopped', label: '用过就停了', action: '试过但没留住，批量触达问原因' }),
+    Object.freeze({ key: 'idle', label: '从未启用', action: '给了额度一点没动，排查交付' }),
   ]),
   noisePattern: /测试|test|codex|demo|已退/i,               // 测试账号与已退客户
+  // 退款/停用会写在运营备注里而不是客户名里——只查客户名会漏掉 5 个已退款客户共 1,234 万点，
+  // 其中一家 457 万点正被算进「沉睡待召回」的可召回金额。
+  opsRemarkNoisePattern: /已退|退款/i,
   // 及格线 = 期望日均的 70%；乘上 expectationDiscount 后等于套餐日均的 38.5%
   // （16800 元套餐 20 万积分约 211 点/天）。
   qualifyRatio: 0.70,
@@ -111,16 +147,48 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   // 不该和「稳定在低位」的客户混为一谈。实测用量不足的客户中位比值只有 103%
   // （稳定低位），真正爬坡的占 17%。
   trendRampRatio: 1.5,
-  balanceRiskDays: 15,                                      // 余额告急门槛
-  lowReplyRate: 60,
-  // 最低档叫「危急」不叫「沉睡」：沉睡是「超过 60 天没动静」的独立状态，已单独剥离；
-  // 这一档指的是仍在用但分数极低的活跃客户，两者不是一回事。
+  // 爬坡的绝对量下限：近7天日均至少要到期望的 20%，否则比值只是小基数噪音。
+  // 加上这条后 98 人 → 56 人，剔出的 42 人合计 2.16 亿。
+  rampMinAchievement: 0.20,
+  // 余额续航门槛。从 15 天放宽到 30 天：这不是风险指标而是**销售触发器**——
+  // 命中的客户达成率中位 283%、是用得最狠快把钱花完的一批，在预付费生意里这是续费管道。
+  // 15 天只圈住 13 人 163 万点，30 天圈住 36 人 620 万点。
+  balanceRiskDays: 30,
+  // 回复率门槛从 60 收到 55：回复率 <55 的 89 人复购率 7.9%，全体基线 20.0%。
+  // 它与达成率秩相关只有 0.067，抓的确实是另一类问题，所以保留为标记而不是分数维度。
+  lowReplyRate: 55,
+  /**
+   * 四档的名字直接说事实，不用医学隐喻。
+   *
+   * 旧的「健康/亚健康/预警/危急」有两个问题：一是「亚健康」听着像小毛病，
+   * 实际那一档中位达成率只有 18%；二是三条线全部拍脑袋——实测 75 恰好切在
+   * 分数分布最密的平台上（1.50x 平均密度），是最差的一刀。
+   *
+   * 新的 75/45/20 有外部校验：四档复购率单调 32.6% / 19.9% / 15.4% / 12.0%
+   * （全体基线 20.0%），「消化偏慢」那档恰好压在基线上，「不好不坏」第一次有数字对应。
+   * **但这个校验要打折扣**：复购率来自 resetPoints365d，而它读的是业务明确说过
+   * 「不是很准」的算力充值流水。它是提示性证据，不是铁证。
+   */
   bands: Object.freeze([
-    Object.freeze({ key: 'healthy', label: '健康', min: 75 }),
-    Object.freeze({ key: 'fair', label: '亚健康', min: 50 }),
-    Object.freeze({ key: 'warn', label: '预警', min: 25 }),
-    Object.freeze({ key: 'critical', label: '危急', min: 0 }),
+    Object.freeze({ key: 'digesting', label: '在消化', min: 75 }),
+    Object.freeze({ key: 'slow', label: '消化偏慢', min: 45 }),
+    Object.freeze({ key: 'settling', label: '钱在沉淀', min: 20 }),
+    Object.freeze({ key: 'stuck', label: '钱基本不动', min: 0 }),
   ]),
+  /**
+   * 沉淀金额的分档，作为版面上的第二根轴（列）。
+   * 切点取自实测集中度，不是等距：17 人握 3.83 亿，661 人只握 1.28 亿。
+   */
+  sinkTiers: Object.freeze([
+    Object.freeze({ key: 'huge', label: '≥1000万', min: 1e7 }),
+    Object.freeze({ key: 'large', label: '300–1000万', min: 3e6 }),
+    Object.freeze({ key: 'medium', label: '100–300万', min: 1e6 }),
+    Object.freeze({ key: 'small', label: '<100万', min: 0 }),
+  ]),
+  // 「先做谁」那一格的门槛：分数低于此且沉淀高于此的客户构成运营清单。
+  // 实测 74 人握全体沉淀的 43.4%，一张 A4 打得完。
+  focusScoreBelow: 45,
+  focusSinkAtLeast: 3e6,
 });
 
 export const HEALTH_REASONS = Object.freeze({
@@ -192,8 +260,16 @@ function daysBetween(from, to) {
   return (to.getTime() - start.getTime()) / DAY_MS;
 }
 
-export function isNoiseAccount(name, config = COMPUTE_HEALTH_CONFIG) {
-  return config.noisePattern.test(String(name ?? ''));
+/**
+ * 测试号与已退款客户不进任何口径。
+ *
+ * 只查客户名会漏：退款通常写在运营备注里而不是改客户名。实测 5 个备注写着
+ * 「已退款 / 已退款」的正式客户共 1,234 万点仍留在盘子里，其中一家 457 万点
+ * 正被算进「沉睡待召回」的可召回金额——运营会去追一个已经退款的客户。
+ */
+export function isNoiseAccount(name, config = COMPUTE_HEALTH_CONFIG, opsRemark = '') {
+  if (config.noisePattern.test(String(name ?? ''))) return true;
+  return config.opsRemarkNoisePattern.test(String(opsRemark ?? ''));
 }
 
 export function getVersionGroup(accountType, config = COMPUTE_HEALTH_CONFIG) {
@@ -221,18 +297,33 @@ export function getFestivalCoefficient(date, config = COMPUTE_HEALTH_CONFIG) {
  * 额度表只收录业务确认过的三个版本；**不从数据反推额度当结论**——
  * 豪华版一客一议，即便推导值高度集中也可能只是若干客户恰好谈成同一额度。
  */
-export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFIG) {
-  const coefficient = context.festivalCoefficient * config.expectationDiscount;
-  const usedLastYear = num(row.usage365d);
+/**
+ * 客户的年度额度。速率维（期望日均）与消化维（消化率）共用这一个分母，
+ * 两维必须同源——否则同一个客户会因为两套额度口径得出互相矛盾的分数。
+ *
+ * 有统一套餐的版本用套餐值（常量，天然免疫套餐重置）；一客一议或无单一套餐值的
+ * 版本用他自己拿到过的点数，并扣掉套餐重置增量——否则重置前消耗掉的部分和
+ * 重置后补回的余额会被算两遍（用掉 850 万后重置回 1300 万的客户会虚高 65%）。
+ *
+ * 套餐版走常量还有一个关键好处：**客户续费时分数不塌**。
+ * 用当前余额当分母的方案（周转率、消化率变体）在客户充值当天分数会暴跌——
+ * 实测模拟全体各充回一整个额度，余额分母方案平均掉 20.4 分，
+ * 而套餐版客户在本方案里掉 0.00 分（额度是常量，与余额无关）。
+ */
+export function resolveQuota(row, config = COMPUTE_HEALTH_CONFIG) {
   const version = String(row.accountType ?? '');
   const packageQuota = num(config.versionQuotas[version]);
   const usesPackage = packageQuota > 0 && !config.perCustomerQuotaVersions.includes(version);
-  // 有统一套餐的版本用套餐值（常量，天然免疫套餐重置）；一客一议或无单一套餐值的
-  // 版本用他自己拿到过的点数，并扣掉套餐重置增量——否则重置前消耗掉的部分和
-  // 重置后补回的余额会被算两遍（用掉 850 万后重置回 1300 万的客户会虚高 65%）。
-  const quota = usesPackage
+  const value = usesPackage
     ? packageQuota
-    : Math.max(num(row.balance), num(row.balance) + usedLastYear - num(row.resetPoints365d));
+    : Math.max(num(row.balance), num(row.balance) + num(row.usage365d) - num(row.resetPoints365d));
+  return { value, usesPackage };
+}
+
+export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFIG) {
+  const coefficient = context.festivalCoefficient * config.expectationDiscount;
+  const usedLastYear = num(row.usage365d);
+  const { value: quota, usesPackage } = resolveQuota(row, config);
 
   if (num(row.usagePriorYear) > 0 && usedLastYear > 0) {
     /**
@@ -279,10 +370,19 @@ export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFI
  */
 export function scoreTrialConversion(row, config = COMPUTE_HEALTH_CONFIG) {
   const balance = num(row.balance);
-  const granted = Math.max(config.trialGrantPoints, balance + num(row.usage365d));
-  const consumed = Math.max(0, granted - balance);
+  // 消耗必须读消耗字段。此处曾写 `consumed = max(10000, balance + usage365d) - balance`，
+  // 即「余额离 1 万差多少」——完全不看客户到底用了没有。
+  // 后果：余额 5,200、四个窗口全零的客户被算成「已用 4,800 / 已启用 48%」，
+  // 428 个真实零消耗账户里 122 个（28.5%）被显示成用过，其中 16 个还被标成
+  // 「额度用尽·最强转化信号」，等于把最该排查交付的人送进转化清单。
+  //
+  // 注意 usage（deduct_points）是**本月至今**不是累计，只能用 365 天 + 前一年两个窗口。
+  const consumed = num(row.usage365d) + num(row.usagePriorYear);
+  const granted = Math.max(config.trialGrantPoints, balance + consumed);
   const progress = granted > 0 ? Math.min(1, consumed / granted) : 0;
-  const stage = config.trialStages.find((item) => progress >= item.min) ?? config.trialStages.at(-1);
+  // 分档看「是否还在用」，不看进度条：近30天有消耗才算活的。
+  const stageKey = num(row.usage30d) > 0 ? 'active' : (consumed > 0 ? 'stopped' : 'idle');
+  const stage = config.trialStages.find((item) => item.key === stageKey) ?? config.trialStages.at(-1);
 
   return {
     progress,
@@ -291,26 +391,46 @@ export function scoreTrialConversion(row, config = COMPUTE_HEALTH_CONFIG) {
     ...stage,
     granted,
     consumed,
-    detail: balance <= 0
-      ? `${points(granted)}试用额度已用尽`
+    detail: consumed <= 0
+      ? `${points(granted)}试用额度一点没动`
       : `已用 ${points(consumed)} / ${points(granted)}（${Math.round(progress * 100)}%）`,
   };
 }
 
-// 本窗口有消耗即视为未沉睡；没有最后使用日期则是开户从未使用。
+/**
+ * 本窗口有消耗即视为未沉睡；没有最后使用日期**且历史上也没用过**才是开户从未使用。
+ *
+ * 「lastUsedDate 为空」不等于「从未启用」：该字段只在近 7 天无消耗时才被填，
+ * 而数据源最早只能追到 538 天前，更早停用的客户会落回 null。实测 4 个客户
+ * 近一年实际消耗 4,201–337,386 点却被打上「从未启用·开户至今零消耗，排查交付」——
+ * 他们是老客户停了，动作应该是「搞清为什么停」，与排查交付完全相反。
+ */
 function resolveDormancy(row, context) {
   if (num(row.usage7d) > 0) return { days: 0, neverUsed: false };
   const days = row.lastUsedDate ? daysBetween(row.lastUsedDate, context.now) : null;
-  if (days === null) return { days: Infinity, neverUsed: true };
-  return { days, neverUsed: false };
+  if (days !== null) return { days, neverUsed: false };
+  // 没有日期但有历史消耗：确定停用了，只是停多久已不可考——按流失线处理，不算从未启用。
+  const everUsed = num(row.usage365d) > 0 || num(row.usagePriorYear) > 0;
+  if (everUsed) return { days: Infinity, neverUsed: false, unknownSince: true };
+  return { days: Infinity, neverUsed: true };
 }
 
-function scoreDimensions(row, context, expected, dormancy, config) {
+/**
+ * 两个维度，都以年度额度为分母，但一个量速率、一个量存量：
+ *
+ * - **速率达成**：他现在烧得够不够快（近30天日均 ÷ 期望日均）。
+ *   低分的动作是推场景落地、加渠道账号——把这个月的速度做起来。
+ * - **额度消化**：他买的这一年额度用掉了几成（近365天消耗 ÷ 年度额度）。
+ *   低分的动作是二选一：把量做起来，或者下次续费按实际用量缩规模。
+ *
+ * 两者不可互相替代：达成率 ≥100% 但消化率 <20% 的有 75 人握 3.04 亿——
+ * 这个月冲得很猛，但这一单本来就买大了，只看速率会整批漏掉。
+ * 反过来消化率高但速率塌了的，是刚出问题的老客户。
+ */
+function scoreDimensions(row, context, expected, config) {
   const { scales } = config;
-  const daily7 = num(row.usage7d) / 7;
-  const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
   const daily = resolveDailyUsage(row).value;
-  const balance = num(row.balance);
+  const quota = resolveQuota(row, config).value;
 
   return [
     {
@@ -318,28 +438,33 @@ function scoreDimensions(row, context, expected, dormancy, config) {
       value: expected.value > 0 ? linear(daily / expected.value, scales.usage) : null,
     },
     {
-      // 近 30 天也没有消耗时无从比较，交给沉睡维度表达；
-      // 近7天归零但近30天有量的恰好是断崖下滑，比值 0 得 0 分，必须计入。
-      key: 'trend',
-      value: daily30 > 0 ? linear(daily7 / daily30, scales.trend) : null,
-    },
-    {
-      key: 'dormancy',
-      value: dormancy.days === Infinity ? 0 : linear(dormancy.days, scales.dormancy),
-    },
-    {
-      // 零消耗客户「余额能撑很久」是不用造成的假象，不是健康。
-      // 这一维只在有消耗时才成立，否则判为无数据让出权重——
-      // 否则从未启用的客户会靠这一项白拿满分。
-      key: 'balance',
-      value: daily > 0 ? linear(balance / daily, scales.balance) : null,
-    },
-    {
-      // 零消耗时回复率恒为 0，那是「无数据」不是「效果差」，交给权重归一化处理。
-      key: 'reply',
-      value: daily > 0 ? linear(num(row.averageReplyRate), scales.reply) : null,
+      // 额度取不到时让出权重，由速率维独扛——不能默认给 0 分，
+      // 那等于把「我们不知道他买了多少」算成「他没用」。
+      key: 'digest',
+      value: quota > 0 ? linear(num(row.usage365d) / quota, scales.digest) : null,
     },
   ];
+}
+
+/**
+ * 沉淀金额：**按他自己最好的一年速度外推，一年后还剩多少点烧不掉。**
+ *
+ * 这是版面的第二根轴，也是「先做谁」的唯一排序键。分数量的是速率，
+ * 沉淀量的是存量，速率永远排不出存量——实测按分数升序取 20 人只覆盖 5.1% 的沉淀，
+ * 按沉淀金额取 20 人覆盖 26.5%。
+ *
+ * 取近30天年化与近365天实际消耗里**较快的一个**是刻意保守（宁可低估风险），
+ * 也顺手挡掉「上个月恰好淡季」的单窗口漂移：与只用近30天的口径秩相关 0.9774，
+ * 总额差 3.1%。
+ */
+export function resolveSinkAmount(row) {
+  const daily = resolveDailyUsage(row).value;
+  const bestYear = Math.max(daily * 365, num(row.usage365d));
+  return Math.max(0, num(row.balance) - bestYear);
+}
+
+export function resolveSinkTier(sink, config = COMPUTE_HEALTH_CONFIG) {
+  return config.sinkTiers.find((tier) => sink >= tier.min) ?? config.sinkTiers.at(-1);
 }
 
 function resolveReason(row, context, expected, dormancy, config) {
@@ -364,13 +489,23 @@ function resolveReason(row, context, expected, dormancy, config) {
   }
   if (expected.value > 0 && daily < expected.value * config.qualifyRatio) {
     // 正在起量的客户方向是对的，不能和稳定在低位的客户同样归因。
-    if (daily30 !== null && daily30 > 0 && daily7 / daily30 >= config.trendRampRatio) {
+    // **但必须有绝对量下限**：小基数客户的比值毫无意义——实测近30天日均 0–50 点的
+    // 客户里 26% 会出现「涨≥1.5 倍」，而日均 ≥5000 点的只有 4%，噪音发生率差 6~8 倍。
+    // 不加下限时 98 个「爬坡中」里 42 个（2.16 亿）近7天日均不到期望的 20%，
+    // 其中 10 人握 4,830 万、近30天日均只有 7 点——从 7 涨到 40 也是 +471%，
+    // 却被贴上「观察即可不必打扰」，是这套模型里最贵的一个错误。
+    const rampFloor = expected.value * config.rampMinAchievement;
+    if (daily30 !== null && daily30 > 0 && daily7 / daily30 >= config.trendRampRatio && daily7 >= rampFloor) {
       return HEALTH_REASONS.rampingUp;
     }
     return HEALTH_REASONS.underUsed;
   }
-  if (daily > 0 && balance / daily < config.balanceRiskDays) return HEALTH_REASONS.balanceRisk;
-  if (daily > 0 && replyRate > 0 && replyRate < config.lowReplyRate) return HEALTH_REASONS.lowReply;
+  // 余额告急与低回复率不再是归因。
+  // 余额告急命中的客户达成率中位 283%——是用得最狠、快把钱花完的一批，
+  // 在预付费生意里这是续费管道不是风险，硬塞进「问题排行」还被置顶（占 0.1% 的钱排第一行）纯属误导。
+  // 低回复率与达成率秩相关只有 0.067，是独立的一根轴，但排在优先级最末导致
+  // 显示出来的 63 人中位达成率 122%、中位健康分 95——在问题排行上展示全盘最健康的一批人。
+  // 两者都改为横切标记，见 scoreCustomerHealth 的 markers。
   return HEALTH_REASONS.healthy;
 }
 
@@ -474,7 +609,7 @@ function resolveGroupDetail(reason, members) {
 export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG) {
   const expected = resolveExpectedDaily(row, context, config);
   const dormancy = resolveDormancy(row, context);
-  const dimensions = scoreDimensions(row, context, expected, dormancy, config);
+  const dimensions = scoreDimensions(row, context, expected, config);
   const scored = dimensions.filter((dimension) => dimension.value !== null);
   const totalWeight = scored.reduce((sum, dimension) => sum + config.weights[dimension.key], 0);
   const weighted = scored.reduce((sum, dimension) => sum + dimension.value * config.weights[dimension.key], 0);
@@ -491,17 +626,36 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
   const daily7 = num(row.usage7d) / 7;
   const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
   const { value: daily, days: dailyWindowDays } = resolveDailyUsage(row);
+  const quota = resolveQuota(row, config).value;
+  const balanceDays = daily > 0 ? num(row.balance) / daily : null;
+  const replyRate = num(row.averageReplyRate);
+  const sink = resolveSinkAmount(row);
   const metrics = {
     dailyUsage: daily,
     dailyWindowDays,
     expectedDaily: expected.value,
     achievement: expected.value > 0 ? daily / expected.value : 0,
+    quota,
+    digestRatio: quota > 0 ? num(row.usage365d) / quota : null,
     dormantDays: dormancy.neverUsed ? null : dormancy.days,
     trendRatio: daily30 > 0 ? daily7 / daily30 : null,
-    balanceDays: daily > 0 ? num(row.balance) / daily : null,
+    balanceDays,
     balance: num(row.balance),
-    replyRate: num(row.averageReplyRate),
+    sink,
+    replyRate,
   };
+
+  // 横切标记：不进分数，但要在明细里能看见、能筛。
+  // 它们都是「另一根轴上的事」——断崖是时间轴上的突变，低回复是效果轴，
+  // 余额告急是销售触发器。混进分数只会稀释两个真正有区分度的维度。
+  const markers = [];
+  if (reason === HEALTH_REASONS.collapsing) markers.push({ key: 'collapsing', label: '断崖下滑' });
+  if (daily > 0 && replyRate > 0 && replyRate < config.lowReplyRate) {
+    markers.push({ key: 'lowReply', label: `回复率 ${Math.round(replyRate)}%` });
+  }
+  if (balanceDays !== null && balanceDays < config.balanceRiskDays) {
+    markers.push({ key: 'renewal', label: `余额剩 ${Math.round(balanceDays)} 天`, renewal: true });
+  }
 
   return {
     score,
@@ -516,6 +670,9 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     dailyWindowDays,
     dormantDays: dormancy.neverUsed ? null : Math.round(dormancy.days),
     neverUsed: dormancy.neverUsed,
+    sink,
+    sinkTier: resolveSinkTier(sink, config),
+    markers,
     metrics,
     dimensions: dimensions.map((dimension) => ({
       key: dimension.key,
@@ -546,7 +703,7 @@ export function buildMedianDailyByVersion(rows) {
  * 只有正式版进入健康分；试用版和免费版单独计数。
  */
 export function buildComputeHealth(rows, { now = new Date() } = {}, config = COMPUTE_HEALTH_CONFIG) {
-  const cleanRows = rows.filter((row) => !isNoiseAccount(row.owner ?? row.nickName, config));
+  const cleanRows = rows.filter((row) => !isNoiseAccount(row.owner ?? row.nickName, config, row.opsRemark));
   const formalRows = cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'formal');
   const context = {
     now,
@@ -558,17 +715,63 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   const activeRows = scored.filter((row) => row.health.scoreable);
   const parkedRows = scored.filter((row) => !row.health.scoreable);
 
+  const totalSink = activeRows.reduce((sum, row) => sum + row.health.sink, 0)
+    + parkedRows.reduce((sum, row) => sum + num(row.balance), 0);
+
+  // 每一档都必须同时给出「多少人」和「多少钱」。只有人数没有金额的档是没用的——
+  // 旧版面最大的字给了人数，而停放区最大的一笔钱（9,240 万）在版面上任何地方都不出现。
   const byBand = config.bands.map((band) => {
     const members = activeRows.filter((row) => row.health.band.key === band.key);
+    const balance = members.reduce((sum, row) => sum + num(row.balance), 0);
+    const sink = members.reduce((sum, row) => sum + row.health.sink, 0);
     return {
       ...band,
       count: members.length,
-      balance: members.reduce((sum, row) => sum + num(row.balance), 0),
+      balance,
+      sink,
+      sinkShare: totalSink > 0 ? sink / totalSink : 0,
+      sinkRate: balance > 0 ? sink / balance : 0,
       averageScore: members.length
         ? Math.round(members.reduce((sum, row) => sum + row.health.score, 0) / members.length)
         : 0,
     };
   });
+
+  // 分档 × 沉淀金额的交叉表：**分数选人群，沉淀金额决定先做谁。**
+  // 停放区作为第 5 行进表——不打分不等于从「哪批人、多少钱」里消失，
+  // 珠海市连盛 1,551 万点从未启用，在全口径沉淀里排进前 20。
+  const parkedAsRow = { key: 'parked', label: '已停放（沉睡/流失/从未启用）' };
+  const crossTable = [...config.bands, parkedAsRow].map((band) => {
+    const members = band.key === 'parked'
+      ? parkedRows
+      : activeRows.filter((row) => row.health.band.key === band.key);
+    const sinkOf = (row) => (band.key === 'parked' ? num(row.balance) : row.health.sink);
+    return {
+      ...band,
+      count: members.length,
+      sink: members.reduce((sum, row) => sum + sinkOf(row), 0),
+      cells: config.sinkTiers.map((tier) => {
+        const hit = members.filter((row) => resolveSinkTier(sinkOf(row), config).key === tier.key);
+        return {
+          ...tier,
+          count: hit.length,
+          sink: hit.reduce((sum, row) => sum + sinkOf(row), 0),
+        };
+      }),
+    };
+  });
+
+  // 「先做谁」= 分数低且沉淀高的那一格，直接给出清单而不是让人自己交叉筛。
+  const focusRows = activeRows
+    .filter((row) => row.health.score < config.focusScoreBelow && row.health.sink >= config.focusSinkAtLeast)
+    .sort((a, b) => b.health.sink - a.health.sink);
+  const focus = {
+    count: focusRows.length,
+    balance: focusRows.reduce((sum, row) => sum + num(row.balance), 0),
+    sink: focusRows.reduce((sum, row) => sum + row.health.sink, 0),
+    share: totalSink > 0 ? focusRows.reduce((sum, row) => sum + row.health.sink, 0) / totalSink : 0,
+    rows: focusRows,
+  };
 
   const reasonMap = new Map();
   activeRows
@@ -596,9 +799,10 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
         averageScore: Math.round(members.reduce((sum, row) => sum + row.health.score, 0) / members.length),
       };
     })
-    // 有硬时间窗的先排（几天内就会停摆或错过跟进窗口），其余按涉及余额降序——
-    // 先看钱最多的，不是人最多的。
-    .sort((a, b) => Number(Boolean(b.timeCritical)) - Number(Boolean(a.timeCritical)) || b.balance - a.balance);
+    // 一律按涉及余额降序。此前「有硬时间窗的先排」把「余额告急」顶到第一行，
+    // 而那一档只占排行总余额的 0.1%（163 万），下面压着 9.97 亿的用量不足——
+    // 排序 hack 制造的紧迫感和钱的分布完全脱节。余额告急现已改为续费触发器标记。
+    .sort((a, b) => b.balance - a.balance);
 
   // 被剥离的两类各自成一段，仍然可点击下钻——剥离是不进分母，不是从视野里消失。
   const parkedSegments = [
@@ -615,14 +819,24 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     { reason: HEALTH_REASONS.neverUsed, label: '从未启用', note: '开户至今零消耗' },
   ].map((segment) => {
     const members = parkedRows.filter((row) => row.health.reason === segment.reason);
+    const balance = members.reduce((sum, row) => sum + num(row.balance), 0);
+    const top = [...members].sort((a, b) => num(b.balance) - num(a.balance))[0];
     return {
       ...segment,
       ...REASON_ACTIONS[segment.reason],
       count: members.length,
-      balance: members.reduce((sum, row) => sum + num(row.balance), 0),
+      balance,
+      // 单一客户主导时必须点名：「从未启用」2,787 万里珠海市连盛一家占 56%，
+      // 不写出来会让人以为这是一批 78 家的普遍问题。
+      topShare: balance > 0 && top ? num(top.balance) / balance : 0,
+      topOwner: top ? String(top.owner ?? '') : '',
       detail: resolveGroupDetail(segment.reason, members),
     };
-  });
+  })
+    // 按金额降序，不按硬编码顺序。此前三档是字面量数组从不排序，
+    // 今天的顺序恰好等于金额降序纯属巧合——版面最大的整数（已流失 190 人）
+    // 挂在钱第二少的一档上，而最大的一笔钱（沉睡 9,240 万）根本没被渲染。
+    .sort((a, b) => b.balance - a.balance);
 
   // 试用版单独出转化分布：3000 个客户占全体 59%，整群排除等于看不见大半个盘子。
   const trialRows = cleanRows
@@ -634,12 +848,17 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
       ...stage,
       count: members.length,
       balance: members.reduce((sum, row) => sum + num(row.balance), 0),
+      consumed: members.reduce((sum, row) => sum + num(row.trial.consumed), 0),
     };
   });
+
+  const allBalance = scored.reduce((sum, row) => sum + num(row.balance), 0);
 
   return {
     rows: scored,
     byBand,
+    crossTable,
+    focus,
     byReason,
     parkedSegments,
     trialRows,
@@ -647,6 +866,13 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     formalCount: formalRows.length,
     scoredCount: activeRows.length,
     parkedCount: parkedRows.length,
+    totalSink,
+    totalBalance: allBalance,
+    focusScoreBelow: config.focusScoreBelow,
+    focusSinkAtLeast: config.focusSinkAtLeast,
+    // 给 CEO 的一个数字：**金额加权健康分**。人数平均分会被大量小客户拉高，
+    // 金额加权才说得清「人还行、钱不行」——实测人数平均 46 分、金额加权 42 分。
+    moneyWeightedScore: allBalance > 0 ? Math.round(100 * (1 - totalSink / allBalance)) : 0,
     trialCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'trial').length,
     excludedCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'excluded').length,
     noiseCount: rows.length - cleanRows.length,

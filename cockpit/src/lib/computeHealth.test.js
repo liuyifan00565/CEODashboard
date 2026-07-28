@@ -13,6 +13,7 @@ import {
   resolveBand,
   resolveDailyUsage,
   resolveExpectedDaily,
+  resolveSinkAmount,
   scoreTrialConversion,
   scoreCustomerHealth,
 } from './computeHealth.js';
@@ -207,7 +208,6 @@ test('期望取额度日均的 55%，刚好用完套餐是 182% 达成', () => {
     accountType: '启航版',
     usage7d: 7 * Math.round(1799695 / 365),
     usage30d: 30 * Math.round(1799695 / 365),
-    usage30d: 30 * Math.round(1799695 / 365),
     usage365d: 400000,
     usagePriorYear: 0,
     balance: 1400000,
@@ -225,16 +225,47 @@ test('期望折扣与及格比例的乘积锁定在套餐日均的 38.5%', () =>
 });
 
 
-test('零消耗客户同时让出回复率与余额续航两个维度', () => {
+test('分数只剩两维：速率达成与额度消化，其余全部移出', () => {
   const result = scoreCustomerHealth(
-    { accountType: '启航版', usage7d: 0, usage30d: 30 * (0) / 7, balance: 1800000, averageReplyRate: 0, lastUsedDate: daysAgo(10) },
+    { accountType: '启航版', usage7d: 0, usage30d: 0, balance: 1800000, averageReplyRate: 0, lastUsedDate: daysAgo(10) },
     makeContext()
   );
-  const byKey = Object.fromEntries(result.dimensions.map((d) => [d.key, d.value]));
-  assert.equal(byKey.reply, null, '零消耗时回复率是无数据不是效果差');
-  // 「余额能撑很久」在零消耗客户身上是不用造成的假象，不能当健康算。
-  assert.equal(byKey.balance, null);
+  const keys = result.dimensions.map((d) => d.key).sort();
+  assert.deepEqual(keys, ['digest', 'usage']);
+  // 旧结构的 dormancy/balance/reply 共 45 分权重，抹平后对排序的贡献只有
+  // 0.0006 / 0.0163 / 0.0092，且 85.9% 的客户靠它们开局白送 40 分。
+  assert.equal(COMPUTE_HEALTH_CONFIG.weights.dormancy, undefined);
+  assert.equal(COMPUTE_HEALTH_CONFIG.weights.balance, undefined);
+  assert.equal(COMPUTE_HEALTH_CONFIG.weights.reply, undefined);
   assert.ok(result.score >= 0 && result.score <= 100);
+});
+
+test('余额续航不再加分：撑得久的客户不能因此拿高分', () => {
+  const context = makeContext();
+  // 同样的达成率与消化率，唯一差别是余额——余额多 10 倍不该改变健康分。
+  const thin = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 7 * 900, usage30d: 30 * 900, balance: 200000, usage365d: 900000 },
+    context
+  );
+  const fat = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 7 * 900, usage30d: 30 * 900, balance: 2000000, usage365d: 900000 },
+    context
+  );
+  assert.equal(thin.score, fat.score, '余额不进分数，只进沉淀金额这根独立的轴');
+  // 但沉淀金额必须把两者分开——钱多且用不掉的才是要先做的。
+  assert.ok(fat.sink > thin.sink);
+});
+
+test('额度消化是独立维度：这个月冲得猛不代表这一单买对了', () => {
+  const context = makeContext();
+  const base = { accountType: '创世版', balance: 12000000, usage7d: 7 * 30000, usage30d: 30 * 30000 };
+  // 达成率相同，唯一差别是这一年总共用掉多少额度。
+  const fastButOversold = scoreCustomerHealth({ ...base, usage365d: 500000 }, context);
+  const steady = scoreCustomerHealth({ ...base, usage365d: 8000000 }, context);
+  const digestOf = (r) => r.dimensions.find((d) => d.key === 'digest').value;
+  assert.ok(digestOf(fastButOversold) < 0.2, '一年只用掉 4% 额度，消化维必须低');
+  assert.equal(digestOf(steady), 1, '一年用掉 62% 额度，超过 55% 满分线');
+  assert.ok(steady.score - fastButOversold.score >= 20, '两维必须真的拉开差距');
 });
 
 test('从未启用且无充值的客户得 0 分，不靠余额续航白拿分', () => {
@@ -246,7 +277,7 @@ test('从未启用且无充值的客户得 0 分，不靠余额续航白拿分',
   assert.equal(result.score, 0);
 });
 
-test('用量趋势进入打分：腰斩的客户分数必须掉下来', () => {
+test('趋势降级为横切标记：断崖仍要被标出来，但不再稀释两个真维度', () => {
   const context = makeContext();
   const base = {
     accountType: '创世版',
@@ -255,23 +286,26 @@ test('用量趋势进入打分：腰斩的客户分数必须掉下来', () => {
     lastUsedDate: daysAgo(1),
     usage365d: 32000000, usagePriorYear: 1,
   };
-  // 两者近 7 天用量相同、达成率都超 100%，唯一差别是近 30 天的对比基数。
-  const steady = scoreCustomerHealth({ ...base, usage7d: 7 * 97500, usage30d: 30 * 95000 }, context);
   const collapsing = scoreCustomerHealth({ ...base, usage7d: 7 * 97500, usage30d: 30 * 260000 }, context);
-
-  const trendOf = (result) => result.dimensions.find((d) => d.key === 'trend').value;
-  assert.equal(trendOf(steady), 1);
-  assert.ok(trendOf(collapsing) < 0.2, `腰斩客户的趋势得分应接近 0，实际 ${trendOf(collapsing)}`);
   assert.equal(collapsing.reason, HEALTH_REASONS.collapsing);
-  assert.ok(steady.score - collapsing.score >= 12, `趋势权重应实际拉开差距，实际差 ${steady.score - collapsing.score}`);
+  assert.ok(
+    collapsing.markers.some((m) => m.key === 'collapsing'),
+    '断崖必须出现在横切标记里，否则等于从视野里消失'
+  );
+  assert.equal(collapsing.dimensions.find((d) => d.key === 'trend'), undefined, '趋势不再是打分维度');
 });
 
-test('近30天也无消耗时趋势无从比较，让出权重给沉睡维度表达', () => {
-  const result = scoreCustomerHealth(
-    { accountType: '启航版', usage7d: 0, usage30d: 0, balance: 1800000, lastUsedDate: daysAgo(40) },
-    makeContext()
+test('余额告急是续费触发器不是风险：用得最狠的客户不该被打成问题', () => {
+  const context = makeContext();
+  // 达成率远超期望、余额快见底——这是马上要复购的客户。
+  const burningFast = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 7 * 8000, usage30d: 30 * 8000, balance: 80000, usage365d: 1700000, averageReplyRate: 80 },
+    context
   );
-  assert.equal(result.dimensions.find((d) => d.key === 'trend').value, null);
+  assert.notEqual(burningFast.reason, HEALTH_REASONS.balanceRisk, '不再作为归因');
+  const renewal = burningFast.markers.find((m) => m.key === 'renewal');
+  assert.ok(renewal && renewal.renewal === true, '应标成续费机会而不是风险');
+  assert.ok(burningFast.score >= 75, `用得最狠的客户应落在最好一档，实际 ${burningFast.score}`);
 });
 
 test('归因优先级：从未启用高于沉睡，沉睡再按 180 天分待召回与流失', () => {
@@ -333,14 +367,33 @@ test('近30天整月零消耗单列归因，与「用量不足」的动作不同
 });
 
 test('分数分档边界', () => {
-  assert.equal(resolveBand(88).key, 'healthy');
-  assert.equal(resolveBand(75).key, 'healthy');
-  assert.equal(resolveBand(74).key, 'fair');
-  assert.equal(resolveBand(50).key, 'fair');
-  assert.equal(resolveBand(49).key, 'warn');
-  assert.equal(resolveBand(25).key, 'warn');
-  assert.equal(resolveBand(24).key, 'critical');
-  assert.equal(resolveBand(0).key, 'critical');
+  assert.equal(resolveBand(88).key, 'digesting');
+  assert.equal(resolveBand(75).key, 'digesting');
+  assert.equal(resolveBand(74).key, 'slow');
+  assert.equal(resolveBand(45).key, 'slow');
+  assert.equal(resolveBand(44).key, 'settling');
+  assert.equal(resolveBand(20).key, 'settling');
+  assert.equal(resolveBand(19).key, 'stuck');
+  assert.equal(resolveBand(0).key, 'stuck');
+});
+
+test('档名直接说事实，不用医学隐喻', () => {
+  // 「亚健康」听着像小毛病，实际那一档中位达成率只有 18%——名字必须自己把话说完。
+  assert.deepEqual(
+    COMPUTE_HEALTH_CONFIG.bands.map((band) => band.label),
+    ['在消化', '消化偏慢', '钱在沉淀', '钱基本不动']
+  );
+});
+
+test('沉淀金额：按他自己最好的一年速度外推，一年后还剩多少烧不掉', () => {
+  // 余额 180 万，近30天日均 1000 点 → 年化 36.5 万；近365天实际用了 50 万。
+  // 取较快的 50 万（刻意保守，宁可低估风险）→ 沉淀 130 万。
+  const sink = resolveSinkAmount({
+    balance: 1800000, usage7d: 7 * 1000, usage30d: 30 * 1000, usage365d: 500000,
+  });
+  assert.equal(sink, 1300000);
+  // 烧得比余额还快的客户没有沉淀，不能出负数。
+  assert.equal(resolveSinkAmount({ balance: 100000, usage7d: 7 * 5000, usage30d: 30 * 5000 }), 0);
 });
 
 test('同版本活跃中位数只统计有消耗客户', () => {
@@ -370,8 +423,15 @@ test('整批汇总：只有正式版进健康分，试用免费版单独计数',
   assert.equal(result.rows.length, 2);
 
   const bandCounts = Object.fromEntries(result.byBand.map((band) => [band.key, band.count]));
-  assert.equal(bandCounts.healthy, 1);
-  assert.equal(bandCounts.critical, 0, '沉睡客户已剥离出分档口径');
+  assert.equal(bandCounts.digesting, 1);
+  assert.equal(bandCounts.stuck, 0, '沉睡客户已剥离出分档口径');
+  // 每一档都必须同时给出人数与金额——只有人数没有金额的档下不了决定。
+  result.byBand.forEach((band) => {
+    assert.equal(typeof band.balance, 'number', `${band.label} 缺金额`);
+    assert.equal(typeof band.sink, 'number', `${band.label} 缺沉淀`);
+  });
+  // 停放区必须作为一行进交叉表：不打分不等于从「哪批人、多少钱」里消失。
+  assert.ok(result.crossTable.some((row) => row.key === 'parked'));
 
   // 「健康」不进归因排行——它不需要动作，健康客户数由分档条承担。
   const reasons = result.byReason.map((item) => item.reason);
@@ -400,6 +460,9 @@ test('归因带具体量化细节，而不是只给一个笼统标签', () => {
   }, context);
   assert.equal(dormant.detail, '已 120 天未使用，余额尚有 5,000,000 点');
 
+  // 低回复率改为横切标记：它与达成率秩相关只有 0.067，是独立的一根轴，
+  // 但排在归因优先级最末时，显示出来的那批人中位达成率 122%、中位健康分 95——
+  // 在「问题排行」上展示全盘最健康的客户。
   const lowReply = scoreCustomerHealth({
     accountType: '启航版',
     usage7d: 7 * 5000,
@@ -407,10 +470,10 @@ test('归因带具体量化细节，而不是只给一个笼统标签', () => {
     balance: 1800000,
     averageReplyRate: 47,
     lastUsedDate: daysAgo(1),
-    recharge: { total365: 1800000, count: 3, lastRechargedAt: daysAgo(10) },
+    usage365d: 1800000,
   }, context);
-  assert.equal(lowReply.reason, HEALTH_REASONS.lowReply);
-  assert.equal(lowReply.detail, 'AI 回复率 47%');
+  assert.notEqual(lowReply.reason, HEALTH_REASONS.lowReply, '不再作为归因');
+  assert.ok(lowReply.markers.some((m) => m.key === 'lowReply' && /47%/.test(m.label)));
 });
 
 test('归因分组同时给中位与平均，差距大时两个都显示', () => {
@@ -428,47 +491,37 @@ test('归因分组同时给中位与平均，差距大时两个都显示', () =>
   assert.match(group.detail, /平均 467 天/);
 });
 
-test('归因排行按涉及余额排序，并给出前 20 个客户的金额覆盖率', () => {
+test('归因排行一律按涉及余额排序，不再有置顶特权', () => {
   const rows = [
-    // 效果不佳：人少但钱多。
-    { owner: '大户甲', accountType: '创世版', usage7d: 7 * 40000, usage30d: 30 * (7 * 40000) / 7, balance: 12000000, averageReplyRate: 45, lastUsedDate: daysAgo(1), usage365d: 13000000, usagePriorYear: 1 },
-    // 余额告急：人更多但钱少。
+    // 用量不足：钱多。
+    { owner: '大户甲', accountType: '创世版', usage7d: 7 * 400, usage30d: 30 * 400, balance: 12000000, averageReplyRate: 85, lastUsedDate: daysAgo(1), usage365d: 500000, usagePriorYear: 1 },
+    // 整月停用：钱少。
     ...Array.from({ length: 4 }, (_, index) => ({
-      owner: `小户${index}`, accountType: '企业版', usage7d: 7 * 1000, usage30d: 30 * 1000, balance: 5000,
-      averageReplyRate: 85, lastUsedDate: daysAgo(1),
+      owner: `小户${index}`, accountType: '企业版', usage7d: 0, usage30d: 0, balance: 5000,
+      averageReplyRate: 85, lastUsedDate: daysAgo(40),
       usage365d: 200000, usagePriorYear: 1,
     })),
   ];
   const result = buildComputeHealth(rows, { now: NOW });
 
-  // 「余额告急」按定义余额就低，纯金额排序会永远把它压到最后，所以有硬时间窗的先排。
-  assert.equal(result.byReason[0].reason, HEALTH_REASONS.balanceRisk);
-  assert.equal(result.byReason[0].timeCritical, true);
-  // 其余按涉及余额降序。
-  assert.equal(result.byReason[1].reason, HEALTH_REASONS.lowReply);
-  assert.equal(result.byReason[1].count, 1);
-
-  // 成员不足 20 个时前 20 覆盖全部金额。
-  assert.equal(result.byReason[0].topShare, 1);
-  assert.equal(result.byReason[1].topShare, 1);
-
-  // 没有时间窗的归因不置顶。
-  assert.equal(result.byReason[1].timeCritical, undefined);
+  // 此前「有硬时间窗的先排」把只占 0.1% 金额的「余额告急」顶到第一行，
+  // 下面压着 9.97 亿的用量不足——排序 hack 制造的紧迫感和钱的分布完全脱节。
+  assert.equal(result.byReason[0].reason, HEALTH_REASONS.underUsed);
+  assert.ok(result.byReason[0].balance > result.byReason[1].balance);
+  assert.equal(result.byReason[0].topShare, 1, '成员不足 20 个时前 20 覆盖全部金额');
 });
 
 test('归因分组超过 20 个成员时覆盖率反映头部集中度', () => {
-  // 一个大户 + 30 个小户，全部落在「效果不佳」。
   const rows = [
-    { owner: '巨户', accountType: '创世版', usage7d: 7 * 40000, usage30d: 30 * (7 * 40000) / 7, balance: 90000000, averageReplyRate: 45, lastUsedDate: daysAgo(1), usage365d: 13000000, usagePriorYear: 1 },
-    // 余额要够撑 15 天以上，否则会被优先级更高的「余额告急」截走。
+    { owner: '巨户', accountType: '创世版', usage7d: 7 * 400, usage30d: 30 * 400, balance: 90000000, averageReplyRate: 85, lastUsedDate: daysAgo(1), usage365d: 500000, usagePriorYear: 1 },
     ...Array.from({ length: 30 }, (_, index) => ({
-      owner: `小户${index}`, accountType: '创世版', usage7d: 7 * 40000, usage30d: 30 * 40000, balance: 1000000,
-      averageReplyRate: 45, lastUsedDate: daysAgo(1),
-      usage365d: 13000000, usagePriorYear: 1,
+      owner: `小户${index}`, accountType: '创世版', usage7d: 7 * 400, usage30d: 30 * 400, balance: 1000000,
+      averageReplyRate: 85, lastUsedDate: daysAgo(1),
+      usage365d: 500000, usagePriorYear: 1,
     })),
   ];
   const result = buildComputeHealth(rows, { now: NOW });
-  const group = result.byReason.find((item) => item.reason === HEALTH_REASONS.lowReply);
+  const group = result.byReason.find((item) => item.reason === HEALTH_REASONS.underUsed);
   assert.equal(group.count, 31);
   // 前 20 个 = 巨户 9000 万 + 19 个小户 1900 万，占总额 1.2 亿的 90.8%。
   assert.ok(group.topShare > 0.9 && group.topShare < 0.92, `实际 ${group.topShare}`);
@@ -506,12 +559,33 @@ test('沉睡与从未启用的客户剥离出健康分分母，但仍可查到',
   assert.equal(result.rows.find((row) => row.owner === '沉睡丙').health.reason, HEALTH_REASONS.deepDormant);
 });
 
-test('沉睡打分刻度的零分线与剥离门槛同源，不留用不到的区间', () => {
+test('沉睡只当剥离规则，不再占分数权重', () => {
+  // 旧结构给沉睡 25 分权重（第二高），实测抹平后对分数排序的贡献只有 0.0006——
+  // 因为它的零分线与剥离门槛同源，超过门槛的人已经不在分母里，
+  // 剩下 91.6% 的客户近 7 天有消耗直接记 0 天拿满分，下半段结构性不可达。
+  assert.equal(COMPUTE_HEALTH_CONFIG.weights.dormancy, undefined);
   assert.equal(
-    COMPUTE_HEALTH_CONFIG.scales.dormancy.zero,
+    COMPUTE_HEALTH_CONFIG.markerScales.dormancy.zero,
     COMPUTE_HEALTH_CONFIG.dormancyDeepDays,
-    '超过门槛的客户已被剥离，刻度零分线若更远，活跃客户在该维度永远扣不满'
+    '判定刻度仍与剥离门槛同源'
   );
+});
+
+test('停放区按金额排序并点名单一大户，不按硬编码顺序', () => {
+  const rows = [
+    // 沉睡：人少钱多。
+    { owner: '沉睡大户', accountType: '卓越版', usage7d: 0, usage30d: 0, balance: 9000000, lastUsedDate: daysAgo(90) },
+    // 流失：人多钱少——旧版面把最大的字给了这一档。
+    ...Array.from({ length: 5 }, (_, index) => ({
+      owner: `流失${index}`, accountType: '旗舰版', usage7d: 0, usage30d: 0, balance: 9900, lastUsedDate: daysAgo(300),
+    })),
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  assert.equal(result.parkedSegments[0].reason, HEALTH_REASONS.deepDormant, '钱最多的排第一');
+  assert.ok(result.parkedSegments[0].balance > result.parkedSegments[1].balance);
+  // 单一客户主导时必须点名，否则会被当成一批人的普遍问题。
+  assert.equal(result.parkedSegments[0].topShare, 1);
+  assert.equal(result.parkedSegments[0].topOwner, '沉睡大户');
 });
 
 test('沉睡再按 180 天切成「待召回」与「已流失」，两者动作不同', () => {
@@ -570,40 +644,112 @@ test('沉睡门槛为 60 天', () => {
   assert.equal(justOver.scoreable, false);
 });
 
-test('试用版走转化口径：按额度消耗进度分档，不需要知道试用期多长', () => {
-  const exhausted = scoreTrialConversion({ balance: 0 });
-  assert.equal(exhausted.stage.key, 'exhausted');
-  assert.match(exhausted.detail, /已用尽/);
+test('试用版消耗必须读消耗字段，不能拿余额倒推', () => {
+  // 这是修掉的真 bug：旧式 `consumed = max(10000, balance + usage365d) - balance`
+  // 根本不看消耗，只看「余额离 1 万差多少」。余额 5,200 且从没用过的客户
+  // 会被算成「已用 4,800 / 已启用 48%」。实测 428 个真实零消耗账户里
+  // 有 122 个（28.5%）被显示成用过，其中 16 个还被标成「额度用尽·最强转化信号」。
+  const neverTouched = scoreTrialConversion({ balance: 5200, usage365d: 0, usagePriorYear: 0, usage30d: 0 });
+  assert.equal(neverTouched.consumed, 0);
+  assert.equal(neverTouched.stage.key, 'idle');
+  assert.match(neverTouched.detail, /一点没动/);
 
-  const started = scoreTrialConversion({ balance: 3000 });
-  assert.equal(started.stage.key, 'started');
-  assert.equal(started.score, 70);
+  // 分档看「是否还在用」，不看进度条。
+  const active = scoreTrialConversion({ balance: 3000, usage365d: 7200, usage30d: 500 });
+  assert.equal(active.stage.key, 'active');
 
-  // 只动了一点点也算已启用——曾在 50% 处再切一刀分「深度试用/浅尝」，
-  // 那条线没有依据且两档动作相同，已合并。
-  assert.equal(scoreTrialConversion({ balance: 9500 }).stage.key, 'started');
-
-  const idle = scoreTrialConversion({ balance: 10000 });
-  assert.equal(idle.stage.key, 'idle');
-  assert.equal(idle.score, 0);
+  const stopped = scoreTrialConversion({ balance: 3000, usage365d: 7200, usage30d: 0 });
+  assert.equal(stopped.stage.key, 'stopped');
 });
 
-test('整批汇总输出试用版转化分布，覆盖此前被整群排除的人群', () => {
+test('试用赠额取实测众数 10,200，不是拍脑袋的 10,000', () => {
+  // 旧注释称「1,150 个未动用试用账户余额同为 10,000 点，证据很硬」——复现不了：
+  // 当前快照余额恰为 10,000 的只有 115 个，而 10,200 有 148 个。
+  assert.equal(COMPUTE_HEALTH_CONFIG.trialGrantPoints, 10200);
+});
+
+test('整批汇总输出试用版活跃分布，覆盖此前被整群排除的人群', () => {
   const rows = [
     { owner: '正式甲', accountType: '启航版', usage7d: 7 * 4000, usage30d: 30 * (7 * 4000) / 7, balance: 1800000, averageReplyRate: 82, lastUsedDate: daysAgo(1), usage365d: 1800000, usagePriorYear: 1 },
-    { owner: '试用乙', accountType: '试用版', balance: 0 },
-    { owner: '试用丙', accountType: '试用版', balance: 10000 },
-    { owner: '试用丁', accountType: '试用版', balance: 4000 },
+    { owner: '试用乙', accountType: '试用版', balance: 200, usage365d: 10000, usage30d: 300 },
+    { owner: '试用丙', accountType: '试用版', balance: 10200, usage365d: 0, usage30d: 0 },
+    { owner: '试用丁', accountType: '试用版', balance: 4000, usage365d: 6200, usage30d: 0 },
   ];
   const result = buildComputeHealth(rows, { now: NOW });
 
   assert.equal(result.trialRows.length, 3);
   const byStage = Object.fromEntries(result.trialStages.map((s) => [s.key, s.count]));
-  assert.equal(byStage.exhausted, 1);
+  assert.equal(byStage.active, 1);
   assert.equal(byStage.idle, 1);
-  assert.equal(byStage.started, 1);
+  assert.equal(byStage.stopped, 1);
   // 试用版不进健康分的分档与均值。
   assert.equal(result.byBand.reduce((sum, b) => sum + b.count, 0), 1);
+});
+
+test('已退款客户按运营备注剔除，不只看客户名', () => {
+  // 退款通常写在备注里而不是改客户名。实测 5 个备注写着「已退款」的正式客户
+  // 共 1,234 万点仍留在盘子里，其中一家 457 万点被算进「沉睡待召回」的可召回金额。
+  const rows = [
+    { owner: '正常甲', accountType: '启航版', usage7d: 7 * 4000, usage30d: 30 * 4000, balance: 1800000, lastUsedDate: daysAgo(1), usage365d: 1800000 },
+    { owner: '某某公司', accountType: '卓越版', usage7d: 0, usage30d: 0, balance: 4573128, lastUsedDate: daysAgo(82), opsRemark: '已退款 / 已退款' },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  assert.equal(result.formalCount, 1);
+  assert.equal(result.noiseCount, 1);
+  assert.equal(result.parkedCount, 0, '已退款的钱不该出现在可召回金额里');
+});
+
+test('lastUsedDate 为空但有历史消耗的，是停用不是从未启用', () => {
+  // 该字段只在近 7 天无消耗时才被填，数据源最早只追到 538 天前，更早停用的会落回 null。
+  // 实测 4 个近一年消耗 4,201–337,386 点的客户被打上「从未启用·排查交付」，
+  // 而正确动作是「搞清为什么停了」——两者完全相反。
+  const stoppedLongAgo = scoreCustomerHealth(
+    { accountType: '旗舰版', usage7d: 0, usage30d: 0, balance: 1036372, lastUsedDate: null, usage365d: 220255, usagePriorYear: 150933 },
+    makeContext()
+  );
+  assert.equal(stoppedLongAgo.neverUsed, false);
+  assert.notEqual(stoppedLongAgo.reason, HEALTH_REASONS.neverUsed);
+
+  // 真正从未用过的仍然判从未启用。
+  const trulyNever = scoreCustomerHealth(
+    { accountType: '旗舰版', usage7d: 0, usage30d: 0, balance: 500000, lastUsedDate: null, usage365d: 0, usagePriorYear: 0 },
+    makeContext()
+  );
+  assert.equal(trulyNever.reason, HEALTH_REASONS.neverUsed);
+});
+
+test('爬坡中必须有绝对量下限，小基数的比值不算爬坡', () => {
+  const context = makeContext();
+  // 近30天日均 7 点涨到 40 点也是 +471%，但绝对量微不足道。
+  // 实测不加下限时 98 个「爬坡中」里 42 个（2.16 亿）近7天日均不到期望的 20%。
+  const noise = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 7 * 40, usage30d: 30 * 7, balance: 1799695, lastUsedDate: daysAgo(1) },
+    context
+  );
+  assert.equal(noise.reason, HEALTH_REASONS.underUsed, '基数太小不能算爬坡');
+
+  // 绝对量够的才算真爬坡：期望日均约 2,712 点，近7天日均 1,200 点已过 20% 线。
+  const real = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 7 * 1200, usage30d: 30 * 400, balance: 1799695, lastUsedDate: daysAgo(1) },
+    context
+  );
+  assert.equal(real.reason, HEALTH_REASONS.rampingUp);
+});
+
+test('先做谁：分数低且沉淀高的那一格直接给出清单', () => {
+  const rows = [
+    // 分数低、沉淀高——要先做的。
+    { owner: '大沉淀', accountType: '创世版', usage7d: 7 * 400, usage30d: 30 * 400, balance: 12000000, lastUsedDate: daysAgo(1), usage365d: 200000 },
+    // 分数低但沉淀小——不值得投人力。
+    { owner: '小沉淀', accountType: '企业版', usage7d: 7 * 10, usage30d: 30 * 10, balance: 50000, lastUsedDate: daysAgo(1), usage365d: 3000 },
+    // 分数高——不进清单。
+    { owner: '健康户', accountType: '启航版', usage7d: 7 * 4000, usage30d: 30 * 4000, balance: 300000, lastUsedDate: daysAgo(1), usage365d: 1400000 },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  assert.equal(result.focus.count, 1);
+  assert.equal(result.focus.rows[0].owner, '大沉淀');
+  // 清单按沉淀金额降序——分数排不出存量。
+  assert.ok(result.focus.sink > 0);
 });
 
 test('权重合计为 100，配置改动不会静默失衡', () => {

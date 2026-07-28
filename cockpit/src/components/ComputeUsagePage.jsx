@@ -46,6 +46,9 @@ const CUSTOMER_SORT_FIELDS = [
   { key: 'balance', label: '算力余额', getValue: (row) => row.balance },
   { key: 'reply', label: '平均回复率', getValue: (row) => row.averageReplyRate },
   { key: 'health', label: '健康分', getValue: (row) => (row.health ? row.health.score : null) },
+  // 沉淀金额是「先做谁」的排序键：分数量的是速率，沉淀量的是存量，速率排不出存量。
+  // 实测按分数升序取前 20 只覆盖 5.1% 的沉淀，按沉淀取前 20 覆盖 26.5%。
+  { key: 'sink', label: '沉淀金额', getValue: (row) => (row.health ? row.health.sink : null) },
 ];
 const CUSTOMER_SORT_DIRECTIONS = { asc: '升序', desc: '降序' };
 const CUSTOMER_COLUMN_FILTER_ALL = 'all';
@@ -110,10 +113,10 @@ const CUSTOMER_SEGMENT_META = {
 // 中间两档取同色相的低透明度，避免引入未登记的新色值。
 // 每一档都带文字标签，identity 不依赖颜色（绿/红是色盲高风险对）。
 const HEALTH_BAND_COLORS = {
-  healthy: COLOR.good,
-  fair: `${COLOR.good}7A`,
-  warn: `${COLOR.warn}7A`,
-  critical: COLOR.warn,
+  digesting: COLOR.good,
+  slow: `${COLOR.good}7A`,
+  settling: `${COLOR.warn}7A`,
+  stuck: COLOR.warn,
 };
 // 归因排行是排名不是身份，统一用品牌紫，identity 由行首文字承担。
 const HEALTH_REASON_BAR_COLOR = CATEGORICAL.violet;
@@ -143,6 +146,15 @@ function percentOf(numerator, denominator) {
   const base = Number(denominator) || 0;
   if (!base) return 0;
   return round1((Number(numerator) || 0) / base * 100);
+}
+
+// 积分金额在亿/万量级之间横跨四个数量级，逐位打印读不出规模。
+// 只给数量级，具体数字放 title——CEO 要的是「3.1 亿 vs 3,000 万」的差别。
+function formatPoints(value) {
+  const amount = Math.round(Number(value) || 0);
+  if (Math.abs(amount) >= 1e8) return `${(amount / 1e8).toFixed(2)} 亿点`;
+  if (Math.abs(amount) >= 1e4) return `${(amount / 1e4).toFixed(0)} 万点`;
+  return `${formatInt(amount)} 点`;
 }
 
 function formatPieLabelName(name) {
@@ -283,6 +295,15 @@ function filterCustomerRowsByBand(rows, bandFilter) {
 function filterCustomerRowsByReason(rows, reasonFilter) {
   if (!reasonFilter) return rows;
   return rows.filter((row) => row.health?.reason === reasonFilter);
+}
+
+// 「先做谁」= 分数低且沉淀高的那一格，口径与引擎 focus 一致。
+function filterCustomerRowsByFocus(rows, focusOn, health) {
+  if (!focusOn || !health) return rows;
+  return rows.filter((row) => row.health
+    && row.health.scoreable
+    && row.health.score < health.focusScoreBelow
+    && row.health.sink >= health.focusSinkAtLeast);
 }
 
 function filterCustomerRowsBySegment(rows, segmentFilter) {
@@ -1114,7 +1135,9 @@ function Panel({ className = '', title, sub, active, animate = true, panelRef = 
   );
 }
 
-function HealthScorePanel({ health, active, activeReason, onSelectReason, activeBand, onSelectBand }) {
+function HealthScorePanel({
+  health, active, activeReason, onSelectReason, activeBand, onSelectBand, onSelectFocus,
+}) {
   const scoredCount = health.scoredCount;
   // 条形按涉及余额，与排序键一致——否则条长和排序看着对不上。
   const topReasonBalance = Math.max(...health.byReason.map((item) => item.balance), 1);
@@ -1128,26 +1151,32 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason, active
     >
       <div className="cpu-hs">
         <div className="cpu-hs__hero">
-          <strong>{health.averageScore}</strong>
-          <span>平均健康分</span>
+          <strong>{health.moneyWeightedScore}</strong>
+          <span>金额加权健康分</span>
           <em>
-            正式版 {formatInt(health.formalCount)} 个，剥离沉睡与从未启用 {formatInt(health.parkedCount)} 个后，
-            {formatInt(scoredCount)} 个活跃客户参与打分 · 试用版 {formatInt(health.trialCount)} 个单列口径 ·
+            人数平均分 {health.averageScore} 分——两个一起看才说得清「人还行、钱不行」：
+            账上 {formatPoints(health.totalBalance)}，按当前速度一年后还有 {formatPoints(health.totalSink)}
+            （{formatPct(percentOf(health.totalSink, health.totalBalance))}）烧不掉。
+            <br />
+            正式版 {formatInt(health.formalCount)} 个，剥离沉睡与从未启用 {formatInt(health.parkedCount)} 个后
+            {formatInt(scoredCount)} 个参与打分 · 试用版 {formatInt(health.trialCount)} 个单列 ·
             免费与个人版 {formatInt(health.excludedCount)} 个不打分 · 已剔除测试与已退账号 {formatInt(health.noiseCount)} 个
           </em>
         </div>
 
         <div className="cpu-hs-bands" aria-label="健康分分档分布">
+          {/* 条宽按沉淀金额而不是人数：人数最多的档往往不是钱最多的档，
+              按人数画会把「296 个各自沉淀几万」画得比「12 个各自沉淀两千万」更宽。 */}
           <div className="cpu-hs-bands__strip">
-            {health.byBand.filter((band) => band.count > 0).map((band) => (
+            {health.byBand.filter((band) => band.sink > 0).map((band) => (
               <button
                 type="button"
                 key={band.key}
                 className={`cpu-hs-bands__seg${activeBand === band.key ? ' cpu-hs-bands__seg--active' : ''}`}
-                style={{ flexGrow: band.count, background: HEALTH_BAND_COLORS[band.key] }}
+                style={{ flexGrow: band.sink, background: HEALTH_BAND_COLORS[band.key] }}
                 aria-pressed={activeBand === band.key}
                 aria-label={`筛选${band.label}客户并跳转到明细表`}
-                title={`${band.label} ${formatInt(band.count)} 个`}
+                title={`${band.label} ${formatInt(band.count)} 个 · 沉淀 ${formatInt(band.sink)} 点`}
                 onClick={() => onSelectBand(band.key)}
               />
             ))}
@@ -1160,17 +1189,82 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason, active
                   className={`cpu-hs-bands__chip${activeBand === band.key ? ' cpu-hs-bands__chip--active' : ''}`}
                   aria-pressed={activeBand === band.key}
                   aria-label={`筛选${band.label}客户并跳转到明细表`}
+                  title={`${formatInt(band.count)} 个客户 · 余额 ${formatInt(band.balance)} 点 · 一年后烧不掉 ${formatInt(band.sink)} 点`}
                   onClick={() => onSelectBand(band.key)}
                 >
                   <i style={{ background: HEALTH_BAND_COLORS[band.key] }} aria-hidden="true" />
                   <span>{band.label}</span>
                   <b>{formatInt(band.count)}</b>
-                  <em>{formatPct(percentOf(band.count, scoredCount))}</em>
+                  <em>沉淀 {formatPoints(band.sink)}</em>
                 </button>
               </li>
             ))}
           </ul>
         </div>
+      </div>
+
+      {/* 先做谁：分数选人群，沉淀金额决定顺序。直接给出那一格，不让人自己交叉筛。 */}
+      {health.focus.count > 0 ? (
+        <button
+          type="button"
+          className="cpu-hs-focus"
+          aria-label="筛选高沉淀低消化客户并跳转到明细表"
+          onClick={() => onSelectFocus()}
+        >
+          <span className="cpu-hs-focus__title">先做谁</span>
+          <b>{formatInt(health.focus.count)}</b>
+          <span className="cpu-hs-focus__note">
+            分数低于 {health.focusScoreBelow} 且一年烧不掉 {formatPoints(health.focusSinkAtLeast)} 以上的客户
+          </span>
+          <span className="cpu-hs-focus__money">
+            合计沉淀 {formatPoints(health.focus.sink)} = 全体的 {formatPct(health.focus.share * 100)}
+          </span>
+        </button>
+      ) : null}
+
+      {/* 分档 × 沉淀金额交叉表。停放区作为第 5 行进表——
+          不打分不等于从「哪批人、多少钱」里消失。 */}
+      <div className="cpu-hs-cross" aria-label="健康分档与沉淀金额交叉分布">
+        <table>
+          <caption>分档 × 一年后烧不掉的金额（人数 · 沉淀）</caption>
+          <thead>
+            <tr>
+              <th scope="col">分档</th>
+              {health.crossTable[0].cells.map((cell) => (
+                <th scope="col" key={cell.key}>{cell.label}</th>
+              ))}
+              <th scope="col">小计</th>
+            </tr>
+          </thead>
+          <tbody>
+            {health.crossTable.map((row) => (
+              <tr key={row.key}>
+                <th scope="row">
+                  <i style={{ background: HEALTH_BAND_COLORS[row.key] ?? 'transparent' }} aria-hidden="true" />
+                  {row.label}
+                </th>
+                {row.cells.map((cell) => (
+                  <td
+                    key={cell.key}
+                    className={cell.count ? '' : 'cpu-hs-cross__empty'}
+                    title={cell.count ? `${formatInt(cell.count)} 个客户 · 沉淀 ${formatInt(cell.sink)} 点` : '无客户'}
+                  >
+                    {cell.count ? (
+                      <>
+                        <b>{formatInt(cell.count)}</b>
+                        <em>{formatPoints(cell.sink)}</em>
+                      </>
+                    ) : '—'}
+                  </td>
+                ))}
+                <td className="cpu-hs-cross__total">
+                  <b>{formatInt(row.count)}</b>
+                  <em>{formatPoints(row.sink)}</em>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       <div className="cpu-hs-parked" aria-label="已剥离出健康分口径的客户">
@@ -1186,9 +1280,17 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason, active
               onClick={() => onSelectReason(segment.reason)}
             >
               <span className="cpu-hs-parked__label">{segment.label}</span>
-              <b>{formatInt(segment.count)}</b>
-              <span className="cpu-hs-parked__note">{segment.note}</span>
-              <span className="cpu-hs-parked__detail">{segment.detail}</span>
+              {/* 主数字给金额不给人数：三档里人数最多的恰好是钱最少的，
+                  按人数排版会把 CEO 引向价值最低的一档。 */}
+              <b title={`${formatInt(segment.balance)} 点`}>{formatPoints(segment.balance)}</b>
+              <span className="cpu-hs-parked__note">
+                {formatInt(segment.count)} 家 · {segment.note}
+              </span>
+              <span className="cpu-hs-parked__detail">
+                {segment.topShare >= 0.4
+                  ? `${segment.topOwner} 一家占 ${formatPct(segment.topShare * 100)}`
+                  : segment.detail}
+              </span>
             </button>
           );
         })}
@@ -1225,27 +1327,36 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason, active
           );
         })}
       </div>
-      <div className="cpu-hs-trial" aria-label="试用版转化进度">
+      <div className="cpu-hs-trial" aria-label="试用版活跃分布">
         <span className="cpu-hs-trial__title">
-          试用版 {formatInt(health.trialRows.length)} 个 · 按试用额度消耗进度分档，不并入健康分
+          试用版 {formatInt(health.trialRows.length)} 个 · 按是否还在用分档，不并入健康分
         </span>
         <div className="cpu-hs-trial__grid">
           {health.trialStages.map((stage) => (
             <div className="cpu-hs-trial__item" key={stage.key}>
               <b>{formatInt(stage.count)}</b>
               <span>{stage.label}</span>
+              <em>余额 {formatPoints(stage.balance)}</em>
             </div>
           ))}
         </div>
       </div>
 
       <div className="cpu-panel-insight">
-        沉睡与从未启用的客户先剥离再打分——两种状态混在同一个分母里会把活跃客户的健康度整体拉低；
-        但近 30 天有充值的不剥离，刚付钱的人不算被放弃。
-        期望日均按版本分级：客户自付充值 &gt; 版本套餐额度 &gt; 同版本活跃中位数
+        健康分只有两个维度、各占一半：<b>速率达成</b>（近 30 天日均 ÷ 期望日均，管「这个月烧得够不够快」）
+        与<b>额度消化</b>（近 365 天消耗 ÷ 年度额度，管「这一单是不是买大了」）。
+        沉睡、余额续航、回复率都已移出分数——实测它们的名义权重合计 45 分，
+        对分数排序的贡献只有 0.0006 / 0.0163 / 0.0092，85.9% 的客户开局白送 40 分；
+        其中余额续航的方向还是反的（撑得越久分越高，而续航与达成率秩相关 −0.912），等于给沉淀发奖。
+        它们现在分别是剥离规则、续费触发器和横切标记。
+        <br />
+        <b>分数选人群，沉淀金额决定先做谁</b>——按分数升序取 20 人只覆盖 5.1% 的沉淀，
+        按沉淀金额取 20 人覆盖 26.5%，所以明细表默认按沉淀金额排序。
+        期望日均与消化率共用同一个年度额度分母：有统一套餐的版本取套餐常量（客户续费时分数不塌），
+        一客一议的版本按他自己拿到过的点数推导并扣掉套餐重置
         {health.festivalCoefficient === 1
-          ? '，节日系数当前未启用（历史用量不足以标定，不给期望乘无依据的系数）'
-          : `，并乘当月节日系数 ${health.festivalCoefficient.toFixed(2)}`}
+          ? '；节日系数当前未启用（历史用量不足以标定，不给期望乘无依据的系数）'
+          : `；并乘当月节日系数 ${health.festivalCoefficient.toFixed(2)}`}
         。点击任一分组可下钻到客户明细。
       </div>
     </Panel>
@@ -1358,6 +1469,7 @@ export default function ComputeUsagePage({
   const [customerSegmentFilter, setCustomerSegmentFilter] = useState(CUSTOMER_SEGMENT_FILTER_ALL);
   const [customerReasonFilter, setCustomerReasonFilter] = useState('');
   const [customerBandFilter, setCustomerBandFilter] = useState('');
+  const [customerFocusFilter, setCustomerFocusFilter] = useState(false);
   const [openCustomerColumnFilter, setOpenCustomerColumnFilter] = useState(null);
   const [customerPage, setCustomerPage] = useState(1);
   const [customerPageSize, setCustomerPageSize] = useState(DEFAULT_CUSTOMER_PAGE_SIZE);
@@ -1463,14 +1575,19 @@ export default function ComputeUsagePage({
     [customerRows, customerColumnFilters]
   );
   const filteredCustomers = useMemo(
-    () => filterCustomerRowsByBand(
-      filterCustomerRowsByReason(
-        filterCustomerRowsBySegment(columnFilteredCustomers, customerSegmentFilter),
-        customerReasonFilter
+    () => filterCustomerRowsByFocus(
+      filterCustomerRowsByBand(
+        filterCustomerRowsByReason(
+          filterCustomerRowsBySegment(columnFilteredCustomers, customerSegmentFilter),
+          customerReasonFilter
+        ),
+        customerBandFilter
       ),
-      customerBandFilter
+      customerFocusFilter,
+      health
     ),
-    [columnFilteredCustomers, customerSegmentFilter, customerReasonFilter, customerBandFilter]
+    [columnFilteredCustomers, customerSegmentFilter, customerReasonFilter, customerBandFilter,
+      customerFocusFilter, health]
   );
   const sortedCustomers = useMemo(
     () => sortCustomerRows(filteredCustomers, customerSort),
@@ -1492,6 +1609,7 @@ export default function ComputeUsagePage({
     CUSTOMER_SEGMENT_META[customerSegmentFilter]?.label,
     customerReasonFilter,
     health?.byBand.find((band) => band.key === customerBandFilter)?.label,
+    customerFocusFilter ? '先做谁' : '',
   ].filter(Boolean).join(' · ');
   const tableTotalNote = `已同步去重 ${formatInt(customers.length)} 条 · 接口总客户 ${formatInt(overview.customerCount)}`;
 
@@ -1531,6 +1649,7 @@ export default function ComputeUsagePage({
     setCustomerSegmentFilter(CUSTOMER_SEGMENT_FILTER_ALL);
     setCustomerReasonFilter('');
     setCustomerBandFilter('');
+    setCustomerFocusFilter(false);
     resetCustomerPage();
   }
 
@@ -1538,6 +1657,7 @@ export default function ComputeUsagePage({
     // 分档与归因互斥：点分档时清掉归因筛选，否则两个条件叠加常常筛空。
     setCustomerBandFilter(customerBandFilter === nextBand ? '' : nextBand);
     setCustomerReasonFilter('');
+    setCustomerFocusFilter(false);
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {
@@ -1549,6 +1669,18 @@ export default function ComputeUsagePage({
     // 只切筛选，不动排序——用户自己选的排序方式要保住。
     setCustomerReasonFilter(customerReasonFilter === nextReason ? '' : nextReason);
     setCustomerBandFilter('');
+    setCustomerFocusFilter(false);
+    setOpenCustomerColumnFilter(null);
+    resetCustomerPage();
+    window.requestAnimationFrame?.(() => {
+      customerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function applyCustomerFocusFilter() {
+    setCustomerFocusFilter((previous) => !previous);
+    setCustomerBandFilter('');
+    setCustomerReasonFilter('');
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {
@@ -1670,6 +1802,7 @@ export default function ComputeUsagePage({
           onSelectReason={applyCustomerReasonFilter}
           activeBand={customerBandFilter}
           onSelectBand={applyCustomerBandFilter}
+          onSelectFocus={applyCustomerFocusFilter}
         />
       ) : (
         <div className="cpu-sync cpu-sync--loading" role="status">
@@ -1833,6 +1966,13 @@ export default function ComputeUsagePage({
                   activeSortDirection={activeSortDirection}
                   onSortChange={updateCustomerSort}
                 />
+                <CustomerSortableHeader
+                  label="沉淀金额"
+                  sortFieldKey="sink"
+                  activeSortField={activeSortField}
+                  activeSortDirection={activeSortDirection}
+                  onSortChange={updateCustomerSort}
+                />
                 <th>主因</th>
                 <th>风险标签</th>
                 <th>建议动作</th>
@@ -1859,6 +1999,18 @@ export default function ComputeUsagePage({
                         {customer.health.score}
                       </span>
                     ) : '—'}
+                    {customer.health?.markers?.length ? (
+                      <span className="cpu-table__markers">
+                        {customer.health.markers.map((marker) => (
+                          <i key={marker.key} className={marker.renewal ? 'cpu-table__marker--renewal' : ''}>
+                            {marker.label}
+                          </i>
+                        ))}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="cpu-table__sink" title={customer.health ? `${formatInt(customer.health.sink)} 点` : ''}>
+                    {customer.health ? formatPoints(customer.health.sink) : '—'}
                   </td>
                   <td className="cpu-table__reason">
                     {customer.health ? (

@@ -1524,6 +1524,159 @@
   white-space: nowrap;
 }
 
+/* 先做谁：整条可点，主数字是人数，右侧压金额——两个数缺一个都下不了决定。 */
+.cpu-hs-focus {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: 10px;
+  background: var(--surface-2);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+
+.cpu-hs-focus:hover,
+.cpu-hs-focus:focus-visible {
+  border-color: var(--warn);
+  background: var(--surface-3);
+}
+
+.cpu-hs-focus__title {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cpu-hs-focus b {
+  color: var(--txt);
+  font-size: 21px;
+  font-weight: 840;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-focus__note {
+  color: var(--muted);
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cpu-hs-focus__money {
+  margin-left: auto;
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 交叉表：宽内容自己横向滚，页面本体绝不横向滚。 */
+.cpu-hs-cross {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.cpu-hs-cross table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-cross caption {
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left;
+  padding-bottom: 6px;
+}
+
+.cpu-hs-cross th,
+.cpu-hs-cross td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cpu-hs-cross thead th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.cpu-hs-cross tbody th {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.cpu-hs-cross tbody th i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.cpu-hs-cross td b {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.cpu-hs-cross td em {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.cpu-hs-cross__empty {
+  color: var(--muted);
+}
+
+.cpu-hs-cross__total {
+  border-left: 1px solid var(--line);
+}
+
+.cpu-table__markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 3px;
+}
+
+.cpu-table__markers i {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+/* 续费触发器是机会不是风险，用正向色和其他标记区分开。 */
+.cpu-table__marker--renewal {
+  border-color: var(--good);
+  color: var(--good);
+}
+
+.cpu-table__sink {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .cpu-hs-reasons {
   display: grid;
   gap: 6px;
