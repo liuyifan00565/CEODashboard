@@ -74,7 +74,7 @@ test('期望分满一年与未满一年两套算法，都打七折', () => {
     makeContext()
   );
   assert.equal(tenured.source, '上年用量与额度综合');
-  assert.equal(Math.round(tenured.value), Math.round(Math.sqrt(3650000 * 1799695) / 365 * 0.7));
+  assert.equal(Math.round(tenured.value), Math.round(Math.sqrt(3650000 * 1799695) / 365 * 0.55));
 
   // 未满一年 + 有统一套餐的版本：直接取套餐值，与他自己的余额/消耗无关——
   // 这样套餐被重置多少次都不会把期望累加上去。
@@ -83,7 +83,7 @@ test('期望分满一年与未满一年两套算法，都打七折', () => {
     makeContext()
   );
   assert.equal(packaged.source, '套餐额度');
-  assert.equal(Math.round(packaged.value), Math.round(1799695 / 365 * 0.7));
+  assert.equal(Math.round(packaged.value), Math.round(1799695 / 365 * 0.55));
 
   // 同一个启航版客户即使余额被重置到很高，期望也不变。
   const afterReset = resolveExpectedDaily(
@@ -98,7 +98,7 @@ test('期望分满一年与未满一年两套算法，都打七折', () => {
     makeContext()
   );
   assert.equal(custom.source, '定制额度');
-  assert.equal(Math.round(custom.value), Math.round(50000000 / 365 * 0.7));
+  assert.equal(Math.round(custom.value), Math.round(50000000 / 365 * 0.55));
 
   // 企业版/旗舰版实测无单一额度，同样逐客户算。
   assert.equal(
@@ -128,8 +128,8 @@ test('满一年的综合口径：既不让躺平合法化，也不把小众企�
     { accountType: '启航版', usage365d: 100000, usagePriorYear: 1000 },
     context
   );
-  const pureUsage = 100000 / 365 * 0.7;
-  const pureQuota = 1799695 / 365 * 0.7;
+  const pureUsage = 100000 / 365 * 0.55;
+  const pureQuota = 1799695 / 365 * 0.55;
   assert.ok(niche.value > pureUsage, '不能低到把躺平合法化');
   assert.ok(niche.value < pureQuota, '也不能高到按大套餐一刀切');
   // 几何平均的关键性质：差距越大越靠近实际用量。
@@ -151,13 +151,13 @@ test('逐客户推导额度时扣掉套餐重置，避免把重置前的消耗�
   const inflated = resolveExpectedDaily(base, context);
   const corrected = resolveExpectedDaily({ ...base, resetPoints365d: 8500000 }, context);
 
-  assert.equal(Math.round(inflated.value), Math.round(21500000 / 365 * 0.7));
-  assert.equal(Math.round(corrected.value), Math.round(13000000 / 365 * 0.7));
+  assert.equal(Math.round(inflated.value), Math.round(21500000 / 365 * 0.55));
+  assert.equal(Math.round(corrected.value), Math.round(13000000 / 365 * 0.55));
   assert.ok(corrected.value < inflated.value * 0.62, '重置修正应显著压回虚高的期望');
 
   // 扣减不会把额度压到低于当前余额——那会反过来低估。
   const overCorrected = resolveExpectedDaily({ ...base, resetPoints365d: 99999999 }, context);
-  assert.equal(Math.round(overCorrected.value), Math.round(12000000 / 365 * 0.7));
+  assert.equal(Math.round(overCorrected.value), Math.round(12000000 / 365 * 0.55));
 });
 
 test('有统一套餐的版本不受重置影响，因为分子是常量', () => {
@@ -167,7 +167,7 @@ test('有统一套餐的版本不受重置影响，因为分子是常量', () =>
     context
   );
   assert.equal(withReset.source, '套餐额度');
-  assert.equal(Math.round(withReset.value), Math.round(1799695 / 365 * 0.7));
+  assert.equal(Math.round(withReset.value), Math.round(1799695 / 365 * 0.55));
 });
 
 test('正在起量的客户单独归因，不和稳定在低位的混为一谈', () => {
@@ -191,7 +191,7 @@ test('正在起量的客户单独归因，不和稳定在低位的混为一谈',
   assert.equal(ramping.score, stuck.score);
 });
 
-test('七折意味着刚好用完套餐是 143% 达成，而不是 100%', () => {
+test('期望取额度日均的 55%，刚好用完套餐是 182% 达成', () => {
   const result = scoreCustomerHealth({
     accountType: '启航版',
     usage7d: 7 * Math.round(1799695 / 365),
@@ -202,8 +202,14 @@ test('七折意味着刚好用完套餐是 143% 达成，而不是 100%', () => 
     averageReplyRate: 80,
     lastUsedDate: daysAgo(1),
   }, makeContext());
-  assert.ok(result.metrics.achievement > 1.4 && result.metrics.achievement < 1.46,
+  assert.ok(result.metrics.achievement > 1.78 && result.metrics.achievement < 1.85,
     `实际 ${result.metrics.achievement}`);
+});
+
+test('期望折扣与及格比例的乘积锁定在套餐日均的 38.5%', () => {
+  const effective = COMPUTE_HEALTH_CONFIG.expectationDiscount * COMPUTE_HEALTH_CONFIG.qualifyRatio;
+  assert.ok(Math.abs(effective - 0.385) < 1e-9,
+    `两个数一起调时必须保住乘积，否则及格的绝对水平会漂，实际 ${effective}`);
 });
 
 

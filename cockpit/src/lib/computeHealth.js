@@ -59,8 +59,10 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
     balance: Object.freeze({ zero: 7, full: 60 }),         // 余额可支撑天数
     reply: Object.freeze({ zero: 40, full: 80 }),          // AI 回复率
   }),
-  // 期望折扣：年度额度摊到每天后打七折，作为「应该用到」的水位。
-  expectationDiscount: 0.7,
+  // 期望折扣：年度额度摊到每天后打 55%，作为「应该用到」的水位。
+  // 与 qualifyRatio 相乘决定实际及格线：0.55 × 0.70 = 套餐日均的 38.5%。
+  // 两个数一起调时要保住这个乘积，否则及格的绝对水平会跟着漂。
+  expectationDiscount: 0.55,
   /**
    * 有统一套餐额度的版本，未满一年时分子直接取套餐值（业务 2026-07-28 确认）。
    * 用固定值的额外好处：**免疫套餐重置**——实测 260 个客户（占有充值记录客户 12.4%）
@@ -97,7 +99,9 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
     Object.freeze({ key: 'idle', label: '未启用', min: 0, action: '给了额度一点没动，排查交付' }),
   ]),
   noisePattern: /测试|test|codex|demo|已退/i,               // 测试账号与已退客户
-  qualifyRatio: 0.55,                                       // 及格线 = 期望日均的 55%
+  // 及格线 = 期望日均的 70%；乘上 expectationDiscount 后等于套餐日均的 38.5%
+  // （16800 元套餐 20 万积分约 211 点/天）。
+  qualifyRatio: 0.70,
   // 超过这个天数没有算力消耗即判沉睡，并从健康分的分母中剥离：
   // 沉睡客户和活跃客户是两种状态，混在一个分母里会把活跃客户的健康度整体拉低，平均分就不能读了。
   dormancyDeepDays: DORMANCY_THRESHOLD_DAYS,
@@ -193,7 +197,7 @@ export function getFestivalCoefficient(date, config = COMPUTE_HEALTH_CONFIG) {
  *   `当前余额 + 近365天消耗`，即他至今拿到过的全部点数。
  * - **满一年**：按实际算——`近365天消耗 ÷ 365 × 70%`，即拿他上一年真正用掉的量当标准。
  *
- * 七折是给「应该用到」留的余量：满打满算用完套餐才是 143% 达成。
+ * 期望取额度日均的 55%：满打满算用完套餐是 182% 达成。
  *
  * 额度表只收录业务确认过的三个版本；**不从数据反推额度当结论**——
  * 豪华版一客一议，即便推导值高度集中也可能只是若干客户恰好谈成同一额度。
