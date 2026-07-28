@@ -68,13 +68,13 @@ test('测试账号与已退客户识别为噪音', () => {
 });
 
 test('期望分满一年与未满一年两套算法，都打七折', () => {
-  // 满一年（前一年有消耗）：按上一年实际用量算。
+  // 满一年：额度与上年实际用量取几何平均，两头都不偏。
   const tenured = resolveExpectedDaily(
     { accountType: '启航版', usage365d: 3650000, usagePriorYear: 1000 },
     makeContext()
   );
-  assert.equal(tenured.source, '上年实际用量');
-  assert.equal(Math.round(tenured.value), Math.round(3650000 / 365 * 0.7));
+  assert.equal(tenured.source, '上年用量与额度综合');
+  assert.equal(Math.round(tenured.value), Math.round(Math.sqrt(3650000 * 1799695) / 365 * 0.7));
 
   // 未满一年 + 有统一套餐的版本：直接取套餐值，与他自己的余额/消耗无关——
   // 这样套餐被重置多少次都不会把期望累加上去。
@@ -119,6 +119,28 @@ test('期望分满一年与未满一年两套算法，都打七折', () => {
     resolveExpectedDaily({ accountType: '定制尊享版', usage365d: 0, balance: 0 }, makeContext()),
     { value: 0, source: '无基准' }
   );
+});
+
+test('满一年的综合口径：既不让躺平合法化，也不把小众企业按大套餐一刀切', () => {
+  const context = makeContext();
+  // 小众企业：启航版额度 180 万，上年只用了 10 万。
+  const niche = resolveExpectedDaily(
+    { accountType: '启航版', usage365d: 100000, usagePriorYear: 1000 },
+    context
+  );
+  const pureUsage = 100000 / 365 * 0.7;
+  const pureQuota = 1799695 / 365 * 0.7;
+  assert.ok(niche.value > pureUsage, '不能低到把躺平合法化');
+  assert.ok(niche.value < pureQuota, '也不能高到按大套餐一刀切');
+  // 几何平均的关键性质：差距越大越靠近实际用量。
+  assert.ok(niche.value < pureUsage * 6, `期望不应超过实际用量的 6 倍，实际 ${niche.value / pureUsage}`);
+
+  // 上年用量超过额度的客户，综合值高于额度——用得多就按多的算。
+  const heavy = resolveExpectedDaily(
+    { accountType: '启航版', usage365d: 18000000, usagePriorYear: 1000 },
+    context
+  );
+  assert.ok(heavy.value > pureQuota);
 });
 
 test('七折意味着刚好用完套餐是 143% 达成，而不是 100%', () => {

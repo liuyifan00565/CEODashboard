@@ -195,22 +195,37 @@ export function getFestivalCoefficient(date, config = COMPUTE_HEALTH_CONFIG) {
 export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFIG) {
   const coefficient = context.festivalCoefficient * config.expectationDiscount;
   const usedLastYear = num(row.usage365d);
-  const tenured = num(row.usagePriorYear) > 0;
-
-  if (tenured && usedLastYear > 0) {
-    return { value: usedLastYear / 365 * coefficient, source: '上年实际用量' };
-  }
-
   const version = String(row.accountType ?? '');
-  const quota = num(config.versionQuotas[version]);
-  if (quota > 0 && !config.perCustomerQuotaVersions.includes(version)) {
-    return { value: quota / 365 * coefficient, source: '套餐额度' };
+  const packageQuota = num(config.versionQuotas[version]);
+  const usesPackage = packageQuota > 0 && !config.perCustomerQuotaVersions.includes(version);
+  // 有统一套餐的版本用套餐值（顺带免疫套餐重置）；一客一议或无单一套餐值的版本
+  // 用他自己拿到过的点数。
+  const quota = usesPackage ? packageQuota : num(row.balance) + usedLastYear;
+
+  if (num(row.usagePriorYear) > 0 && usedLastYear > 0) {
+    /**
+     * 满一年：额度与上年实际用量取**几何平均**，不是二选一。
+     *
+     * 只看上年用量会把躺平合法化——实测 102 个满一年活跃客户中 96 个（94%）
+     * 上年只用掉额度的 23%（消耗中位 41.6 万 vs 额度中位 180 万），
+     * 拿这个水平当今年标准会让他们的健康率虚高到 89%，而套餐客户只有 54%，
+     * 期望日均中位数 919 点 vs 3,451 点——同为老客户，标准差 15 倍。
+     *
+     * 但只看额度又太狠：客户可能本身就是小众企业，用量天然小，
+     * 买了大套餐用不完不代表不健康。
+     *
+     * 几何平均的性质正好落在中间且**差距越大越靠近实际用量**：
+     * 上年用量只有额度 1/26 时，期望是实际的 5 倍而非 26 倍。
+     * 实测中位期望 1,484 点、达标率 71%，介于纯上年（919 / 89%）与
+     * 纯额度（3,451 / 45%）之间。
+     * 算术加权也试过，30% 权重的整体效果相当，但对上述极端小众客户会要到 8.5 倍，过苛。
+     */
+    const basis = quota > 0 ? Math.sqrt(usedLastYear * quota) : usedLastYear;
+    return { value: basis / 365 * coefficient, source: '上年用量与额度综合' };
   }
 
-  // 一客一议或无单一套餐值的版本：用他自己拿到过的点数。
-  const granted = num(row.balance) + usedLastYear;
-  if (granted > 0) {
-    return { value: granted / 365 * coefficient, source: '定制额度' };
+  if (quota > 0) {
+    return { value: quota / 365 * coefficient, source: usesPackage ? '套餐额度' : '定制额度' };
   }
 
   // 两者都取不到时退到「同版本活跃客户日均中位数」——有数据支撑的现实水平，
