@@ -54,3 +54,12 @@ test('labels KPI scope so page-only aggregates are not confused with all custome
   assert.match(pageSource, /label="本页待关注"/);
   assert.match(pageSource, /label="本页算力余额"/);
 });
+
+test('keeps the sticky name column opaque while hovered so horizontal scrolling cannot bleed through', () => {
+  // 行悬浮规则（.cc-table-scroll tbody tr:hover td）比 .cc-table-scroll .cc-sticky 更具体，
+  // 会把固定列的不透明底色换成半透明色，横向滚动时右侧内容从客户名下方透出。
+  assert.match(
+    pageCss,
+    /\.cc-table-scroll tbody tr:hover \.cc-sticky\s*\{[\s\S]*?background:[\s\S]*?var\(--glass-cell-hover\)[\s\S]*?var\(--bg\);/,
+  );
+});

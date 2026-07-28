@@ -212,6 +212,15 @@
   text-overflow: ellipsis;
 }
 
+/* 悬浮态必须把半透明的 hover 色叠在不透明底色之上：
+   否则横向滚动时右侧单元格会从固定的客户名列下方透出，名字变花。 */
+.cc-table-scroll tbody tr:hover .cc-sticky {
+  background:
+    linear-gradient(var(--glass-cell-hover), var(--glass-cell-hover)),
+    linear-gradient(rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)),
+    var(--bg);
+}
+
 .cc-table-scroll th:first-child {
   left: 0;
   z-index: 4;
