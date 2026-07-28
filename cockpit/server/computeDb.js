@@ -90,7 +90,7 @@ const CUSTOMER_ROW_SELECT = `
          s.deduct_points AS \`usage\`, s.pool_points AS balance, s.avg_ai_reply_rate AS averageReplyRate,
          COALESCE(s.sales_manager, '') AS salesOwner, COALESCE(s.customer_manager, '') AS successOwner,
          s.video_deduct_points AS videoUsage, s.voc_deduct_points AS vocUsage,
-         s.deduct_points_7d AS usage7d, s.deduct_points_30d AS usage30d, s.deduct_points_60d AS usage60d,
+         s.deduct_points_7d AS usage7d, s.deduct_points_30d AS usage30d,
          s.deduct_points_365d AS usage365d, s.deduct_points_prior_year AS usagePriorYear,
          s.reset_points_365d AS resetPoints365d,
          s.last_used_date AS lastUsedDate, s.ops_remark AS opsRemark
@@ -120,7 +120,6 @@ function mapCustomerRow(row) {
     vocUsage: round0(row.vocUsage),
     usage7d: round0(row.usage7d),
     usage30d: round0(row.usage30d),
-    usage60d: round0(row.usage60d),
     usage365d: round0(row.usage365d),
     usagePriorYear: round0(row.usagePriorYear),
     resetPoints365d: round0(row.resetPoints365d),

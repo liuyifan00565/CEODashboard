@@ -153,19 +153,19 @@ export const REASON_ACTIONS = Object.freeze({
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * 实际日均消耗：以近 60 天为口径，**活跃不足 60 天的按实际天数**。
+ * 实际日均消耗：以近 30 天为口径，**活跃不足 30 天的按实际天数**。
  *
- * 7 天窗口太抖，单周波动就能把达成率带偏；60 天是稳态速率。
- * 但新客户不能被 60 天分母稀释——他只用了 20 天，除以 60 会低估三分之二。
+ * 7 天窗口太抖，单周波动就能把达成率带偏。
+ * 但新客户不能被 30 天分母稀释——只用了 5 天的客户，除以 30 会低估六分之五。
  *
- * 没有开通日期，用已有窗口定位：取最小的那个窗口，使它的消耗等于 60 天消耗，
- * 那就是他实际产生消耗的区间。这个口径同时覆盖了「老客户最近才重新启用」的情况，
+ * 没有开通日期，用已有窗口定位：近 7 天消耗已等于近 30 天消耗，说明他只在最近
+ * 7 天内产生过消耗，分母取 7。该口径同时覆盖「老客户最近才重新启用」的情况，
  * 量的正是「他现在用多快」。
  */
 export function resolveDailyUsage(row) {
-  const total = num(row.usage60d);
-  if (total <= 0) return { value: 0, days: 60 };
-  const days = num(row.usage7d) >= total ? 7 : (num(row.usage30d) >= total ? 30 : 60);
+  const total = num(row.usage30d);
+  if (total <= 0) return { value: 0, days: 30 };
+  const days = num(row.usage7d) >= total ? 7 : 30;
   return { value: total / days, days };
 }
 
