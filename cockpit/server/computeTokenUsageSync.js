@@ -15,6 +15,8 @@ const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
 const UNUSED_CUSTOMERS_PATH = '/api/v1/power/unused-customers';
 const RECHARGE_HISTORY_PATH = '/api/v1/recharge/history';
+// 客户管理列表：唯一提供开通时间与服务到期日的接口，POST + JSON body。
+const CUSTOMER_LIST_PATH = '/api/v1/customer-management/get-list';
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const EXTERNAL_API_TIMEOUT_MS = 8000;
 const DAY_SECONDS = 24 * 60 * 60;
@@ -168,6 +170,87 @@ async function getJson({ baseUrl, token, path, params, fetchImpl, timeoutMs = EX
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * 客户管理列表用 POST + JSON body（与看板的 GET query 不是一套控制器）。
+ * `sort_type` 是必填项，缺了会返回 status_code 400。
+ */
+async function postJson({ baseUrl, token, path, body, fetchImpl, timeoutMs = EXTERNAL_API_TIMEOUT_MS }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(endpointUrl(baseUrl, path), {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'x-token': token,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(`外部算力接口请求失败：HTTP ${response.status} (${path})`);
+    }
+    return payload;
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error(`外部算力接口请求超时（${timeoutMs}ms）：${path}`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 拉取客户管理列表，只为取两个字段：`created_at`（开通时间）与
+ * `service_expiration_time`（服务到期日）——算力看板与另外两个接口都不提供。
+ *
+ * 这两个字段各自修掉一个结构性缺陷：开通时间让消化维能按真实在册天数折算
+ * （此前的 usagePriorYear 代理与真实客龄秩相关仅 0.768、只覆盖 12% 客户）；
+ * 到期日让过期客户能被识别出来——实测「已流失」194 人里有 187 人（96%）
+ * 其实是合同到期，而过期余额是冻结可恢复的，动作是销售谈续约而不是放弃。
+ *
+ * 按 `user_id` 关联，实测匹配率 100%（1509/1509）。
+ * 单页无上限，一次取全避免分页漂移（与客户明细同一处理）。
+ */
+export async function loadExternalCustomerLifecycle({
+  baseUrl,
+  token,
+  customerListPath = CUSTOMER_LIST_PATH,
+  pageSize = CUSTOMER_SINGLE_PAGE_SIZE,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const payload = await postJson({
+    baseUrl,
+    token,
+    path: customerListPath,
+    body: { page: 1, page_size: pageSize, sort_type: 1 },
+    fetchImpl,
+  });
+  const data = normalizeApiPayload(payload, '客户管理列表');
+  const list = data.list ?? [];
+  const total = intValue(data.total);
+  if (total && list.length < total) {
+    throw new Error(`客户管理列表只返回 ${list.length}/${total} 条，单页容量不足。`);
+  }
+
+  const byUser = new Map();
+  list.forEach((row) => {
+    const userId = intValue(row.user_id);
+    if (!userId) return;
+    byUser.set(userId, {
+      // created_at 带时分秒，落库只留日期——客龄按天算，时分秒没有意义。
+      openedAt: row.created_at ? String(row.created_at).slice(0, 10) : null,
+      serviceExpiresAt: row.service_expiration_time
+        ? String(row.service_expiration_time).slice(0, 10)
+        : null,
+    });
+  });
+  return byUser;
 }
 
 function customerBoardParams(window, { page, pageSize }) {
@@ -374,8 +457,8 @@ function toDateOnly(value) {
   return new Date(parsed.getTime() + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-// 把各窗口用量、最后使用日期与运营备注并回主窗口的客户行，键统一用 user_id。
-export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d = [], rows365d = [], rowsPriorYear = [], unusedByUser = new Map(), resetsByUser = new Map() }) {
+// 把各窗口用量、最后使用日期、运营备注与生命周期日期并回主窗口的客户行，键统一用 user_id。
+export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d = [], rows365d = [], rowsPriorYear = [], unusedByUser = new Map(), resetsByUser = new Map(), lifecycleByUser = new Map() }) {
   const indexOf = (rows) => new Map(rows.map((row) => [intValue(row.user_id), intValue(row.deduct)]));
   const usage7d = indexOf(rows7d);
   const usage30d = indexOf(rows30d);
@@ -385,6 +468,7 @@ export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d =
   return customerRows.map((row) => {
     const userId = intValue(row.user_id);
     const unused = unusedByUser.get(userId);
+    const lifecycle = lifecycleByUser.get(userId);
     return {
       ...row,
       deduct_7d: usage7d.get(userId) ?? 0,
@@ -392,6 +476,10 @@ export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d =
       deduct_365d: usage365d.get(userId) ?? 0,
       deduct_prior_year: usagePriorYear.get(userId) ?? 0,
       reset_365d: resetsByUser.get(userId) ?? 0,
+      // 开通时间与服务到期日只有客户管理列表提供，取不到时留空，
+      // 健康分会退回按 usagePriorYear 判客龄的旧口径，不阻断落库。
+      opened_at: lifecycle?.openedAt ?? null,
+      service_expires_at: lifecycle?.serviceExpiresAt ?? null,
       last_used_date: unused ? toDateOnly(unused.last_used_date) : null,
       // 运营在异常预警页写的人工跟进记录，比任何算法推断都准。
       ops_remark: unused
@@ -488,8 +576,9 @@ export async function loadExternalComputeTokenUsageSnapshot({
   const platformBoard = normalizeApiPayload(platformPayload, '平台算力概览');
   const customerBoard = mainWindow.board;
 
-  // 最后使用日期与运营备注来自异常预警接口，失败不阻断主流程落库。
-  const [unusedByUser, resetsByUser] = await Promise.all([
+  // 最后使用日期、运营备注、套餐重置与生命周期日期分别来自三个辅助接口，
+  // 任一失败都不阻断主流程落库——对应字段留空，健康分自动退到次级口径。
+  const [unusedByUser, resetsByUser, lifecycleByUser] = await Promise.all([
     loadExternalUnusedCustomers({
       baseUrl,
       token,
@@ -498,6 +587,7 @@ export async function loadExternalComputeTokenUsageSnapshot({
       fetchImpl,
     }).catch(() => new Map()),
     loadExternalQuotaResets({ baseUrl, token, now, fetchImpl }).catch(() => new Map()),
+    loadExternalCustomerLifecycle({ baseUrl, token, fetchImpl }).catch(() => new Map()),
   ]);
 
   const customerRows = mergeCustomerHealthInputs({
@@ -508,6 +598,7 @@ export async function loadExternalComputeTokenUsageSnapshot({
     rowsPriorYear: boardPriorYear.rows,
     unusedByUser,
     resetsByUser,
+    lifecycleByUser,
   });
 
   const openingDailyRows = await loadExternalOpeningDailyRows({
@@ -631,9 +722,10 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
       INSERT INTO fact_compute_customer_snapshot
         (snapshot_date, user_id, phone, nick_name, level, sales_manager, customer_manager,
          deduct_points, deduct_points_7d, deduct_points_30d, deduct_points_365d,
-         deduct_points_prior_year, reset_points_365d, last_used_date, ops_remark, pool_points,
+         deduct_points_prior_year, reset_points_365d, last_used_date, opened_at,
+         service_expires_at, ops_remark, pool_points,
          avg_ai_reply_rate, video_deduct_points, voc_deduct_points)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         user_id = VALUES(user_id),
         sales_manager = VALUES(sales_manager),
@@ -645,6 +737,8 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
         deduct_points_prior_year = VALUES(deduct_points_prior_year),
         reset_points_365d = VALUES(reset_points_365d),
         last_used_date = VALUES(last_used_date),
+        opened_at = VALUES(opened_at),
+        service_expires_at = VALUES(service_expires_at),
         ops_remark = VALUES(ops_remark),
         pool_points = VALUES(pool_points),
         avg_ai_reply_rate = VALUES(avg_ai_reply_rate),
@@ -666,6 +760,8 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
       intValue(row.deduct_prior_year),
       intValue(row.reset_365d),
       row.last_used_date ?? null,
+      row.opened_at ?? null,
+      row.service_expires_at ?? null,
       row.ops_remark ?? null,
       intValue(row.pool),
       num(row.avg_ai_reply_rate ?? row.average_ai_reply_rate),

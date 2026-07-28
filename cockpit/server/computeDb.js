@@ -93,7 +93,8 @@ const CUSTOMER_ROW_SELECT = `
          s.deduct_points_7d AS usage7d, s.deduct_points_30d AS usage30d,
          s.deduct_points_365d AS usage365d, s.deduct_points_prior_year AS usagePriorYear,
          s.reset_points_365d AS resetPoints365d,
-         s.last_used_date AS lastUsedDate, s.ops_remark AS opsRemark
+         s.last_used_date AS lastUsedDate, s.opened_at AS openedAt,
+         s.service_expires_at AS serviceExpiresAt, s.ops_remark AS opsRemark
   FROM fact_compute_customer_snapshot s
   LEFT JOIN dim_compute_level l ON l.level = s.level
   WHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
@@ -124,6 +125,8 @@ function mapCustomerRow(row) {
     usagePriorYear: round0(row.usagePriorYear),
     resetPoints365d: round0(row.resetPoints365d),
     lastUsedDate: dateOnly(row.lastUsedDate),
+    openedAt: dateOnly(row.openedAt),
+    serviceExpiresAt: dateOnly(row.serviceExpiresAt),
   };
 }
 

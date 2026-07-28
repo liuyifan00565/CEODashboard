@@ -13,6 +13,7 @@ import {
   resolveBand,
   resolveDailyUsage,
   resolveExpectedDaily,
+  isExpired,
   scoreTrialConversion,
   scoreCustomerHealth,
 } from './computeHealth.js';
@@ -536,7 +537,7 @@ test('沉睡再按 180 天切成「待召回」与「已流失」，两者动作
   assert.match(churned.detail, /余额仅剩/);
 });
 
-test('剥离段分三格：待召回、已流失、从未启用', () => {
+test('剥离段分四格：过期待续约、待召回、已流失、从未启用', () => {
   const rows = [
     { owner: '待召回甲', accountType: '卓越版', usage7d: 0, usage30d: 30 * (0) / 7, balance: 2000000, lastUsedDate: daysAgo(90) },
     { owner: '已流失乙', accountType: '卓越版', usage7d: 0, usage30d: 30 * (0) / 7, balance: 9800, lastUsedDate: daysAgo(300) },
@@ -545,7 +546,7 @@ test('剥离段分三格：待召回、已流失、从未启用', () => {
   ];
   const result = buildComputeHealth(rows, { now: NOW });
 
-  assert.equal(result.parkedSegments.length, 3);
+  assert.equal(result.parkedSegments.length, 4);
   assert.equal(result.parkedCount, 4);
   assert.equal(result.scoredCount, 0);
   const bySegment = Object.fromEntries(result.parkedSegments.map((item) => [item.reason, item]));
@@ -570,38 +571,140 @@ test('沉睡门槛为 60 天', () => {
   assert.equal(justOver.scoreable, false);
 });
 
-test('试用版走转化口径：按额度消耗进度分档，不需要知道试用期多长', () => {
-  const exhausted = scoreTrialConversion({ balance: 0 });
-  assert.equal(exhausted.stage.key, 'exhausted');
-  assert.match(exhausted.detail, /已用尽/);
+test('试用版消耗必须读消耗字段，不能拿余额倒推', () => {
+  // 修掉的真 bug：旧式「consumed = max(10000, 余额 + 近365天消耗) - 余额」
+  // 根本不看消耗，只看「余额离 1 万差多少」。余额 5,200 且从没用过的客户
+  // 会被算成「已用 4,800 / 已启用 48%」。实测 428 个真实零消耗账户里
+  // 122 个（28.5%）被显示成用过，其中 16 个还被标成「额度用尽·最强转化信号」。
+  const neverTouched = scoreTrialConversion({ balance: 5200, usage365d: 0, usagePriorYear: 0, usage30d: 0 });
+  assert.equal(neverTouched.consumed, 0);
+  assert.equal(neverTouched.stage.key, 'idle');
+  assert.match(neverTouched.detail, /一点没动/);
 
-  const started = scoreTrialConversion({ balance: 3000 });
-  assert.equal(started.stage.key, 'started');
-  assert.equal(started.score, 70);
-
-  // 只动了一点点也算已启用——曾在 50% 处再切一刀分「深度试用/浅尝」，
-  // 那条线没有依据且两档动作相同，已合并。
-  assert.equal(scoreTrialConversion({ balance: 9500 }).stage.key, 'started');
-
-  const idle = scoreTrialConversion({ balance: 10000 });
-  assert.equal(idle.stage.key, 'idle');
-  assert.equal(idle.score, 0);
+  // 分档看「是否还在用」，不看进度条。
+  assert.equal(scoreTrialConversion({ balance: 3000, usage365d: 7200, usage30d: 500 }).stage.key, 'active');
+  assert.equal(scoreTrialConversion({ balance: 3000, usage365d: 7200, usage30d: 0 }).stage.key, 'stopped');
 });
 
-test('整批汇总输出试用版转化分布，覆盖此前被整群排除的人群', () => {
+test('试用赠额取实测众数 10,200，不是拍脑袋的 10,000', () => {
+  // 旧注释称「1,150 个未动用试用账户余额同为 10,000 点，证据很硬」——复现不了：
+  // 当前快照余额恰为 10,000 的只有 115 个，而 10,200 有 148 个。
+  assert.equal(COMPUTE_HEALTH_CONFIG.trialGrantPoints, 10200);
+});
+
+test('已退款客户按运营备注剔除，不只看客户名', () => {
+  // 退款通常写在备注里而不是改客户名。实测 5 个备注写着「已退款」的正式客户
+  // 共 1,234 万点仍留在盘子里，其中一家 457 万点被算进「沉睡待召回」的可召回金额。
+  const rows = [
+    { owner: '正常甲', accountType: '启航版', usage7d: 7 * 4000, usage30d: 30 * 4000, balance: 1800000, lastUsedDate: daysAgo(1), usage365d: 1800000 },
+    { owner: '某某公司', accountType: '卓越版', usage7d: 0, usage30d: 0, balance: 4573128, lastUsedDate: daysAgo(82), opsRemark: '已退款 / 已退款' },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  assert.equal(result.formalCount, 1);
+  assert.equal(result.noiseCount, 1);
+  assert.equal(result.parkedCount, 0, '已退款的钱不该出现在可召回金额里');
+});
+
+test('lastUsedDate 为空但有历史消耗的，是停用不是从未启用', () => {
+  // 该字段只在近 7 天无消耗时才被填，数据源最早只追到 538 天前，更早停用的会落回 null。
+  // 实测 4 个近一年消耗 4,201–337,386 点的客户被打上「从未启用·排查交付」，
+  // 而正确动作是「搞清为什么停了」——两者完全相反。
+  const stoppedLongAgo = scoreCustomerHealth(
+    { accountType: '旗舰版', usage7d: 0, usage30d: 0, balance: 1036372, lastUsedDate: null, usage365d: 220255, usagePriorYear: 150933 },
+    makeContext()
+  );
+  assert.equal(stoppedLongAgo.neverUsed, false);
+  assert.notEqual(stoppedLongAgo.reason, HEALTH_REASONS.neverUsed);
+
+  const trulyNever = scoreCustomerHealth(
+    { accountType: '旗舰版', usage7d: 0, usage30d: 0, balance: 500000, lastUsedDate: null, usage365d: 0, usagePriorYear: 0 },
+    makeContext()
+  );
+  assert.equal(trulyNever.reason, HEALTH_REASONS.neverUsed);
+});
+
+test('爬坡中必须有绝对量下限，小基数的比值不算爬坡', () => {
+  const context = makeContext();
+  // 近30天日均 7 点涨到 40 点也是 +471%，但绝对量微不足道。
+  const noise = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 7 * 40, usage30d: 30 * 7, balance: 1799695, lastUsedDate: daysAgo(1) },
+    context
+  );
+  assert.equal(noise.reason, HEALTH_REASONS.underUsed, '基数太小不能算爬坡');
+
+  // 期望日均约 2,712 点，近7天日均 1,200 点已过 20% 线。
+  const real = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 7 * 1200, usage30d: 30 * 400, balance: 1799695, lastUsedDate: daysAgo(1) },
+    context
+  );
+  assert.equal(real.reason, HEALTH_REASONS.rampingUp);
+});
+
+test('过期客户单独成段，不打分——他们消耗不了，用得够不够没有意义', () => {
+  const context = makeContext();
+  const expired = {
+    accountType: '卓越版', serviceExpiresAt: '2026-03-31', balance: 2000000,
+    usage7d: 0, usage30d: 0, lastUsedDate: daysAgo(120),
+  };
+  assert.equal(isExpired(expired, context), true);
+
+  const result = scoreCustomerHealth(expired, context);
+  // 过期排在归因优先级最前：合同到期解释了下面所有的沉睡/流失/零消耗状态。
+  assert.equal(result.reason, HEALTH_REASONS.expired);
+  assert.equal(result.scoreable, false);
+  assert.match(result.action, /销售谈续约/);
+  assert.match(result.detail, /余额冻结待续约/);
+
+  // 未过期的同样条件客户仍走沉睡口径。
+  assert.equal(
+    scoreCustomerHealth({ ...expired, serviceExpiresAt: '2027-03-31' }, context).reason,
+    HEALTH_REASONS.deepDormant
+  );
+  assert.equal(isExpired({ serviceExpiresAt: null }, context), false);
+});
+
+test('过期与流失分开：把过期算成流失等于让销售放掉续约线索', () => {
+  const rows = [
+    { owner: '过期大户', accountType: '卓越版', serviceExpiresAt: '2026-05-31', balance: 5000000, usage7d: 0, usage30d: 0, lastUsedDate: daysAgo(300) },
+    { owner: '真流失', accountType: '启航版', serviceExpiresAt: '2027-06-30', balance: 9800, usage7d: 0, usage30d: 0, lastUsedDate: daysAgo(300) },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  const bySegment = Object.fromEntries(result.parkedSegments.map((item) => [item.reason, item]));
+  assert.equal(bySegment[HEALTH_REASONS.expired].count, 1);
+  assert.equal(bySegment[HEALTH_REASONS.expired].balance, 5000000);
+  assert.equal(bySegment[HEALTH_REASONS.churned].count, 1);
+  // 两段动作相反：一个是销售去谈，一个是别投人力。
+  assert.match(bySegment[HEALTH_REASONS.expired].action, /续约/);
+  assert.match(bySegment[HEALTH_REASONS.churned].action, /不投人力/);
+});
+
+test('停放区按金额排序并点名单一大户，不按硬编码顺序', () => {
+  const rows = [
+    { owner: '沉睡大户', accountType: '卓越版', usage7d: 0, usage30d: 0, balance: 9000000, lastUsedDate: daysAgo(90) },
+    ...Array.from({ length: 5 }, (_, index) => ({
+      owner: `流失${index}`, accountType: '旗舰版', usage7d: 0, usage30d: 0, balance: 9900, lastUsedDate: daysAgo(300),
+    })),
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  assert.equal(result.parkedSegments[0].reason, HEALTH_REASONS.deepDormant, '钱最多的排第一');
+  assert.equal(result.parkedSegments[0].topShare, 1);
+  assert.equal(result.parkedSegments[0].topOwner, '沉睡大户');
+});
+
+test('整批汇总输出试用版活跃分布，覆盖此前被整群排除的人群', () => {
   const rows = [
     { owner: '正式甲', accountType: '启航版', usage7d: 7 * 4000, usage30d: 30 * (7 * 4000) / 7, balance: 1800000, averageReplyRate: 82, lastUsedDate: daysAgo(1), usage365d: 1800000, usagePriorYear: 1 },
-    { owner: '试用乙', accountType: '试用版', balance: 0 },
-    { owner: '试用丙', accountType: '试用版', balance: 10000 },
-    { owner: '试用丁', accountType: '试用版', balance: 4000 },
+    { owner: '试用乙', accountType: '试用版', balance: 200, usage365d: 10000, usage30d: 300 },
+    { owner: '试用丙', accountType: '试用版', balance: 10200, usage365d: 0, usage30d: 0 },
+    { owner: '试用丁', accountType: '试用版', balance: 4000, usage365d: 6200, usage30d: 0 },
   ];
   const result = buildComputeHealth(rows, { now: NOW });
 
   assert.equal(result.trialRows.length, 3);
   const byStage = Object.fromEntries(result.trialStages.map((s) => [s.key, s.count]));
-  assert.equal(byStage.exhausted, 1);
+  assert.equal(byStage.active, 1);
   assert.equal(byStage.idle, 1);
-  assert.equal(byStage.started, 1);
+  assert.equal(byStage.stopped, 1);
   // 试用版不进健康分的分档与均值。
   assert.equal(result.byBand.reduce((sum, b) => sum + b.count, 0), 1);
 });

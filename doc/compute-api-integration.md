@@ -167,7 +167,19 @@ GET /api/v1/power/unused-customers?page=&page_size=&account_level=&start_date=&e
 
 两者任一失败都不阻断主流程落库，对应字段留空即可，健康分会自动退到次级基准。指标定义见 `compute-customer-health-score.md`。
 
-**软件授权 / 过期状态目前无任何接口来源**——三个接口的返回字段中都没有该项。
+**开通时间与服务到期日来自客户管理列表**（2026-07-28 接入）：
+
+```text
+POST /api/v1/customer-management/get-list
+body: { page, page_size, sort_type }   ← sort_type 必填，缺了返回 status_code 400
+```
+
+注意这条是 **POST + JSON body**，与看板的 GET query 不是一套控制器（路径也是 kebab-case）。
+单页无上限，一次取全 5,742 条避免分页漂移。按 `user_id` 关联，实测匹配率 **100%**（1509/1509）。
+
+只取两个字段：`created_at`（开通时间，带时分秒，落库只留日期）与
+`service_expiration_time`（服务到期日，与当日比较即可判过期，不需要单独的状态字段）。
+返回里还有 `status`（3≈已过期 / 1≈有效）、`balance_power`、`assigned_accounts` 等，当前未采用。
 
 页面数据新鲜度等于最近一次 `npm run sync:compute` 的落库时间（当前按每日执行设计）。允许 D-2 作为定时任务短暂延迟的容忍线；早于 D-2 即视为过期。算力加载状态为错误时，页面只展示接口错误，不读取或渲染 `src/data/mock.js` 中的内置示例指标。外部接口的实时请求逻辑仍保留在 `server/computeApi.js`，仅供同步脚本和排查外部接口配置使用，不再参与页面加载。
 

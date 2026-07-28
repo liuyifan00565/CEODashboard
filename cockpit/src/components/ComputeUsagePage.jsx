@@ -145,6 +145,17 @@ function percentOf(numerator, denominator) {
   return round1((Number(numerator) || 0) / base * 100);
 }
 
+// 积分在亿/万量级之间横跨四个数量级，逐位打印读不出规模。
+// 只给数量级，精确值放 title——要的是「9,100 万 vs 100 万」的差别。
+// 单位是**算力点数不是钱**：库里没有价格表，定制尊享版一客一议，
+// 任何「点 → 元」换算都只能拿单一套餐当锚点，会系统性偏错。
+function formatPoints(value) {
+  const amount = Math.round(Number(value) || 0);
+  if (Math.abs(amount) >= 1e8) return `${(amount / 1e8).toFixed(2)} 亿点`;
+  if (Math.abs(amount) >= 1e4) return `${(amount / 1e4).toFixed(0)} 万点`;
+  return `${formatInt(amount)} 点`;
+}
+
 function formatPieLabelName(name) {
   const text = String(name || '');
   const rangeMatch = text.match(/^(\d+)<算力用量<=([\d]+)$/);
@@ -1186,9 +1197,17 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason, active
               onClick={() => onSelectReason(segment.reason)}
             >
               <span className="cpu-hs-parked__label">{segment.label}</span>
-              <b>{formatInt(segment.count)}</b>
-              <span className="cpu-hs-parked__note">{segment.note}</span>
-              <span className="cpu-hs-parked__detail">{segment.detail}</span>
+              {/* 主数字给金额不给人数：三档里人数最多的恰好是钱最少的，
+                  按人数排版会把 CEO 引向价值最低的一档。 */}
+              <b title={`${formatInt(segment.balance)} 点`}>{formatPoints(segment.balance)}</b>
+              <span className="cpu-hs-parked__note">
+                {formatInt(segment.count)} 家 · {segment.note}
+              </span>
+              <span className="cpu-hs-parked__detail">
+                {segment.topShare >= 0.4
+                  ? `${segment.topOwner} 一家占 ${formatPct(segment.topShare * 100)}`
+                  : segment.detail}
+              </span>
             </button>
           );
         })}
@@ -1227,7 +1246,7 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason, active
       </div>
       <div className="cpu-hs-trial" aria-label="试用版转化进度">
         <span className="cpu-hs-trial__title">
-          试用版 {formatInt(health.trialRows.length)} 个 · 按试用额度消耗进度分档，不并入健康分
+          试用版 {formatInt(health.trialRows.length)} 个 · 按是否还在用分档，不并入健康分
         </span>
         <div className="cpu-hs-trial__grid">
           {health.trialStages.map((stage) => (
