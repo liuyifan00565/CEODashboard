@@ -45,42 +45,23 @@ export function buildFestivalCoefficients(promotions = PROMOTION_COEFFICIENTS) {
 
 // 权重与阈值集中在这里，调参不用改算法和界面。
 export const COMPUTE_HEALTH_CONFIG = Object.freeze({
-  // 六个维度的权重，合计 100；某维度无数据时按剩余权重归一化。
-  // 「用得怎么样」拆成强度(usage)与趋势(trend)两项共 45——趋势是最早的流失信号，
+  // 五个维度的权重，合计 100；某维度无数据时按剩余权重归一化。
+  // 「用得怎么样」拆成强度(usage)与趋势(trend)两项共 55——趋势是最早的流失信号，
   // 只进归因不进分数的话，用量腰斩的客户分数会纹丝不动。
   // 回复率只占 5：它多半是可修的配置问题，不代表客户要流失。
-  weights: Object.freeze({ usage: 30, trend: 15, dormancy: 20, payment: 20, balance: 10, reply: 5 }),
+  // 充值流水口径不准，付费活跃维度已整体移除，其 20 分摊回用量、趋势与余额三项。
+  weights: Object.freeze({ usage: 35, trend: 20, dormancy: 25, balance: 15, reply: 5 }),
   // 每个维度的「零分线 → 满分线」。
   scales: Object.freeze({
     usage: Object.freeze({ zero: 0.10, full: 1.0 }),      // 近7天日均 / 期望日均
     trend: Object.freeze({ zero: 0.3, full: 1.0 }),        // 近7日均 / 近30日均
     dormancy: Object.freeze({ zero: DORMANCY_THRESHOLD_DAYS, full: 3 }), // 距最后使用天数
-    payment: Object.freeze({ zero: 180, full: 90 }),       // 距最近充值天数
     balance: Object.freeze({ zero: 7, full: 60 }),         // 余额可支撑天数
     reply: Object.freeze({ zero: 40, full: 80 }),          // AI 回复率
   }),
-  // 复充次数对付费活跃度的折扣。
-  paymentFrequencyFactors: Object.freeze({ single: 0.8, repeat: 0.9, loyal: 1 }),
-  /**
-   * 版本年度额度（点）。只收录**未动用账户余额众数有足够样本支撑**的版本——
-   * 拿一个错的额度当分母，比没有额度更糟。
-   *
-   * 启航版：68 个未动用账户中 11 个余额为 1,800,000、6 个为 1,782,000，证据充分。
-   *
-   * 已剔除的版本与原因：
-   * - 企业版（原记 200,000）：138 个未动用账户的余额众数是 **10,000**（59 个），
-   *   是试用赠额量级而非套餐额度，原值高估约 20 倍。
-   * - 旗舰版（原记 500,000）：141 个未动用账户众数同为 **10,000**（29 个），高估约 50 倍。
-   *   两者合计 544 个客户此前被按错误标准判定，中位达成率只有 31%/32%——
-   *   不是客户用得少，是及格线定高了几十倍。
-   * - 卓越版 / 创世版 / 至尊版ultra：未动用账户仅 23 / 2 / 9 个，众数无统计意义。
-   *
-   * 拿到官方「版本 ↔ 价格 ↔ 积分额度 ↔ 服务期」表后应直接替换本表。
-   */
-  versionQuotas: Object.freeze({
-    启航版: 1800000,
-  }),
-  // 归一化月度系数：全年加权和为 12，年度总量守恒，避免平峰期误判。
+  // 期望折扣：年度额度摊到每天后打七折，作为「应该用到」的水位。
+  expectationDiscount: 0.7,
+  // 归一化月度系数：全年加权和为 12，年度总量守恒。当前空表 → 全部为 1（未启用）。
   festivalCoefficients: buildFestivalCoefficients(),
   // 免费版与个人版不打分：511 个客户里近 7 天有消耗的是 0 个，打出来的分只是噪音。
   excludedVersions: Object.freeze(['免费版', '个人版']),
@@ -88,20 +69,18 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   trialVersion: '试用版',
   // 试用赠额：1,150 个未动用试用账户余额同为 10,000 点，证据很硬。
   trialGrantPoints: 10000,
-  // 试用消耗进度的分档，判定「这个试用客户离转化有多近」。
+  // 试用只分三档——每档对应一个真正不同的动作。
+  // 曾在「已用 ≥50%」处再切一刀分出「深度试用/浅尝」，但那条线没有任何依据，
+  // 且两档的业务动作完全相同（都是跟进转化），已合并。
   trialStages: Object.freeze([
-    Object.freeze({ key: 'exhausted', label: '额度用尽', min: 1, owner: '销售', action: '试用额度已用完，立即推转化' }),
-    Object.freeze({ key: 'engaged', label: '深度试用', min: 0.5, owner: '销售', action: '用掉过半，跟进转化意向' }),
-    Object.freeze({ key: 'sampling', label: '浅尝', min: 0.01, owner: '客成', action: '刚开始用，推动场景落地' }),
-    Object.freeze({ key: 'idle', label: '未启用', min: 0, owner: '售中', action: '给了额度没用，排查交付' }),
+    Object.freeze({ key: 'exhausted', label: '额度用尽', min: 1, action: '试用额度已用完，最强转化信号' }),
+    Object.freeze({ key: 'started', label: '已启用', min: 0.0001, action: '用起来了，跟进转化意向' }),
+    Object.freeze({ key: 'idle', label: '未启用', min: 0, action: '给了额度一点没动，排查交付' }),
   ]),
   noisePattern: /测试|test|codex|demo|已退/i,               // 测试账号与已退客户
   qualifyRatio: 0.55,                                       // 及格线 = 期望日均的 55%
-  recentPaymentDays: 30,                                    // 「已付费待启用」的充值时效
   // 超过这个天数没有算力消耗即判沉睡，并从健康分的分母中剥离：
   // 沉睡客户和活跃客户是两种状态，混在一个分母里会把活跃客户的健康度整体拉低，平均分就不能读了。
-  // 但近 30 天有充值的客户不剥离——刚付钱的人按定义不是被放弃的人，
-  // 否则最紧急的「已付费待启用」反而会消失在沉睡堆里。
   dormancyDeepDays: DORMANCY_THRESHOLD_DAYS,
   dormancyChurnedDays: CHURN_THRESHOLD_DAYS,
   trendCollapseRatio: 0.5,                                  // 近7日均 / 近30日均 低于此判断崖
@@ -118,7 +97,6 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
 });
 
 export const HEALTH_REASONS = Object.freeze({
-  paidNotStarted: '已付费待启用',
   neverUsed: '从未启用',
   churned: '已流失',
   deepDormant: '沉睡待召回',
@@ -129,20 +107,18 @@ export const HEALTH_REASONS = Object.freeze({
   healthy: '健康',
 });
 
-// 归因的处置方向：分数说「多不健康」，归因说「找谁做什么」。
+// 归因对应的动作。timeCritical 的一类有硬时间窗且清单可穷尽，排序时置顶——
+// 「余额告急」按定义余额就低，纯按金额排序会永远把它压到最后，
+// 但它是唯一会在几天内直接停摆的一类，压到最后就等于看不见。
 export const REASON_ACTIONS = Object.freeze({
-  // timeCritical：有硬时间窗、且清单可穷尽的两类，排序时置顶。
-  // 「余额告急」按定义余额就低，纯按金额排序会永远把它压到最后，
-  // 但它是唯一会在几天内直接停摆的一类，压到最后就等于看不见。
-  [HEALTH_REASONS.paidNotStarted]: { owner: '销售', action: '刚充值未启用，立即跟进开通', timeCritical: true },
-  [HEALTH_REASONS.neverUsed]: { owner: '售中', action: '开户从未使用，排查交付与初始化' },
-  [HEALTH_REASONS.churned]: { owner: '运营', action: '余额已见底，只做批量策略不投人力' },
-  [HEALTH_REASONS.deepDormant]: { owner: '运营', action: '沉睡但余额尚存，重点召回' },
-  [HEALTH_REASONS.collapsing]: { owner: '客成', action: '用量断崖，排查是否停用或换方案' },
-  [HEALTH_REASONS.underUsed]: { owner: '客成', action: '低于本版本及格线，推动场景扩用' },
-  [HEALTH_REASONS.balanceRisk]: { owner: '销售', action: '余额将尽，提醒充值', timeCritical: true },
-  [HEALTH_REASONS.lowReply]: { owner: '客成', action: '回复率偏低，排查话术与配置' },
-  [HEALTH_REASONS.healthy]: { owner: '', action: '保持观察' },
+  [HEALTH_REASONS.neverUsed]: { action: '开户从未使用，排查交付与初始化' },
+  [HEALTH_REASONS.churned]: { action: '余额已见底，只做批量策略不投人力' },
+  [HEALTH_REASONS.deepDormant]: { action: '沉睡但余额尚存，重点召回' },
+  [HEALTH_REASONS.collapsing]: { action: '用量断崖，排查是否停用或换方案' },
+  [HEALTH_REASONS.underUsed]: { action: '低于应有水平，推动场景扩用' },
+  [HEALTH_REASONS.balanceRisk]: { action: '余额将尽，提醒充值', timeCritical: true },
+  [HEALTH_REASONS.lowReply]: { action: '回复率偏低，排查话术与配置' },
+  [HEALTH_REASONS.healthy]: { action: '保持观察' },
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -184,39 +160,34 @@ export function getFestivalCoefficient(date, config = COMPUTE_HEALTH_CONFIG) {
 }
 
 /**
- * 期望日均三级取值，有什么用什么：
- * 1. 客户自付——近 365 天算力充值总额 ÷ 365，最贴近该客户自己买了多少
- * 2. 版本额度——反推的套餐额度 ÷ 365
- * 3. 同版本活跃客户日均中位数——前两者都没有时兜底
+ * 期望日均：算力是一次买一年的，所以满一年和未满一年要分开算。
+ *
+ * - **未满一年**（前一年窗口无消耗）：按套餐算——`(当前余额 + 近365天消耗) ÷ 365 × 70%`。
+ *   括号里就是他至今拿到过的全部额度（恒等于初始赠额 + 期内补充）；
+ *   只买过一次时它精确等于首次购买额度。
+ * - **满一年**：按实际算——`近365天消耗 ÷ 365 × 70%`，即拿他上一年真正用掉的量当标准。
+ *
+ * 七折是给「应该用到」留的余量：满打满算用完套餐才是 143% 达成。
  */
 export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFIG) {
-  const coefficient = context.festivalCoefficient;
-  const yearlyRecharge = num(row.recharge?.total365);
-  const quota = num(config.versionQuotas[String(row.accountType ?? '')]);
+  const coefficient = context.festivalCoefficient * config.expectationDiscount;
+  const usedLastYear = num(row.usage365d);
+  const tenured = num(row.usagePriorYear) > 0;
 
-  // 版本额度取「下限」而不是「替代品」：余额充足的老客户一年可能只补一点点，
-  // 单看充值额会把期望定得极低，达成率算出 1804% 这种荒谬值（实测 P90）。
-  // 取两者较大后 P90 回落到 133%，病态长尾消失。
-  if (yearlyRecharge > 0 || quota > 0) {
-    const basis = Math.max(yearlyRecharge, quota);
-    return {
-      value: basis / 365 * coefficient,
-      source: basis === yearlyRecharge && yearlyRecharge > 0 ? '客户自付' : '版本额度',
-    };
+  if (tenured && usedLastYear > 0) {
+    return { value: usedLastYear / 365 * coefficient, source: '上年实际用量' };
   }
 
-  // 没有可信额度的版本，退到「同版本活跃客户日均中位数」——
-  // 这是有数据支撑的现实水平，好过套一个来源不明的额度。
+  const granted = num(row.balance) + usedLastYear;
+  if (granted > 0) {
+    return { value: granted / 365 * coefficient, source: '套餐额度' };
+  }
+
+  // 两者都取不到时退到「同版本活跃客户日均中位数」——有数据支撑的现实水平，
+  // 好过套一个来源不明的数。注意它是相对基准，不是应有水平。
   const median = num(context.medianDailyByVersion?.[String(row.accountType ?? '')]);
-  if (median > 0) {
-    return { value: median * coefficient, source: '同版中位数' };
-  }
-
-  // 同版本也没有活跃样本时（例如定制尊享版这类逐客户不同的版本），
-  // 退到该客户自身的年度可支配量：当前余额 + 年化消耗 = 期初余额 + 期内充值（恒等式）。
-  const disposable = num(row.balance) + num(row.usage30d) / 30 * 365;
-  return disposable > 0
-    ? { value: disposable / 365 * coefficient, source: '自身规模' }
+  return median > 0
+    ? { value: median * context.festivalCoefficient, source: '同版中位数' }
     : { value: 0, source: '无基准' };
 }
 
@@ -227,11 +198,11 @@ export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFI
  * 而不是日均达成率——后者需要知道试用期多长，而那个数据我们没有；
  * 消耗进度只需要赠额与当前余额，绕开了这个未知数。
  *
- * 权益 = max(标准赠额, 充值总额 + 当前余额)：充过值的试用客户权益更大，不能只按赠额算。
+ * 权益 = max(标准赠额, 当前余额 + 近365天消耗)——后者是他至今拿到过的全部点数。
  */
 export function scoreTrialConversion(row, config = COMPUTE_HEALTH_CONFIG) {
   const balance = num(row.balance);
-  const granted = Math.max(config.trialGrantPoints, num(row.recharge?.total365) + balance);
+  const granted = Math.max(config.trialGrantPoints, balance + num(row.usage365d));
   const consumed = Math.max(0, granted - balance);
   const progress = granted > 0 ? Math.min(1, consumed / granted) : 0;
   const stage = config.trialStages.find((item) => progress >= item.min) ?? config.trialStages.at(-1);
@@ -258,18 +229,10 @@ function resolveDormancy(row, context) {
 }
 
 function scoreDimensions(row, context, expected, dormancy, config) {
-  const { scales, paymentFrequencyFactors } = config;
+  const { scales } = config;
   const daily7 = num(row.usage7d) / 7;
   const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
   const balance = num(row.balance);
-  const recharge = row.recharge ?? null;
-  const rechargeAgeDays = recharge?.lastRechargedAt
-    ? daysBetween(recharge.lastRechargedAt, context.now)
-    : null;
-  const rechargeCount = num(recharge?.count);
-  const frequencyFactor = rechargeCount >= 3
-    ? paymentFrequencyFactors.loyal
-    : rechargeCount === 2 ? paymentFrequencyFactors.repeat : paymentFrequencyFactors.single;
 
   return [
     {
@@ -285,10 +248,6 @@ function scoreDimensions(row, context, expected, dormancy, config) {
     {
       key: 'dormancy',
       value: dormancy.days === Infinity ? 0 : linear(dormancy.days, scales.dormancy),
-    },
-    {
-      key: 'payment',
-      value: rechargeAgeDays === null ? 0 : linear(rechargeAgeDays, scales.payment) * frequencyFactor,
     },
     {
       // 零消耗客户「余额能撑很久」是不用造成的假象，不是健康。
@@ -310,13 +269,6 @@ function resolveReason(row, context, expected, dormancy, config) {
   const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
   const balance = num(row.balance);
   const replyRate = num(row.averageReplyRate);
-  const rechargeAgeDays = row.recharge?.lastRechargedAt
-    ? daysBetween(row.recharge.lastRechargedAt, context.now)
-    : null;
-
-  if (rechargeAgeDays !== null && rechargeAgeDays <= config.recentPaymentDays && daily7 <= 0) {
-    return HEALTH_REASONS.paidNotStarted;
-  }
   if (dormancy.neverUsed) return HEALTH_REASONS.neverUsed;
   if (dormancy.days > config.dormancyChurnedDays) return HEALTH_REASONS.churned;
   if (dormancy.days > config.dormancyDeepDays) return HEALTH_REASONS.deepDormant;
@@ -345,11 +297,9 @@ function ratioPct(value) {
 
 // 单客户归因细节：光说「用量不足」等于没说，要带上到底差多少。
 function resolveDetail(reason, metrics) {
-  const { achievement, dormantDays, trendRatio, balanceDays, replyRate, rechargeAgeDays, expectedDaily, dailyUsage, balance } = metrics;
+  const { achievement, dormantDays, trendRatio, balanceDays, replyRate, expectedDaily, dailyUsage, balance } = metrics;
 
   switch (reason) {
-    case HEALTH_REASONS.paidNotStarted:
-      return `${Math.round(rechargeAgeDays)} 天前刚充值，${points(balance)}余额一次未用`;
     case HEALTH_REASONS.neverUsed:
       return `开户至今从未使用，${points(balance)}余额未动`;
     case HEALTH_REASONS.churned:
@@ -387,8 +337,6 @@ function resolveGroupDetail(reason, members) {
   const totalBalance = members.reduce((sum, row) => sum + num(row.balance), 0);
 
   switch (reason) {
-    case HEALTH_REASONS.paidNotStarted:
-      return `中位充值后 ${Math.round(median((m) => m.rechargeAgeDays) ?? 0)} 天仍未启用`;
     case HEALTH_REASONS.neverUsed:
       return `合计 ${points(totalBalance)}余额从未动用`;
     case HEALTH_REASONS.churned:
@@ -411,7 +359,7 @@ function resolveGroupDetail(reason, members) {
 /**
  * 给单个客户打分。
  * row: { accountType, usage7d, usage30d, balance, averageReplyRate, lastUsedDate,
- *        recharge: { total365, count, lastRechargedAt } }
+ *        usage365d, usagePriorYear }
  * context: { now, festivalCoefficient, medianDailyByVersion }
  */
 export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG) {
@@ -442,9 +390,6 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     balanceDays: daily7 > 0 ? num(row.balance) / daily7 : null,
     balance: num(row.balance),
     replyRate: num(row.averageReplyRate),
-    rechargeAgeDays: row.recharge?.lastRechargedAt
-      ? daysBetween(row.recharge.lastRechargedAt, context.now)
-      : null,
   };
 
   return {

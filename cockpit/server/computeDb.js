@@ -91,9 +91,8 @@ const CUSTOMER_ROW_SELECT = `
          COALESCE(s.sales_manager, '') AS salesOwner, COALESCE(s.customer_manager, '') AS successOwner,
          s.video_deduct_points AS videoUsage, s.voc_deduct_points AS vocUsage,
          s.deduct_points_7d AS usage7d, s.deduct_points_30d AS usage30d,
-         s.last_used_date AS lastUsedDate,
-         s.recharge_points_365d AS rechargeTotal365d, s.recharge_count AS rechargeCount,
-         s.last_recharged_at AS lastRechargedAt
+         s.deduct_points_365d AS usage365d, s.deduct_points_prior_year AS usagePriorYear,
+         s.last_used_date AS lastUsedDate, s.ops_remark AS opsRemark
   FROM fact_compute_customer_snapshot s
   LEFT JOIN dim_compute_level l ON l.level = s.level
   WHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
@@ -111,9 +110,8 @@ function dateOnly(value) {
 }
 
 function mapCustomerRow(row) {
-  const { rechargeTotal365d, rechargeCount, lastRechargedAt, ...rest } = row;
   return {
-    ...rest,
+    ...row,
     usage: round0(row.usage),
     balance: round0(row.balance),
     averageReplyRate: percentValue(row.averageReplyRate),
@@ -121,12 +119,9 @@ function mapCustomerRow(row) {
     vocUsage: round0(row.vocUsage),
     usage7d: round0(row.usage7d),
     usage30d: round0(row.usage30d),
+    usage365d: round0(row.usage365d),
+    usagePriorYear: round0(row.usagePriorYear),
     lastUsedDate: dateOnly(row.lastUsedDate),
-    recharge: {
-      total365: round0(rechargeTotal365d),
-      count: round0(rechargeCount),
-      lastRechargedAt: lastRechargedAt ? new Date(lastRechargedAt).toISOString() : null,
-    },
   };
 }
 

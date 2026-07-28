@@ -1377,7 +1377,7 @@
 
 .cpu-hs-parked__item {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr);
   align-items: baseline;
   gap: 4px 10px;
   min-width: 0;
@@ -1495,7 +1495,7 @@
 
 .cpu-hs-reason {
   display: grid;
-  grid-template-columns: 108px minmax(80px, .7fr) minmax(0, 1.3fr) 52px 124px 78px 40px;
+  grid-template-columns: 108px minmax(80px, .7fr) minmax(0, 1.3fr) 52px 124px 78px;
   align-items: center;
   gap: 12px;
   min-width: 0;

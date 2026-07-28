@@ -1,5 +1,7 @@
+// 更新时间: 2026-07-28 CST
+// 更新内容: 停用算力充值流水（口径不准）；新增近365天与前一年窗口用于账龄判定，并落库异常预警的运营备注。
 // 更新时间: 2026-07-27 CST
-// 更新内容: 客户明细改单次大页拉取修复分页漂移；新增近7/30天窗口、算力充值流水与最后使用日期落库。
+// 更新内容: 客户明细改单次大页拉取修复分页漂移；新增近7/30天窗口与最后使用日期落库。
 // 更新时间: 2026-07-17 11:30:00 CST
 // 更新内容: 外部算力 API 落库窗口固定截止到北京时间 D-1 完整日，月初自动回落到上月完整月。
 // 更新时间: 2026-07-16 20:21:37 CST
@@ -11,7 +13,6 @@
 import { withBusinessWriteLock } from './businessWriteLock.js';
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
-const RECHARGE_HISTORY_PATH = '/api/v1/recharge/history';
 const UNUSED_CUSTOMERS_PATH = '/api/v1/power/unused-customers';
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const EXTERNAL_API_TIMEOUT_MS = 8000;
@@ -20,11 +21,10 @@ const DAY_SECONDS = 24 * 60 * 60;
 // 翻页会重复取到同一批行并漏掉另一批（实测 5082 条按 500/页翻 11 页，去重后只剩 3744 个客户，丢 26%）。
 // 单次大页请求不分页就没有漂移，实测一次返回 5082 条不到 1 秒。
 const CUSTOMER_SINGLE_PAGE_SIZE = 20000;
-// 充值流水单页上限 10 万；未使用客户接口单页上限 100，超过会返回空列表。
-const RECHARGE_PAGE_SIZE = 100000;
+// 未使用客户接口单页上限 100，超过会返回空列表。
 const UNUSED_PAGE_SIZE = 100;
-// 流水里只有这个类型是算力充值，其余是千牛商品同步余额，与算力无关（占记录数 93%）。
-const POWER_RECHARGE_TYPE = '充值点数';
+// 365 天窗口要扫全年流水，实测约 18 秒，远超默认 8 秒上限。
+const YEAR_WINDOW_TIMEOUT_MS = 90000;
 
 function num(value, fallback = 0) {
   const parsed = Number(value);
@@ -229,19 +229,21 @@ export function buildYesterdayOpeningDate(now = new Date()) {
 }
 
 // 近 N 个完整日窗口，终点与主窗口一致（北京时间 D-1 23:59:59）。
-export function buildTrailingWindow(days, now = new Date()) {
-  const end_time = dayStartUnix(now) - 1;
+// offsetDays 用于往前平移整个窗口，取历史同期。
+export function buildTrailingWindow(days, now = new Date(), offsetDays = 0) {
+  const end_time = dayStartUnix(now) - 1 - (offsetDays * DAY_SECONDS);
   return { start_time: end_time - (days * DAY_SECONDS) + 1, end_time };
 }
 
 // 单次大页拉取客户明细，避免分页漂移；返回的 total 用于校验是否取全。
-async function loadCustomerRowsForWindow({ baseUrl, token, customerBoardPath, window, pageSize = CUSTOMER_SINGLE_PAGE_SIZE, fetchImpl, label }) {
+async function loadCustomerRowsForWindow({ baseUrl, token, customerBoardPath, window, pageSize = CUSTOMER_SINGLE_PAGE_SIZE, fetchImpl, label, timeoutMs }) {
   const payload = await getJson({
     baseUrl,
     token,
     path: customerBoardPath,
     params: customerBoardParams(window, { page: 1, pageSize }),
     fetchImpl,
+    ...(timeoutMs ? { timeoutMs } : {}),
   });
   const board = normalizeApiPayload(payload, label);
   const rows = customerListFromBoard(board);
@@ -250,61 +252,6 @@ async function loadCustomerRowsForWindow({ baseUrl, token, customerBoardPath, wi
     throw new Error(`${label} 只返回 ${rows.length}/${total} 条，单页容量不足以取全客户明细。`);
   }
   return { board, rows, total };
-}
-
-/**
- * 按客户聚合近 365 天的算力充值。流水按时间倒序返回，翻到超出 365 天即停，
- * 不需要遍历全部 60 万条历史记录。
- */
-export async function loadExternalRechargeAggregates({
-  baseUrl,
-  token,
-  rechargeHistoryPath = RECHARGE_HISTORY_PATH,
-  now = new Date(),
-  fetchImpl = globalThis.fetch,
-} = {}) {
-  const cutoff = now.getTime() - (365 * DAY_SECONDS * 1000);
-  const byUser = new Map();
-
-  for (let page = 1; ; page += 1) {
-    const payload = await getJson({
-      baseUrl,
-      token,
-      path: rechargeHistoryPath,
-      params: { page, page_size: RECHARGE_PAGE_SIZE },
-      fetchImpl,
-    });
-    const data = normalizeApiPayload(payload, `算力充值流水第 ${page} 页`);
-    const list = data.list ?? [];
-    if (!list.length) break;
-
-    let reachedCutoff = false;
-    for (const row of list) {
-      const createdAt = new Date(row.created_at);
-      if (Number.isNaN(createdAt.getTime())) continue;
-      if (createdAt.getTime() < cutoff) {
-        reachedCutoff = true;
-        continue;
-      }
-      // 只认算力充值，且只认正向流水——历史里有负数扣减和 0 值记录。
-      if (row.recharge_type !== POWER_RECHARGE_TYPE) continue;
-      const amount = intValue(row.recharge_amount);
-      if (amount <= 0) continue;
-
-      const userId = intValue(row.user_id);
-      const current = byUser.get(userId) ?? { total365: 0, count: 0, lastRechargedAt: null };
-      current.total365 += amount;
-      current.count += 1;
-      if (!current.lastRechargedAt || createdAt > current.lastRechargedAt) {
-        current.lastRechargedAt = createdAt;
-      }
-      byUser.set(userId, current);
-    }
-
-    if (reachedCutoff || list.length < RECHARGE_PAGE_SIZE) break;
-  }
-
-  return byUser;
 }
 
 /**
@@ -362,30 +309,28 @@ function toDateOnly(value) {
   return new Date(parsed.getTime() + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-function toDateTime(value) {
-  if (!value) return null;
-  const parsed = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return new Date(parsed.getTime() + BEIJING_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ');
-}
-
-// 把 7/30 天用量、最后使用日期和充值聚合并回主窗口的客户行，键统一用 user_id。
-export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d = [], unusedByUser = new Map(), rechargeByUser = new Map() }) {
-  const usage7d = new Map(rows7d.map((row) => [intValue(row.user_id), intValue(row.deduct)]));
-  const usage30d = new Map(rows30d.map((row) => [intValue(row.user_id), intValue(row.deduct)]));
+// 把各窗口用量、最后使用日期与运营备注并回主窗口的客户行，键统一用 user_id。
+export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d = [], rows365d = [], rowsPriorYear = [], unusedByUser = new Map() }) {
+  const indexOf = (rows) => new Map(rows.map((row) => [intValue(row.user_id), intValue(row.deduct)]));
+  const usage7d = indexOf(rows7d);
+  const usage30d = indexOf(rows30d);
+  const usage365d = indexOf(rows365d);
+  const usagePriorYear = indexOf(rowsPriorYear);
 
   return customerRows.map((row) => {
     const userId = intValue(row.user_id);
     const unused = unusedByUser.get(userId);
-    const recharge = rechargeByUser.get(userId);
     return {
       ...row,
       deduct_7d: usage7d.get(userId) ?? 0,
       deduct_30d: usage30d.get(userId) ?? 0,
+      deduct_365d: usage365d.get(userId) ?? 0,
+      deduct_prior_year: usagePriorYear.get(userId) ?? 0,
       last_used_date: unused ? toDateOnly(unused.last_used_date) : null,
-      recharge_total_365d: recharge?.total365 ?? 0,
-      recharge_count: recharge?.count ?? 0,
-      last_recharged_at: toDateTime(recharge?.lastRechargedAt),
+      // 运营在异常预警页写的人工跟进记录，比任何算法推断都准。
+      ops_remark: unused
+        ? [stringValue(unused.remark), stringValue(unused.web_remark)].filter(Boolean).join(' / ').slice(0, 500) || null
+        : null,
     };
   });
 }
@@ -449,9 +394,12 @@ export async function loadExternalComputeTokenUsageSnapshot({
   const openingDate = buildYesterdayOpeningDate(now);
   const window7d = buildTrailingWindow(7, now);
   const window30d = buildTrailingWindow(30, now);
+  const window365d = buildTrailingWindow(365, now);
+  // 前一年窗口只用来判账龄：该区间有消耗即视为已满一年。
+  const windowPriorYear = buildTrailingWindow(365, now, 365);
   // 单页容量取配置值与安全下限的较大者，确保永远是一次请求取全，不走翻页。
   const singlePageSize = Math.max(intValue(customerPageSize), CUSTOMER_SINGLE_PAGE_SIZE);
-  const fetchWindow = (target, label) => loadCustomerRowsForWindow({
+  const fetchWindow = (target, label, timeoutMs) => loadCustomerRowsForWindow({
     baseUrl,
     token,
     customerBoardPath,
@@ -459,35 +407,37 @@ export async function loadExternalComputeTokenUsageSnapshot({
     pageSize: singlePageSize,
     fetchImpl,
     label,
+    timeoutMs,
   });
 
-  const [platformPayload, mainWindow, board7d, board30d] = await Promise.all([
+  // 365 天窗口数据量大、耗时约 18 秒，超时上限单独放宽。
+  const [platformPayload, mainWindow, board7d, board30d, board365d, boardPriorYear] = await Promise.all([
     getJson({ baseUrl, token, path: platformBoardPath, params: window, fetchImpl }),
     fetchWindow(window, '客户算力列表'),
     fetchWindow(window7d, '客户算力列表（近7天）'),
     fetchWindow(window30d, '客户算力列表（近30天）'),
+    fetchWindow(window365d, '客户算力列表（近365天）', YEAR_WINDOW_TIMEOUT_MS),
+    fetchWindow(windowPriorYear, '客户算力列表（前一年）', YEAR_WINDOW_TIMEOUT_MS),
   ]);
   const platformBoard = normalizeApiPayload(platformPayload, '平台算力概览');
   const customerBoard = mainWindow.board;
 
-  // 健康分输入：最后使用日期与充值流水都来自算力看板之外的接口，任一失败不阻断主流程落库。
-  const [unusedByUser, rechargeByUser] = await Promise.all([
-    loadExternalUnusedCustomers({
-      baseUrl,
-      token,
-      startDate: beijingDateFromUnix(window7d.start_time),
-      endDate: beijingDateFromUnix(window7d.end_time),
-      fetchImpl,
-    }).catch(() => new Map()),
-    loadExternalRechargeAggregates({ baseUrl, token, now, fetchImpl }).catch(() => new Map()),
-  ]);
+  // 最后使用日期与运营备注来自异常预警接口，失败不阻断主流程落库。
+  const unusedByUser = await loadExternalUnusedCustomers({
+    baseUrl,
+    token,
+    startDate: beijingDateFromUnix(window7d.start_time),
+    endDate: beijingDateFromUnix(window7d.end_time),
+    fetchImpl,
+  }).catch(() => new Map());
 
   const customerRows = mergeCustomerHealthInputs({
     customerRows: mainWindow.rows,
     rows7d: board7d.rows,
     rows30d: board30d.rows,
+    rows365d: board365d.rows,
+    rowsPriorYear: boardPriorYear.rows,
     unusedByUser,
-    rechargeByUser,
   });
 
   const openingDailyRows = await loadExternalOpeningDailyRows({
@@ -610,8 +560,8 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
     await connection.execute(`
       INSERT INTO fact_compute_customer_snapshot
         (snapshot_date, user_id, phone, nick_name, level, sales_manager, customer_manager,
-         deduct_points, deduct_points_7d, deduct_points_30d, last_used_date, pool_points,
-         recharge_points_365d, recharge_count, last_recharged_at,
+         deduct_points, deduct_points_7d, deduct_points_30d, deduct_points_365d,
+         deduct_points_prior_year, last_used_date, ops_remark, pool_points,
          avg_ai_reply_rate, video_deduct_points, voc_deduct_points)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
@@ -621,11 +571,11 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
         deduct_points = VALUES(deduct_points),
         deduct_points_7d = VALUES(deduct_points_7d),
         deduct_points_30d = VALUES(deduct_points_30d),
+        deduct_points_365d = VALUES(deduct_points_365d),
+        deduct_points_prior_year = VALUES(deduct_points_prior_year),
         last_used_date = VALUES(last_used_date),
+        ops_remark = VALUES(ops_remark),
         pool_points = VALUES(pool_points),
-        recharge_points_365d = VALUES(recharge_points_365d),
-        recharge_count = VALUES(recharge_count),
-        last_recharged_at = VALUES(last_recharged_at),
         avg_ai_reply_rate = VALUES(avg_ai_reply_rate),
         video_deduct_points = VALUES(video_deduct_points),
         voc_deduct_points = VALUES(voc_deduct_points),
@@ -641,11 +591,11 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
       intValue(row.deduct),
       intValue(row.deduct_7d),
       intValue(row.deduct_30d),
+      intValue(row.deduct_365d),
+      intValue(row.deduct_prior_year),
       row.last_used_date ?? null,
+      row.ops_remark ?? null,
       intValue(row.pool),
-      intValue(row.recharge_total_365d),
-      intValue(row.recharge_count),
-      row.last_recharged_at ?? null,
       num(row.avg_ai_reply_rate ?? row.average_ai_reply_rate),
       intValue(row.video_deduct),
       intValue(row.voc_deduct),

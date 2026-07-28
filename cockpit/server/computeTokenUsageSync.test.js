@@ -73,6 +73,8 @@ test('buildOpeningBackfillRange uses current Beijing month through yesterday', (
 const MONTH_WINDOW_START = 1782835200;
 const WINDOW_7D_START = 1783526400;
 const WINDOW_30D_START = 1781539200;
+const WINDOW_365D_START = 1752595200;
+const WINDOW_PRIOR_YEAR_START = 1721059200;
 
 function buildSnapshotFetchImpl({ calls, customerRowsByWindow, shortPage = false }) {
   return async (url, options) => {
@@ -94,22 +96,12 @@ function buildSnapshotFetchImpl({ calls, customerRowsByWindow, shortPage = false
     if (pathname.endsWith('/unused-customers')) {
       return jsonResponse({
         total: 1,
-        list: [{ user_id: 2, last_used_date: '2026-05-01T00:00:00+08:00' }],
-      });
-    }
-
-    if (pathname.endsWith('/recharge/history')) {
-      return jsonResponse({
-        total: 3,
-        list: [
-          { user_id: 1, recharge_type: '充值点数', recharge_amount: 5000, created_at: '2026-07-10T12:00:00+08:00' },
-          // 千牛商品同步余额不是算力充值，必须被过滤掉。
-          { user_id: 1, recharge_type: '充值千牛商品同步余额', recharge_amount: 999999, created_at: '2026-07-11T12:00:00+08:00' },
-          // 负数是扣减，不能算成充值。
-          { user_id: 3, recharge_type: '充值点数', recharge_amount: -200, created_at: '2026-07-12T12:00:00+08:00' },
-          // 超过 365 天的流水不计入基准。
-          { user_id: 1, recharge_type: '充值点数', recharge_amount: 70000, created_at: '2024-01-01T12:00:00+08:00' },
-        ],
+        list: [{
+          user_id: 2,
+          last_used_date: '2026-05-01T00:00:00+08:00',
+          remark: '已联系待回复',
+          web_remark: '等配置',
+        }],
       });
     }
 
@@ -136,7 +128,7 @@ function jsonResponse(data) {
   return { ok: true, status: 200, json: async () => ({ status_code: 200, data }) };
 }
 
-test('loadExternalComputeTokenUsageSnapshot 单次大页拉取三个窗口并合并健康分输入', async () => {
+test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合并健康分输入', async () => {
   const calls = [];
   const snapshot = await loadExternalComputeTokenUsageSnapshot({
     baseUrl: 'https://pre.zhihuige.cc/csrc/',
@@ -161,6 +153,14 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取三个窗口并合
           { user_id: 1, deduct: 300 },
           { user_id: 3, deduct: 10 },
         ],
+        [WINDOW_365D_START]: [
+          { user_id: 1, deduct: 3650 },
+          { user_id: 2, deduct: 730 },
+        ],
+        // 前一年有消耗即视为已满一年——只有 1 号客户满一年。
+        [WINDOW_PRIOR_YEAR_START]: [
+          { user_id: 1, deduct: 1000 },
+        ],
       },
     }),
   });
@@ -169,7 +169,7 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取三个窗口并合
   const boardCalls = calls
     .filter((call) => new URL(call.url).pathname.endsWith('/getCustomerBoardList'))
     .filter((call) => new URL(call.url).searchParams.get('page_size') !== '1');
-  assert.equal(boardCalls.length, 3, '月窗口 + 近7天 + 近30天，各一次');
+  assert.equal(boardCalls.length, 5, '月窗口 + 近7天 + 近30天 + 近365天 + 前一年，各一次');
   assert.equal(boardCalls.every((call) => new URL(call.url).searchParams.get('page') === '1'), true);
   assert.equal(calls.every((call) => call.options.headers['x-token'] === 'secret-token'), true);
 
@@ -177,16 +177,16 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取三个窗口并合
   const first = snapshot.customerRows.find((row) => row.user_id === 1);
   assert.equal(first.deduct_7d, 70);
   assert.equal(first.deduct_30d, 300);
-  assert.equal(first.recharge_total_365d, 5000, '只累加算力充值且在 365 天内的正向流水');
-  assert.equal(first.recharge_count, 1);
+  assert.equal(first.deduct_365d, 3650);
+  assert.equal(first.deduct_prior_year, 1000, '前一年有消耗即已满一年');
   assert.equal(first.last_used_date, null, '有消耗的客户不在未使用列表里');
 
   const second = snapshot.customerRows.find((row) => row.user_id === 2);
   assert.equal(second.deduct_7d, 0, '近7天窗口没返回该客户即视为零消耗');
+  assert.equal(second.deduct_365d, 730);
+  assert.equal(second.deduct_prior_year, 0, '前一年无消耗即未满一年');
   assert.equal(second.last_used_date, '2026-05-01');
-
-  const third = snapshot.customerRows.find((row) => row.user_id === 3);
-  assert.equal(third.recharge_total_365d, 0, '负数扣减不能算成充值');
+  assert.equal(second.ops_remark, '已联系待回复 / 等配置', '异常预警页的运营备注要一并落库');
 
   assert.deepEqual(snapshot.openingDailyRows, [{ date: '2026-07-15', openingCount: 154 }]);
   assert.deepEqual(snapshot.window, {
@@ -315,8 +315,9 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
   ]);
   assert.equal(customerInserts.length, 3);
   assert.match(customerInserts[0].sql, /snapshot_date, user_id, phone, nick_name, level/);
-  assert.match(customerInserts[0].sql, /deduct_points_7d, deduct_points_30d, last_used_date/);
-  assert.match(customerInserts[0].sql, /recharge_points_365d, recharge_count, last_recharged_at/);
+  assert.match(customerInserts[0].sql, /deduct_points_7d, deduct_points_30d, deduct_points_365d/);
+  assert.match(customerInserts[0].sql, /deduct_points_prior_year, last_used_date, ops_remark/);
+  assert.doesNotMatch(customerInserts[0].sql, /recharge/, '充值流水口径不准，已停用');
   assert.match(customerInserts[0].sql, /ON DUPLICATE KEY UPDATE/);
   assert.deepEqual(customerInserts.map((entry) => entry.params.slice(0, 5)), [
     ['2026-07-15', 0, '138****0000', '同名客户', 2],

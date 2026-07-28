@@ -1173,7 +1173,6 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
               <b>{formatInt(segment.count)}</b>
               <span className="cpu-hs-parked__note">{segment.note}</span>
               <span className="cpu-hs-parked__detail">{segment.detail}</span>
-              <span className="cpu-hs-parked__owner">{segment.owner}</span>
             </button>
           );
         })}
@@ -1206,7 +1205,6 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
               <span className="cpu-hs-reason__share" title={`按余额排序看前 ${TOP_LIST_SIZE} 个客户，可覆盖这条归因 ${formatPct(item.topShare * 100)} 的金额`}>
                 前{TOP_LIST_SIZE} {formatPct(item.topShare * 100)}
               </span>
-              <span className="cpu-hs-reason__owner">{item.owner || '—'}</span>
             </button>
           );
         })}
@@ -1220,7 +1218,6 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
             <div className="cpu-hs-trial__item" key={stage.key}>
               <b>{formatInt(stage.count)}</b>
               <span>{stage.label}</span>
-              <em>{stage.owner}</em>
             </div>
           ))}
         </div>
@@ -1832,10 +1829,7 @@ export default function ComputeUsagePage({
                   <td className="cpu-table__reason">
                     {customer.health ? (
                       <>
-                        <span className="cpu-table__reason-head">
-                          {customer.health.reason}
-                          {customer.health.owner && <b>{customer.health.owner}</b>}
-                        </span>
+                        <span className="cpu-table__reason-head">{customer.health.reason}</span>
                         <em>{customer.health.detail}</em>
                       </>
                     ) : '不计分'}
