@@ -1,6 +1,6 @@
 // 更新时间: 2026-07-17 11:48:00 CST
 // 更新内容: 默认筛选范围统一为北京时间报告月月初至 D-1，月初和年初自动回落到 D-1 所属月。
-import { CHANNEL_ROI, CHANNELS, COST_TREND, KPI, KPI_CARDS, KPI_DERIVED, getRenewalModalData, taxExclusiveRecovered } from '../data/mock.js';
+import { CHANNEL_EXPENSE_RATIO, CHANNELS, COST_TREND, KPI, KPI_CARDS, KPI_DERIVED, getRenewalModalData, taxExclusiveRecovered } from '../data/mock.js';
 import { reportingMonthToDateRange } from './reportingDate.js';
 
 const DIM_KEYS = new Set(['year', 'month', 'day']);
@@ -113,7 +113,7 @@ function getChannelContext(channelKey) {
     };
   }
 
-  const investment = CHANNEL_ROI.find((item) => item.key === channel.key)?.investment
+  const investment = CHANNEL_EXPENSE_RATIO.find((item) => item.key === channel.key)?.cost
     ?? latestCostTrendRow().channels?.[channel.key]
     ?? Math.round(KPI.adCost * (channel.recovered / KPI.monthRecovered));
   return {

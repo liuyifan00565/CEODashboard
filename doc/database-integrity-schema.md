@@ -63,7 +63,7 @@
 5. `fact_revenue_monthly_override.recovered_amount_yuan` 是目标维护录入的部门月度毛回款覆盖值。
 6. `biz_channel_cost_monthly.refund_amount_yuan` 是可空的人工退款覆盖：非 `NULL` 时优先（包括明确 `0`），`NULL` 时回退已选收入事实中的退款。
 7. 净实际回款 = 统一毛回款 - 统一退款。
-8. 运营成本和人力成本不从实际回款中扣减，只参与总成本、费比和 ROI。
+8. 运营成本和人力成本不从实际回款中扣减，只参与总成本和费比。
 
 `fact_revenue_channel_monthly` 只允许三种层级/渠道组合：`total + channel_id IS NULL`、`channel + channel_id IS NOT NULL` 或 `structure + channel_id IS NULL`。虚拟列 `scope_channel_id` 将 total/structure 固定映射为 `0`、channel 映射为真实渠道 ID，唯一键 `year_month + record_level + scope_channel_id` 保证每月只有一个 total、每月每渠道只有一行且每月最多一个 structure。渠道外键使用 `ON DELETE RESTRICT`，避免渠道删除后产生不合法的空渠道明细。
 

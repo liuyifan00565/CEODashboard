@@ -43,7 +43,7 @@ test('uses think motion for high cost ratio cards', () => {
   });
 
   assert.equal(cue.action, MASCOT_ACTIONS.think);
-  assert.equal(cue.text, '总投入 · 费比现在是 32.1%，我建议顺手看看 ROI 和投放结构。');
+  assert.equal(cue.text, '总投入 · 费比现在是 32.1%，我建议顺手看看费比和投放结构。');
 });
 
 test('uses celebration motion when KPI progress is healthy', () => {

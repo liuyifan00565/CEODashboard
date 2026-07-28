@@ -47,7 +47,7 @@ export function buildCardCompanionCue(card) {
   if (card.key === 'cost') {
     return {
       action: MASCOT_ACTIONS.think,
-      text: `${card.title}现在是 ${valueLabel(card)}，我建议顺手看看 ROI 和投放结构。`,
+      text: `${card.title}现在是 ${valueLabel(card)}，我建议顺手看看费比和投放结构。`,
     };
   }
 

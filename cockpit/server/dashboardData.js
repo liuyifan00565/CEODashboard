@@ -68,6 +68,18 @@ function expenseRatio(cost, recovered) {
   return pct(cost, num(recovered) / EXPENSE_RATIO_VAT_DIVISOR);
 }
 
+// 告警阈值直接按费比判定，等价于原先的 roi<2 标红、roi>=3 标优。
+const EXPENSE_RATIO_WARN_ABOVE = 53;
+const EXPENSE_RATIO_STRONG_AT_OR_BELOW = 35.3;
+
+// 费比为 0 表示无回款或无成本，两种情况都不标优，与原 roi 口径一致。
+function expenseRatioFlags(costRatio) {
+  return {
+    warn: costRatio > EXPENSE_RATIO_WARN_ABOVE,
+    strong: costRatio > 0 && costRatio <= EXPENSE_RATIO_STRONG_AT_OR_BELOW,
+  };
+}
+
 function monthNumber(yearMonth) {
   return Number(String(yearMonth || '').slice(5, 7)) || 1;
 }
@@ -321,8 +333,6 @@ function makeKpiDerived(kpi) {
     yearGap: Math.max(0, round0(kpi.yearTarget - kpi.yearRecovered)),
     yearYoY: kpi.lastYearSameRecovered ? round1(((kpi.yearRecovered - kpi.lastYearSameRecovered) / kpi.lastYearSameRecovered) * 100) : 0,
     costRatio: expenseRatio(kpi.totalCost, kpi.monthRecovered),
-    channelRoi: kpi.totalCost ? round2(kpi.monthRecovered / kpi.totalCost) : 0,
-    roi: kpi.totalCost ? round2(kpi.monthRecovered / kpi.totalCost) : 0,
   };
 }
 
@@ -400,27 +410,6 @@ function makeChannelRows({
   });
 }
 
-function makeChannelRoi({ channelRows, channelCosts }) {
-  const costByChannel = byKey(channelCosts, 'channel_key');
-  return channelRows.map((channel) => {
-    const costRow = costByChannel.get(channel.key);
-    const operations = num(costRow?.operations_wan ?? costRow?.investment_wan);
-    const labor = num(costRow?.labor_wan);
-    const investment = round0(operations + labor);
-    const roi = investment ? round2(channel.recovered / investment) : 0;
-    return {
-      key: channel.key,
-      name: channel.name,
-      recovered: channel.recovered,
-      investment,
-      roi,
-      costRatio: expenseRatio(investment, channel.recovered),
-      warn: roi > 0 && roi < 2,
-      strong: roi >= 3,
-    };
-  }).sort((a, b) => b.roi - a.roi);
-}
-
 function makeChannelExpenseRatio({ channelRows, channelCosts }) {
   const costByChannel = byKey(channelCosts, 'channel_key');
   return channelRows.map((channel) => {
@@ -428,7 +417,7 @@ function makeChannelExpenseRatio({ channelRows, channelCosts }) {
     const operationsCost = round0(num(costRow?.operations_wan ?? costRow?.investment_wan));
     const laborCost = round0(num(costRow?.labor_wan));
     const cost = operationsCost + laborCost;
-    const roi = cost ? round2(channel.recovered / cost) : 0;
+    const costRatio = expenseRatio(cost, channel.recovered);
     return {
       key: channel.key,
       name: channel.name,
@@ -436,11 +425,9 @@ function makeChannelExpenseRatio({ channelRows, channelCosts }) {
       adCost: operationsCost,
       laborCost,
       cost,
-      costRatio: expenseRatio(cost, channel.recovered),
-      roi,
+      costRatio,
       basis: 'fee',
-      warn: roi > 0 && roi < 2,
-      strong: roi >= 3,
+      ...expenseRatioFlags(costRatio),
     };
   });
 }
@@ -1036,7 +1023,6 @@ export function mapDashboardRowsToSnapshot(rows) {
     operatingOverviewMetrics,
     channels,
     revenueStructure: makeRevenueStructureRows(rows.revenueStructureRows ?? [], latestMonth, latestYear),
-    channelRoi: makeChannelRoi({ channelRows: channels, channelCosts: rows.channelCosts ?? [] }),
     channelExpenseRatio: makeChannelExpenseRatio({ channelRows: channels, channelCosts: rows.channelCosts ?? [] }),
     channelSourceBreakdown: rows.channelSourceBreakdown ?? [],
     monthlyTrend: makeMonthlyTrend({ monthlyTargets: rows.monthlyTargets ?? [], recoveredRows, latestMonth, currentMonthTarget }),

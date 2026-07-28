@@ -61,8 +61,9 @@ test('marks channel cost cards as current channel investment with all-channel to
   const cards = getFilteredKpiCards({ dim: 'month', dateRange: ['2026-06-01', '2026-06-30'], channel: 'online' });
   const cost = byKey(cards, 'cost');
 
-  assert.equal(cost.value, 48);
-  assert.match(cost.sub, /当前渠道投入 48 万/);
+  // 渠道投入取 all-inclusive 费用（运营 48 + 人力 24），与实时快照口径一致，也与全渠道总投入同口径对比。
+  assert.equal(cost.value, 72);
+  assert.match(cost.sub, /当前渠道投入 72 万/);
   assert.match(cost.sub, /全渠道总投入 156 万/);
 });
 

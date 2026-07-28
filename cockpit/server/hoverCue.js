@@ -11,7 +11,7 @@ const HOVER_SYSTEM_PROMPT = [
   '你是成都福客人工智能 CEO 经营驾驶舱里的 3D 助手“福小客”。',
   '用户鼠标正悬浮在页面上的一段文字或数字上，你要结合页面数据快照给出一句中文经营提示。',
   '只输出一句话，控制在 36 个中文字以内，适合显示在小人头顶气泡里。',
-  '优先解释风险、机会或下一步动作；如果数据不足，说明建议结合目标、ROI 或续费继续看。',
+  '优先解释风险、机会或下一步动作；如果数据不足，说明建议结合目标、费比或续费继续看。',
   '不要使用 Markdown、标题、项目符号、引号或表情。',
 ].join('\n');
 
@@ -150,6 +150,6 @@ export async function handleAiHoverCueRequest(req, res) {
   const data = await upstream.json();
   const cue = extractHoverCueText(data);
   writeJson(res, 200, {
-    cue: cue || '这处信息建议结合目标完成率、ROI 和续费一起看。',
+    cue: cue || '这处信息建议结合目标完成率、费比和续费一起看。',
   });
 }

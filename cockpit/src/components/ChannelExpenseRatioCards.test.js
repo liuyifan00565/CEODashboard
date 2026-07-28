@@ -1,4 +1,8 @@
 /*
+ * 更新时间: 2026-07-28 CST
+ * 更新内容: 锁定渠道费比卡主数字固定一位小数，且卡内不再展示产出比明细。
+ */
+/*
  * 更新时间: 2026-07-27 CST
  * 更新内容: 广告 ROI 卡替换为试用转化率卡，锁定总投入卡与转化率卡的相邻顺序。
  */
@@ -35,15 +39,25 @@ test('renders four independent expense ratio cards beside the trend without a vi
   assert.match(componentSource, />费用<\/span>/);
   assert.match(componentSource, /row\.cost/);
   assert.match(componentSource, /row\.recovered/);
-  assert.match(componentSource, /row\.roi/);
+  // 费比与产出比互为倒数，卡内只保留费比，不再重复展示产出比（搜索关键词仍保留“投入产出比”）。
+  assert.doesNotMatch(componentSource, /<span>产出比<\/span>|row\.roi/);
+  assert.doesNotMatch(cssSource, /channel-cost-card__detail--roi/);
+  // 主数字固定一位小数，整数补 .0。
+  assert.match(componentSource, /formatRatio\(row\.costRatio\)/);
+  assert.match(componentSource, /minimumFractionDigits:\s*1/);
   assert.doesNotMatch(componentSource, /channel-cost-card--combined/);
   assert.doesNotMatch(componentSource, /channel-cost-divider|channel-cost-section__head/);
   assert.doesNotMatch(componentSource, /<h2|线上 =|线下 =/);
 
   assert.match(cssSource, /\.dash-channel-cost-cell \.channel-cost-cards\s*{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)[^}]*grid-template-rows:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
-  assert.match(cssSource, /\.channel-cost-card__body\s*{[^}]*grid-template-columns:\s*minmax\(54px,\s*\.8fr\)\s+minmax\(0,\s*1\.35fr\)/s);
-  assert.match(cssSource, /\.channel-cost-card__details\s*{[^}]*border-left:\s*1px solid var\(--line-2\)/s);
-  assert.match(cssSource, /\.channel-cost-card__detail\s*{[^}]*justify-content:\s*space-between/s);
+  // 明细列按内容收窄，主数字在剩余空间居中，右侧不再留空档。
+  assert.match(cssSource, /\.channel-cost-card__body\s*{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+max-content/s);
+  assert.match(cssSource, /\.channel-cost-card__main\s*{[^}]*justify-content:\s*center/s);
+  assert.match(cssSource, /\.channel-cost-card__details\s*{[^}]*padding-left:\s*18px[^}]*border-left:\s*1px solid var\(--line-2\)/s);
+  // 标签左对齐、数值右对齐；明细列为 max-content，space-between 只在内容宽度内展开。
+  assert.match(cssSource, /\.channel-cost-card__detail\s*{[^}]*justify-content:\s*space-between[^}]*gap:\s*24px/s);
+  // 主数字加大后仍由 clamp 控制上下限。
+  assert.match(cssSource, /\.channel-cost-card__value\s*{[^}]*font-size:\s*clamp\(30px,\s*2\.3vw,\s*36px\)/s);
 });
 
 test('keeps separate total cost and conversion rate cards after moving channel ratios', () => {

@@ -67,6 +67,10 @@ export function taxExclusiveRecovered(recovered) {
   return Number(recovered) / EXPENSE_RATIO_VAT_DIVISOR;
 }
 
+// 告警阈值直接按费比判定，等价于原先的 roi<2 标红、roi>=3 标优。
+const EXPENSE_RATIO_WARN_ABOVE = 53;
+const EXPENSE_RATIO_STRONG_AT_OR_BELOW = 35.3;
+
 export const KPI_DERIVED = {
   monthCompletion: +(KPI.monthRecovered / KPI.monthTarget * 100).toFixed(1), // 83.8
   monthGap: KPI.monthTarget - KPI.monthRecovered,                            // 94
@@ -75,8 +79,6 @@ export const KPI_DERIVED = {
   yearGap: KPI.yearTarget - KPI.yearRecovered,                               // 2680
   yearYoY: +((KPI.yearRecovered - KPI.lastYearSameRecovered) / KPI.lastYearSameRecovered * 100).toFixed(1), // +13.0
   costRatio: +(KPI.totalCost / taxExclusiveRecovered(KPI.monthRecovered) * 100).toFixed(1), // 34.0 费比
-  channelRoi: +(KPI.monthRecovered / KPI.totalCost).toFixed(2),              // 3.12 销售投入 ROI
-  roi: +(KPI.monthRecovered / KPI.totalCost).toFixed(2),                     // 3.12 总成本 ROI
 };
 
 export const OPERATING_OVERVIEW_METRICS = {
@@ -122,21 +124,6 @@ const CHANNEL_INVESTMENT_BY_KEY = {
   agent: 10,
 };
 
-export const CHANNEL_ROI = CHANNELS.map((channel) => {
-  const investment = CHANNEL_INVESTMENT_BY_KEY[channel.key] ?? 0;
-  const roi = +(channel.recovered / investment).toFixed(2);
-  return {
-    key: channel.key,
-    name: channel.name,
-    recovered: channel.recovered,
-    investment,
-    roi,
-    costRatio: +(investment / taxExclusiveRecovered(channel.recovered) * 100).toFixed(1),
-    warn: roi < 2,
-    strong: roi >= 3,
-  };
-}).sort((a, b) => b.roi - a.roi);
-
 // 历史兼容字段仍保留；费比展示统一使用 all-inclusive 费用。
 const CHANNEL_LABOR_BY_KEY = {
   online: 24,
@@ -148,7 +135,7 @@ const CHANNEL_LABOR_BY_KEY = {
 // 渠道费比：费用为各渠道 all-inclusive 成本，直接作为费比分母。
 export const CHANNEL_EXPENSE_RATIO = CHANNELS.map((channel) => {
   const cost = (CHANNEL_INVESTMENT_BY_KEY[channel.key] ?? 0) + (CHANNEL_LABOR_BY_KEY[channel.key] ?? 0);
-  const roi = cost ? +(channel.recovered / cost).toFixed(2) : 0;
+  const costRatio = channel.recovered ? +(cost / taxExclusiveRecovered(channel.recovered) * 100).toFixed(1) : 0;
   return {
     key: channel.key,
     name: channel.name,
@@ -156,11 +143,10 @@ export const CHANNEL_EXPENSE_RATIO = CHANNELS.map((channel) => {
     adCost: cost,
     laborCost: 0,
     cost,
-    costRatio: channel.recovered ? +(cost / taxExclusiveRecovered(channel.recovered) * 100).toFixed(1) : 0,
-    roi,
+    costRatio,
     basis: 'fee',
-    warn: roi > 0 && roi < 2,
-    strong: roi >= 3,
+    warn: costRatio > EXPENSE_RATIO_WARN_ABOVE,
+    strong: costRatio > 0 && costRatio <= EXPENSE_RATIO_STRONG_AT_OR_BELOW,
   };
 });
 
@@ -1225,8 +1211,8 @@ function costPeriod(operations, labor, actual, deals = 0, refund = 0) {
   const safeDeals = Math.max(0, Math.round(Number(deals || 0)));
   const safeRefund = Math.max(0, Math.round(Number(refund || 0)));
   const netRecovered = safeActual - safeRefund;
-  const roi = totalCost ? +(netRecovered / totalCost).toFixed(2) : 0;
-  return { operations: safeOperations, labor: safeLabor, totalCost, actual: safeActual, deals: safeDeals, refund: safeRefund, roi };
+  const costRatio = netRecovered ? +(totalCost / taxExclusiveRecovered(netRecovered) * 100).toFixed(1) : 0;
+  return { operations: safeOperations, labor: safeLabor, totalCost, actual: safeActual, deals: safeDeals, refund: safeRefund, costRatio };
 }
 
 function sumValues(keys, periods, field) {
@@ -1494,9 +1480,6 @@ export function applyDashboardDataSnapshot(snapshot) {
     replaceArray(REVENUE_STRUCTURE.year, snapshot.revenueStructure.year ?? []);
   }
 
-  if (Array.isArray(snapshot.channelRoi)) {
-    replaceArray(CHANNEL_ROI, snapshot.channelRoi);
-  }
 
   if (Array.isArray(snapshot.channelExpenseRatio)) {
     replaceArray(CHANNEL_EXPENSE_RATIO, snapshot.channelExpenseRatio);

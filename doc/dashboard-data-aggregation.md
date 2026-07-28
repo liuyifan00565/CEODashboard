@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-28 CST | Update content: ROI 全面下线：不再计算，也不再由任何接口返回（移除 channelRoi 数组、kpiDerived.roi/channelRoi、channelExpenseRatio[].roi、成本维护 periods[].roi）。告警改按费比判定：>53% 标红，>0 且 ≤35.3% 标优。成本维护页 ROI 展示替换为费比。各渠道费比卡主数字固定一位小数，卡内不再展示产出比。 -->
 <!-- Update time: 2026-07-27 CST | Update content: 费比分母统一改为不含税回款（回款 ÷ 1.06）；首页总成本 ROI 卡替换为试用转化率卡，卡内展示近 6 个月月度转化率 sparkline。 -->
 <!-- Update time: 2026-07-27 CST | Update content: 内置算力定时同步触发时间由北京时间 00:10 改为 06:00，避开上游平台尚未完成 D-1 日聚合的窗口，消除 D-1 长期落成空值、次日才回填的滞后。 -->
 <!-- Update time: 2026-07-23 CST | Update content: Clarified date-range snapshot invariance, order-backed version MoM, and startup compute-sync catch-up behavior. -->
@@ -95,9 +96,9 @@
 
 - 渠道费用：`biz_channel_cost_monthly.operations_amount_yuan` 兼容存储 all-inclusive `费用`；`server/importAllInclusiveFees.js` 读取 `福客2026费用（5-6月）.xlsx` 中每月 `费用` 行，`线上自营` 映射线上，`南棠 + 云栖代理 + 犀牛代理 + 其他代理` 合并代理，`线下-华南` 映射华南线下，`线下-杭州` 映射华东线下。该工作簿的 `费用` 已包含运营和人工，因此导入时把同月同渠道 `labor_amount_yuan` 写为 `0`，避免费比分母重复叠加。
 - 旧人力字段仍保留兼容：`biz_channel_cost_monthly.labor_amount_yuan` 非 `NULL` 时继续进入 `totalCost = operationsCost + laborCost`；未使用 all-inclusive 工作簿的月份仍可按旧维护逻辑由渠道人力或 `biz_labor_cost_monthly` 兜底（当月全部启用渠道都完成配置后按渠道求和，否则回退历史 `cost_type=sales`）。市场部 `marketing` 与交付部 `delivery` 人力始终独立读取并计入公司人力和总成本，不分摊到销售渠道 ROI。5-6 月费用导入后，前端费比展示统一显示“费用”，不再拆成“运营 + 人力”。
-- 成本趋势返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }` 以兼容旧前端字段；费比和 ROI 统一使用 `totalCost`，即 all-inclusive 费用或旧结构的运营+人力（渠道运营 + 销售人力 + 市场人力 + 交付人力）总和。所有标为 ROI 的指标统一使用“净回款 / 总成本”，总成本为 0 时记为 0。
-- 渠道 ROI 卡与各渠道费比卡的状态阈值：`roi > 0 && roi < 2` 标红告警（不含税月费比高于 53.0%），`roi >= 3` 标优（不含税月费比不高于 35.3%），2 至 3 之间为中性；口径为当月净回款/当月渠道总成本。
-- 费比统一按不含税回款计算：`费比 = 费用 ÷ (净回款 ÷ 1.06) × 100%`（增值税率 6%），分母为 0 时记为 0。总投入费比、各渠道费比卡、KPI 费用卡副标题以及 `/api/dashboard-data` 的 `kpiDerived.costRatio`、`channelRoi[].costRatio`、`channelExpenseRatio[].costRatio` 都走这一口径；ROI 仍按含税净回款/总成本计算，不做除税。
+- 成本趋势返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }` 以兼容旧前端字段；费比统一使用 `totalCost`，即 all-inclusive 费用或旧结构的运营+人力（渠道运营 + 销售人力 + 市场人力 + 交付人力）总和。ROI 已全面下线，服务端不再计算，接口不再返回任何 `roi` 字段。
+- 各渠道费比卡的状态阈值直接按费比判定：`costRatio > 53` 标红告警，`costRatio > 0 && costRatio <= 35.3` 标优，其余为中性；费比为 0（无回款或无成本）两种情况都不标优。该阈值等价于原先的 `roi < 2` 标红、`roi >= 3` 标优。卡片只展示费比主数字（固定一位小数）与费用、回款明细。
+- 费比统一按不含税回款计算：`费比 = 费用 ÷ (净回款 ÷ 1.06) × 100%`（增值税率 6%），分母为 0 时记为 0。总投入费比、各渠道费比卡、KPI 费用卡副标题、成本维护 `periods[].costRatio` 以及 `/api/dashboard-data` 的 `kpiDerived.costRatio`、`channelExpenseRatio[].costRatio` 都走这一口径。`/api/dashboard-data` 不再返回 `channelRoi` 数组。
 - 首页试用转化率卡：口径与交付看板 `kpis.conversionRate` 一致，为当月成交客户数 ÷ 当月试用池客户数（按客户去重）。卡片读取 `/api/presale-trials` 的全量试用事实，在前端按月重算近 6 个月转化率作为 sparkline；历史月截止当月月末，所选业务月截止接口返回的 `asOfDate`（北京时间 D-1）。
 - 开户数：首页“本月开户数”和“昨日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
   的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部算力数据后，
@@ -131,4 +132,4 @@
 
 - `biz_channel_cost_monthly.refund_amount_yuan` stores an optional manual refund override: `NULL` falls back to imported revenue facts, while `0` is an explicit zero override.
 - Cost maintenance displays the effective canonical refund in wan but preserves `NULL` when only operations or labor is edited.
-- Dashboard recovered metrics subtract the canonical monthly refund from the matching month+channel gross amount; ROI uses that net recovered amount divided by total cost.
+- Dashboard recovered metrics subtract the canonical monthly refund from the matching month+channel gross amount; the expense ratio divides total cost by that net recovered amount ex-VAT. ROI is no longer computed or returned.

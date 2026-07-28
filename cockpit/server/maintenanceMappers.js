@@ -10,6 +10,14 @@ function roundWan(yuan) {
   return Math.round((Number(yuan || 0) / 10000) * 100) / 100;
 }
 
+// 费比分母统一使用不含税回款：含税回款 ÷ 1.06（增值税率 6%），与看板口径一致。
+const EXPENSE_RATIO_VAT_DIVISOR = 1.06;
+
+function expenseRatio(cost, netRecovered) {
+  const taxExclusive = Number(netRecovered || 0) / EXPENSE_RATIO_VAT_DIVISOR;
+  return taxExclusive ? Math.round((Number(cost || 0) / taxExclusive) * 1000) / 10 : 0;
+}
+
 function maintenanceStatus(pct, target) {
   if (!target) return 'unset';
   if (pct >= 120) return 'good';
@@ -41,7 +49,6 @@ function costPeriod(operations, labor, actual, deals, refund, laborConfigured = 
   const d = Math.round(Number(deals || 0));
   const r = Math.round(Number(refund || 0) * 100) / 100;
   const netRecovered = Math.round((a - r) * 100) / 100;
-  const roi = totalCost ? Math.round((netRecovered / totalCost) * 100) / 100 : 0;
   return {
     operations: o,
     labor: l,
@@ -52,7 +59,7 @@ function costPeriod(operations, labor, actual, deals, refund, laborConfigured = 
     deals: d,
     refund: r,
     refundConfigured: Boolean(refundConfigured),
-    roi,
+    costRatio: expenseRatio(totalCost, netRecovered),
   };
 }
 

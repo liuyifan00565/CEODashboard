@@ -273,7 +273,7 @@ test('filters KPI cards to the selected channel while overview keeps all-channel
   assert.equal(byKey(overviewCards, 'month').value, 486);
   assert.equal(byKey(onlineCards, 'month').value, online.recovered);
   assert.equal(byKey(onlineCards, 'month').progress, online.completion);
-  assert.match(byKey(onlineCards, 'cost').sub, /当前渠道投入 48 万/);
+  assert.match(byKey(onlineCards, 'cost').sub, /当前渠道投入 72 万/);
   assert.notEqual(byKey(eastCards, 'year').value, byKey(overviewCards, 'year').value);
   assert.equal(byKey(eastCards, 'year').value, Math.round(3120 * (84 / 486)));
 });
