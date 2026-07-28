@@ -20,7 +20,7 @@ import {
   getComputeUsageTrend,
   getComputeVersionConsumption,
 } from '../data/mock';
-import { buildComputeHealth, TOP_LIST_SIZE } from '../lib/computeHealth';
+import { buildComputeHealth, resolveSinkTier, TOP_LIST_SIZE } from '../lib/computeHealth';
 import { COLOR } from '../lib/format';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
@@ -295,6 +295,26 @@ function filterCustomerRowsByBand(rows, bandFilter) {
 function filterCustomerRowsByReason(rows, reasonFilter) {
   if (!reasonFilter) return rows;
   return rows.filter((row) => row.health?.reason === reasonFilter);
+}
+
+/**
+ * 交叉表下钻：一格 = 一个分档 × 一个沉淀档。
+ *
+ * 停放行的沉淀档按**余额**算，与引擎 crossTable 的 sinkOf 保持同一口径——
+ * 沉睡/流失/从未启用的客户没有「按当前速度烧掉多少」可言，整笔余额都是停着的。
+ */
+function filterCustomerRowsByCross(rows, crossFilter) {
+  if (!crossFilter) return rows;
+  const { bandKey, tierKey } = crossFilter;
+  return rows.filter((row) => {
+    if (!row.health) return false;
+    const parked = !row.health.scoreable;
+    if (bandKey === 'parked') {
+      return parked && resolveSinkTier(Number(row.balance) || 0).key === tierKey;
+    }
+    if (parked || row.health.band.key !== bandKey) return false;
+    return row.health.sinkTier.key === tierKey;
+  });
 }
 
 // 「先做谁」= 分数低且沉淀高的那一格，口径与引擎 focus 一致。
@@ -1137,6 +1157,7 @@ function Panel({ className = '', title, sub, active, animate = true, panelRef = 
 
 function HealthScorePanel({
   health, active, activeReason, onSelectReason, activeBand, onSelectBand, onSelectFocus,
+  activeCross, onSelectCross,
 }) {
   const scoredCount = health.scoredCount;
   // 条形按涉及余额，与排序键一致——否则条长和排序看着对不上。
@@ -1226,7 +1247,7 @@ function HealthScorePanel({
           不打分不等于从「哪批人、多少算力」里消失。 */}
       <div className="cpu-hs-cross" aria-label="健康分档与沉淀积分交叉分布">
         <table>
-          <caption>分档 × 一年后烧不掉的算力（人数 · 沉淀点数）</caption>
+          <caption>分档 × 一年后烧不掉的算力（人数 · 沉淀点数）· 点任一格下钻到明细</caption>
           <thead>
             <tr>
               <th scope="col">分档</th>
@@ -1243,20 +1264,28 @@ function HealthScorePanel({
                   <i style={{ background: HEALTH_BAND_COLORS[row.key] ?? 'transparent' }} aria-hidden="true" />
                   {row.label}
                 </th>
-                {row.cells.map((cell) => (
-                  <td
-                    key={cell.key}
-                    className={cell.count ? '' : 'cpu-hs-cross__empty'}
-                    title={cell.count ? `${formatInt(cell.count)} 个客户 · 沉淀 ${formatInt(cell.sink)} 点` : '无客户'}
-                  >
-                    {cell.count ? (
-                      <>
-                        <b>{formatInt(cell.count)}</b>
-                        <em>{formatPoints(cell.sink)}</em>
-                      </>
-                    ) : '—'}
-                  </td>
-                ))}
+                {row.cells.map((cell) => {
+                  const selected = activeCross
+                    && activeCross.bandKey === row.key
+                    && activeCross.tierKey === cell.key;
+                  return (
+                    <td key={cell.key} className={cell.count ? '' : 'cpu-hs-cross__empty'}>
+                      {cell.count ? (
+                        <button
+                          type="button"
+                          className={`cpu-hs-cross__cell${selected ? ' cpu-hs-cross__cell--active' : ''}`}
+                          aria-pressed={Boolean(selected)}
+                          aria-label={`筛选${row.label}且沉淀${cell.label}的客户并跳转到明细表`}
+                          title={`${formatInt(cell.count)} 个客户 · 沉淀 ${formatInt(cell.sink)} 点`}
+                          onClick={() => onSelectCross(row.key, cell.key)}
+                        >
+                          <b>{formatInt(cell.count)}</b>
+                          <em>{formatPoints(cell.sink)}</em>
+                        </button>
+                      ) : '—'}
+                    </td>
+                  );
+                })}
                 <td className="cpu-hs-cross__total">
                   <b>{formatInt(row.count)}</b>
                   <em>{formatPoints(row.sink)}</em>
@@ -1470,6 +1499,7 @@ export default function ComputeUsagePage({
   const [customerReasonFilter, setCustomerReasonFilter] = useState('');
   const [customerBandFilter, setCustomerBandFilter] = useState('');
   const [customerFocusFilter, setCustomerFocusFilter] = useState(false);
+  const [customerCrossFilter, setCustomerCrossFilter] = useState(null);
   const [openCustomerColumnFilter, setOpenCustomerColumnFilter] = useState(null);
   const [customerPage, setCustomerPage] = useState(1);
   const [customerPageSize, setCustomerPageSize] = useState(DEFAULT_CUSTOMER_PAGE_SIZE);
@@ -1575,19 +1605,22 @@ export default function ComputeUsagePage({
     [customerRows, customerColumnFilters]
   );
   const filteredCustomers = useMemo(
-    () => filterCustomerRowsByFocus(
-      filterCustomerRowsByBand(
-        filterCustomerRowsByReason(
-          filterCustomerRowsBySegment(columnFilteredCustomers, customerSegmentFilter),
-          customerReasonFilter
+    () => filterCustomerRowsByCross(
+      filterCustomerRowsByFocus(
+        filterCustomerRowsByBand(
+          filterCustomerRowsByReason(
+            filterCustomerRowsBySegment(columnFilteredCustomers, customerSegmentFilter),
+            customerReasonFilter
+          ),
+          customerBandFilter
         ),
-        customerBandFilter
+        customerFocusFilter,
+        health
       ),
-      customerFocusFilter,
-      health
+      customerCrossFilter
     ),
     [columnFilteredCustomers, customerSegmentFilter, customerReasonFilter, customerBandFilter,
-      customerFocusFilter, health]
+      customerFocusFilter, customerCrossFilter, health]
   );
   const sortedCustomers = useMemo(
     () => sortCustomerRows(filteredCustomers, customerSort),
@@ -1610,6 +1643,10 @@ export default function ComputeUsagePage({
     customerReasonFilter,
     health?.byBand.find((band) => band.key === customerBandFilter)?.label,
     customerFocusFilter ? '先做谁' : '',
+    customerCrossFilter
+      ? `${health?.crossTable.find((row) => row.key === customerCrossFilter.bandKey)?.label ?? ''}`
+        + ` · 沉淀 ${health?.crossTable[0]?.cells.find((cell) => cell.key === customerCrossFilter.tierKey)?.label ?? ''}`
+      : '',
   ].filter(Boolean).join(' · ');
   const tableTotalNote = `已同步去重 ${formatInt(customers.length)} 条 · 接口总客户 ${formatInt(overview.customerCount)}`;
 
@@ -1650,7 +1687,24 @@ export default function ComputeUsagePage({
     setCustomerReasonFilter('');
     setCustomerBandFilter('');
     setCustomerFocusFilter(false);
+    setCustomerCrossFilter(null);
     resetCustomerPage();
+  }
+
+  // 交叉表一格下钻：分档与沉淀档同时收窄，与其他入口互斥（叠加常常筛空）。
+  function applyCustomerCrossFilter(bandKey, tierKey) {
+    const same = customerCrossFilter
+      && customerCrossFilter.bandKey === bandKey
+      && customerCrossFilter.tierKey === tierKey;
+    setCustomerCrossFilter(same ? null : { bandKey, tierKey });
+    setCustomerBandFilter('');
+    setCustomerReasonFilter('');
+    setCustomerFocusFilter(false);
+    setOpenCustomerColumnFilter(null);
+    resetCustomerPage();
+    window.requestAnimationFrame?.(() => {
+      customerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   function applyCustomerBandFilter(nextBand) {
@@ -1658,6 +1712,7 @@ export default function ComputeUsagePage({
     setCustomerBandFilter(customerBandFilter === nextBand ? '' : nextBand);
     setCustomerReasonFilter('');
     setCustomerFocusFilter(false);
+    setCustomerCrossFilter(null);
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {
@@ -1670,6 +1725,7 @@ export default function ComputeUsagePage({
     setCustomerReasonFilter(customerReasonFilter === nextReason ? '' : nextReason);
     setCustomerBandFilter('');
     setCustomerFocusFilter(false);
+    setCustomerCrossFilter(null);
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {
@@ -1681,6 +1737,7 @@ export default function ComputeUsagePage({
     setCustomerFocusFilter((previous) => !previous);
     setCustomerBandFilter('');
     setCustomerReasonFilter('');
+    setCustomerCrossFilter(null);
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {
@@ -1803,6 +1860,8 @@ export default function ComputeUsagePage({
           activeBand={customerBandFilter}
           onSelectBand={applyCustomerBandFilter}
           onSelectFocus={applyCustomerFocusFilter}
+          activeCross={customerCrossFilter}
+          onSelectCross={applyCustomerCrossFilter}
         />
       ) : (
         <div className="cpu-sync cpu-sync--loading" role="status">

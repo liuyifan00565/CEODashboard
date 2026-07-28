@@ -1641,6 +1641,29 @@
   font-style: normal;
 }
 
+.cpu-hs-cross__cell {
+  display: block;
+  width: 100%;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  cursor: pointer;
+  text-align: right;
+  font: inherit;
+}
+
+.cpu-hs-cross__cell:hover,
+.cpu-hs-cross__cell:focus-visible {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+.cpu-hs-cross__cell--active {
+  border-color: var(--accent);
+  background: var(--surface-3);
+}
+
 .cpu-hs-cross__empty {
   color: var(--muted);
 }

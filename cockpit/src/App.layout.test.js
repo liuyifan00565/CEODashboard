@@ -858,8 +858,11 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.match(computePageSource, /function getCustomerSortState\(sortKey = 'usage-desc'\)/);
   assert.match(computePageSource, /const sortMultiplier = sortDirection === 'asc' \? 1 : -1;/);
   assert.match(computePageSource, /const columnFilteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByColumnFilters\(customerRows, customerColumnFilters\),/);
-  // 列筛选 → 分群 → 归因 → 健康分档 →「先做谁」，五层依次收窄且互不覆盖。
-  assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByFocus\(\s*filterCustomerRowsByBand\(\s*filterCustomerRowsByReason\(\s*filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\),\s*customerReasonFilter\s*\),\s*customerBandFilter\s*\),\s*customerFocusFilter,\s*health\s*\),/);
+  // 列筛选 → 分群 → 归因 → 健康分档 →「先做谁」→ 交叉表格子，六层依次收窄且互不覆盖。
+  assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByCross\(\s*filterCustomerRowsByFocus\(\s*filterCustomerRowsByBand\(\s*filterCustomerRowsByReason\(\s*filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\),\s*customerReasonFilter\s*\),\s*customerBandFilter\s*\),\s*customerFocusFilter,\s*health\s*\),\s*customerCrossFilter\s*\),/);
+  // 交叉表每一格可点下钻；停放行的沉淀档按余额算，与引擎 crossTable 的 sinkOf 同口径。
+  assert.match(computePageSource, /function filterCustomerRowsByCross\(rows,\s*crossFilter\)/);
+  assert.match(computePageSource, /onClick=\{\(\) => onSelectCross\(row\.key, cell\.key\)\}/);
   // 沉淀积分是「先做谁」的排序键：分数量速率、沉淀量存量，速率排不出存量。
   assert.match(computePageSource, /key:\s*'sink'[\s\S]*?label:\s*'沉淀积分'[\s\S]*?getValue:\s*\(row\) => \(row\.health \? row\.health\.sink : null\)/);
   assert.match(computePageSource, /const sortedCustomers = useMemo\(\s*\(\) => sortCustomerRows\(filteredCustomers, customerSort\),/);
