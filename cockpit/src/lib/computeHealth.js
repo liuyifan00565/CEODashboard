@@ -1021,6 +1021,14 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     trialCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'trial').length,
     excludedCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'excluded').length,
     noiseCount: rows.length - cleanRows.length,
+    // 被剔除账号（测试号 / 客户名或运营备注含已退款）持有的算力。
+    // 实测 82 个账号握 1.78 亿点，比试用版 + 免费版加起来还多 5 倍——
+    // 这么大一笔从口径里无声扣掉，页面上必须给出量级，否则就是个看不见的黑洞。
+    // 但**只给数字不给下钻**：其中 62 个「已退」近30天消耗全为 0，是没有任何动作
+    // 可做的死账，给它开一个可点击面板只会往决策页里塞噪音。
+    noiseBalance: rows.reduce((sum, row) => (
+      isNoiseAccount(row.owner ?? row.nickName, config, row.opsRemark) ? sum + num(row.balance) : sum
+    ), 0),
     averageScore: activeRows.length
       ? Math.round(activeRows.reduce((sum, row) => sum + row.health.score, 0) / activeRows.length)
       : 0,

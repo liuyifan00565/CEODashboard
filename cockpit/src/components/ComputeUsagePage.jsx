@@ -1106,7 +1106,7 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
   };
 }
 
-function KpiCard({ label, value, sub, meta, tone, active, onClick, actionLabel }) {
+function KpiCard({ label, value, sub, meta, metaTitle, tone, active, onClick, actionLabel }) {
   const clickable = typeof onClick === 'function';
 
   return (
@@ -1130,7 +1130,7 @@ function KpiCard({ label, value, sub, meta, tone, active, onClick, actionLabel }
         <span className="cpu-kpi__label">{label}</span>
         <strong className="cpu-kpi__value">{value}</strong>
         <span className="cpu-kpi__sub">{sub}</span>
-        <span className="cpu-kpi__meta">{meta}</span>
+        <span className="cpu-kpi__meta" title={metaTitle}>{meta}</span>
       </article>
     </div>
   );
@@ -1534,14 +1534,25 @@ export default function ComputeUsagePage({
     [overview, trend, customerRows]
   );
 
+  // 总容量里含着测试号与已退款账号持有的算力，它们不会再被消耗。
+  // 减掉之后才是真正还在客户手上、有可能被用掉的量——口径一律给点数，不做金额换算。
+  const discardedPoints = health ? health.noiseBalance : 0;
+  const usablePoints = Math.max(0, Number(overview.totalCapacity) - discardedPoints);
+
   const kpis = [
     {
       label: '可用算力池',
       value: formatInt(overview.totalCapacity),
       sub: '当前可调度总容量',
-      meta: `净增 ${formatSignedInt(executive.netCapacity)}`,
+      meta: health
+        ? `扣掉已弃用 ${formatPoints(discardedPoints)}后 ${formatPoints(usablePoints)} · 净增 ${formatSignedInt(executive.netCapacity)}`
+        : `净增 ${formatSignedInt(executive.netCapacity)}`,
+      metaTitle: health
+        ? `已弃用 = 测试号与已退款账号持有的算力，共 ${formatInt(health.noiseCount)} 个账号 `
+          + `${formatInt(discardedPoints)} 点；它们不会再被消耗，也不进健康分口径。`
+        : undefined,
       tone: 'capacity',
-      keywords: ['可用算力池', '算力总容量', '容量', '余额'],
+      keywords: ['可用算力池', '算力总容量', '容量', '余额', '已弃用'],
     },
     {
       label: '本期消耗算力',
@@ -1803,6 +1814,7 @@ export default function ComputeUsagePage({
             value={item.value}
             sub={item.sub}
             meta={item.meta}
+            metaTitle={item.metaTitle}
             tone={item.tone}
             active={matchesTerm(item.keywords, searchTerm)}
             onClick={item.onClick}
