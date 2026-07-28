@@ -20,6 +20,7 @@ test('requires compute sync, presale lifecycle, customer fields, and account sys
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260721_user_staff_identity'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260717_customer_name_matching'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260721_customer_master_identity'));
+  assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260728_sales_roster_channels'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260720_daily_data_correction'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260721_revenue_fact_attribution'));
   assert.ok(REQUIRED_SCHEMA_VERSIONS.includes('20260721_data_maintenance_integrity'));

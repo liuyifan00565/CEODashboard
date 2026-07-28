@@ -2,6 +2,8 @@
 <!-- Update time: 2026-07-28 CST | Update content: Refresh button now runs an incremental upstream sync for new accounts; header splits 数据截至 / 新客户已更新至 and the UTC timestamp offset was fixed. -->
 <!-- Update time: 2026-07-28 CST | Update content: Page now reads dim_platform_account from the nightly sync instead of proxying the upstream API; shop-name filter retired. -->
 <!-- Update time: 2026-07-28 CST | Update content: Added the daily snapshot pipeline, atomic snapshot/deal persistence, trial-to-paid deal rule, sales alias channel attribution, and how the presale dashboard consumes them. -->
+<!-- Update time: 2026-07-28 CST | Update content: The current-trial chart excludes accounts expired on the latest level date; the active deal chart reads paid accounts from dim_platform_account by upstream opening time. -->
+<!-- Update time: 2026-07-28 CST | Update content: Exact roster names determine channels, while unconfirmed temporary aliases remain unassigned. -->
 <!-- Update time: 2026-07-27 CST | Update content: Added the live current-customer dashboard, server-side upstream proxy, and field contract. -->
 
 # Current Customer Dashboard
@@ -189,50 +191,43 @@ failure rolls back the entire run so the scheduler cannot mistake a partial day 
 A same-day rerun deletes that day's old rows inside the transaction before inserting the newly
 validated full result, so the snapshot is a replacement rather than a union of multiple runs.
 
-### Deal rule
+### Active dashboard deal rule
 
-After the snapshot lands, the new day is compared against the previous snapshot date. An account
-counts as a deal when it was 试用版 (`level = 2`) on the previous snapshot day and is a paid version
-today. Paid versions are 企业版、旗舰版、卓越版、创世版、至尊版ultra、启航版、定制尊享版、双年版.
+The business owner confirmed that the upstream opening time is the trial-to-paid deal time for this
+dashboard. The active 成交版本占比 chart therefore reads current accounts from
+`dim_platform_account`, filters paid levels `3, 4, 6, 7, 8, 9, 10, 11`, and places each account into
+a month by `opened_at`.
 
-- Upgrades between paid versions (启航版 → 卓越版) are **not** deals.
-- 个人版 and 免费版 are not paid versions.
-- `fact_current_customer_deal` is unique on `account_id`, so only the first conversion is recorded.
-- `deal_date` is the snapshot date on which the change was observed, not the upstream 开通时间,
-  which stays at the original trial opening date when an account is upgraded in place.
-
-Deals before this feature shipped cannot be reconstructed — there is no history to compare against.
+- The selected month is bounded by `opened_at >= monthStart` and `opened_at::date <= asOfDate`.
+- 个人版、试用版、免费版 and unknown levels are excluded.
+- `dim_platform_account` is a current-population view. Accounts no longer present in that table
+  cannot appear in historical monthly results.
+- `fact_current_customer_deal` and the daily transition detector remain for compatibility and
+  investigation, but the dashboard no longer reads that legacy event table.
 
 ### Channel attribution
 
-`sales_manager` is matched against `dim_staff.staff_name` first. Names that do not match are looked
-up in `dim_sales_alias`, where an alias may point at a staff member (channel comes from that
-person) or directly at a channel for aliases that represent an agency rather than an individual.
-Nothing is fuzzy-matched: unresolved names fall into the `unassigned` (待归属) bucket rather than
-being guessed into a real channel.
+`sales_manager` is matched against `dim_staff.staff_name` first. Exact names from the
+2026-07-28 sales roster are stored in `dim_sales_alias` by
+`20260728_sales_roster_channels.sql` and provide the channel when no staff row exists. Nothing is
+fuzzy-matched: unresolved names fall into the `unassigned` (待归属) bucket rather than being
+guessed into a real channel.
 
 Attribution is resolved at read time, not frozen at insert time, so adding an alias immediately
 corrects historical deals without a data backfill.
 
-`scripts/seed_sales_alias.sql` holds the initial mapping, re-runnable and keyed on `alias_name`.
-It only contains entries backed by evidence: shortened names that uniquely match a roster entry
-(栩鸿 ⊂ 张栩鸿, 雪姐 ⊂ 唐晋西（雪姐）), spellings that explicitly say 代理, and regional team names.
-Nicknames with no roster or agency evidence are deliberately absent — a wrong alias silently
-misattributes every customer under that name, which is worse than leaving them 待归属.
-
-Apply it with:
-
-```text
-docker exec -i ceodashboard-db psql -U postgres -d ceo_dashboard < scripts/seed_sales_alias.sql
-```
+Legacy alias rows whose note starts with `渠道未确认，暂归代理` are deliberately excluded from the
+resolver. They remain in the table for auditability but no longer inflate the agent channel.
 
 ### Dashboard wiring
 
 `GET /api/presale-trials` returns a `currentCustomer` block (`available`, `snapshotDate`,
 `trialChannelCounts`, `deals`). When it is available:
 
-- 当前试用用户分布 takes its per-channel counts from the latest snapshot.
-- 成交版本占比 is built from this month's deal rows.
+- 当前试用用户分布 takes its per-channel counts from level-2 accounts in the latest
+  `fact_account_level_daily` date whose `dim_platform_account.expires_at` is on or after that date.
+- 成交版本占比 is built from paid accounts in `dim_platform_account` whose `opened_at` falls in
+  the selected month.
 - A valid snapshot with zero trial accounts sets every existing channel count to zero; only
   `available: false` falls back to the manually imported counts.
 
@@ -240,5 +235,5 @@ The 预计金额 half of the distribution chart still comes from the manually im
 (意向版本 × 标准价), because the customer-management list carries no intended version or amount.
 The two halves therefore update on different cadences by design.
 
-Before the first snapshot exists, `available` is false and both charts keep the original
+Before the first level snapshot exists, `available` is false and both charts keep the original
 manually imported behaviour.

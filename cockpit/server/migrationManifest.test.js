@@ -82,6 +82,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260723_crm_fxiaoke_sync',
     '20260724_crm_manual_sync_progress',
     '20260728_current_customer_snapshot',
+    '20260728_sales_roster_channels',
     '20260720_daily_data_correction',
     '20260721_drop_dead_tables',
     '20260721_drop_legacy_compute_tables',
@@ -154,6 +155,27 @@ test('local empty-volume initialization records every required schema phase', ()
   // 归属推导优先级（视图内）：事实渠道 → 渠道别名 → 人员部门
   // pg_dump 会重排 COALESCE 的括号，这里只锁定推导优先级的先后顺序。
   assert.match(fullInitSource, /channel_department\.department_id[\s\S]{0,120}channel_department_alias\.department_id[\s\S]{0,120}staff\.department_id/);
+});
+
+test('sales roster migration and full seed keep the exact-name channel mapping together', () => {
+  const migration = MIGRATION_MANIFEST.find((entry) => entry.version === '20260728_sales_roster_channels');
+  assert.ok(migration, 'sales roster migration should be registered');
+  assert.equal(migration.phase, 'customer');
+  assert.equal(migration.required, true);
+
+  const migrationSource = readFileSync(path.join(repositoryRoot, migration.sourceFile), 'utf8');
+  const rosterRows = migrationSource.match(/\('[^']+', '(?:online|agent|south|east)'\)/g) ?? [];
+  assert.equal(rosterRows.length, 71);
+  assert.match(migrationSource, /\('刘炳钦', 'online'\)/);
+  assert.match(migrationSource, /\('南棠', 'agent'\)/);
+  assert.match(migrationSource, /\('ken志华', 'south'\)/);
+  assert.match(migrationSource, /\('杨磊', 'east'\)/);
+  assert.match(migrationSource, /销售花名册 2026-07-28/);
+
+  assert.match(fullInitSource, /20260728_sales_roster_channels/);
+  assert.match(fullInitSource, /\('刘炳钦', 'online'\)/);
+  assert.match(fullInitSource, /\('南棠', 'agent'\)/);
+  assert.match(fullInitSource, /销售花名册 2026-07-28/);
 });
 
 test('full PostgreSQL seed keeps one newline convention so COPY blocks remain importable', () => {

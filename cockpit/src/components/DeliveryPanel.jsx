@@ -127,6 +127,65 @@ function buildDistributionOption({ snapshot, metric, selectedChannel, tokens }) 
   };
 }
 
+function buildConversionVersionOption({ rows, scopeName, tokens }) {
+  const total = rows.reduce((sum, row) => sum + Number(row.count || 0), 0);
+  const palette = [tokens.accentStart, tokens.semanticCapacity, tokens.accentMid, tokens.accentLine];
+
+  return {
+    backgroundColor: 'transparent',
+    animationDuration: 0,
+    animationDurationUpdate: 280,
+    animationEasingUpdate: 'cubicOut',
+    aria: {
+      enabled: true,
+      description: `${scopeName}本月成交客户购买版本占比`,
+    },
+    tooltip: {
+      trigger: 'item',
+      appendToBody: true,
+      confine: true,
+      backgroundColor: tokens.chartTooltipBg,
+      borderColor: tokens.chartTooltipBorder,
+      borderWidth: 1,
+      padding: [11, 12],
+      extraCssText: 'border-radius:12px;backdrop-filter:blur(18px) saturate(140%);box-shadow:0 14px 34px rgba(0,0,0,.34)',
+      textStyle: { color: tokens.text, fontSize: 12, fontFamily: 'inherit' },
+      formatter: (params) => (
+        `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:7px">${params.data.name}</div>`
+        + `<div style="color:${tokens.muted}">${formatInt(params.data.count)}个 · ${formatPct(ratio(params.data.count, total))}</div>`
+      ),
+    },
+    series: [
+      {
+        name: '成交版本占比',
+        type: 'pie',
+        radius: ['58%', '82%'],
+        center: ['50%', '51%'],
+        startAngle: 90,
+        clockwise: true,
+        minAngle: 3,
+        padAngle: 2,
+        stillShowZeroSum: false,
+        label: { show: false },
+        labelLine: { show: false },
+        emphasis: { scale: true, scaleSize: 4 },
+        itemStyle: {
+          borderColor: tokens.theme === 'light' ? '#F3F6FA' : '#0B1020',
+          borderWidth: 2,
+          borderRadius: 5,
+          shadowBlur: 5,
+          shadowColor: 'rgba(0,0,0,.18)',
+        },
+        data: rows.map((row, index) => ({
+          ...row,
+          value: row.count,
+          itemStyle: { color: palette[index % palette.length] },
+        })),
+      },
+    ],
+  };
+}
+
 function buildConversionTrendOption({ trend, tokens }) {
   const labels = trend.map((row) => compactMonthLabel(row.monthLabel));
   // 未满观察窗的月份排在末尾，实线画到最后一个成熟月，其后接虚线表示还会继续走高。
@@ -764,19 +823,24 @@ export default function DeliveryPanel({
   const conversionScopeName = conversionChannel
     ? conversionRows.find((row) => row.channelKey === conversionChannel)?.name || '所选渠道'
     : '全部渠道';
-  const versionFunnelRows = useMemo(
+  const conversionVersionRows = useMemo(
     () => (conversionChannel
-      ? snapshot?.versionFunnelByChannel?.[conversionChannel] ?? []
-      : snapshot?.versionFunnel ?? []),
+      ? snapshot?.conversionVersionBreakdownByChannel?.[conversionChannel] ?? []
+      : snapshot?.conversionVersionBreakdown ?? []),
     [conversionChannel, snapshot],
   );
-  const snapshotDealVersionRows = conversionChannel
-    ? snapshot?.conversionVersionBreakdownByChannel?.[conversionChannel] ?? []
-    : snapshot?.conversionVersionBreakdown ?? [];
-  const snapshotDealVersionTotal = snapshotDealVersionRows.reduce(
-    (sum, row) => sum + Number(row.count || 0),
-    0,
+  const conversionVersionTotal = conversionVersionRows.reduce(
+    (sum, row) => sum + Number(row.count || 0), 0,
   );
+  const conversionVersionOption = useMemo(
+    () => conversionVersionTotal > 0
+      ? buildConversionVersionOption({ rows: conversionVersionRows, scopeName: conversionScopeName, tokens })
+      : null,
+    [conversionScopeName, conversionVersionRows, conversionVersionTotal, tokens],
+  );
+  const conversionVersionMetricLabel = snapshot?.usesCurrentCustomerSnapshot
+    ? '按当前客户开通时间统计本月成交'
+    : '本月成交';
 
   return (
     <section className="dlv-panel" aria-labelledby="delivery-dashboard-title">
@@ -970,58 +1034,36 @@ export default function DeliveryPanel({
           <div className="dlv-execution-grid">
             <Panel
               className="dlv-card--version-share"
-              title="各版本试用转化"
-              subtitle={`${conversionScopeName} · ${snapshot.monthLabel}开始的试用按意向版本拆分 · 灰底为试用数，填充为其中成交数${
-                snapshot.usesCurrentCustomerSnapshot
-                  ? ` · 当前客户快照另识别本月成交 ${formatInt(snapshotDealVersionTotal)}个`
-                  : ''
-              }`}
+              title="成交版本占比"
+              subtitle={`${conversionScopeName} · ${conversionVersionMetricLabel} ${formatInt(conversionVersionTotal)}个`}
               actions={<span className="dlv-scope-badge">{conversionScopeName}</span>}
             >
               <div id="delivery-conversion-version-card" aria-live="polite">
-                {versionFunnelRows.length ? (
-                  <div className="dlv-version-funnel" role="list" aria-label="各版本试用转化">
-                    {versionFunnelRows.map((row, index) => (
-                      <article className="dlv-version-funnel__row" role="listitem" key={row.key}>
-                        <header>
-                          <span>{row.name}</span>
-                          <b>{row.trialCustomers > 0 ? formatPct(row.conversionRate) : '暂无试用'}</b>
-                        </header>
-                        <div
-                          className="dlv-version-funnel__track"
-                          role="img"
-                          aria-label={`${row.name}试用${formatInt(row.trialCustomers)}个，成交${formatInt(row.wonCustomers)}个`}
-                        >
-                          <span
-                            className={`dlv-version-funnel__fill dlv-version-funnel__fill--${index % 4}`}
-                            style={{ width: `${row.trialCustomers > 0 ? row.conversionRate : 0}%` }}
-                          />
-                        </div>
-                        <footer>成交 {formatInt(row.wonCustomers)} / 试用 {formatInt(row.trialCustomers)}个</footer>
-                      </article>
-                    ))}
-                  </div>
-                ) : <EmptyBlock text={`${conversionScopeName}暂无试用队列`} />}
-                {snapshot.usesCurrentCustomerSnapshot && (
-                  <section className="dlv-snapshot-deal-versions" aria-label={`${conversionScopeName}当前客户快照成交版本占比`}>
-                    <header>
-                      <span>当前客户快照成交版本</span>
-                      <b>{formatInt(snapshotDealVersionTotal)}个</b>
-                    </header>
-                    {snapshotDealVersionRows.length ? (
-                      <div className="dlv-snapshot-deal-versions__list">
-                        {snapshotDealVersionRows.map((row) => (
-                          <div key={row.key}>
-                            <span>{row.name}</span>
-                            <b>{formatInt(row.count)}个</b>
-                            <em>{formatPct(ratio(row.count, snapshotDealVersionTotal))}</em>
-                          </div>
-                        ))}
+                {conversionVersionOption ? (
+                  <div className="dlv-version-share-body">
+                    <div className="dlv-ring-wrap">
+                      <EChart option={conversionVersionOption} style={{ height: '100%' }} />
+                      <div className="dlv-ring-center" aria-label={`${conversionScopeName}本月成交${formatInt(conversionVersionTotal)}个`}>
+                        <strong>{formatInt(conversionVersionTotal)}</strong>
+                        <span>成交客户</span>
                       </div>
-                    ) : (
-                      <p>本月尚未识别到试用版转正式版成交</p>
-                    )}
-                  </section>
+                    </div>
+                    <div className="dlv-version-share-legend" aria-label={`${conversionScopeName}成交版本图例`}>
+                      {conversionVersionRows.map((row, index) => (
+                        <div className="dlv-version-share-row" key={row.key}>
+                          <span className={`dlv-version-share-swatch dlv-version-share-swatch--${index % 4}`} aria-hidden="true" />
+                          <span>{row.name}</span>
+                          <b>{formatInt(row.count)}个</b>
+                          <em>{formatPct(ratio(row.count, conversionVersionTotal))}</em>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <EmptyBlock text={snapshot.usesCurrentCustomerSnapshot
+                    ? `${conversionScopeName}暂无按开通时间统计的正式版成交`
+                    : `${conversionScopeName}暂无成交版本数据`}
+                  />
                 )}
               </div>
             </Panel>

@@ -12,7 +12,7 @@ function stubConnection(rowsBySqlFragment) {
     async execute(sql, params) {
       const entry = Object.entries(rowsBySqlFragment).find(([fragment]) => sql.includes(fragment));
       if (!entry) throw new Error(`未预期的查询：${sql}`);
-      return [entry[1](params), []];
+      return [entry[1](params, sql), []];
     },
   };
 }
@@ -44,27 +44,58 @@ test('没有快照日时试用分布返回空数组，不查库', async () => {
   assert.deepEqual(await readCurrentTrialChannelCounts(connection, { snapshotDate: '', resolver: {} }), []);
 });
 
-test('成交明细按最新映射重新解析渠道，解析不到才回落落库值', async () => {
+test('当前试用分布按快照日排除已经到期的试用账号', async () => {
+  let observedSql = '';
+  let observedParams = [];
   const connection = stubConnection({
-    'FROM fact_current_customer_deal': () => ([
-      { account_id: 6118, deal_date: '2026-07-05', to_level: 9, sales_manager: '雪姐', channel_key: null, nick_name: '张三', company_name: '甲公司' },
-      { account_id: 6119, deal_date: '2026-07-08', to_level: 6, sales_manager: '陈总', channel_key: 'agent', nick_name: '', company_name: '乙公司' },
-      { account_id: 6120, deal_date: '2026-07-09', to_level: 9, sales_manager: '陈总', channel_key: null, nick_name: '王五', company_name: '丙公司' },
-    ]),
+    'FROM fact_account_level_daily': (params, sql) => {
+      observedSql = sql;
+      observedParams = params;
+      return [];
+    },
+  });
+
+  await readCurrentTrialChannelCounts(connection, {
+    snapshotDate: '2026-07-28',
+    resolver: { staffByName: new Map(), aliasByName: new Map() },
+  });
+
+  assert.match(observedSql, /p\.expires_at >= \?/);
+  assert.doesNotMatch(observedSql, /expires_at\s+IS\s+NULL/i);
+  assert.deepEqual(observedParams, ['2026-07-28', 2, '2026-07-28']);
+});
+
+test('成交明细从平台账号维表按开通时间读取正式版，渠道解析不到即待归属', async () => {
+  let observedSql = '';
+  let observedParams = [];
+  const connection = stubConnection({
+    'FROM dim_platform_account': (params, sql) => {
+      observedSql = sql;
+      observedParams = params;
+      return [
+        { account_id: 'A1', opened_at: '2026-07-05 10:30:00', level: 9, sales_manager: '雪姐', nick_name: '张三', company_name: '甲公司' },
+        { account_id: 'A2', opened_at: '2026-07-08 12:00:00', level: 6, sales_manager: '陈总', nick_name: '', company_name: '乙公司' },
+      ];
+    },
   });
   const resolver = { staffByName: new Map(), aliasByName: new Map([['雪姐', 'east']]) };
 
   const deals = await readMonthlyCurrentCustomerDeals(connection, {
+    snapshotDate: '2026-07-28',
     monthStart: '2026-07-01',
     asOfDate: '2026-07-28',
     resolver,
   });
 
+  assert.match(observedSql, /FROM dim_platform_account/);
+  assert.match(observedSql, /level IN \(3, 4, 6, 7, 8, 9, 10, 11\)/);
+  assert.doesNotMatch(observedSql, /fact_current_customer_deal/);
+  assert.deepEqual(observedParams, ['2026-07-01', '2026-07-28']);
   assert.equal(deals[0].channelKey, 'east', '代称表补上后立刻按新映射归属');
+  assert.equal(deals[0].dealDate, '2026-07-05');
   assert.equal(deals[0].versionKey, 'level-9');
   assert.equal(deals[0].versionName, '启航版');
-  assert.equal(deals[1].channelKey, 'agent', '解析不到时回落落库时的渠道');
+  assert.equal(deals[1].channelKey, UNASSIGNED_CHANNEL_KEY, '解析不到时不回落历史猜测渠道');
   assert.equal(deals[1].versionName, '卓越版');
-  assert.equal(deals[2].channelKey, UNASSIGNED_CHANNEL_KEY, '两处都没有即待归属');
   assert.equal(deals[1].customerName, '乙公司', '账号名为空时回落公司名');
 });

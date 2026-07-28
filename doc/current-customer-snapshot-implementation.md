@@ -1,4 +1,5 @@
 <!-- Update time: 2026-07-28 CST | Update content: 该实现已与 dim_platform_account 模型合并，详见 platform-account-table.md。 -->
+<!-- Update time: 2026-07-28 CST | Update content: 成交版本恢复为环形占比图，按 dim_platform_account.opened_at 统计正式版成交；当前试用只统计未过期账号。 -->
 
 > **已于 2026-07-28 合并**：本文描述的 `fact_current_customer_snapshot` 已下线。
 > 档案字段统一存放在 `dim_platform_account`，每日等级历史改存窄表 `fact_account_level_daily`
@@ -10,6 +11,8 @@
 <!-- Update time: 2026-07-28 CST | Update content: 当前客户每日快照与成交识别的完整实施方案；快照写入与成交识别在同一事务内完成。 -->
 
 # 当前客户每日快照与成交版本占比 — 实施方案
+
+> **当前生效口径（2026-07-28 修订）**：业务已确认页面「开通时间」即试用转正式的成交时间。成交版本占比读取 `dim_platform_account`，筛选正式等级 `3,4,6,7,8,9,10,11`，按 `opened_at` 归入月份。当前试用等级来自最新 `fact_account_level_daily`，并结合 `dim_platform_account.expires_at` 排除已过期账号。下文的旧全量快照及 `fact_current_customer_deal` 是早期实施与兼容链路，当前看板不再读取。
 
 ## 1. 背景与要解决的问题
 
@@ -27,13 +30,13 @@
 
 而「成交版本占比」恰恰需要后者。732 个启航版客户里，本月新成交的可能只有 5 个，其余是历史存量——不知道变更日期就无法把这 5 个挑出来。
 
-### 为什么不能用「开通时间」代替成交日期
+### 当前为何使用「开通时间」作为成交日期
 
-数据库已验证：账号成交后是**原账号直接升级**，不是新开账号（近 3 个快照日中，5 个账号试用版→启航版、2 个→卓越版、1 个→定制尊享版）。升级时上游的 `created_at`（开通时间）仍是最初试用的开通时间，所以按开通时间统计本月成交会**漏掉本月升级的老试用账号**。
+业务重新核对上游字段后确认：当前客户页面的 `created_at`（落库为 `opened_at`）就是试用版转正式版的成交时间。因此 5–7 月历史成交可以从 `dim_platform_account` 中的正式版账号按 `opened_at` 统计，不需要等待连续两天快照。
 
 ### 结论
 
-必须新增一条落库链路：**每天固化一份全量账号版本快照，次日与前一日比对，识别版本跃迁**。功能上线前的历史成交无法回溯。
+每天由平台账号同步刷新 `dim_platform_account`，并把等级固化到 `fact_account_level_daily`；成交版本占比直接使用维表的 `opened_at`。跨日版本变化识别继续保留，但不再是当前看板成交数据源。
 
 ---
 
@@ -41,12 +44,12 @@
 
 | # | 决策项 | 结论 |
 |---|---|---|
-| 1 | 成交定义 | 账号**首次**从试用版（`level = 2`）变为正式版即为成交。成交日 = 观察到变化的快照日；成交版本 = 变化后的正式版本 |
+| 1 | 成交定义 | `dim_platform_account` 中的正式版账号计入成交；成交日 = `opened_at`；正式等级 = `3,4,6,7,8,9,10,11` |
 | 2 | 正式版之间升级 | 启航版 → 卓越版**不计**成交 |
 | 3 | 无试用直购 | 业务确认不存在，无需处理该分支 |
 | 4 | 更新时间 | 每天**北京时间 06:00**，统计截至前一天的完整数据（与算力同步一致） |
 | 5 | 渠道归属 | 按「销售负责人」关联人员渠道；姓名对不上查代称表；代称**可以只绑渠道**不绑人；两处都解析不到归「待归属」，**绝不模糊匹配** |
-| 6 | 未确认渠道的花名 | 业务决定先统一归**代理**渠道，拿到人员名单后逐条改正（临时口径） |
+| 6 | 未确认渠道的花名 | 只接受销售花名册精确姓名；备注以「渠道未确认，暂归代理」开头的旧代称不参与解析，统一归「待归属」 |
 | 7 | 复合写法 | `犀牛-代理（雪姐讲）` 这类算**前面那个主体**，括号里只是"谁讲的产品" |
 | 8 | 地域团队名 | 华南直营 → 华南线下；杭州直营 / 武汉宸策 → 华东线下 |
 | 9 | 饼图「按金额」 | **继续用旧的售前手工导入口径**（意向版本 × 标准价）。当前客户接口没有意向版本，算不出金额 |
@@ -97,7 +100,9 @@
 - `INDEX (snapshot_date, level)` — 支撑按版本聚合
 - `INDEX (customer_id)`，外键 → `dim_customer(customer_id)` `ON DELETE SET NULL`
 
-### 3.2 `fact_current_customer_deal` — 成交事件
+### 3.2 `fact_current_customer_deal` — 兼容保留的成交事件
+
+该表仍由同步链路维护，便于排查跨日版本变化，但当前看板不再读取。
 
 | 列 | 类型 | 说明 |
 |---|---|---|
@@ -179,7 +184,7 @@ runCurrentCustomerSync(connection, {now, config, pageSize, ...})
 
 **落库**：只使用上游真实 `id`，缺失时回落手机号；页面展示用的 `customer-{index}` 临时行标识不得进入快照键。`account_key` 为空的行丢弃并计入 `skipped`。同日补跑先删除当天旧行，再逐行写入本次完整结果，因此当天快照是替换而不是多次结果的并集。快照替换与成交识别放在同一个数据库事务中；任一行写入或成交识别失败都会整批回滚，避免当天残缺快照被定时器误判为已完成。
 
-**成交识别**（`findNewDeals`）：
+**兼容成交事件识别**（`findNewDeals`，当前看板不读取）：
 
 ```
 前一快照日 level == 2  AND  当日 level ∈ PAID_LEVELS  →  成交
@@ -191,7 +196,7 @@ runCurrentCustomerSync(connection, {now, config, pageSize, ...})
 
 ```
 1. dim_staff.staff_name 完全相等  → 该人员的 channel_key
-2. dim_sales_alias.alias_name 完全相等 → 优先取所绑人员的 channel_key，否则取代称自身的 channel_key
+2. dim_sales_alias.alias_name 完全相等，且备注不是「渠道未确认，暂归代理」 → 优先取所绑人员的 channel_key，否则取代称自身的 channel_key
 3. 都没有 → null（待归属）
 ```
 
@@ -203,14 +208,15 @@ runCurrentCustomerSync(connection, {now, config, pageSize, ...})
 UNASSIGNED_CHANNEL_KEY = 'unassigned'   // 与前端常量保持一致
 readLatestSnapshotDate(connection)
 readCurrentTrialChannelCounts(connection, {snapshotDate, resolver})
-readMonthlyCurrentCustomerDeals(connection, {monthStart, asOfDate, resolver})
+readMonthlyCurrentCustomerDeals(connection, {snapshotDate, monthStart, asOfDate, resolver})
 readCurrentCustomerDelivery(connection, {monthStart, asOfDate})
 ```
 
-两个设计要点：
+三个设计要点：
 
-- **试用分布先在库里按 `sales_manager` 聚合**（几百行），再在应用层解析渠道，避免把几千行明细拉进内存
-- **渠道在读取时重新解析**，不用成交事件落库时的 `channel_key`（仅作解析不到时的兜底）。这样后补一条代称映射，**历史成交归属立即跟着修正，无需回刷数据**
+- **试用分布只统计最新 `fact_account_level_daily` 中 `level = 2` 且 `dim_platform_account.expires_at >= stat_date` 的未过期账号**，先在库里按 `sales_manager` 聚合（几百行），再在应用层解析渠道，避免把几千行明细拉进内存
+- **本月成交读取 `dim_platform_account`**，筛选 `opened_at` 在月份范围内且 `level IN (3,4,6,7,8,9,10,11)` 的账号，不查询 `fact_current_customer_deal`
+- **渠道在读取时重新解析**；只认人员表和花名册精确姓名，未确认简称留在「待归属」
 
 `readCurrentCustomerDelivery` 返回：
 
@@ -296,7 +302,7 @@ const distribution = usesCurrentCustomerSnapshot
 只改两处副标题，让数据来源可见：
 
 - 当前试用用户分布：`当前试用用户渠道构成 · 快照 {日期}`
-- 成交版本占比：`{渠道} · 本月成交 N个 · 试用版转正式版自动识别`
+- 成交版本占比：`{渠道} · 按当前客户开通时间统计本月成交 N个`；环形图中心显示总数，图例显示各正式版本数量与占比
 
 ### 6.3 刻意**不改**的地方
 
@@ -308,25 +314,12 @@ const distribution = usesCurrentCustomerSnapshot
 
 ## 7. 代称映射数据
 
-`scripts/seed_sales_alias.sql`，可重复执行（按 `alias_name` 覆盖），共 137 条，分四段：
+`scripts/migrations/20260728_sales_roster_channels.sql` 固化 2026-07-28 销售花名册中的 71 个精确姓名及渠道：线上 15 人、代理 5 人、华南线下 24 人、华东线下 27 人。迁移按 `alias_name` 幂等覆盖，同时同步已有同名 `dim_staff.channel_key`。
 
-1. **去姓简称 / 人员表已标注花名**（12 条）— 只收在 `dim_staff.staff_name` 里有唯一包含关系的：`栩鸿⊂张栩鸿`、`李莉⊂黄李莉`、`雪姐⊂唐晋西（雪姐）`、`黎姐⊂黎苑娴 黎姐`、`犀牛⊂长沙坤犀 犀牛`、`谷吻⊂谷吻商贸` 等
-2. **复合写法取前段**（12 条）— `黄李莉（代理）`→黄李莉、`雪姐（光哥）`→雪姐
-3. **明确带「代理」字样 / 地域团队名**（51 条）— 只绑渠道不绑人；`陈敏`（455 条，业务确认为代理）也在此段
-4. **渠道未确认，暂归代理**（62 条）— `note` 统一为 `'渠道未确认，暂归代理'`
-
-**不收录**：`作废`、`待定`、`内部程序测试`、`代理测试`、`华南直营账号演示`、`周云龙（内部项目）` 等占位/测试值，它们不是人也不是渠道。
-
-执行：
-
-```bash
-docker exec -i ceodashboard-db psql -U postgres -d ceo_dashboard < scripts/seed_sales_alias.sql
-```
-
-拿到完整人员名单后，只需改第 4 段那 62 行并重跑，历史成交归属自动修正。待确认清单：
+旧 `scripts/seed_sales_alias.sql` 数据仍保留审计痕迹，但备注以「渠道未确认，暂归代理」开头的行会被 `loadSalesChannelResolver` 排除，不再作为代理渠道兜底。待确认清单：
 
 ```sql
-SELECT alias_name FROM dim_sales_alias WHERE note = '渠道未确认，暂归代理';
+SELECT alias_name FROM dim_sales_alias WHERE note LIKE '渠道未确认，暂归代理%';
 ```
 
 ---
@@ -390,7 +383,7 @@ docker exec -w /app ceodashboard2-cockpit-1 npm run sync:current-customers
 | 卓越版 | 220 |
 | 其余 | 147 |
 
-成交事件 **0 条**（只有一份快照，无可比对项，符合预期）。
+兼容成交事件表首次同步为 **0 条**（当时只有一份快照，无可比对项）。这不影响当前看板按 `opened_at` 读取历史月份成交。
 
 试用版渠道分布（应用代称表后）：
 
@@ -408,9 +401,9 @@ docker exec -w /app ceodashboard2-cockpit-1 npm run sync:current-customers
 
 ## 12. 遗留问题与风险
 
-1. **明天才有第一批成交。** 比对需要连续两天快照。若中间漏跑一天，那一天发生的版本跃迁会在下一次比对时被归到下一个快照日（成交日期偏后），不会丢失但日期不准。
-2. **代理渠道 925 是虚高的。** 其中 62 个名字属于"未确认先归代理"，从名字看不少像是自有线上销售（`冠锐`82、`发哥`70、`小莉`50、`俊伟`34、`黄洁`32、`虾米`21）。**在业务提供人员名单改正前，不要用代理渠道数字做考核或对外汇报。**
+1. **历史月份受当前维表边界约束。** 看板能按 `opened_at` 统计 5–7 月，但只覆盖 `dim_platform_account` 中仍存在的正式版账号；已经从当前客户列表消失的账号无法补回。
+2. **旧的未确认代理简称已改为待归属。** 因此代理数会下降、待归属会增加；不要为了追求渠道完整率恢复简称猜测。
 3. **1020 个账号上游未填销售负责人**，占试用版三分之一。代称表救不了，需业务侧补录。
 4. **KPI 成交数与饼图成交数不一致**（见 6.3），需要时另行决策是否统一。
-5. **历史成交不可回溯**，只能从功能上线日往后统计。
+5. **历史成交可以按开通时间回溯**，但受第 1 条“当前维表存量”限制，不等同于完整历史事件流水。
 6. `dim_compute_level` 字典表缺 `11 双年版`，等级中文名以 `currentCustomersApi.ACCOUNT_LEVEL_NAMES` 为准，未依赖该字典表。

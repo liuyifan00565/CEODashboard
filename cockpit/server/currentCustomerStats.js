@@ -1,10 +1,8 @@
 /*
  更新时间: 2026-07-28 CST
- 更新内容: 售前看板两张饼图改读当前客户每日快照——"当前试用用户分布"取最新快照日的试用版账号，
-          "成交版本占比"取本月的成交事件。两者都由 06:00 定时同步产出，不再依赖手工导入。
- 注意: 渠道在读取时按最新的人员/代称映射重新解析，而不是直接用成交事件里落库的 channel_key。
-      这样后补一条代称映射，历史成交的归属会立刻跟着修正，不需要回刷数据。
-      落库的 channel_key 仅作为解析不到时的兜底。
+ 更新内容: 售前看板两张饼图统一读取最新当前客户快照——"当前试用用户分布"取未过期试用版账号，
+          "成交版本占比"按正式版账号的 opened_at（上游开通时间）筛选所选月。
+ 注意: 渠道读取时按最新人员/代称映射解析；解析不到即待归属，不使用历史猜测渠道兜底。
 */
 import { queryRows } from './db.js';
 import { ACCOUNT_LEVEL_NAMES } from './currentCustomersApi.js';
@@ -31,7 +29,7 @@ export async function readLatestSnapshotDate(connection) {
 }
 
 /**
- * 最新快照日的试用版账号按渠道汇总。
+ * 最新快照日尚未过期的试用版账号按渠道汇总。
  * 先在库里按销售负责人聚合（几百行），再在应用层解析渠道，避免把几千行明细拉进内存。
  */
 export async function readCurrentTrialChannelCounts(connection, { snapshotDate, resolver }) {
@@ -40,9 +38,11 @@ export async function readCurrentTrialChannelCounts(connection, { snapshotDate, 
     SELECT COALESCE(p.sales_manager, '') AS sales_manager, COUNT(*) AS trial_count
     FROM fact_account_level_daily l
     JOIN dim_platform_account p ON p.account_id = l.account_id
-    WHERE l.stat_date = ? AND l.level = ?
+    WHERE l.stat_date = ?
+      AND l.level = ?
+      AND p.expires_at >= ?
     GROUP BY COALESCE(p.sales_manager, '')
-  `, [snapshotDate, TRIAL_LEVEL]);
+  `, [snapshotDate, TRIAL_LEVEL, snapshotDate]);
 
   const totals = new Map();
   for (const row of rows) {
@@ -52,23 +52,27 @@ export async function readCurrentTrialChannelCounts(connection, { snapshotDate, 
   return [...totals].map(([channelKey, count]) => ({ channelKey, count }));
 }
 
-/** 本月成交事件明细；每条 = 一个账号首次从试用版转正式版。 */
-export async function readMonthlyCurrentCustomerDeals(connection, { monthStart, asOfDate, resolver }) {
+/** 本月正式版开通明细；成交日期按上游开通时间 opened_at。 */
+export async function readMonthlyCurrentCustomerDeals(connection, {
+  monthStart,
+  asOfDate,
+  resolver,
+}) {
   const rows = await queryRows(connection, `
-    SELECT account_id, deal_date, to_level, sales_manager, channel_key, nick_name, company_name
-    FROM fact_current_customer_deal
-    WHERE deal_date >= ? AND deal_date <= ?
-    ORDER BY deal_date, account_id
+    SELECT account_id, opened_at, level, sales_manager, nick_name, company_name
+    FROM dim_platform_account
+    WHERE opened_at >= ?
+      AND opened_at::date <= ?
+      AND level IN (3, 4, 6, 7, 8, 9, 10, 11)
+    ORDER BY opened_at, account_id
   `, [monthStart, asOfDate]);
 
   return rows.map((row) => ({
     accountKey: String(row.account_id),
-    dealDate: String(row.deal_date).slice(0, 10),
-    channelKey: resolveSalesChannel(row.sales_manager, resolver)
-      || String(row.channel_key || '')
-      || UNASSIGNED_CHANNEL_KEY,
-    versionKey: versionKeyOf(row.to_level),
-    versionName: versionNameOf(row.to_level),
+    dealDate: String(row.opened_at).slice(0, 10),
+    channelKey: resolveSalesChannel(row.sales_manager, resolver) || UNASSIGNED_CHANNEL_KEY,
+    versionKey: versionKeyOf(row.level),
+    versionName: versionNameOf(row.level),
     customerName: String(row.nick_name || row.company_name || ''),
   }));
 }
@@ -87,7 +91,11 @@ export async function readCurrentCustomerDelivery(connection, { monthStart, asOf
   const resolver = await loadSalesChannelResolver(connection);
   const [trialChannelCounts, deals] = await Promise.all([
     readCurrentTrialChannelCounts(connection, { snapshotDate, resolver }),
-    readMonthlyCurrentCustomerDeals(connection, { monthStart, asOfDate, resolver }),
+    readMonthlyCurrentCustomerDeals(connection, {
+      monthStart,
+      asOfDate,
+      resolver,
+    }),
   ]);
 
   return { available: true, snapshotDate, trialChannelCounts, deals };

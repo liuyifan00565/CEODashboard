@@ -85,6 +85,7 @@ export async function loadSalesChannelResolver(connection) {
       FROM dim_sales_alias alias
       LEFT JOIN dim_staff staff ON staff.staff_id = alias.staff_id
       WHERE alias.is_enabled = 1
+        AND COALESCE(alias.note, '') NOT LIKE '渠道未确认，暂归代理%'
     `),
   ]);
 

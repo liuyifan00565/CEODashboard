@@ -10,6 +10,7 @@ import {
   findNewDeals,
   isPaidLevel,
   isTrialLevel,
+  loadSalesChannelResolver,
   resolveSalesChannel,
 } from './currentCustomerSync.js';
 
@@ -73,4 +74,33 @@ test('渠道解析：正式姓名优先，代称兜底，代称可以只绑渠�
   assert.equal(resolveSalesChannel('代理吴总', resolver), 'agent');
   assert.equal(resolveSalesChannel('陈总', resolver), null, '未登记的代称不做模糊匹配');
   assert.equal(resolveSalesChannel('', resolver), null);
+});
+test('渠道解析器排除暂归代理的未确认代称，保留花名册明确姓名', async () => {
+  let aliasSql = '';
+  const connection = {
+    async execute(sql) {
+      if (sql.includes('FROM dim_staff')) return [[
+        { staff_name: '黄李莉', channel_key: 'online' },
+      ], []];
+      if (sql.includes('FROM dim_sales_alias')) {
+        aliasSql = sql;
+        const rows = [
+          { alias_name: '刘炳钦', alias_channel_key: 'online', staff_channel_key: null },
+          { alias_name: '南棠', alias_channel_key: 'agent', staff_channel_key: null },
+        ];
+        if (!sql.includes("COALESCE(alias.note, '') NOT LIKE '渠道未确认，暂归代理%'")) {
+          rows.push({ alias_name: '俊伟', alias_channel_key: 'agent', staff_channel_key: null });
+        }
+        return [rows, []];
+      }
+      throw new Error(`未预期的查询：${sql}`);
+    },
+  };
+
+  const resolver = await loadSalesChannelResolver(connection);
+
+  assert.match(aliasSql, /COALESCE\(alias\.note, ''\) NOT LIKE '渠道未确认，暂归代理%'/);
+  assert.equal(resolveSalesChannel('刘炳钦', resolver), 'online');
+  assert.equal(resolveSalesChannel('南棠', resolver), 'agent');
+  assert.equal(resolveSalesChannel('俊伟', resolver), null, '未确认简称不得猜成花名册全名');
 });
