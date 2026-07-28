@@ -858,8 +858,8 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.match(computePageSource, /function getCustomerSortState\(sortKey = 'usage-desc'\)/);
   assert.match(computePageSource, /const sortMultiplier = sortDirection === 'asc' \? 1 : -1;/);
   assert.match(computePageSource, /const columnFilteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByColumnFilters\(customerRows, customerColumnFilters\),/);
-  // 列筛选 → 分群筛选 → 健康分归因筛选，三层依次收窄且互不覆盖。
-  assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByReason\(\s*filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\),\s*customerReasonFilter\s*\),/);
+  // 列筛选 → 分群 → 归因 → 健康分档，四层依次收窄且互不覆盖。
+  assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByBand\(\s*filterCustomerRowsByReason\(\s*filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\),\s*customerReasonFilter\s*\),\s*customerBandFilter\s*\),/);
   assert.match(computePageSource, /const sortedCustomers = useMemo\(\s*\(\) => sortCustomerRows\(filteredCustomers, customerSort\),/);
   assert.match(computePageSource, /function CustomerSortableHeader\(/);
   assert.match(computePageSource, /const isActive = activeSortField\.key === sortFieldKey;/);

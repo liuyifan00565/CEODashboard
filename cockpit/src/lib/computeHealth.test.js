@@ -394,7 +394,7 @@ test('归因带具体量化细节，而不是只给一个笼统标签', () => {
   assert.equal(lowReply.detail, 'AI 回复率 47%');
 });
 
-test('归因分组用中位数概括，不被极端值带飞', () => {
+test('归因分组同时给中位与平均，差距大时两个都显示', () => {
   const rows = [
     { owner: '甲', accountType: '卓越版', usage7d: 0, usage30d: 30 * (0) / 7, balance: 5000, lastUsedDate: daysAgo(200) },
     { owner: '乙', accountType: '卓越版', usage7d: 0, usage30d: 30 * (0) / 7, balance: 4000, lastUsedDate: daysAgo(300) },
@@ -403,8 +403,10 @@ test('归因分组用中位数概括，不被极端值带飞', () => {
   const result = buildComputeHealth(rows, { now: NOW });
   const group = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.churned);
   assert.equal(group.count, 3);
-  // 均值会被 900 天那条拉到 467 天；中位数取 300 天，才是这组的典型情况。
-  assert.match(group.detail, /中位已沉睡 300 天/);
+  // 中位 300 天是这组的典型情况；平均被 900 天那条拉到 467 天。
+  // 两个都给出来，才看得出这组是被极端值拉偏的。
+  assert.match(group.detail, /中位 300 天/);
+  assert.match(group.detail, /平均 467 天/);
 });
 
 test('归因排行按涉及余额排序，并给出前 20 个客户的金额覆盖率', () => {

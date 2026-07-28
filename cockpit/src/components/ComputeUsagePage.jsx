@@ -275,6 +275,11 @@ function filterCustomerRowsByColumnFilters(rows, filters) {
   }));
 }
 
+function filterCustomerRowsByBand(rows, bandFilter) {
+  if (!bandFilter) return rows;
+  return rows.filter((row) => row.health?.band.key === bandFilter);
+}
+
 function filterCustomerRowsByReason(rows, reasonFilter) {
   if (!reasonFilter) return rows;
   return rows.filter((row) => row.health?.reason === reasonFilter);
@@ -1109,7 +1114,7 @@ function Panel({ className = '', title, sub, active, animate = true, panelRef = 
   );
 }
 
-function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
+function HealthScorePanel({ health, active, activeReason, onSelectReason, activeBand, onSelectBand }) {
   const scoredCount = health.scoredCount;
   // 条形按涉及余额，与排序键一致——否则条长和排序看着对不上。
   const topReasonBalance = Math.max(...health.byReason.map((item) => item.balance), 1);
@@ -1135,21 +1140,33 @@ function HealthScorePanel({ health, active, activeReason, onSelectReason }) {
         <div className="cpu-hs-bands" aria-label="健康分分档分布">
           <div className="cpu-hs-bands__strip">
             {health.byBand.filter((band) => band.count > 0).map((band) => (
-              <span
+              <button
+                type="button"
                 key={band.key}
-                className="cpu-hs-bands__seg"
+                className={`cpu-hs-bands__seg${activeBand === band.key ? ' cpu-hs-bands__seg--active' : ''}`}
                 style={{ flexGrow: band.count, background: HEALTH_BAND_COLORS[band.key] }}
+                aria-pressed={activeBand === band.key}
+                aria-label={`筛选${band.label}客户并跳转到明细表`}
                 title={`${band.label} ${formatInt(band.count)} 个`}
+                onClick={() => onSelectBand(band.key)}
               />
             ))}
           </div>
           <ul className="cpu-hs-bands__legend">
             {health.byBand.map((band) => (
               <li key={band.key}>
-                <i style={{ background: HEALTH_BAND_COLORS[band.key] }} aria-hidden="true" />
-                <span>{band.label}</span>
-                <b>{formatInt(band.count)}</b>
-                <em>{formatPct(percentOf(band.count, scoredCount))}</em>
+                <button
+                  type="button"
+                  className={`cpu-hs-bands__chip${activeBand === band.key ? ' cpu-hs-bands__chip--active' : ''}`}
+                  aria-pressed={activeBand === band.key}
+                  aria-label={`筛选${band.label}客户并跳转到明细表`}
+                  onClick={() => onSelectBand(band.key)}
+                >
+                  <i style={{ background: HEALTH_BAND_COLORS[band.key] }} aria-hidden="true" />
+                  <span>{band.label}</span>
+                  <b>{formatInt(band.count)}</b>
+                  <em>{formatPct(percentOf(band.count, scoredCount))}</em>
+                </button>
               </li>
             ))}
           </ul>
@@ -1340,6 +1357,7 @@ export default function ComputeUsagePage({
   const [customerColumnFilters, setCustomerColumnFilters] = useState(() => buildInitialCustomerColumnFilters());
   const [customerSegmentFilter, setCustomerSegmentFilter] = useState(CUSTOMER_SEGMENT_FILTER_ALL);
   const [customerReasonFilter, setCustomerReasonFilter] = useState('');
+  const [customerBandFilter, setCustomerBandFilter] = useState('');
   const [openCustomerColumnFilter, setOpenCustomerColumnFilter] = useState(null);
   const [customerPage, setCustomerPage] = useState(1);
   const [customerPageSize, setCustomerPageSize] = useState(DEFAULT_CUSTOMER_PAGE_SIZE);
@@ -1445,11 +1463,14 @@ export default function ComputeUsagePage({
     [customerRows, customerColumnFilters]
   );
   const filteredCustomers = useMemo(
-    () => filterCustomerRowsByReason(
-      filterCustomerRowsBySegment(columnFilteredCustomers, customerSegmentFilter),
-      customerReasonFilter
+    () => filterCustomerRowsByBand(
+      filterCustomerRowsByReason(
+        filterCustomerRowsBySegment(columnFilteredCustomers, customerSegmentFilter),
+        customerReasonFilter
+      ),
+      customerBandFilter
     ),
-    [columnFilteredCustomers, customerSegmentFilter, customerReasonFilter]
+    [columnFilteredCustomers, customerSegmentFilter, customerReasonFilter, customerBandFilter]
   );
   const sortedCustomers = useMemo(
     () => sortCustomerRows(filteredCustomers, customerSort),
@@ -1470,6 +1491,7 @@ export default function ComputeUsagePage({
   const customerFilterLabel = [
     CUSTOMER_SEGMENT_META[customerSegmentFilter]?.label,
     customerReasonFilter,
+    health?.byBand.find((band) => band.key === customerBandFilter)?.label,
   ].filter(Boolean).join(' · ');
   const tableTotalNote = `已同步去重 ${formatInt(customers.length)} 条 · 接口总客户 ${formatInt(overview.customerCount)}`;
 
@@ -1508,12 +1530,25 @@ export default function ComputeUsagePage({
   function clearCustomerSegmentFilter() {
     setCustomerSegmentFilter(CUSTOMER_SEGMENT_FILTER_ALL);
     setCustomerReasonFilter('');
+    setCustomerBandFilter('');
     resetCustomerPage();
+  }
+
+  function applyCustomerBandFilter(nextBand) {
+    // 分档与归因互斥：点分档时清掉归因筛选，否则两个条件叠加常常筛空。
+    setCustomerBandFilter(customerBandFilter === nextBand ? '' : nextBand);
+    setCustomerReasonFilter('');
+    setOpenCustomerColumnFilter(null);
+    resetCustomerPage();
+    window.requestAnimationFrame?.(() => {
+      customerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   function applyCustomerReasonFilter(nextReason) {
     // 只切筛选，不动排序——用户自己选的排序方式要保住。
     setCustomerReasonFilter(customerReasonFilter === nextReason ? '' : nextReason);
+    setCustomerBandFilter('');
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {
@@ -1633,6 +1668,8 @@ export default function ComputeUsagePage({
           active={matchesTerm(SEARCH_KEYWORDS.healthScore, searchTerm)}
           activeReason={customerReasonFilter}
           onSelectReason={applyCustomerReasonFilter}
+          activeBand={customerBandFilter}
+          onSelectBand={applyCustomerBandFilter}
         />
       ) : (
         <div className="cpu-sync cpu-sync--loading" role="status">

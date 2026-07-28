@@ -404,38 +404,48 @@ function resolveDetail(reason, metrics) {
 
 /**
  * 归因分组的一句话概括，口径与该组的判定条件对应。
- * 一律取中位数而不是算术平均：达成率这类比值会被极端值带飞——
- * 期望基准很小而实际用量很大的客户能到几千倍，均值会算出「达期望的 47594%」这种废话。
+ *
+ * **中位在前、平均在后**，两个一起看才知道这组是否被极端值拉偏；
+ * 两者相差不到 5% 时只写中位，避免几乎一样的数字挤占版面。
+ *
+ * 不能只给平均：达成率这类比值里，期望基准很小而实际用量很大的客户能到几千倍，
+ * 早期版本的「健康」组就被算出过「达期望的 47594%」这种废话。
  */
 function resolveGroupDetail(reason, members) {
   if (!members.length) return '';
-  const median = (pick) => {
-    const values = members
-      .map((row) => pick(row.health.metrics))
-      .filter((value) => Number.isFinite(value))
-      .sort((a, b) => a - b);
-    if (!values.length) return null;
-    return values[Math.floor(values.length / 2)];
+  const valuesOf = (pick) => members
+    .map((row) => pick(row.health.metrics))
+    .filter((value) => Number.isFinite(value));
+  const pair = (format, pick) => {
+    const values = valuesOf(pick);
+    if (!values.length) return format(0);
+    const sorted = [...values].sort((left, right) => left - right);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    if (Math.abs(mean - median) <= Math.abs(median) * 0.05) return `中位 ${format(median)}`;
+    return `中位 ${format(median)} · 平均 ${format(mean)}`;
   };
   const totalBalance = members.reduce((sum, row) => sum + num(row.balance), 0);
+  const days = (value) => `${Math.round(value)} 天`;
+  const percent = (value) => `${Math.round(value)}%`;
 
   switch (reason) {
     case HEALTH_REASONS.neverUsed:
       return `合计 ${points(totalBalance)}余额从未动用`;
     case HEALTH_REASONS.churned:
-      return `中位已沉睡 ${Math.round(median((m) => m.dormantDays) ?? 0)} 天，余额中位仅 ${points(median((m) => m.balance) ?? 0)}`;
+      return `已沉睡 ${pair(days, (m) => m.dormantDays)}，余额 ${pair(points, (m) => m.balance)}`;
     case HEALTH_REASONS.deepDormant:
-      return `中位已沉睡 ${Math.round(median((m) => m.dormantDays) ?? 0)} 天，余额中位 ${points(median((m) => m.balance) ?? 0)}`;
+      return `已沉睡 ${pair(days, (m) => m.dormantDays)}，余额 ${pair(points, (m) => m.balance)}`;
     case HEALTH_REASONS.collapsing:
-      return `中位降幅 ${ratioPct(1 - (median((m) => m.trendRatio) ?? 0))}`;
+      return `降幅 ${pair((value) => ratioPct(1 - value), (m) => m.trendRatio)}`;
     case HEALTH_REASONS.rampingUp:
-      return `中位较近30天涨 ${ratioPct((median((m) => m.trendRatio) ?? 1) - 1)}，达期望 ${ratioPct(median((m) => m.achievement) ?? 0)}`;
+      return `较近30天涨 ${pair((value) => ratioPct(value - 1), (m) => m.trendRatio)}，达期望 ${pair(ratioPct, (m) => m.achievement)}`;
     case HEALTH_REASONS.underUsed:
-      return `中位只达期望的 ${ratioPct(median((m) => m.achievement) ?? 0)}`;
+      return `只达期望的 ${pair(ratioPct, (m) => m.achievement)}`;
     case HEALTH_REASONS.balanceRisk:
-      return `中位仅够 ${Math.round(median((m) => m.balanceDays) ?? 0)} 天`;
+      return `余额仅够 ${pair(days, (m) => m.balanceDays)}`;
     case HEALTH_REASONS.lowReply:
-      return `中位回复率 ${Math.round(median((m) => m.replyRate) ?? 0)}%`;
+      return `回复率 ${pair(percent, (m) => m.replyRate)}`;
     default:
       return '';
   }
