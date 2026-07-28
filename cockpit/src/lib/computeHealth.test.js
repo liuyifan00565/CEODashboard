@@ -170,6 +170,27 @@ test('有统一套餐的版本不受重置影响，因为分子是常量', () =>
   assert.equal(Math.round(withReset.value), Math.round(1799695 / 365 * 0.7));
 });
 
+test('正在起量的客户单独归因，不和稳定在低位的混为一谈', () => {
+  const context = makeContext();
+  const base = {
+    accountType: '启航版', usagePriorYear: 0, balance: 1799695, usage365d: 0,
+    averageReplyRate: 80, lastUsedDate: daysAgo(1),
+  };
+  // 两者近7天日均相同、达成率都未及格，差别只在近30天的基数。
+  const ramping = scoreCustomerHealth({ ...base, usage7d: 7 * 1000, usage30d: 30 * 400 }, context);
+  const stuck = scoreCustomerHealth({ ...base, usage7d: 7 * 1000, usage30d: 30 * 1000 }, context);
+
+  assert.equal(ramping.reason, HEALTH_REASONS.rampingUp);
+  assert.match(ramping.action, /观察即可/);
+  assert.match(ramping.detail, /较近30天已涨/);
+  assert.equal(stuck.reason, HEALTH_REASONS.underUsed);
+  assert.match(stuck.action, /推动场景扩用/);
+
+  // 两者健康分相同——趋势维度只惩罚下滑、不奖励增长（否则与用量达成重复计分）。
+  // 真正的差别在归因与动作：一个该观察，一个该去推。这正是分数之外必须给出的信息。
+  assert.equal(ramping.score, stuck.score);
+});
+
 test('七折意味着刚好用完套餐是 143% 达成，而不是 100%', () => {
   const result = scoreCustomerHealth({
     accountType: '启航版',

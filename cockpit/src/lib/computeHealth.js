@@ -103,6 +103,10 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   dormancyDeepDays: DORMANCY_THRESHOLD_DAYS,
   dormancyChurnedDays: CHURN_THRESHOLD_DAYS,
   trendCollapseRatio: 0.5,                                  // 近7日均 / 近30日均 低于此判断崖
+  // 近7日均 / 近30日均 高于此视为正在起量：达成率虽未及格，但方向是对的，
+  // 不该和「稳定在低位」的客户混为一谈。实测用量不足的客户中位比值只有 103%
+  // （稳定低位），真正爬坡的占 17%。
+  trendRampRatio: 1.5,
   balanceRiskDays: 15,                                      // 余额告急门槛
   lowReplyRate: 60,
   // 最低档叫「危急」不叫「沉睡」：沉睡是「超过 60 天没动静」的独立状态，已单独剥离；
@@ -120,6 +124,7 @@ export const HEALTH_REASONS = Object.freeze({
   churned: '已流失',
   deepDormant: '沉睡待召回',
   collapsing: '断崖下滑',
+  rampingUp: '爬坡中',
   underUsed: '用量不足',
   balanceRisk: '余额告急',
   lowReply: '效果不佳',
@@ -134,6 +139,7 @@ export const REASON_ACTIONS = Object.freeze({
   [HEALTH_REASONS.churned]: { action: '余额已见底，只做批量策略不投人力' },
   [HEALTH_REASONS.deepDormant]: { action: '沉睡但余额尚存，重点召回' },
   [HEALTH_REASONS.collapsing]: { action: '用量断崖，排查是否停用或换方案' },
+  [HEALTH_REASONS.rampingUp]: { action: '正在起量，观察即可不必打扰' },
   [HEALTH_REASONS.underUsed]: { action: '低于应有水平，推动场景扩用' },
   [HEALTH_REASONS.balanceRisk]: { action: '余额将尽，提醒充值', timeCritical: true },
   [HEALTH_REASONS.lowReply]: { action: '回复率偏低，排查话术与配置' },
@@ -324,6 +330,10 @@ function resolveReason(row, context, expected, dormancy, config) {
     return HEALTH_REASONS.collapsing;
   }
   if (expected.value > 0 && daily7 < expected.value * config.qualifyRatio) {
+    // 正在起量的客户方向是对的，不能和稳定在低位的客户同样归因。
+    if (daily30 !== null && daily30 > 0 && daily7 / daily30 >= config.trendRampRatio) {
+      return HEALTH_REASONS.rampingUp;
+    }
     return HEALTH_REASONS.underUsed;
   }
   if (daily7 > 0 && balance / daily7 < config.balanceRiskDays) return HEALTH_REASONS.balanceRisk;
@@ -356,6 +366,8 @@ function resolveDetail(reason, metrics) {
       return `已 ${Math.round(dormantDays)} 天未使用，余额尚有 ${points(balance)}`;
     case HEALTH_REASONS.collapsing:
       return `日均 ${points(dailyUsage)}，较近 30 天 ${ratioPct(1 - trendRatio)} 降幅`;
+    case HEALTH_REASONS.rampingUp:
+      return `日均 ${points(dailyUsage)}，较近30天已涨 ${ratioPct(trendRatio - 1)}，达期望 ${ratioPct(achievement)}`;
     case HEALTH_REASONS.underUsed:
       return `日均 ${points(dailyUsage)}，仅达期望 ${points(expectedDaily)}的 ${ratioPct(achievement)}`;
     case HEALTH_REASONS.balanceRisk:
@@ -393,6 +405,8 @@ function resolveGroupDetail(reason, members) {
       return `中位已沉睡 ${Math.round(median((m) => m.dormantDays) ?? 0)} 天，余额中位 ${points(median((m) => m.balance) ?? 0)}`;
     case HEALTH_REASONS.collapsing:
       return `中位降幅 ${ratioPct(1 - (median((m) => m.trendRatio) ?? 0))}`;
+    case HEALTH_REASONS.rampingUp:
+      return `中位较近30天涨 ${ratioPct((median((m) => m.trendRatio) ?? 1) - 1)}，达期望 ${ratioPct(median((m) => m.achievement) ?? 0)}`;
     case HEALTH_REASONS.underUsed:
       return `中位只达期望的 ${ratioPct(median((m) => m.achievement) ?? 0)}`;
     case HEALTH_REASONS.balanceRisk:
