@@ -1,4 +1,5 @@
 <!-- Update time: 2026-07-28 CST | Update content: ROI 全面下线：不再计算，也不再由任何接口返回（移除 channelRoi 数组、kpiDerived.roi/channelRoi、channelExpenseRatio[].roi、成本维护 periods[].roi）。告警改按费比判定：>53% 标红，>0 且 ≤35.3% 标优。成本维护页 ROI 展示替换为费比。各渠道费比卡主数字固定一位小数，卡内不再展示产出比。 -->
+<!-- Update time: 2026-07-28 CST | Update content: Presale trial distribution counts and deal version share now read the daily current-customer snapshot. -->
 <!-- Update time: 2026-07-27 CST | Update content: 费比分母统一改为不含税回款（回款 ÷ 1.06）；首页总成本 ROI 卡替换为试用转化率卡，卡内展示近 6 个月月度转化率 sparkline。 -->
 <!-- Update time: 2026-07-27 CST | Update content: 内置算力定时同步触发时间由北京时间 00:10 改为 06:00，避开上游平台尚未完成 D-1 日聚合的窗口，消除 D-1 长期落成空值、次日才回填的滞后。 -->
 <!-- Update time: 2026-07-23 CST | Update content: Clarified date-range snapshot invariance, order-backed version MoM, and startup compute-sync catch-up behavior. -->
@@ -121,6 +122,7 @@
 
 - 最新经营月份由 `App` 统一驱动经营总览、AI 和售前与试用看板；侧边栏和售前页均不提供月份切换，避免与页面内环比、趋势重复。接口调用方显式加载其他月份时，售前页受控月份变化仍会重置渠道、人员弹窗和延期筛选等局部状态，但不影响算力页。
 - 同一月份快照同时驱动核心指标、渠道环图、阶段风险、月度比较、渠道 / 团队转化与人员负载；月切换不得出现不同模块使用不同时间范围。
+- 「当前试用用户分布」的渠道数量与「成交版本占比」改由当前客户每日快照产出：`/api/presale-trials` 返回 `currentCustomer` 块，数量取最新快照日的试用版账号，成交取本月 `fact_current_customer_deal`（账号首次由试用版转正式版）。快照由每天北京时间 06:00 的定时同步落库，口径与失败重试见 [`current-customer-dashboard.md`](current-customer-dashboard.md)。环图的「按金额」仍取售前手工导入的意向版本 × 标准价——当前客户接口没有意向版本，两半更新节奏不同是刻意保留的。尚未产生任何快照时 `available` 为 false，两张图继续沿用手工导入口径。销售负责人解析不到人员或代称时归入「待归属」，不摊进任何真实渠道。
 - 核心试用转化率使用同一批进入试用并到达观察点的客户，2026-07 为 `12 / 26 = 46.2%`。渠道 / 团队表使用上期启动且已完成观察窗的成熟队列，2026-07 合计为 `15 / 36 = 41.7%`；表内当前试用数和环图总数不是该转化率分母。
 - 风险分层展示：阶段“已超期”记录全部超期客户；核心卡记录临近到期加重点超期；未配置负责人、预计金额未填写属于可能重叠的数据治理提醒，不与核心卡简单相加。
 - 月度比较由原始值计算。一般指标使用环比百分比，转化率使用百分点 `pp`，平均试用周期使用天数差；风险数与周期下降均判定为改善。

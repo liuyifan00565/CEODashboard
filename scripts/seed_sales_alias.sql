@@ -1,0 +1,172 @@
+-- 更新时间: 2026-07-28
+-- 更新内容: 销售代称映射初始数据。上游"销售负责人"字段的填写方式有 140 多种，
+--          直接按姓名匹配 dim_staff 只能覆盖三成，其余进"待归属"。
+-- 数据来源: 2026-07-28 当前客户快照里出现过的全部销售负责人写法。
+-- 收录标准（只收有依据的，绝不猜）:
+--   1. 去姓简称/花名，且能在 dim_staff.staff_name 里找到唯一包含关系（栩鸿⊂张栩鸿、雪姐⊂唐晋西（雪姐））。
+--   2. 写法里明确带"代理"字样，按用户口径归 agent 渠道，不绑具体人员。
+--   3. 地域团队名，按用户口径归对应线下渠道。
+--   4. 复合写法（"犀牛-代理（雪姐讲）"）按用户口径算前面那个主体，括号里只是"谁讲的产品"。
+--   5. 其余查无此人、也没有代理/地域线索的花名，按业务口径先统一归 agent，见第 4 段。
+-- 不收录: 测试/作废/内部占位值，它们不是人也不是渠道，继续留在"待归属"。
+-- 数据库: PostgreSQL 17。可重复执行，按 alias_name 覆盖。
+-- 执行: docker exec -i ceodashboard-db psql -U postgres -d ceo_dashboard < scripts/seed_sales_alias.sql
+
+INSERT INTO dim_sales_alias (alias_name, staff_id, channel_key, note) VALUES
+  -- 1. 去姓简称 / 人员表中已标注的花名
+  ('栩鸿',       (SELECT staff_id FROM dim_staff WHERE staff_name = '张栩鸿' AND is_enabled = 1), NULL, '去姓简称'),
+  ('李莉',       (SELECT staff_id FROM dim_staff WHERE staff_name = '黄李莉' AND is_enabled = 1), NULL, '去姓简称'),
+  ('文文',       (SELECT staff_id FROM dim_staff WHERE staff_name = '闫文文' AND is_enabled = 1), NULL, '去姓简称'),
+  ('宝庆',       (SELECT staff_id FROM dim_staff WHERE staff_name = '林宝庆' AND is_enabled = 1), NULL, '去姓简称'),
+  ('晓敏',       (SELECT staff_id FROM dim_staff WHERE staff_name = '郑晓敏' AND is_enabled = 1), NULL, '去姓简称'),
+  ('叶雯',       (SELECT staff_id FROM dim_staff WHERE staff_name = '林叶雯' AND is_enabled = 1), NULL, '去姓简称'),
+  ('妙敏',       (SELECT staff_id FROM dim_staff WHERE staff_name = '陈妙敏' AND is_enabled = 1), NULL, '去姓简称'),
+  ('雪姐',       (SELECT staff_id FROM dim_staff WHERE staff_name = '唐晋西（雪姐）' AND is_enabled = 1), NULL, '人员表已标注花名'),
+  ('黎苑娴',     (SELECT staff_id FROM dim_staff WHERE staff_name = '黎苑娴 黎姐' AND is_enabled = 1), NULL, '人员表名字含花名后缀'),
+  ('黎姐',       (SELECT staff_id FROM dim_staff WHERE staff_name = '黎苑娴 黎姐' AND is_enabled = 1), NULL, '人员表已标注花名'),
+  ('犀牛',       (SELECT staff_id FROM dim_staff WHERE staff_name = '长沙坤犀 犀牛' AND is_enabled = 1), NULL, '人员表已标注花名'),
+  ('谷吻',       (SELECT staff_id FROM dim_staff WHERE staff_name = '谷吻商贸' AND is_enabled = 1), NULL, '人员表公司简称'),
+  ('黎苑娴试用版', (SELECT staff_id FROM dim_staff WHERE staff_name = '黎苑娴 黎姐' AND is_enabled = 1), NULL, '复合写法取前段'),
+
+  -- 复合写法取前段：前面是我方线上销售
+  ('黄李莉（代理）',   (SELECT staff_id FROM dim_staff WHERE staff_name = '黄李莉' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('黄李莉代理）',     (SELECT staff_id FROM dim_staff WHERE staff_name = '黄李莉' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('黄李莉（张总）',   (SELECT staff_id FROM dim_staff WHERE staff_name = '黄李莉' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('黄李莉/闫文文',    (SELECT staff_id FROM dim_staff WHERE staff_name = '黄李莉' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('黄李莉/黎苑娴',    (SELECT staff_id FROM dim_staff WHERE staff_name = '黄李莉' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('闫文文&玺承销售',  (SELECT staff_id FROM dim_staff WHERE staff_name = '闫文文' AND is_enabled = 1), NULL, '复合写法取前段'),
+
+  -- 复合写法取前段：前面是雪姐（代理）
+  ('雪姐（光哥）',     (SELECT staff_id FROM dim_staff WHERE staff_name = '唐晋西（雪姐）' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('雪姐（李莉讲）',   (SELECT staff_id FROM dim_staff WHERE staff_name = '唐晋西（雪姐）' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('雪姐（虾米）',     (SELECT staff_id FROM dim_staff WHERE staff_name = '唐晋西（雪姐）' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('雪姐（王老师的）', (SELECT staff_id FROM dim_staff WHERE staff_name = '唐晋西（雪姐）' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('雪姐（心睿）',     (SELECT staff_id FROM dim_staff WHERE staff_name = '唐晋西（雪姐）' AND is_enabled = 1), NULL, '复合写法取前段'),
+  ('雪姐虾米',         (SELECT staff_id FROM dim_staff WHERE staff_name = '唐晋西（雪姐）' AND is_enabled = 1), NULL, '复合写法取前段'),
+
+  -- 2. 明确带"代理"字样：只绑渠道，不绑具体人员
+  ('陈敏',                     NULL, 'agent', '业务确认为代理'),
+  ('陈敏（张总代理）',         NULL, 'agent', '业务确认为代理'),
+  ('陈敏-体验多功能',          NULL, 'agent', '业务确认为代理'),
+  ('玺承',                     NULL, 'agent', '代理商'),
+  ('玺承-糖宝',                NULL, 'agent', '代理商'),
+  ('玺承-千寻',                NULL, 'agent', '代理商'),
+  ('代理',                     NULL, 'agent', '代理'),
+  ('代理-吴总',                NULL, 'agent', '代理'),
+  ('代理吴总',                 NULL, 'agent', '代理'),
+  ('代理-发哥',                NULL, 'agent', '代理'),
+  ('发哥-代理',                NULL, 'agent', '代理'),
+  ('代理-小冰',                NULL, 'agent', '代理'),
+  ('代理小冰',                 NULL, 'agent', '代理'),
+  ('代理-毕总',                NULL, 'agent', '代理'),
+  ('代理-石总',                NULL, 'agent', '代理'),
+  ('代理杨伟',                 NULL, 'agent', '代理'),
+  ('代理威',                   NULL, 'agent', '代理'),
+  ('威代理',                   NULL, 'agent', '代理'),
+  ('代理-陈泽坚',              NULL, 'agent', '代理'),
+  ('代理陈泽坚',               NULL, 'agent', '代理'),
+  ('陈泽坚代理',               NULL, 'agent', '代理'),
+  ('代理琪姐',                 NULL, 'agent', '代理'),
+  ('代理小琪姐',               NULL, 'agent', '代理'),
+  ('代理-小琪姐',              NULL, 'agent', '代理'),
+  ('代理-小琪',                NULL, 'agent', '代理'),
+  ('小琪姐-代理',              NULL, 'agent', '代理'),
+  ('华南代理',                 NULL, 'agent', '代理'),
+  ('林裕辉【代理】',           NULL, 'agent', '代理'),
+  ('犀牛-代理',                NULL, 'agent', '犀牛代理'),
+  ('犀牛代理',                 NULL, 'agent', '犀牛代理'),
+  ('代理犀牛',                 NULL, 'agent', '犀牛代理'),
+  ('代理-犀牛',                NULL, 'agent', '犀牛代理'),
+  ('犀牛代理-销售',            NULL, 'agent', '犀牛代理'),
+  ('犀牛-代理（雪姐）',        NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('犀牛代理（雪姐）',         NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('犀牛代理-（雪姐）',        NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('代理-犀牛（雪姐讲）',      NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('代理-犀牛（雪姐讲产品）',  NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('代理犀牛（雪姐讲产品）',   NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('犀牛-代理（李莉讲）',      NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('代理-犀牛（李莉讲）',      NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('犀牛-代理（李莉）',        NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('犀牛-代理（黄李莉讲）',    NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('犀牛代理（黄李莉讲）',     NULL, 'agent', '犀牛代理，括号为讲产品的人'),
+  ('代理-犀牛（销售负责人）',  NULL, 'agent', '犀牛代理'),
+
+  -- 3. 地域团队名：按用户口径归对应线下渠道
+  ('华南直营',       NULL, 'south', '地域直营团队'),
+  ('华南直营周颢',   NULL, 'south', '地域直营团队'),
+  ('杭州直营',       NULL, 'east',  '地域直营团队'),
+  ('武汉宸策福客',   NULL, 'east',  '地域直营团队'),
+  ('武汉宸策',       NULL, 'east',  '地域直营团队'),
+
+  -- 4. 渠道未确认，业务决定先统一归代理（2026-07-28）
+  --    这些花名在 dim_staff 里查无此人，也没有代理/地域线索。业务侧拿到完整人员名单后逐条改正。
+  --    这是临时口径：归代理会让代理渠道的试用数和成交数偏高，改正前不要用它做渠道考核。
+  --    不含「作废」「待定」「内部程序测试」「代理测试」「华南直营账号演示」「周云龙（内部项目）」
+  --    这类占位/测试值，它们不是人也不是渠道，继续留在待归属。
+  ('糖宝',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('发哥',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('冠锐',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('小莉',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('俊伟',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('黄洁',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('虾米',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('敬丰',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('黄俊伟',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('秋霖',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('南棠',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('郭培生',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('小琪姐',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('蝦米',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('陈秋霖',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('凝雪',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('春风',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('虾米雪姐',         NULL, 'agent', '渠道未确认，暂归代理'),
+  ('刘炳钦',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('子烽',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('小琪',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('辉珊',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('心如',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('虾米（雪姐）',       NULL, 'agent', '渠道未确认，暂归代理'),
+  ('黎婉娴',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('金亮',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('张茜',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('彭茁然',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('莉姐',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('郭总',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('光哥（雪姐）',       NULL, 'agent', '渠道未确认，暂归代理'),
+  ('发哥，俊伟',        NULL, 'agent', '渠道未确认，暂归代理'),
+  ('陈洪波',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('玄洲',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('小莉【曾总】',       NULL, 'agent', '渠道未确认，暂归代理'),
+  ('惠敏',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('焦永祺',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('光哥{雪姐}',       NULL, 'agent', '渠道未确认，暂归代理'),
+  ('黄水武',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('张茜（李莉讲）',      NULL, 'agent', '渠道未确认，暂归代理'),
+  ('虾米(雪姐）',       NULL, 'agent', '渠道未确认，暂归代理'),
+  ('小洁',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('琪姐',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('蔡心如',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('陈佳鸿',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('温剑斌',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('黄俊伟-小芸',       NULL, 'agent', '渠道未确认，暂归代理'),
+  ('陈毫',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('罗伟鑫',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('爱米米',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('小莉（代理）',       NULL, 'agent', '渠道未确认，暂归代理'),
+  ('黄俊伟1',         NULL, 'agent', '渠道未确认，暂归代理'),
+  ('宇婷',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('南风',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('凯哥（雪姐）',       NULL, 'agent', '渠道未确认，暂归代理'),
+  ('佳鸿',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('秋林',           NULL, 'agent', '渠道未确认，暂归代理'),
+  ('许贯元',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('陈泽坚',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('福客AI销售经理-蔡心如', NULL, 'agent', '渠道未确认，暂归代理'),
+  ('胡靖尧',          NULL, 'agent', '渠道未确认，暂归代理'),
+  ('黄洁/雪姐',        NULL, 'agent', '渠道未确认，暂归代理')
+ON CONFLICT (alias_name) DO UPDATE SET
+  staff_id = EXCLUDED.staff_id,
+  channel_key = EXCLUDED.channel_key,
+  note = EXCLUDED.note,
+  is_enabled = 1;

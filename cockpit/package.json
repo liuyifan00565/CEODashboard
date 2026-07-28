@@ -12,6 +12,7 @@
     "db:migrate": "node scripts/migrate_database.mjs",
     "db:check": "node scripts/check_database_schema.mjs",
     "sync:compute": "node server/syncComputeTokenUsage.js",
+    "sync:current-customers": "node server/syncCurrentCustomers.js",
     "sync:crm": "node server/syncFxiaokeCrm.js",
     "docs:crm-schema": "node scripts/generate_crm_schema_docs.mjs",
     "preview": "vite preview",

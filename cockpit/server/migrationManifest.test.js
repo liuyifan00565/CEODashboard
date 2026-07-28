@@ -79,6 +79,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260723_compute_customer_identity',
     '20260723_crm_fxiaoke_sync',
     '20260724_crm_manual_sync_progress',
+    '20260728_current_customer_snapshot',
     '20260720_daily_data_correction',
     '20260721_drop_dead_tables',
     '20260721_drop_legacy_compute_tables',

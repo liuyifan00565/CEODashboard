@@ -19,7 +19,7 @@ Documents directly under this directory describe the current application, data c
 - `cost-maintenance-channel-cost-schema.md`: cost maintenance storage and calculations.
 - `compute-token-usage-schema.md`: compute usage data model.
 - `compute-api-integration.md`: external compute API integration.
-- `current-customer-dashboard.md`: live current-customer API proxy, filters, fields, and dashboard behavior.
+- `current-customer-dashboard.md`: live current-customer API proxy, filters, fields, dashboard behavior, and the daily snapshot / trial-to-paid deal pipeline.
 - `crm-fxiaoke-integration.md`: Fxiaoke CRM authentication convention, landing schema, and synced objects.
 - `crm-schema/`: generated per-object CRM field reference (no business data; financial option lists redacted).
 - `operating-overview-channel-structure.md`: operating overview channel definitions.

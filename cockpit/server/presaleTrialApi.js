@@ -13,6 +13,7 @@
 import { createDbConnection, isPostgres, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 import { withBusinessWriteLock } from './businessWriteLock.js';
+import { readCurrentCustomerDelivery } from './currentCustomerStats.js';
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -273,8 +274,14 @@ export async function readPresaleTrialPayload(connection, { monthKey, reportingD
     `),
   ]);
   const trials = mapPresaleTrialRows({ trialRows, behaviorRows, extensionRows, assignmentRows });
+  // 当前客户口径（每日快照）与售前手工导入口径并存：数量走快照，预计金额仍走意向版本×标准价。
+  const currentCustomer = await readCurrentCustomerDelivery(connection, {
+    monthStart: `${cutoffs.monthKey}-01`,
+    asOfDate: cutoffs.asOfDate,
+  });
   return {
     source: 'mysql',
+    currentCustomer,
     containsSeedData: trials.some((trial) => trial.dataOrigin === 'local_seed'),
     ...cutoffs,
     monthLabel: toMonthLabel(cutoffs.monthKey),

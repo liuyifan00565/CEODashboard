@@ -6,6 +6,7 @@ import { handleAiAnalyzeRequest } from './server/dashscope.js'
 import { handleAiHoverCueRequest } from './server/hoverCue.js'
 import { handleComputeDataRequest, handleComputeCustomersRequest } from './server/computeDb.js'
 import { handleComputeSyncRequest } from './server/computeSyncScheduler.js'
+import { handleCurrentCustomerSyncRequest } from './server/currentCustomerSyncScheduler.js'
 import { handleCrmSyncStartRequest, handleCrmSyncStatusRequest } from './server/crmSyncApi.js'
 import { handleDashboardDataRequest } from './server/dashboardData.js'
 import { handleMaintenanceImportRequest } from './server/maintenanceImport.js'
@@ -199,6 +200,20 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `算力手动同步接口异常：${err.message}` }))
+          })
+        })
+        // 定时器与算力同步一致：开发环境（vite）不启动，只保留手动入口，避免本地反复打上游接口。
+        server.middlewares.use('/api/current-customer-sync', (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requireWriteBusinessData(handleCurrentCustomerSyncRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `当前客户手动同步接口异常：${err.message}` }))
           })
         })
         server.middlewares.use('/api/crm-sync/status', (req, res) => {

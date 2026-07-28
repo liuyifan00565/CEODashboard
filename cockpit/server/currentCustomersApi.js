@@ -2,7 +2,7 @@ const CURRENT_CUSTOMER_LIST_PATH = '/api/v1/customer-management/get-list';
 const EXTERNAL_API_TIMEOUT_MS = 8000;
 const MAX_PAGE_SIZE = 100;
 
-const ACCOUNT_LEVEL_NAMES = Object.freeze({
+export const ACCOUNT_LEVEL_NAMES = Object.freeze({
   1: '个人版',
   2: '试用版',
   3: '企业版',
@@ -67,9 +67,11 @@ export function normalizeCurrentCustomerRow(row = {}, index = 0) {
   const assignedAccounts = Array.isArray(row.assigned_accounts)
     ? row.assigned_accounts.map(accountName).filter(Boolean)
     : [];
+  const snapshotAccountKey = text(row.id) || text(row.user_id) || text(row.phone);
 
   return {
-    id: text(row.id ?? row.user_id ?? row.phone) || `customer-${index}`,
+    id: snapshotAccountKey || `customer-${index}`,
+    snapshotAccountKey,
     owner: text(row.nick_name ?? row.owner ?? row.customer_name),
     company: text(row.company_name),
     industry: text(row.industry_category),

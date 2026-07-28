@@ -475,6 +475,51 @@ function buildConversionVersionBreakdown(versionCatalog, convertedDeals) {
   })).filter((row) => row.count > 0);
 }
 
+/** 销售负责人解析不到人员或代称时的占位渠道；与服务端 currentCustomerStats 保持同一个 key。 */
+export const UNASSIGNED_CHANNEL_KEY = 'unassigned';
+const UNASSIGNED_CHANNEL_NAME = '待归属';
+
+/**
+ * 用当前客户每日快照覆盖各渠道的试用数量。
+ * 只覆盖数量：预计金额仍来自售前手工导入的意向版本×标准价，快照里没有意向版本，算不出金额。
+ * 解析不到渠道的账号单独归入"待归属"，不摊到任何真实渠道上。
+ */
+export function applyCurrentTrialCounts(distribution, trialChannelCounts) {
+  if (!Array.isArray(trialChannelCounts)) return distribution;
+  const countByChannel = new Map(trialChannelCounts.map((row) => [row.channelKey, Number(row.count || 0)]));
+  const merged = distribution.map((channel) => {
+    const count = countByChannel.get(channel.key) ?? 0;
+    countByChannel.delete(channel.key);
+    return { ...channel, count, currentTrials: count };
+  });
+
+  const unassignedCount = countByChannel.get(UNASSIGNED_CHANNEL_KEY) || 0;
+  if (unassignedCount > 0) {
+    merged.push({
+      key: UNASSIGNED_CHANNEL_KEY,
+      name: UNASSIGNED_CHANNEL_NAME,
+      count: unassignedCount,
+      currentTrials: unassignedCount,
+      openTrials: unassignedCount,
+      expectedAmountWan: 0,
+      unassignedOwners: 0,
+      versionBreakdown: [],
+    });
+  }
+  return merged;
+}
+
+/** 成交版本占比：直接按成交事件里的正式版本汇总，多的版本排在前面。 */
+export function buildDealVersionBreakdown(deals = []) {
+  const counts = new Map();
+  for (const deal of deals) {
+    const existing = counts.get(deal.versionKey);
+    if (existing) existing.count += 1;
+    else counts.set(deal.versionKey, { key: deal.versionKey, name: deal.versionName, count: 1 });
+  }
+  return [...counts.values()].sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
+}
+
 function assignmentEventsForStaff(trial, staffId, channelKey, monthKey, asOfDate) {
   const cutoff = endOfDate(asOfDate);
   return (trial.assignments || []).filter((assignment) => (
@@ -514,6 +559,7 @@ export function buildPresaleTrialSnapshot({
   containsSeedData = false,
   canExtend = false,
   monthOptions = PRESALE_TRIAL_MONTH_OPTIONS,
+  currentCustomer = null,
 }) {
   const monthStart = `${monthKey}-01`;
   const preparedTrials = trials
@@ -604,7 +650,7 @@ export function buildPresaleTrialSnapshot({
   };
 
   const channelCatalog = buildDynamicCatalog(channels, preparedTrials, 'channelKey', 'channelName');
-  const distribution = channelCatalog.map((channel) => {
+  const baseDistribution = channelCatalog.map((channel) => {
     const channelForecastTrials = forecastTrials.filter((trial) => trial.channelKey === channel.key);
     const channelPricedForecastTrials = pricedForecastTrials.filter((trial) => trial.channelKey === channel.key);
     const channelCurrentTrials = currentTrials.filter((trial) => trial.channelKey === channel.key);
@@ -635,6 +681,12 @@ export function buildPresaleTrialSnapshot({
       versionBreakdown,
     };
   });
+
+  // 每日快照可用时，两张饼图改用自动同步口径；尚未产生快照（功能刚上线）则继续沿用手工导入口径。
+  const usesCurrentCustomerSnapshot = Boolean(currentCustomer?.available);
+  const distribution = usesCurrentCustomerSnapshot
+    ? applyCurrentTrialCounts(baseDistribution, currentCustomer.trialChannelCounts)
+    : baseDistribution;
 
   const stages = [
     { key: 'pending', name: '待配置', tone: 'neutral' },
@@ -672,13 +724,18 @@ export function buildPresaleTrialSnapshot({
       ...buildChannelStatus(conversionRate, channelCohort.length),
     };
   });
-  const conversionVersionBreakdown = buildConversionVersionBreakdown(purchasedVersionCatalog, monthlyConvertedDeals);
+  const currentCustomerDeals = usesCurrentCustomerSnapshot ? (currentCustomer.deals || []) : null;
+  const conversionVersionBreakdown = currentCustomerDeals
+    ? buildDealVersionBreakdown(currentCustomerDeals)
+    : buildConversionVersionBreakdown(purchasedVersionCatalog, monthlyConvertedDeals);
   const conversionVersionBreakdownByChannel = Object.fromEntries(distribution.map((channel) => [
     channel.key,
-    buildConversionVersionBreakdown(
-      purchasedVersionCatalog,
-      monthlyConvertedDeals.filter((deal) => deal.channelKey === channel.key),
-    ),
+    currentCustomerDeals
+      ? buildDealVersionBreakdown(currentCustomerDeals.filter((deal) => deal.channelKey === channel.key))
+      : buildConversionVersionBreakdown(
+        purchasedVersionCatalog,
+        monthlyConvertedDeals.filter((deal) => deal.channelKey === channel.key),
+      ),
   ]));
   // 点渠道后版本漏斗只看该渠道的队列，保留原有的「渠道 → 版本」下钻。
   const versionFunnelByChannel = Object.fromEntries(distribution.map((channel) => [
@@ -841,6 +898,9 @@ export function buildPresaleTrialSnapshot({
     channelConversion,
     conversionVersionBreakdown,
     conversionVersionBreakdownByChannel,
+    usesCurrentCustomerSnapshot,
+    currentCustomerSnapshotDate: usesCurrentCustomerSnapshot ? currentCustomer.snapshotDate : '',
+    currentCustomerDealCount: currentCustomerDeals ? currentCustomerDeals.length : 0,
     staffLoadsByChannel,
     extensionCandidates,
     trials: preparedTrials,
@@ -905,6 +965,8 @@ export async function loadPresaleTrialDashboard(monthKey = DEFAULT_PRESALE_TRIAL
     previousMonthLabel: toMonthLabel(previousMonthKey(payload.previousMonthKey)),
     canExtend: false,
     previousMetrics: {},
+    // 上月快照用于环比基线；快照口径只覆盖两张饼图，不参与环比，这里显式关掉避免误用本月快照。
+    currentCustomer: null,
   });
   const snapshot = buildPresaleTrialSnapshot({
     ...payload,

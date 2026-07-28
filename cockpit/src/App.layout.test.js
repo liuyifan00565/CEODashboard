@@ -1286,6 +1286,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /const conversionRows = snapshot\?\.channelConversion \?\? \[\];/);
   assert.match(deliveryPanelSource, /const \[distributionChannel, setDistributionChannel\] = useState\(null\);[\s\S]*?const \[conversionChannel, setConversionChannel\] = useState\(''\);[\s\S]*?const \[extensionStatusFilter, setExtensionStatusFilter\] = useState\('all'\);/);
   assert.match(deliveryPanelSource, /const versionFunnelRows = useMemo\([\s\S]*?conversionChannel[\s\S]*?snapshot\?\.versionFunnelByChannel\?\.\[conversionChannel\][\s\S]*?snapshot\?\.versionFunnel[\s\S]*?\[conversionChannel, snapshot\]/);
+  assert.match(deliveryPanelSource, /snapshotDealVersionRows[\s\S]*?dlv-snapshot-deal-versions[\s\S]*?snapshotDealVersionTotal/);
   assert.match(deliveryPanelSource, /className=\{`dlv-conversion-row\$\{row\.channelKey === conversionChannel \? ' is-selected' : ''\}`\}[\s\S]{0,180}?role="listitem"/);
   assert.match(deliveryPanelSource, /className="dlv-row-hit"[\s\S]{0,100}?type="button"[\s\S]{0,160}?aria-pressed=\{row\.channelKey === conversionChannel\}[\s\S]{0,120}?aria-controls="delivery-conversion-version-card"/);
   assert.match(deliveryPanelSource, /setConversionChannel\(\(current\) => current === row\.channelKey \? '' : row\.channelKey\)/);

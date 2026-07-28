@@ -73,6 +73,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'customer:20260723_compute_customer_identity',
       'customer:20260723_crm_fxiaoke_sync',
       'customer:20260724_crm_manual_sync_progress',
+      'customer:20260728_current_customer_snapshot',
       'daily:20260720_daily_data_correction',
       'cleanup:20260721_drop_dead_tables',
       'cleanup:20260721_drop_legacy_compute_tables',
@@ -86,7 +87,7 @@ test('registers CRM manual sync progress columns in the migration and fresh Post
   const migration = MIGRATIONS.find((item) => item.version === '20260724_crm_manual_sync_progress');
   assert.equal(migration?.phase, 'customer');
   assert.equal(MIGRATIONS[MIGRATIONS.indexOf(migration) - 1]?.version, '20260723_crm_fxiaoke_sync');
-  assert.equal(MIGRATIONS[MIGRATIONS.indexOf(migration) + 1]?.phase, 'daily');
+  assert.equal(MIGRATIONS[MIGRATIONS.indexOf(migration) + 1]?.version, '20260728_current_customer_snapshot');
 
   const migrationSql = readFileSync(new URL(`../../${migration.file}`, import.meta.url), 'utf8');
   assert.match(migrationSql, /actor_user_id BIGINT/);

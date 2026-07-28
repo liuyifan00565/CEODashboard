@@ -327,6 +327,8 @@ FXIAOKE_USER_ID
 
 `当前客户` 是独立的实时页面，通过已登录的本地 `GET /api/current-customers` 路由由 Node 服务端代理上游客户管理接口。服务端复用 `COMPUTE_API_BASE_URL` / `COMPUTE_API_TOKEN`，并可用 `CURRENT_CUSTOMER_LIST_PATH` 覆盖默认 `/api/v1/customer-management/get-list`；`x-token` 不进入前端。页面字段、筛选和分页口径见 [`../doc/current-customer-dashboard.md`](../doc/current-customer-dashboard.md)。
 
+该接口是实时代理、不保存历史，因此另有一条每日快照链路：每天北京时间 06:00 全量落一份账号版本到 `fact_current_customer_snapshot`，再与前一快照日比对，把「账号首次由试用版转正式版」记入 `fact_current_customer_deal`。售前与试用看板的「当前试用用户分布」数量与「成交版本占比」读这两张表；环图的「按金额」仍取售前手工导入口径。手动补跑用 `npm run sync:current-customers`，或对有业务写权限的账号调用 `POST /api/current-customer-sync`。销售负责人对不上人员时查 `dim_sales_alias` 代称表（可只绑渠道），仍对不上归「待归属」，不做模糊匹配。
+
 渠道完成情况按数据库 `dim_channel.channel_key` 汇总，当前支持 `线上`、`线下华南`、`代理`、`线下华东`，点击后在屏幕正中间弹出部门明细卡片；部门明细跟随本月/年度切换，按对应周期目标完成率降序排列。目标维护与首页目标口径均为部门级（`biz_target_monthly` 取 `staff_id IS NULL`）。
 
 KPI 二级弹窗、月度经营趋势和版本情况继续在经营总览下方展示；“售前与试用”保留原侧边栏入口并独立展示试用转化与配置负载，正式交付订单和目标在数据维护中单独维护。

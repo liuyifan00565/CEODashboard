@@ -83,6 +83,7 @@ test('normalizes current customer rows without returning upstream-only structure
     service_expiration_time: '2027-07-27',
   }), {
     id: '12',
+    snapshotAccountKey: '12',
     owner: '负责人',
     company: '示例企业',
     industry: '服饰',

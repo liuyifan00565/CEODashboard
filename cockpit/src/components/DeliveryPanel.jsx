@@ -770,6 +770,13 @@ export default function DeliveryPanel({
       : snapshot?.versionFunnel ?? []),
     [conversionChannel, snapshot],
   );
+  const snapshotDealVersionRows = conversionChannel
+    ? snapshot?.conversionVersionBreakdownByChannel?.[conversionChannel] ?? []
+    : snapshot?.conversionVersionBreakdown ?? [];
+  const snapshotDealVersionTotal = snapshotDealVersionRows.reduce(
+    (sum, row) => sum + Number(row.count || 0),
+    0,
+  );
 
   return (
     <section className="dlv-panel" aria-labelledby="delivery-dashboard-title">
@@ -859,7 +866,9 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--distribution"
               title="当前试用用户分布"
-              subtitle="当前试用用户渠道构成"
+              subtitle={snapshot.usesCurrentCustomerSnapshot
+                ? `当前试用用户渠道构成 · 快照 ${snapshot.currentCustomerSnapshotDate}`
+                : '当前试用用户渠道构成'}
               onTitleClick={() => setVersionBreakdownOpen((current) => !current)}
               expanded={versionBreakdownOpen}
               actions={(
@@ -962,7 +971,11 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--version-share"
               title="各版本试用转化"
-              subtitle={`${conversionScopeName} · ${snapshot.monthLabel}开始的试用按意向版本拆分 · 灰底为试用数，填充为其中成交数`}
+              subtitle={`${conversionScopeName} · ${snapshot.monthLabel}开始的试用按意向版本拆分 · 灰底为试用数，填充为其中成交数${
+                snapshot.usesCurrentCustomerSnapshot
+                  ? ` · 当前客户快照另识别本月成交 ${formatInt(snapshotDealVersionTotal)}个`
+                  : ''
+              }`}
               actions={<span className="dlv-scope-badge">{conversionScopeName}</span>}
             >
               <div id="delivery-conversion-version-card" aria-live="polite">
@@ -989,6 +1002,27 @@ export default function DeliveryPanel({
                     ))}
                   </div>
                 ) : <EmptyBlock text={`${conversionScopeName}暂无试用队列`} />}
+                {snapshot.usesCurrentCustomerSnapshot && (
+                  <section className="dlv-snapshot-deal-versions" aria-label={`${conversionScopeName}当前客户快照成交版本占比`}>
+                    <header>
+                      <span>当前客户快照成交版本</span>
+                      <b>{formatInt(snapshotDealVersionTotal)}个</b>
+                    </header>
+                    {snapshotDealVersionRows.length ? (
+                      <div className="dlv-snapshot-deal-versions__list">
+                        {snapshotDealVersionRows.map((row) => (
+                          <div key={row.key}>
+                            <span>{row.name}</span>
+                            <b>{formatInt(row.count)}个</b>
+                            <em>{formatPct(ratio(row.count, snapshotDealVersionTotal))}</em>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p>本月尚未识别到试用版转正式版成交</p>
+                    )}
+                  </section>
+                )}
               </div>
             </Panel>
 
