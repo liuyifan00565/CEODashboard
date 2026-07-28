@@ -100,12 +100,11 @@ const CUSTOMER_SEGMENT_FILTERS = {
   lowUsage: 'low-usage',
   zeroUsage: 'zero-usage',
 };
-// 从经营判断下钻到问题客户时按健康分升序——先看最差的；高用量是正向分群，仍按用量看头部。
 const CUSTOMER_SEGMENT_META = {
   [CUSTOMER_SEGMENT_FILTERS.highUsage]: { label: '高用量客户', sort: 'usage-desc' },
-  [CUSTOMER_SEGMENT_FILTERS.lowBalance]: { label: '低余额客户', sort: 'health-asc' },
-  [CUSTOMER_SEGMENT_FILTERS.lowUsage]: { label: '低用量客户', sort: 'health-asc' },
-  [CUSTOMER_SEGMENT_FILTERS.zeroUsage]: { label: '零用量客户', sort: 'health-asc' },
+  [CUSTOMER_SEGMENT_FILTERS.lowBalance]: { label: '低余额客户', sort: 'balance-asc' },
+  [CUSTOMER_SEGMENT_FILTERS.lowUsage]: { label: '低用量客户', sort: 'usage-asc' },
+  [CUSTOMER_SEGMENT_FILTERS.zeroUsage]: { label: '零用量客户', sort: 'usage-asc' },
 };
 // 健康分四档是有极性的状态，用绿↔玫瑰双极色而不是分类色板；
 // 中间两档取同色相的低透明度，避免引入未登记的新色值。
@@ -1513,10 +1512,8 @@ export default function ComputeUsagePage({
   }
 
   function applyCustomerReasonFilter(nextReason) {
-    const selected = customerReasonFilter === nextReason ? '' : nextReason;
-    setCustomerReasonFilter(selected);
-    // 归因下钻默认按健康分升序，最差的排最前面。
-    setCustomerSort(selected ? 'health-asc' : 'usage-desc');
+    // 只切筛选，不动排序——用户自己选的排序方式要保住。
+    setCustomerReasonFilter(customerReasonFilter === nextReason ? '' : nextReason);
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {

@@ -140,11 +140,9 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.doesNotMatch(computePageSource, /label: '高风险客户'/);
   assert.match(computePageSource, /highUsage: 'high-usage'/);
   assert.match(computePageSource, /zeroUsage: 'zero-usage'/);
-  // 问题分群下钻后按健康分升序，先看最差的；高用量是正向分群，仍按用量看头部。
-  assert.match(computePageSource, /\[CUSTOMER_SEGMENT_FILTERS\.lowBalance\]: \{ label: '低余额客户', sort: 'health-asc' \}/);
-  assert.match(computePageSource, /\[CUSTOMER_SEGMENT_FILTERS\.lowUsage\]: \{ label: '低用量客户', sort: 'health-asc' \}/);
-  assert.match(computePageSource, /\[CUSTOMER_SEGMENT_FILTERS\.zeroUsage\]: \{ label: '零用量客户', sort: 'health-asc' \}/);
-  assert.match(computePageSource, /\[CUSTOMER_SEGMENT_FILTERS\.highUsage\]: \{ label: '高用量客户', sort: 'usage-desc' \}/);
+  assert.match(computePageSource, /\[CUSTOMER_SEGMENT_FILTERS\.lowBalance\]: \{ label: '低余额客户', sort: 'balance-asc' \}/);
+  // 归因下钻只切筛选，不覆盖用户已选的排序方式。
+  assert.doesNotMatch(computePageSource, /setCustomerSort\(selected \? 'health-asc'/);
   assert.match(computePageSource, /applyCustomerSegmentFilter\(metric\.segmentFilter\)/);
   assert.match(computePageSource, /setCustomerSegmentFilter\(nextSegmentFilter\)/);
   assert.match(computePageSource, /customerPanelRef\.current\?\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
