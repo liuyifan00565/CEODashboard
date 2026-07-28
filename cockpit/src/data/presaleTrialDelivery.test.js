@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   COHORT_GRACE_DAYS,
+  CONVERSION_TREND_MONTHS,
   DELIVERY_CAPACITY_LIMIT,
   MONTH_OPTION_COUNT,
   NEAR_DEADLINE_DAYS,
@@ -10,12 +11,14 @@ import {
   PRESALE_TRIAL_VERSION_CATALOG,
   buildComparisonRows,
   buildConversionCohorts,
+  buildConversionRateTrend,
   buildPresaleTrialSnapshot,
   buildTrialInventory,
   buildVersionFunnel,
   calculateConversionRate,
   cohortMembersOfMonth,
   formatComparisonChange,
+  loadPresaleConversionTrend,
   loadPresaleTrialDashboard,
   resolveDefaultPresaleTrialMonth,
   saveTrialExtension,
@@ -905,4 +908,49 @@ test('extension saver posts an idempotent database request and returns the updat
   assert.equal(request.body.additionalDays, 7);
   assert.equal(request.body.requestKey, 'trial-extension:test-0001');
   assert.equal(result.extension.expiryDate, '2026-07-31');
+});
+
+function conversionFixture() {
+  return [
+    trial({ id: 'T1', trialStartDate: '2026-05-05', dealAt: '2026-05-20 10:00:00' }),
+    trial({ id: 'T2', trialStartDate: '2026-05-06' }),
+    trial({ id: 'T3', trialStartDate: '2026-06-02', dealAt: '2026-06-25 10:00:00' }),
+    trial({ id: 'T4', trialStartDate: '2026-06-03', lostAt: '2026-06-28 10:00:00' }),
+  ];
+}
+
+test('conversion rate trend closes history at month end and the selected month at the reporting cutoff', () => {
+  const trend = buildConversionRateTrend({
+    trials: conversionFixture(),
+    monthKey: '2026-07',
+    asOfDate: '2026-07-16',
+    months: 3,
+  });
+
+  assert.deepEqual(trend.map((row) => row.monthKey), ['2026-05', '2026-06', '2026-07']);
+  assert.deepEqual(trend.map((row) => row.label), ['2026年5月', '2026年6月', '2026年7月']);
+  // 5 月：试用池 T1、T2，成交 T1。
+  assert.deepEqual(trend[0], { monthKey: '2026-05', label: '2026年5月', rate: 50, convertedCustomers: 1, conversionBase: 2 });
+  // 6 月：T1 已在月初前成交退出池，池内 T2、T3、T4，成交 T3。
+  assert.deepEqual(trend[1], { monthKey: '2026-06', label: '2026年6月', rate: 33.3, convertedCustomers: 1, conversionBase: 3 });
+  // 7 月：T3 成交、T4 丢单都发生在月初前，池内只剩 T2，尚无成交。
+  assert.deepEqual(trend[2], { monthKey: '2026-07', label: '2026年7月', rate: 0, convertedCustomers: 0, conversionBase: 1 });
+});
+
+test('conversion trend loader reads one month payload and returns six monthly points', async () => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ monthKey: '2026-07', asOfDate: '2026-07-16', trials: conversionFixture() }),
+    };
+  };
+
+  const trend = await loadPresaleConversionTrend('2026-07', fetchImpl);
+  assert.deepEqual(calls, ['/api/presale-trials?month=2026-07']);
+  assert.equal(trend.length, CONVERSION_TREND_MONTHS);
+  assert.equal(trend[trend.length - 1].monthKey, '2026-07');
+  assert.equal(trend[0].monthKey, '2026-02');
 });

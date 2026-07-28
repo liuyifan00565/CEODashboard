@@ -849,6 +849,38 @@ export function buildPresaleTrialSnapshot({
   };
 }
 
+export const CONVERSION_TREND_MONTHS = 6;
+
+function shiftMonthKey(monthKey, offset) {
+  const [year, month] = monthKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 7);
+}
+
+function monthEndDate(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+}
+
+// 近 N 个月月度试用转化率，口径与交付看板一致：当月成交客户 ÷ 当月试用池客户。
+// 历史月截至月末，所选月截至接口给出的 asOfDate（北京时间 D-1）。
+export function buildConversionRateTrend({ trials = [], monthKey, asOfDate, months = CONVERSION_TREND_MONTHS }) {
+  return Array.from({ length: months }, (unused, index) => {
+    const key = shiftMonthKey(monthKey, index - months + 1);
+    const cutoff = key === monthKey ? dateOnly(asOfDate) : monthEndDate(key);
+    const pool = uniqueByCustomer(trials.filter((trial) => isTrialPoolMember(trial, `${key}-01`, cutoff)));
+    const converted = uniqueByCustomer(trials.filter((trial) => (
+      monthKeyOf(trial.dealAt) === key && isConvertedAsOf(trial, cutoff)
+    )));
+    return {
+      monthKey: key,
+      label: toMonthLabel(key),
+      rate: calculateConversionRate(converted.length, pool.length),
+      convertedCustomers: converted.length,
+      conversionBase: pool.length,
+    };
+  });
+}
+
 async function fetchJson(fetchImpl, url, options) {
   const response = await fetchImpl(url, options);
   notifyAuthResponse(response);
@@ -947,6 +979,16 @@ function resolveHistoricalAsOfDate(monthKey, currentAsOfDate) {
   const [year, month] = monthKey.split('-').map(Number);
   const monthEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
   return monthEnd < currentAsOfDate ? monthEnd : currentAsOfDate;
+}
+
+export async function loadPresaleConversionTrend(monthKey = DEFAULT_PRESALE_TRIAL_MONTH, fetchImpl = globalThis.fetch) {
+  if (typeof fetchImpl !== 'function') throw new Error('当前环境不支持加载售前试用数据库数据。');
+  const payload = await fetchJson(fetchImpl, `/api/presale-trials?month=${encodeURIComponent(monthKey)}`);
+  return buildConversionRateTrend({
+    trials: payload.trials,
+    monthKey: payload.monthKey,
+    asOfDate: payload.asOfDate,
+  });
 }
 
 function createRequestKey() {

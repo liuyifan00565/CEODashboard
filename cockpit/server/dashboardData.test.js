@@ -118,7 +118,14 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   assert.equal(snapshot.kpi.adCost, 77);
   assert.equal(snapshot.kpi.operationsCost, 77);
   assert.equal(snapshot.kpi.laborCost, 109);
-  assert.equal(snapshot.kpiDerived.roi, 2.8);
+  // ROI 已完全移除：接口不再返回 roi、channelRoi 或 kpiDerived.roi。
+  assert.equal(snapshot.kpiDerived.roi, undefined);
+  assert.equal(snapshot.kpiDerived.channelRoi, undefined);
+  assert.equal(snapshot.channelRoi, undefined);
+  assert.ok(snapshot.channelExpenseRatio.every((row) => row.roi === undefined));
+  // 费比分母统一为不含税回款：186 ÷ (520 ÷ 1.06) = 37.9%，线上 71 ÷ (244 ÷ 1.06) = 30.8%。
+  assert.equal(snapshot.kpiDerived.costRatio, 37.9);
+  assert.equal(snapshot.channelExpenseRatio.find((row) => row.key === 'online').costRatio, 30.8);
   assert.equal(snapshot.kpiDerived.monthCompletion, 125);
   assert.equal(snapshot.kpiDerived.yearCompletion, 10.7);
   assert.equal(snapshot.operatingOverviewMetrics.remainingMonthlyRequired, 726);
@@ -127,10 +134,10 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
     [['online', 244, 157, 1836, false], ['south', 98, 106, 1241, false], ['east', 86, 97, 1139, false], ['agent', 92, 56, 658, false]]
   );
   assert.equal(snapshot.monthlyTrend.at(-1).recovered, 520);
-  assert.equal(snapshot.channelRoi.find((row) => row.key === 'online').investment, 71);
+  // 告警改按费比判定：>53% 标红，>0 且 <=35.3% 标优，结果与原 roi<2 / roi>=3 一致。
   assert.deepEqual(
-    snapshot.channelExpenseRatio.map((row) => [row.key, row.roi, row.warn, row.strong]),
-    [['online', 3.44, false, true], ['south', 2.51, false, false], ['east', 2.87, false, false], ['agent', 4.84, false, true]]
+    snapshot.channelExpenseRatio.map((row) => [row.key, row.costRatio, row.warn, row.strong]),
+    [['online', 30.8, false, true], ['south', 42.2, false, false], ['east', 37, false, false], ['agent', 21.9, false, true]]
   );
   assert.deepEqual(snapshot.costTrend.map((row) => [row.yearMonth, row.adCost, row.laborCost, row.totalCost]), [
     ['2026-05', 55, 72, 127],
@@ -841,6 +848,30 @@ test('uses authoritative monthly company facts without double-counting order row
     ['5月', 433],
     ['6月', 295],
   ]);
+});
+
+// 玺承并入特殊渠道展示口径：年度只有一条结构行，名称固定为「特殊渠道」而不是玺承。
+test('merges every structure row into the special channel bucket', () => {
+  const snapshot = mapDashboardRowsToSnapshot({
+    latestMonth: '2026-06',
+    useRevenueMonthly: true,
+    channels: [{ channel_id: 3001, channel_key: 'online', channel_name: '线上' }],
+    monthlyRevenueTotals: [{ year_month: '2026-06', recovered_wan: 295 }],
+    revenueStructureRows: [
+      { year_month: '2026-01', structure_key: 'special', structure_name: '特殊渠道', recovered_wan: 223.96 },
+      { year_month: '2026-05', structure_key: 'special', structure_name: '特殊渠道', recovered_wan: 100 },
+    ],
+  });
+
+  assert.deepEqual(snapshot.revenueStructure.year, [{ key: 'special', name: '特殊渠道', recovered: 324 }]);
+});
+
+// 结构行名称由 SQL 固定为「特殊渠道」，避免年度汇总借用当年第一条结构行（2026-01 玺承）的名字。
+test('annual structure label never borrows an individual structure row name', () => {
+  const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');
+
+  assert.match(source, /'special' AS structure_key, '特殊渠道' AS structure_name/);
+  assert.doesNotMatch(source, /COALESCE\(source_name_raw, '特殊渠道'\) AS structure_name/);
 });
 
 test('pre-aggregates renewal facts before joining version sales', () => {

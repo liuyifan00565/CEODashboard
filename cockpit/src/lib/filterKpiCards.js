@@ -1,6 +1,6 @@
 // 更新时间: 2026-07-17 11:48:00 CST
 // 更新内容: 默认筛选范围统一为北京时间报告月月初至 D-1，月初和年初自动回落到 D-1 所属月。
-import { CHANNEL_ROI, CHANNELS, COST_TREND, KPI, KPI_CARDS, KPI_DERIVED, getRenewalModalData } from '../data/mock.js';
+import { CHANNEL_EXPENSE_RATIO, CHANNELS, COST_TREND, KPI, KPI_CARDS, KPI_DERIVED, getRenewalModalData, taxExclusiveRecovered } from '../data/mock.js';
 import { reportingMonthToDateRange } from './reportingDate.js';
 
 const DIM_KEYS = new Set(['year', 'month', 'day']);
@@ -113,7 +113,7 @@ function getChannelContext(channelKey) {
     };
   }
 
-  const investment = CHANNEL_ROI.find((item) => item.key === channel.key)?.investment
+  const investment = CHANNEL_EXPENSE_RATIO.find((item) => item.key === channel.key)?.cost
     ?? latestCostTrendRow().channels?.[channel.key]
     ?? Math.round(KPI.adCost * (channel.recovered / KPI.monthRecovered));
   return {
@@ -224,7 +224,7 @@ export function getFilteredKpiCards({ dim = 'month', dateRange = DEFAULT_FILTER_
     ? round0(KPI.lastYearSameRecovered * channelContext.recoveredRatio)
     : round0(config.previous);
   const cost = round0(config.cost);
-  const costRatio = recovered ? round1((cost / recovered) * 100) : KPI_DERIVED.costRatio;
+  const costRatio = recovered ? round1((cost / taxExclusiveRecovered(recovered)) * 100) : KPI_DERIVED.costRatio;
   const costSub = channelContext.channelKey === 'all'
     ? `全渠道费用 ${cost} 万 · 费比 ${costRatio}%`
     : `当前渠道投入 ${cost} 万 · 全渠道总投入 ${KPI.totalCost} 万 · 费比 ${costRatio}%`;

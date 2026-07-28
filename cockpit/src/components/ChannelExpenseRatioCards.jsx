@@ -1,4 +1,8 @@
 /*
+ * 更新时间: 2026-07-28 CST
+ * 更新内容: 渠道费比卡主数字固定一位小数；移除卡内产出比明细，费比与产出比互为倒数不再重复展示。
+ */
+/*
  * 更新时间: 2026-07-16 14:56:43 CST
  * 更新内容: 同步最新 main 时保留四张独立渠道费比卡、左侧主数字与右侧明细，并继续隐藏顶部标题和计算说明。
  */
@@ -9,6 +13,14 @@ import './ChannelExpenseRatioCards.css';
 
 function formatWan(value) {
   return Number(value).toLocaleString('zh-CN');
+}
+
+// 费比固定保留一位小数，整数补 .0，避免四张卡主数字位数参差。
+function formatRatio(value) {
+  return Number(value).toLocaleString('zh-CN', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 }
 
 function cardKeywords(row) {
@@ -59,7 +71,7 @@ export default function ChannelExpenseRatioCards({ searchTerm = '' }) {
               <div className="channel-cost-card__title">{row.name}费比</div>
               <div className="channel-cost-card__body">
                 <div className="channel-cost-card__main">
-                  <span className="channel-cost-card__value">{row.costRatio}</span>
+                  <span className="channel-cost-card__value">{formatRatio(row.costRatio)}</span>
                   <span className="channel-cost-card__unit">%</span>
                 </div>
                 <div className="channel-cost-card__details">
@@ -70,10 +82,6 @@ export default function ChannelExpenseRatioCards({ searchTerm = '' }) {
                   <div className="channel-cost-card__detail">
                     <span>回款</span>
                     <b>{formatWan(row.recovered)}万</b>
-                  </div>
-                  <div className="channel-cost-card__detail channel-cost-card__detail--roi">
-                    <span>产出比</span>
-                    <b>{row.roi}x</b>
                   </div>
                 </div>
               </div>

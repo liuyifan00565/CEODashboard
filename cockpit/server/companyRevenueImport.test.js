@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import * as XLSX from 'xlsx';
 
 import {
   companyRevenueImportCutoff,
   parseCompanyRevenueWorkbook,
   persistCompanyRevenue,
+  selectCompanyRevenueMonths,
 } from './companyRevenueImport.js';
 
 const workbookPath = process.env.COMPANY_REVENUE_TEST_XLSX;
@@ -60,17 +62,20 @@ test('rejects monthly D0 or future actuals before opening a transaction', async 
   assert.equal(beginCalls, 0);
 });
 
-test('parses only the April-June detail sheet and its primary channel columns', { skip: !workbookPath }, () => {
+test('parses only the January-June detail sheet and its primary channel columns', { skip: !workbookPath }, () => {
   const parsed = parseCompanyRevenueWorkbook(fs.readFileSync(workbookPath), 'company.xlsx');
-  assert.deepEqual(parsed.summary.months, ['2026-04', '2026-05', '2026-06']);
-  assert.equal(parsed.summary.totalRows, 3);
-  assert.equal(parsed.summary.factRows, 13);
-  assert.equal(parsed.summary.netAmountYuan, 9541407.5);
-  assert.equal(parsed.summary.refundAmountYuan, 170306.5);
+  assert.deepEqual(parsed.summary.months, ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06']);
+  assert.equal(parsed.summary.totalRows, 6);
+  // 每月净额与工作簿「实际营收」列逐月一致。
+  assert.equal(parsed.summary.netAmountYuan, 16186898.5);
 
+  const januaryTotal = parsed.facts.find((row) => row.year_month === '2026-01' && row.record_level === 'total');
+  assert.equal(januaryTotal.gross_amount_yuan, 4318127);
+  // 玺承退款 620800 + 直营退款 2093；净额 3695234 即「实际营收」。
+  assert.equal(januaryTotal.refund_amount_yuan, 622893);
   const aprilTotal = parsed.facts.find((row) => row.year_month === '2026-04' && row.record_level === 'total');
   assert.equal(aprilTotal.gross_amount_yuan, 2295804);
-  assert.equal(aprilTotal.refund_amount_yuan, 32106.5);
+  assert.equal(aprilTotal.refund_amount_yuan, 117152.5);
   const juneChannels = parsed.facts.filter((row) => row.year_month === '2026-06' && row.record_level === 'channel');
   assert.deepEqual(juneChannels.map((row) => row.channel_key), ['online', 'agent', 'south', 'east']);
   assert.equal(juneChannels.find((row) => row.channel_key === 'agent').gross_amount_yuan, 1142511);
@@ -83,8 +88,52 @@ test('parses only the April-June detail sheet and its primary channel columns', 
   assert.equal(special.source_name_raw, '特殊渠道');
   assert.equal(special.gross_amount_yuan, 1000000);
   assert.equal(special.channel_key, null);
-  assert.ok(parsed.facts.every((row) => row.source_sheet === '福客2026年4-6月业绩'));
+  // 玺承按结构行落库，含自身退款；1 月渠道行与结构行之和等于合同签约金额。
+  const xicheng = parsed.facts.find((row) => row.year_month === '2026-01' && row.record_level === 'structure');
+  assert.equal(xicheng.source_name_raw, '玺承');
+  assert.equal(xicheng.gross_amount_yuan, 2860400);
+  assert.equal(xicheng.refund_amount_yuan, 620800);
+  assert.equal(xicheng.channel_key, null);
+  const januaryChannelGross = parsed.facts
+    .filter((row) => row.year_month === '2026-01' && row.record_level === 'channel')
+    .reduce((sum, row) => sum + row.gross_amount_yuan, 0);
+  assert.equal(januaryChannelGross + xicheng.gross_amount_yuan, januaryTotal.gross_amount_yuan);
+  // 2-3 月只有玺承退款没有玺承收入，不生成结构行，退款仍计入月度总额。
+  assert.equal(parsed.facts.some((row) => row.year_month === '2026-02' && row.record_level === 'structure'), false);
+  assert.equal(parsed.facts.find((row) => row.year_month === '2026-02' && row.record_level === 'total').refund_amount_yuan, 237000);
+  assert.ok(parsed.facts.every((row) => row.source_sheet === '福客2026年1-6月业绩'));
   assert.ok(parsed.facts.every((row) => !['source', 'adjustment'].includes(row.record_level)));
+});
+
+test('selects a month subset and leaves the remaining workbook months out of the import', { skip: !workbookPath }, () => {
+  const workbook = parseCompanyRevenueWorkbook(fs.readFileSync(workbookPath), 'company.xlsx');
+  const parsed = selectCompanyRevenueMonths(workbook, ['2026-01', '2026-02', '2026-03']);
+  assert.deepEqual(parsed.summary.months, ['2026-01', '2026-02', '2026-03']);
+  assert.equal(parsed.summary.netAmountYuan, 6845837);
+  assert.ok(parsed.facts.every((row) => row.year_month <= '2026-03'));
+  assert.throws(() => selectCompanyRevenueMonths(workbook, ['2026-09']), /工作簿缺少指定月份：2026-09/);
+});
+
+test('refuses a month carrying both 玺承 and 特殊渠道 structure amounts', () => {
+  const row = [];
+  row[0] = new Date(Date.UTC(2026, 0, 1));
+  row[1] = 1000;
+  row[2] = 400;
+  row[3] = 600;
+  row[12] = 300;
+  row[16] = 1000;
+  const sheet = XLSX.utils.aoa_to_sheet([['GMV值（不含退款）'], ['日期'], row]);
+  const workbook = { SheetNames: ['福客2026年1-6月业绩'], Sheets: { '福客2026年1-6月业绩': sheet } };
+  assert.throws(
+    () => parseCompanyRevenueWorkbook(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }), 'company.xlsx'),
+    /2026-01 同时存在「玺承」和「特殊渠道」结构金额/,
+  );
+});
+
+test('replaces only the months present in the import instead of the whole detail sheet', () => {
+  const source = fs.readFileSync(new URL('./companyRevenueImport.js', import.meta.url), 'utf8');
+  assert.match(source, /DELETE FROM fact_revenue_channel_monthly WHERE year_month IN/);
+  assert.doesNotMatch(source, /DELETE FROM fact_revenue_channel_monthly WHERE source_sheet/);
 });
 
 test('uses database auto-increment IDs for company revenue channels and import batches', async () => {
@@ -114,7 +163,7 @@ test('uses database auto-increment IDs for company revenue channels and import b
   const base = {
     year_month: '2026-04',
     source_workbook: 'company.xlsx',
-    source_sheet: '福客2026年4-6月业绩',
+    source_sheet: '福客2026年1-6月业绩',
     source_row_no: 3,
   };
   const parsed = {
@@ -250,7 +299,7 @@ test('rolls back company revenue import when daily correction invalidation fails
         gross_amount_yuan: 100,
         refund_amount_yuan: 0,
         source_workbook: 'company.xlsx',
-        source_sheet: '福客2026年4-6月业绩',
+        source_sheet: '福客2026年1-6月业绩',
         source_row_no: 3,
         source_row_hash: 'a'.repeat(64),
       }],

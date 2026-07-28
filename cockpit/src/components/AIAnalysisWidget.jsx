@@ -10,7 +10,7 @@ import BorderGlow from './BorderGlow/BorderGlow';
 import MascotSpriteStage from './MascotSpriteStage';
 import ShinyText from './ShinyText/ShinyText';
 import {
-  CHANNEL_ROI,
+  CHANNEL_EXPENSE_RATIO,
   CHANNELS,
   COMPUTE_OVERVIEW,
   COMPUTE_USAGE_TREND,
@@ -39,7 +39,7 @@ import './AIAnalysisWidget.css';
 const INITIAL_MESSAGE = {
   id: 'intro',
   role: 'assistant',
-  content: '我会基于当前页面的经营数据做分析。你可以直接问目标差距、销售维度问题、ROI、续费或下一步动作。',
+  content: '我会基于当前页面的经营数据做分析。你可以直接问目标差距、销售维度问题、费比、续费或下一步动作。',
 };
 
 const DAILY_BRIEF_PROMPT = '请生成当前经营月份简报。结论必须基于所选经营月份累计数据；若同时引用算力，请注明算力来自外部接口最新同步口径，不做同期判断。';
@@ -85,7 +85,7 @@ const GREETING_WAVE_DURATION = 1200;
 const GUIDE_MOTION_DURATION = 1200;
 const CLICK_MOTION_DURATION = 900;
 const BUBBLE_EXIT_DURATION = 360;
-const fallbackCue = '这处信息建议结合目标完成率、ROI 和续费一起看。';
+const fallbackCue = '这处信息建议结合目标完成率、费比和续费一起看。';
 
 function makeId(prefix) {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -110,7 +110,7 @@ function buildDashboardSnapshot(activeMenu, dim, channelKey, computeDataState, b
     kpi: KPI,
     derived: KPI_DERIVED,
     channels: CHANNELS,
-    channelRoi: CHANNEL_ROI,
+    channelExpenseRatio: CHANNEL_EXPENSE_RATIO,
     versions: VERSIONS,
     renewal: getRenewalModalData('all', 'month', 'all').overview,
     trend: MONTHLY_TREND,

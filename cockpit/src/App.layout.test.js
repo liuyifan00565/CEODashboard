@@ -619,14 +619,15 @@ test('builds the target and cost maintenance pages from reference matrix content
   assert.match(maintenancePageSource, /保存成本/);
 });
 
-test('cost maintenance cells: editable costs plus readonly refund and ROI, no deals or revenue lines', () => {
+test('cost maintenance cells: editable costs plus readonly refund and 费比, no deals or revenue lines', () => {
   assert.doesNotMatch(maintenancePageSource, /<div className="mnt-mini-line">赢单 \{formatWan\(period\.actual\)\}<\/div>/);
-  // 成交单数已移除；毛回款/净回款也不再展示（ROI 仍按净回款/总成本计算）；退款冲减为只读事实。
+  // 成交单数已移除；毛回款/净回款也不再展示（ROI 已删除，改用费比）；退款冲减为只读事实。
   assert.doesNotMatch(maintenancePageSource, /成交 \{period\.deals\} 单/);
   assert.doesNotMatch(maintenancePageSource, /<span>收入调整<\/span>/);
   assert.doesNotMatch(maintenancePageSource, /毛回款 \{formatWan\(period\.actual\)\}/);
   assert.doesNotMatch(maintenancePageSource, /净回款 \{formatWan\(period\.netRecovered\)\}/);
-  assert.match(maintenancePageSource, /<span>运营<\/span>[\s\S]*?<span>人力<\/span>[\s\S]*?合计 \{formatWanOrDash\(period\.totalCost\)\}[\s\S]*?退款冲减 \{formatWanOrDash\(period\.refund\)\}[\s\S]*?ROI \{formatRoiDisplay\(period\)\}/);
+  assert.doesNotMatch(maintenancePageSource, /formatRoiDisplay|period\.roi/);
+  assert.match(maintenancePageSource, /<span>运营<\/span>[\s\S]*?<span>人力<\/span>[\s\S]*?合计 \{formatWanOrDash\(period\.totalCost\)\}[\s\S]*?退款冲减 \{formatWanOrDash\(period\.refund\)\}[\s\S]*?费比 \{formatCostRatioDisplay\(period\)\}/);
 });
 
 test('omits template download controls from the import dialog', () => {
@@ -1485,6 +1486,6 @@ test('data-maintenance sidebar 只保留业务维护分组，系统治理独立�
   assert.match(permissionsSource, /function buildSystemMenu\(user\) \{[\s\S]*?name: '全量数据管理'[\s\S]*?section: '系统管理'[\s\S]*?name: '日数据修正'[\s\S]*?name: '账户管理'[\s\S]*?return items;/);
 });
 
-test('swaps the total-investment and ad ROI cards so ROI renders first', () => {
-  assert.match(appSource, /<AdRoiCard searchTerm=\{searchTerm\} onOpen=\{handleOpenCard\} costCard=\{card\} key=\{`\$\{card\.key\}-roi`\}\s*\/>\s*\)\)\}\s*\{financeKpiCards\.map\(\(card\) => \(\s*<ChannelCostSummaryCard/);
+test('renders the conversion rate card ahead of the total-investment card', () => {
+  assert.match(appSource, /<ConversionRateCard searchTerm=\{searchTerm\} monthKey=\{analysisMeta\.businessMonth\} \/>\s*\{financeKpiCards\.map\(\(card\) => \(\s*<ChannelCostSummaryCard/);
 });

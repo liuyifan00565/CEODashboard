@@ -86,18 +86,16 @@ function formatPct(value) {
   return `${Number(value || 0).toLocaleString('zh-CN', { maximumFractionDigits: 1 })}%`;
 }
 
-function formatRoi(value) {
-  return Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
 // 成本为 0（未投入）显示 —，避免"0 万"误读为已配置。
 function formatWanOrDash(value) {
   return Number(value) ? formatWan(value) : '—';
 }
 
-// ROI = 净回款 ÷ 总成本，显示 3.00x；无成本时无从计算，显示 —。
-function formatRoiDisplay(period) {
-  return Number(period?.totalCost) ? `${formatRoi(period.roi)}x` : '—';
+// 费比 = 总成本 ÷ 不含税净回款，显示 33.3%；无成本或无回款时无从计算，显示 —。
+function formatCostRatioDisplay(period) {
+  return Number(period?.totalCost) && Number(period?.costRatio)
+    ? `${Number(period.costRatio).toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+    : '—';
 }
 
 function nowLabel() {
@@ -1237,7 +1235,7 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
     const key = `${rowId}|${monthKey}|${field}`;
     const amount = Number(value) || 0;
     draftRef.current[key] = amount;
-    // 运营/人力任一变动立即重算 合计成本 与 ROI（净回款来自事实，不随成本变化）。
+    // 运营/人力任一变动立即重算 合计成本 与 费比（净回款来自事实，不随成本变化）。
     setAllRows((current) => current.map((row) => {
       if (String(row.id) !== String(rowId)) return row;
       const period = row.periods?.[monthKey] || {};
@@ -1255,7 +1253,7 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
             labor,
             ...(field === 'labor' ? { laborConfigured: true } : {}),
             totalCost,
-            roi: totalCost ? Math.round((netRecovered / totalCost) * 100) / 100 : 0,
+            costRatio: netRecovered ? Math.round((totalCost / (netRecovered / 1.06)) * 1000) / 10 : 0,
           },
         },
       };
@@ -1342,10 +1340,10 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
                             <div className="mnt-mini-line mnt-mini-line--slot">人力 {formatWanOrDash(period.labor)}</div>
                           )}
                           {/* 只读事实：合计成本即时重算；退款冲减来自统一退款事实，不在成本页编辑。
-                              ROI 仍按 净回款/总成本 计算，毛回款与净回款不再单独展示。 */}
+                              费比按 总成本/不含税净回款 计算，毛回款与净回款不再单独展示。 */}
                           <div className="mnt-mini-line mnt-mini-line--strong">合计 {formatWanOrDash(period.totalCost)}</div>
                           <div className="mnt-mini-line">退款冲减 {formatWanOrDash(period.refund)}</div>
-                          <div className="mnt-mini-line mnt-mini-line--strong">ROI {formatRoiDisplay(period)}</div>
+                          <div className="mnt-mini-line mnt-mini-line--strong">费比 {formatCostRatioDisplay(period)}</div>
                         </td>
                       );
                     })}

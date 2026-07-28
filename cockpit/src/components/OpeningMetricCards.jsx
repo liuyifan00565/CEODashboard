@@ -1,6 +1,7 @@
 import { getKpiSeries, OPENING_ACCOUNT_METRICS } from '../data/mock';
 import { fmtDelta } from '../lib/format';
 import { matchesSearchTerm } from '../lib/searchMatch';
+import { sparklinePath } from '../lib/sparkline';
 import SearchResultBorder from './SearchResultBorder';
 import './OpeningMetricCards.css';
 
@@ -13,25 +14,9 @@ function getSparklinePoints(metric) {
   return getKpiSeries(metric.metric, { dim }).slice(-7);
 }
 
-function sparklinePath(points, width = 200, height = 32, padding = 3) {
-  if (!points.length) return '';
-  const values = points.map((point) => Number(point.value) || 0);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const innerWidth = width - padding * 2;
-  const innerHeight = height - padding * 2;
-
-  return values.map((value, index) => {
-    const x = padding + (points.length === 1 ? innerWidth : (innerWidth / (points.length - 1)) * index);
-    const y = padding + innerHeight - ((value - min) / span) * innerHeight;
-    return `${index === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
-  }).join(' ');
-}
-
 function Sparkline({ metric }) {
   const points = getSparklinePoints(metric);
-  const path = sparklinePath(points);
+  const path = sparklinePath(points.map((point) => point.value));
   const periodLabel = metric.metric === 'monthOpenings' ? '近 7 月' : '近 7 日';
 
   return (

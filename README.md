@@ -1,5 +1,8 @@
 # CEO Dashboard
 
+更新时间: 2026-07-27 CST
+更新内容: 公司月度回款导入改读「福客2026年1-6月业绩」（新增玺承/玺承退款两列），新增 `--months` 按月份导入，替换范围由工作表名改为本次导入的月份。
+
 更新时间: 2026-07-22 CST
 更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17（`pgvector/pgvector:pg17`，向量能力留给后续 RAG 层，当前未使用）；端口改 5432、账号改 postgres、新增 `DB_CLIENT=postgres`，空卷种子改为 `docker/db-init-pg/ceo_dashboard_full.sql`。业务数据回退的恢复源仍是 MySQL 备份，接口暂时返回 501。
 
@@ -82,12 +85,14 @@ docker restart ceodashboard-cockpit
 公司级月度汇总另行导入，避免与上述订单明细重复累计：
 
 ```bash
-docker cp "福客2026业绩(2026.04-06).xlsx" ceodashboard-cockpit:/tmp/company-revenue.xlsx
+docker cp "福客2026业绩(2026.01-06).xlsx" ceodashboard-cockpit:/tmp/company-revenue.xlsx
 docker exec ceodashboard-cockpit node server/importCompanyRevenue.js /tmp/company-revenue.xlsx
 docker restart ceodashboard-cockpit
 ```
 
-公司月度事实优先驱动 KPI、趋势和渠道结构；订单表继续驱动人员级下钻。导入只读取 `福客2026年4-6月业绩`：`直营` 映射为线上，`代理` 映射为代理，`其中线下：华南/华东` 分别映射为华南线下/华东线下；不读取 `Sheet1`、线下父级合计、代理细分、南棠渠道、特殊渠道或目标。
+`--months=2026-01,2026-02,2026-03` 只导入指定月份，工作簿里其它月份在库中原样保留；导入按本次覆盖到的月份替换，不再整表按工作表名清空。
+
+公司月度事实优先驱动 KPI、趋势和渠道结构；订单表继续驱动人员级下钻。导入只读取 `福客2026年1-6月业绩`：`直营` 映射为线上，`代理` 映射为代理，`其中线下：华南/华东` 分别映射为华南线下/华东线下，`南棠渠道` 并入代理；`玺承` 和 `特殊渠道` 落为结构行（每月只允许一条，同月并存直接报错），`玺承退款` 计入月度总退款以对齐「实际营收」；不读取线下父级合计、代理细分或目标。
 
 ## 同步外部算力数据
 

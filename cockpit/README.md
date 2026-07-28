@@ -325,6 +325,8 @@ FXIAOKE_USER_ID
 
 客户概览通过 `GET /api/customer-management` 优先按稳定 `customer_id` 合并试用、回款与退款，旧事实才回退规范化名称，显示累计回款、累计退款和净回款及全部流水详情。客户业务工作簿先通过 `POST /api/admin/customer-workbook/import?preview=1` 展示新增主数据和事实替换影响，显式确认后再调用正式导入；同名歧义阻断，不猜测身份。工作簿只导入 `销售回款表明细`、`试用转正式表`、`退款明细`，`汇总表` 和算力数据不进入该流程。完整映射见 [`../doc/customer-management-name-matching.md`](../doc/customer-management-name-matching.md)。
 
+`当前客户` 是独立的实时页面，通过已登录的本地 `GET /api/current-customers` 路由由 Node 服务端代理上游客户管理接口。服务端复用 `COMPUTE_API_BASE_URL` / `COMPUTE_API_TOKEN`，并可用 `CURRENT_CUSTOMER_LIST_PATH` 覆盖默认 `/api/v1/customer-management/get-list`；`x-token` 不进入前端。页面字段、筛选和分页口径见 [`../doc/current-customer-dashboard.md`](../doc/current-customer-dashboard.md)。
+
 渠道完成情况按数据库 `dim_channel.channel_key` 汇总，当前支持 `线上`、`线下华南`、`代理`、`线下华东`，点击后在屏幕正中间弹出部门明细卡片；部门明细跟随本月/年度切换，按对应周期目标完成率降序排列。目标维护与首页目标口径均为部门级（`biz_target_monthly` 取 `staff_id IS NULL`）。
 
 KPI 二级弹窗、月度经营趋势和版本情况继续在经营总览下方展示；“售前与试用”保留原侧边栏入口并独立展示试用转化与配置负载，正式交付订单和目标在数据维护中单独维护。

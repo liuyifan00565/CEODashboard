@@ -56,8 +56,6 @@ test('applies mysql dashboard snapshot to mutable dashboard data exports', () =>
       yearGap: 4354,
       yearYoY: 0,
       costRatio: 30.6,
-      channelRoi: 3.27,
-      roi: 6.75,
     },
     operatingOverviewMetrics: {
       monthTimeProgress: 100,
@@ -74,9 +72,9 @@ test('applies mysql dashboard snapshot to mutable dashboard data exports', () =>
       { key: 'east', name: '华东线下', recovered: 86, target: 120, warn: true },
       { key: 'channel_3005', name: '新增渠道', recovered: 0, target: 0, warn: true },
     ],
-    channelRoi: [
-      { key: 'online', name: '线上', recovered: 244, investment: 31, roi: 7.87, costRatio: 12.7, warn: false, strong: true },
-      { key: 'east', name: '华东线下', recovered: 86, investment: 18, roi: 4.78, costRatio: 20.9, warn: false, strong: true },
+    channelExpenseRatio: [
+      { key: 'online', name: '线上', recovered: 244, adCost: 31, laborCost: 0, cost: 31, costRatio: 12.7, basis: 'fee', warn: false, strong: true },
+      { key: 'east', name: '华东线下', recovered: 86, adCost: 18, laborCost: 0, cost: 18, costRatio: 20.9, basis: 'fee', warn: false, strong: true },
     ],
     channelSourceBreakdown: [
       { sourceKey: '7101', sourceName: '小红书', channelKey: 'online', recovered: 68.4, dealCount: 18, customerCount: 14, periodStart: '2026-01-03', periodEnd: '2026-06-18' },

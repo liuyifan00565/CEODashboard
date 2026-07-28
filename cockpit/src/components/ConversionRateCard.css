@@ -1,0 +1,16 @@
+/* 试用转化率卡复用开户卡版式，但只做展示，不带点击反馈。 */
+.conversion-rate-card {
+  cursor: default;
+}
+
+.conversion-rate-card:hover {
+  transform: none;
+  border-color: var(--dashboard-card-border);
+  box-shadow: var(--dashboard-card-shadow);
+}
+
+.conversion-rate-card .opening-metric-card__hint {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

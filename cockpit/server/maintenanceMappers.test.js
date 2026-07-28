@@ -249,7 +249,9 @@ test('buildCostSnapshot builds channel costs plus derived sales and independent 
   assert.equal(ch.periods.m01.netRecovered, 93);
   assert.equal(ch.periods.m01.deals, 5);
   assert.equal(ch.periods.m01.refund, 12);
-  assert.equal(ch.periods.m01.roi, 1.33);
+  // ROI 已移除，改为费比：70 ÷ (93 ÷ 1.06) = 79.8%。
+  assert.equal(ch.periods.m01.roi, undefined);
+  assert.equal(ch.periods.m01.costRatio, 79.8);
 
   const all = rows.find((r) => r.id === 'summary-all');
   assert.equal(all.type, 'group');

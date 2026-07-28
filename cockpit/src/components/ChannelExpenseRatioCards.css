@@ -1,4 +1,8 @@
 /*
+ * 更新时间: 2026-07-28 CST
+ * 更新内容: 移除卡内产出比明细后删除对应的告警配色规则；主数字加大并在左侧空间居中，明细列按内容收窄、标签左对齐数值右对齐，卡片右侧与分隔线后统一 18px 内边距。
+ */
+/*
  * 更新时间: 2026-07-16 23:59:00 CST
  * 更新内容: 总投入卡补齐可点击悬浮上移反馈，普通费比展示卡仅保留描边反馈。
  */
@@ -44,8 +48,8 @@
 
 .dash-channel-cost-cell .channel-cost-card {
   min-height: 0;
-  padding: 12px 14px;
-  gap: 4px;
+  padding: 14px 18px;
+  gap: 6px;
 }
 
 .channel-cost-card {
@@ -142,25 +146,27 @@
   line-height: 1.2;
 }
 
+/* 明细列按内容宽度收窄，右侧不再留空档；主数字在剩下的空间里居中。 */
 .channel-cost-card__body {
   min-height: 0;
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(54px, .8fr) minmax(0, 1.35fr);
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
-  gap: 10px;
+  gap: 18px;
 }
 
 .channel-cost-card__main {
   min-width: 0;
   display: flex;
   align-items: baseline;
+  justify-content: center;
   gap: 4px;
 }
 
 .channel-cost-card__value {
   color: var(--txt);
-  font-size: clamp(18px, 1.6vw, 24px);
+  font-size: clamp(30px, 2.3vw, 36px);
   font-weight: 850;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -168,7 +174,7 @@
 
 .channel-cost-card__unit {
   color: var(--faint);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
 }
 
@@ -176,16 +182,18 @@
   min-width: 0;
   display: grid;
   gap: 3px;
-  padding-left: 10px;
+  padding-left: 18px;
   border-left: 1px solid var(--line-2);
 }
 
+/* 标签左对齐紧贴分隔线，数值右对齐。明细列宽度为 max-content，
+   space-between 只在内容宽度加 gap 的范围内展开，不会像整列 1.35fr 时那样撑出大片空白。 */
 .channel-cost-card__detail {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
+  gap: 24px;
+  font-size: 12px;
   line-height: 1.25;
 }
 
@@ -199,10 +207,6 @@
   font-weight: 800;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-
-.channel-cost-card--warn .channel-cost-card__detail--roi b {
-  color: var(--warn);
 }
 
 @media (min-width: 1181px) {

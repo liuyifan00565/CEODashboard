@@ -6,7 +6,23 @@ import { withBusinessWriteLock } from './businessWriteLock.js';
 import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
 import { CUSTOMER_WORKBOOK_PAYMENT_SHEET } from '../src/lib/businessDataProtection.js';
 
-const DETAIL_SHEET = '福客2026年4-6月业绩';
+const DETAIL_SHEET = '福客2026年1-6月业绩';
+// 明细表列序；1-6 月工作簿相对 4-6 月版本新增了「玺承」和「玺承退款」两列，其余列整体右移一位。
+const COLUMN = {
+  date: 0,
+  grossTotal: 1,
+  xicheng: 2,
+  online: 3,
+  agent: 4,
+  south: 9,
+  east: 10,
+  nantang: 11,
+  special: 12,
+  xichengRefund: 13,
+  onlineRefund: 14,
+  agentRefund: 15,
+  netTotal: 16,
+};
 const CHANNELS = {
   online: '线上',
   agent: '代理',
@@ -121,44 +137,52 @@ function addChannelFact(rows, args) {
   rows.push(fact({ ...args, level: 'channel', gross, refund }));
 }
 
+// 结构行不挂 dim_channel，唯一键 (year_month, record_level, scope_channel_id) 对 structure 恒取 0，
+// 因此同一个月只能落一条；同时出现玺承和特殊渠道时必须显式失败，不能静默互相覆盖。
+function structureFacts(common, row) {
+  const candidates = [
+    { name: '玺承', gross: row[COLUMN.xicheng], refund: row[COLUMN.xichengRefund] },
+    { name: '特殊渠道', gross: row[COLUMN.special], refund: 0 },
+  ].filter((candidate) => numberValue(candidate.gross));
+  if (candidates.length > 1) {
+    throw new Error(`${common.month} 同时存在${candidates.map((candidate) => `「${candidate.name}」`).join('和')}结构金额；月度事实每月只支持一条结构行`);
+  }
+  return candidates.map((candidate) => fact({
+    ...common,
+    level: 'structure',
+    sourceName: candidate.name,
+    gross: candidate.gross,
+    refund: candidate.refund,
+  }));
+}
+
 function detailedMonthFacts(row, rowIndex, fileName) {
-  const month = yearMonth(row[0]);
-  if (!month || !numberValue(row[14])) return [];
-  const rows = [fact({
-    month,
-    level: 'total',
-    gross: row[1],
-    refund: Math.abs(numberValue(row[12])) + Math.abs(numberValue(row[13])),
-    fileName,
-    sheet: DETAIL_SHEET,
-    row: rowIndex + 1,
-  })];
+  const month = yearMonth(row[COLUMN.date]);
+  if (!month || !numberValue(row[COLUMN.netTotal])) return [];
   const common = { month, fileName, sheet: DETAIL_SHEET, row: rowIndex + 1 };
-  addChannelFact(rows, { ...common, channelKey: 'online', sourceName: '直营', gross: row[2], refund: row[12] });
+  const rows = [fact({
+    ...common,
+    level: 'total',
+    gross: row[COLUMN.grossTotal],
+    // 玺承退款计入月度总退款，净额与工作簿「实际营收」列一致。
+    refund: Math.abs(numberValue(row[COLUMN.xichengRefund]))
+      + Math.abs(numberValue(row[COLUMN.onlineRefund]))
+      + Math.abs(numberValue(row[COLUMN.agentRefund])),
+  })];
+  addChannelFact(rows, { ...common, channelKey: 'online', sourceName: '直营', gross: row[COLUMN.online], refund: row[COLUMN.onlineRefund] });
   addChannelFact(rows, {
     ...common,
     channelKey: 'agent',
     sourceName: '代理（含南棠）',
-    gross: numberValue(row[3]) + numberValue(row[10]),
-    refund: row[13],
+    gross: numberValue(row[COLUMN.agent]) + numberValue(row[COLUMN.nantang]),
+    refund: row[COLUMN.agentRefund],
   });
-  addChannelFact(rows, { ...common, channelKey: 'south', sourceName: '其中线下：华南', gross: row[8] });
-  addChannelFact(rows, { ...common, channelKey: 'east', sourceName: '其中线下：华东', gross: row[9] });
-  if (numberValue(row[11])) {
-    rows.push(fact({
-      ...common,
-      level: 'structure',
-      sourceName: '特殊渠道',
-      gross: row[11],
-    }));
-  }
-  return rows;
+  addChannelFact(rows, { ...common, channelKey: 'south', sourceName: '其中线下：华南', gross: row[COLUMN.south] });
+  addChannelFact(rows, { ...common, channelKey: 'east', sourceName: '其中线下：华东', gross: row[COLUMN.east] });
+  return [...rows, ...structureFacts(common, row)];
 }
 
-export function parseCompanyRevenueWorkbook(buffer, fileName = 'company-revenue.xlsx') {
-  const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: false, cellFormula: true });
-  const detailed = matrix(workbook, DETAIL_SHEET);
-  const facts = detailed.slice(2).flatMap((row, index) => detailedMonthFacts(row, index + 2, fileName));
+function summarize(facts) {
   const totalRows = facts.filter((row) => row.record_level === 'total');
   return {
     facts,
@@ -170,6 +194,20 @@ export function parseCompanyRevenueWorkbook(buffer, fileName = 'company-revenue.
       refundAmountYuan: totalRows.reduce((sum, row) => sum + row.refund_amount_yuan, 0),
     },
   };
+}
+
+export function parseCompanyRevenueWorkbook(buffer, fileName = 'company-revenue.xlsx') {
+  const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: false, cellFormula: true });
+  const detailed = matrix(workbook, DETAIL_SHEET);
+  return summarize(detailed.slice(2).flatMap((row, index) => detailedMonthFacts(row, index + 2, fileName)));
+}
+
+// 只导入工作簿里的部分月份；未选中的月份在库中原样保留。
+export function selectCompanyRevenueMonths(parsed, months) {
+  const wanted = new Set(months);
+  const missing = months.filter((month) => !parsed.facts.some((row) => row.year_month === month));
+  if (missing.length) throw new Error(`工作簿缺少指定月份：${missing.join(', ')}`);
+  return summarize(parsed.facts.filter((row) => wanted.has(row.year_month)));
 }
 
 async function ensureChannel(connection, key, name) {
@@ -216,16 +254,19 @@ export async function persistCompanyRevenue(connection, parsed, {
     }
     const workbookName = parsed.facts[0]?.source_workbook ?? 'unknown.xlsx';
     if (replaceWorkbook) {
+      // 按导入到的月份替换，而不是整表按 source_sheet 清空：部分月份导入不会连带删掉本次未覆盖的月份。
+      const importedMonths = [...new Set(parsed.facts.map((row) => row.year_month))].sort();
+      const monthPlaceholders = importedMonths.map(() => '?').join(', ');
       const previousYears = await queryRows(connection,
         `SELECT DISTINCT LEFT(year_month, 4) AS revenue_year
            FROM fact_revenue_channel_monthly
-          WHERE source_sheet = ?`,
-        [DETAIL_SHEET]);
+          WHERE year_month IN (${monthPlaceholders})`,
+        importedMonths);
       previousYears.forEach((row) => {
         const year = String(row.revenue_year || '');
         if (/^\d{4}$/.test(year)) affectedRevenueYears.add(year);
       });
-      await connection.execute('DELETE FROM fact_revenue_channel_monthly WHERE source_sheet = ?', [DETAIL_SHEET]);
+      await connection.execute(`DELETE FROM fact_revenue_channel_monthly WHERE year_month IN (${monthPlaceholders})`, importedMonths);
     }
     if (clearOrderDetails && await tableExists(connection, 'fact_revenue_order')) {
       const clearedOrders = await queryRows(connection,
