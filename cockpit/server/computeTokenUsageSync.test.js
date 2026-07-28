@@ -73,6 +73,7 @@ test('buildOpeningBackfillRange uses current Beijing month through yesterday', (
 const MONTH_WINDOW_START = 1782835200;
 const WINDOW_7D_START = 1783526400;
 const WINDOW_30D_START = 1781539200;
+const WINDOW_60D_START = 1778947200;
 const WINDOW_365D_START = 1752595200;
 const WINDOW_PRIOR_YEAR_START = 1721059200;
 
@@ -153,6 +154,10 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合
           { user_id: 1, deduct: 300 },
           { user_id: 3, deduct: 10 },
         ],
+        [WINDOW_60D_START]: [
+          { user_id: 1, deduct: 600 },
+          { user_id: 2, deduct: 120 },
+        ],
         [WINDOW_365D_START]: [
           { user_id: 1, deduct: 3650 },
           { user_id: 2, deduct: 730 },
@@ -169,7 +174,7 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合
   const boardCalls = calls
     .filter((call) => new URL(call.url).pathname.endsWith('/getCustomerBoardList'))
     .filter((call) => new URL(call.url).searchParams.get('page_size') !== '1');
-  assert.equal(boardCalls.length, 5, '月窗口 + 近7天 + 近30天 + 近365天 + 前一年，各一次');
+  assert.equal(boardCalls.length, 6, '月窗口 + 近7/30/60天 + 近365天 + 前一年，各一次');
   assert.equal(boardCalls.every((call) => new URL(call.url).searchParams.get('page') === '1'), true);
   assert.equal(calls.every((call) => call.options.headers['x-token'] === 'secret-token'), true);
 
@@ -177,6 +182,7 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合
   const first = snapshot.customerRows.find((row) => row.user_id === 1);
   assert.equal(first.deduct_7d, 70);
   assert.equal(first.deduct_30d, 300);
+  assert.equal(first.deduct_60d, 600);
   assert.equal(first.deduct_365d, 3650);
   assert.equal(first.deduct_prior_year, 1000, '前一年有消耗即已满一年');
   assert.equal(first.last_used_date, null, '有消耗的客户不在未使用列表里');
@@ -315,7 +321,7 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
   ]);
   assert.equal(customerInserts.length, 3);
   assert.match(customerInserts[0].sql, /snapshot_date, user_id, phone, nick_name, level/);
-  assert.match(customerInserts[0].sql, /deduct_points_7d, deduct_points_30d, deduct_points_365d/);
+  assert.match(customerInserts[0].sql, /deduct_points_7d, deduct_points_30d, deduct_points_60d, deduct_points_365d/);
   assert.match(customerInserts[0].sql, /deduct_points_prior_year, reset_points_365d, last_used_date, ops_remark/);
   assert.doesNotMatch(customerInserts[0].sql, /recharge/, '充值流水口径不准，已停用');
   assert.match(customerInserts[0].sql, /ON DUPLICATE KEY UPDATE/);

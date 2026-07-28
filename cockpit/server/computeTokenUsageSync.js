@@ -375,10 +375,11 @@ function toDateOnly(value) {
 }
 
 // 把各窗口用量、最后使用日期与运营备注并回主窗口的客户行，键统一用 user_id。
-export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d = [], rows365d = [], rowsPriorYear = [], unusedByUser = new Map(), resetsByUser = new Map() }) {
+export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d = [], rows60d = [], rows365d = [], rowsPriorYear = [], unusedByUser = new Map(), resetsByUser = new Map() }) {
   const indexOf = (rows) => new Map(rows.map((row) => [intValue(row.user_id), intValue(row.deduct)]));
   const usage7d = indexOf(rows7d);
   const usage30d = indexOf(rows30d);
+  const usage60d = indexOf(rows60d);
   const usage365d = indexOf(rows365d);
   const usagePriorYear = indexOf(rowsPriorYear);
 
@@ -389,6 +390,7 @@ export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d =
       ...row,
       deduct_7d: usage7d.get(userId) ?? 0,
       deduct_30d: usage30d.get(userId) ?? 0,
+      deduct_60d: usage60d.get(userId) ?? 0,
       deduct_365d: usage365d.get(userId) ?? 0,
       deduct_prior_year: usagePriorYear.get(userId) ?? 0,
       reset_365d: resetsByUser.get(userId) ?? 0,
@@ -460,6 +462,7 @@ export async function loadExternalComputeTokenUsageSnapshot({
   const openingDate = buildYesterdayOpeningDate(now);
   const window7d = buildTrailingWindow(7, now);
   const window30d = buildTrailingWindow(30, now);
+  const window60d = buildTrailingWindow(60, now);
   const window365d = buildTrailingWindow(365, now);
   // 前一年窗口只用来判账龄：该区间有消耗即视为已满一年。
   const windowPriorYear = buildTrailingWindow(365, now, 365);
@@ -477,11 +480,12 @@ export async function loadExternalComputeTokenUsageSnapshot({
   });
 
   // 365 天窗口数据量大、耗时约 18 秒，超时上限单独放宽。
-  const [platformPayload, mainWindow, board7d, board30d, board365d, boardPriorYear] = await Promise.all([
+  const [platformPayload, mainWindow, board7d, board30d, board60d, board365d, boardPriorYear] = await Promise.all([
     getJson({ baseUrl, token, path: platformBoardPath, params: window, fetchImpl }),
     fetchWindow(window, '客户算力列表'),
     fetchWindow(window7d, '客户算力列表（近7天）'),
     fetchWindow(window30d, '客户算力列表（近30天）'),
+    fetchWindow(window60d, '客户算力列表（近60天）'),
     fetchWindow(window365d, '客户算力列表（近365天）', YEAR_WINDOW_TIMEOUT_MS),
     fetchWindow(windowPriorYear, '客户算力列表（前一年）', YEAR_WINDOW_TIMEOUT_MS),
   ]);
@@ -504,6 +508,7 @@ export async function loadExternalComputeTokenUsageSnapshot({
     customerRows: mainWindow.rows,
     rows7d: board7d.rows,
     rows30d: board30d.rows,
+    rows60d: board60d.rows,
     rows365d: board365d.rows,
     rowsPriorYear: boardPriorYear.rows,
     unusedByUser,
@@ -630,10 +635,10 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
     await connection.execute(`
       INSERT INTO fact_compute_customer_snapshot
         (snapshot_date, user_id, phone, nick_name, level, sales_manager, customer_manager,
-         deduct_points, deduct_points_7d, deduct_points_30d, deduct_points_365d,
+         deduct_points, deduct_points_7d, deduct_points_30d, deduct_points_60d, deduct_points_365d,
          deduct_points_prior_year, reset_points_365d, last_used_date, ops_remark, pool_points,
          avg_ai_reply_rate, video_deduct_points, voc_deduct_points)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         user_id = VALUES(user_id),
         sales_manager = VALUES(sales_manager),
@@ -641,6 +646,7 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
         deduct_points = VALUES(deduct_points),
         deduct_points_7d = VALUES(deduct_points_7d),
         deduct_points_30d = VALUES(deduct_points_30d),
+        deduct_points_60d = VALUES(deduct_points_60d),
         deduct_points_365d = VALUES(deduct_points_365d),
         deduct_points_prior_year = VALUES(deduct_points_prior_year),
         reset_points_365d = VALUES(reset_points_365d),
@@ -662,6 +668,7 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
       intValue(row.deduct),
       intValue(row.deduct_7d),
       intValue(row.deduct_30d),
+      intValue(row.deduct_60d),
       intValue(row.deduct_365d),
       intValue(row.deduct_prior_year),
       intValue(row.reset_365d),

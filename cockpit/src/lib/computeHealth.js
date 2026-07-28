@@ -152,6 +152,23 @@ export const REASON_ACTIONS = Object.freeze({
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * 实际日均消耗：以近 60 天为口径，**活跃不足 60 天的按实际天数**。
+ *
+ * 7 天窗口太抖，单周波动就能把达成率带偏；60 天是稳态速率。
+ * 但新客户不能被 60 天分母稀释——他只用了 20 天，除以 60 会低估三分之二。
+ *
+ * 没有开通日期，用已有窗口定位：取最小的那个窗口，使它的消耗等于 60 天消耗，
+ * 那就是他实际产生消耗的区间。这个口径同时覆盖了「老客户最近才重新启用」的情况，
+ * 量的正是「他现在用多快」。
+ */
+export function resolveDailyUsage(row) {
+  const total = num(row.usage60d);
+  if (total <= 0) return { value: 0, days: 60 };
+  const days = num(row.usage7d) >= total ? 7 : (num(row.usage30d) >= total ? 30 : 60);
+  return { value: total / days, days };
+}
+
 function num(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -290,12 +307,13 @@ function scoreDimensions(row, context, expected, dormancy, config) {
   const { scales } = config;
   const daily7 = num(row.usage7d) / 7;
   const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
+  const daily = resolveDailyUsage(row).value;
   const balance = num(row.balance);
 
   return [
     {
       key: 'usage',
-      value: expected.value > 0 ? linear(daily7 / expected.value, scales.usage) : null,
+      value: expected.value > 0 ? linear(daily / expected.value, scales.usage) : null,
     },
     {
       // 近 30 天也没有消耗时无从比较，交给沉睡维度表达；
@@ -312,12 +330,12 @@ function scoreDimensions(row, context, expected, dormancy, config) {
       // 这一维只在有消耗时才成立，否则判为无数据让出权重——
       // 否则从未启用的客户会靠这一项白拿满分。
       key: 'balance',
-      value: daily7 > 0 ? linear(balance / daily7, scales.balance) : null,
+      value: daily > 0 ? linear(balance / daily, scales.balance) : null,
     },
     {
       // 零消耗时回复率恒为 0，那是「无数据」不是「效果差」，交给权重归一化处理。
       key: 'reply',
-      value: daily7 > 0 ? linear(num(row.averageReplyRate), scales.reply) : null,
+      value: daily > 0 ? linear(num(row.averageReplyRate), scales.reply) : null,
     },
   ];
 }
@@ -325,6 +343,7 @@ function scoreDimensions(row, context, expected, dormancy, config) {
 function resolveReason(row, context, expected, dormancy, config) {
   const daily7 = num(row.usage7d) / 7;
   const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
+  const daily = resolveDailyUsage(row).value;
   const balance = num(row.balance);
   const replyRate = num(row.averageReplyRate);
   if (dormancy.neverUsed) return HEALTH_REASONS.neverUsed;
@@ -333,15 +352,15 @@ function resolveReason(row, context, expected, dormancy, config) {
   if (daily30 !== null && daily30 > 0 && daily7 / daily30 < config.trendCollapseRatio) {
     return HEALTH_REASONS.collapsing;
   }
-  if (expected.value > 0 && daily7 < expected.value * config.qualifyRatio) {
+  if (expected.value > 0 && daily < expected.value * config.qualifyRatio) {
     // 正在起量的客户方向是对的，不能和稳定在低位的客户同样归因。
     if (daily30 !== null && daily30 > 0 && daily7 / daily30 >= config.trendRampRatio) {
       return HEALTH_REASONS.rampingUp;
     }
     return HEALTH_REASONS.underUsed;
   }
-  if (daily7 > 0 && balance / daily7 < config.balanceRiskDays) return HEALTH_REASONS.balanceRisk;
-  if (daily7 > 0 && replyRate > 0 && replyRate < config.lowReplyRate) return HEALTH_REASONS.lowReply;
+  if (daily > 0 && balance / daily < config.balanceRiskDays) return HEALTH_REASONS.balanceRisk;
+  if (daily > 0 && replyRate > 0 && replyRate < config.lowReplyRate) return HEALTH_REASONS.lowReply;
   return HEALTH_REASONS.healthy;
 }
 
@@ -447,13 +466,15 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
 
   const daily7 = num(row.usage7d) / 7;
   const daily30 = row.usage30d == null ? null : num(row.usage30d) / 30;
+  const { value: daily, days: dailyWindowDays } = resolveDailyUsage(row);
   const metrics = {
-    dailyUsage: daily7,
+    dailyUsage: daily,
+    dailyWindowDays,
     expectedDaily: expected.value,
-    achievement: expected.value > 0 ? daily7 / expected.value : 0,
+    achievement: expected.value > 0 ? daily / expected.value : 0,
     dormantDays: dormancy.neverUsed ? null : dormancy.days,
     trendRatio: daily30 > 0 ? daily7 / daily30 : null,
-    balanceDays: daily7 > 0 ? num(row.balance) / daily7 : null,
+    balanceDays: daily > 0 ? num(row.balance) / daily : null,
     balance: num(row.balance),
     replyRate: num(row.averageReplyRate),
   };
@@ -467,7 +488,8 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     detail: resolveDetail(reason, metrics),
     expectedDaily: Math.round(expected.value),
     baselineSource: expected.source,
-    dailyUsage: Math.round(daily7),
+    dailyUsage: Math.round(daily),
+    dailyWindowDays,
     dormantDays: dormancy.neverUsed ? null : Math.round(dormancy.days),
     neverUsed: dormancy.neverUsed,
     metrics,
@@ -483,9 +505,10 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
 export function buildMedianDailyByVersion(rows) {
   const grouped = new Map();
   rows.forEach((row) => {
-    if (num(row.usage7d) <= 0) return;
+    const daily = resolveDailyUsage(row).value;
+    if (daily <= 0) return;
     const version = String(row.accountType ?? '');
-    grouped.set(version, [...(grouped.get(version) ?? []), num(row.usage7d) / 7]);
+    grouped.set(version, [...(grouped.get(version) ?? []), daily]);
   });
 
   return Object.fromEntries([...grouped.entries()].map(([version, values]) => {
