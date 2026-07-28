@@ -64,6 +64,25 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
    * 与业务命题完全相反（续航↔达成率秩相关 −0.912），等于给沉淀发奖。
    */
   weights: Object.freeze({ usage: 50, digest: 50 }),
+  /**
+   * **权重按客龄分段**（业务 2026-07-28 定：把半年和一年的权重分开）。
+   *
+   * 折算分母修的是**偏差**，分段权重修的是**可靠性**——这是两件事，都要做：
+   * 一个在册 40 天的客户，消化率折算后没有系统性偏低（偏差已修），
+   * 但它背后只有 40 天样本，方差远大于一年的老客户。
+   * 同权等于把一个噪音大的估计和一个稳的估计平均，是统计上的错误。
+   *
+   * 越新的客户越依赖「这个月烧得够不够快」（速率），
+   * 越老的客户才谈得上「这一年的额度用掉了几成」（消化）。
+   * 一年以上两维等权综合看，与业务口径一致。
+   *
+   * 客龄取 openedAt；取不到时按 usagePriorYear>0 粗判老/新。
+   */
+  tenureWeightTiers: Object.freeze([
+    Object.freeze({ key: 'veteran', label: '满一年', minDays: 365, weights: Object.freeze({ usage: 50, digest: 50 }) }),
+    Object.freeze({ key: 'mid', label: '半年到一年', minDays: 180, weights: Object.freeze({ usage: 65, digest: 35 }) }),
+    Object.freeze({ key: 'rookie', label: '半年以内', minDays: 0, weights: Object.freeze({ usage: 80, digest: 20 }) }),
+  ]),
   // 每个维度的「零分线 → 满分线」。
   scales: Object.freeze({
     // 近30天日均 / 期望日均。零分线 0.10 不动：实测 [0,0.05) 与 [0.05,0.10) 两段
@@ -465,6 +484,22 @@ function scoreDimensions(row, context, expected, config) {
 }
 
 /**
+ * 客户落在哪个客龄档——决定两维的权重配比。
+ *
+ * 没有开通日时退回 usagePriorYear>0 的粗判：有前一年消耗即视为满一年，
+ * 否则按最新一档处理。该代理与真实客龄秩相关只有 0.768，只是接口故障时的兜底。
+ */
+export function resolveTenureTier(row, context, config = COMPUTE_HEALTH_CONFIG) {
+  const days = resolveTenureDays(row, context);
+  if (days === null) {
+    const veteran = num(row.usagePriorYear) > 0;
+    return config.tenureWeightTiers.find((tier) => (veteran ? tier.key === 'veteran' : tier.key === 'rookie'))
+      ?? config.tenureWeightTiers.at(-1);
+  }
+  return config.tenureWeightTiers.find((tier) => days >= tier.minDays) ?? config.tenureWeightTiers.at(-1);
+}
+
+/**
  * 消化率：近 365 天消耗 ÷ 按在册天数折算后的额度。
  *
  * 返回 null 表示这个客户还没攒够历史，这一维应当**弃权而不是给 0 分**——
@@ -685,8 +720,10 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
   const dormancy = resolveDormancy(row, context);
   const dimensions = scoreDimensions(row, context, expected, config);
   const scored = dimensions.filter((dimension) => dimension.value !== null);
-  const totalWeight = scored.reduce((sum, dimension) => sum + config.weights[dimension.key], 0);
-  const weighted = scored.reduce((sum, dimension) => sum + dimension.value * config.weights[dimension.key], 0);
+  const tenureTier = resolveTenureTier(row, context, config);
+  const weightOf = (key) => tenureTier.weights[key] ?? config.weights[key];
+  const totalWeight = scored.reduce((sum, dimension) => sum + weightOf(dimension.key), 0);
+  const weighted = scored.reduce((sum, dimension) => sum + dimension.value * weightOf(dimension.key), 0);
   const score = totalWeight > 0 ? Math.round(weighted / totalWeight * 100) : 0;
   const reason = resolveReason(row, context, expected, dormancy, config);
 
@@ -750,9 +787,11 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     sinkTier: resolveSinkTier(sink, config),
     markers,
     metrics,
+    tenureTier,
+    tenureDays: metrics.tenureDays === null ? null : Math.round(metrics.tenureDays),
     dimensions: dimensions.map((dimension) => ({
       key: dimension.key,
-      weight: config.weights[dimension.key],
+      weight: weightOf(dimension.key),
       value: dimension.value,
     })),
   };

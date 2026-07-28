@@ -16,6 +16,7 @@ import {
   resolveDigestRatio,
   resolveSinkAmount,
   resolveTenureDays,
+  resolveTenureTier,
   isExpired,
   scoreTrialConversion,
   scoreCustomerHealth,
@@ -859,7 +860,57 @@ test('过期与流失分开：把过期算成流失等于让销售放掉续约�
   assert.match(bySegment[HEALTH_REASONS.churned].action, /不投人力/);
 });
 
-test('权重合计为 100，配置改动不会静默失衡', () => {
+test('权重按客龄分段：越新越看速率，满一年才两维等权', () => {
+  const context = makeContext();
+  const tierOf = (days) => resolveTenureTier({ openedAt: daysAgo(days) }, context);
+
+  assert.equal(tierOf(30).key, 'rookie');
+  assert.deepEqual({ ...tierOf(30).weights }, { usage: 80, digest: 20 });
+  assert.equal(tierOf(200).key, 'mid');
+  assert.deepEqual({ ...tierOf(200).weights }, { usage: 65, digest: 35 });
+  assert.equal(tierOf(400).key, 'veteran');
+  assert.deepEqual({ ...tierOf(400).weights }, { usage: 50, digest: 50 });
+
+  // 没有开通日时按 usagePriorYear 粗判老/新——接口故障时的兜底。
+  assert.equal(resolveTenureTier({ usagePriorYear: 1 }, context).key, 'veteran');
+  assert.equal(resolveTenureTier({ usagePriorYear: 0 }, context).key, 'rookie');
+});
+
+test('折算修偏差、分段权重修可靠性——两件事都要做', () => {
+  const context = makeContext();
+  // 同样达成 119%、同样消化率偏低的客户，只差客龄。
+  const base = {
+    accountType: '定制尊享版', balance: 46986216, usage7d: 709666, usage30d: 2687704,
+    usage365d: 3027144, usagePriorYear: 0, lastUsedDate: daysAgo(1), serviceExpiresAt: '2027-12-31',
+  };
+  const rookie = scoreCustomerHealth({ ...base, openedAt: daysAgo(40) }, context);
+
+  // 新客户：速率维占 80%，消化维只占 20%——他那 40 天的历史样本方差太大，
+  // 就算折算后没有系统性偏低，也不该和一年的老客户同权。
+  assert.equal(rookie.tenureTier.key, 'rookie');
+  assert.equal(rookie.dimensions.find((d) => d.key === 'usage').weight, 80);
+  assert.equal(rookie.dimensions.find((d) => d.key === 'digest').weight, 20);
+  assert.ok(rookie.score >= 75, `健康的新客户应落在最好一档，实际 ${rookie.score}`);
+
+  // 但降权不会放走真正的问题客户——好坏的信息全在速率维里。
+  // 蜀客集团同为新客户，达成率只有 12%。
+  const slowRookie = scoreCustomerHealth({
+    accountType: '定制尊享版', openedAt: daysAgo(40), balance: 126353111,
+    usage7d: 229398, usage30d: 663612, usage365d: 826941, usagePriorYear: 0,
+    lastUsedDate: daysAgo(1), serviceExpiresAt: '2027-12-31',
+  }, context);
+  assert.equal(slowRookie.band.key, 'stuck');
+  assert.ok(slowRookie.sink > 1e8, '新客户身份不能掩盖 1 亿点烧不掉的事实');
+});
+
+test('每个客龄档的权重都合计为 100，配置改动不会静默失衡', () => {
   const total = Object.values(COMPUTE_HEALTH_CONFIG.weights).reduce((sum, value) => sum + value, 0);
   assert.equal(total, 100);
+  COMPUTE_HEALTH_CONFIG.tenureWeightTiers.forEach((tier) => {
+    const tierTotal = Object.values(tier.weights).reduce((sum, value) => sum + value, 0);
+    assert.equal(tierTotal, 100, `${tier.label} 权重合计应为 100`);
+  });
+  // 档位按 minDays 降序排列，resolveTenureTier 靠这个顺序取第一个命中项。
+  const mins = COMPUTE_HEALTH_CONFIG.tenureWeightTiers.map((tier) => tier.minDays);
+  assert.deepEqual(mins, [...mins].sort((a, b) => b - a));
 });
