@@ -143,6 +143,33 @@ test('满一年的综合口径：既不让躺平合法化，也不把小众企�
   assert.ok(heavy.value > pureQuota);
 });
 
+test('逐客户推导额度时扣掉套餐重置，避免把重置前的消耗算两遍', () => {
+  const context = makeContext();
+  // 定制尊享版客户：拿到 1300 万，用掉 850 万后套餐被重置回 1300 万，之后又用 100 万。
+  // 当前余额 1200 万、近365天消耗 950 万，若直接相加会得出 2150 万。
+  const base = { accountType: '定制尊享版', usagePriorYear: 0, balance: 12000000, usage365d: 9500000 };
+  const inflated = resolveExpectedDaily(base, context);
+  const corrected = resolveExpectedDaily({ ...base, resetPoints365d: 8500000 }, context);
+
+  assert.equal(Math.round(inflated.value), Math.round(21500000 / 365 * 0.7));
+  assert.equal(Math.round(corrected.value), Math.round(13000000 / 365 * 0.7));
+  assert.ok(corrected.value < inflated.value * 0.62, '重置修正应显著压回虚高的期望');
+
+  // 扣减不会把额度压到低于当前余额——那会反过来低估。
+  const overCorrected = resolveExpectedDaily({ ...base, resetPoints365d: 99999999 }, context);
+  assert.equal(Math.round(overCorrected.value), Math.round(12000000 / 365 * 0.7));
+});
+
+test('有统一套餐的版本不受重置影响，因为分子是常量', () => {
+  const context = makeContext();
+  const withReset = resolveExpectedDaily(
+    { accountType: '启航版', usagePriorYear: 0, balance: 13000000, usage365d: 8500000, resetPoints365d: 8500000 },
+    context
+  );
+  assert.equal(withReset.source, '套餐额度');
+  assert.equal(Math.round(withReset.value), Math.round(1799695 / 365 * 0.7));
+});
+
 test('七折意味着刚好用完套餐是 143% 达成，而不是 100%', () => {
   const result = scoreCustomerHealth({
     accountType: '启航版',

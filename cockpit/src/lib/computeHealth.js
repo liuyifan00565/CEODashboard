@@ -198,9 +198,12 @@ export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFI
   const version = String(row.accountType ?? '');
   const packageQuota = num(config.versionQuotas[version]);
   const usesPackage = packageQuota > 0 && !config.perCustomerQuotaVersions.includes(version);
-  // 有统一套餐的版本用套餐值（顺带免疫套餐重置）；一客一议或无单一套餐值的版本
-  // 用他自己拿到过的点数。
-  const quota = usesPackage ? packageQuota : num(row.balance) + usedLastYear;
+  // 有统一套餐的版本用套餐值（常量，天然免疫套餐重置）；一客一议或无单一套餐值的
+  // 版本用他自己拿到过的点数，并扣掉套餐重置增量——否则重置前消耗掉的部分和
+  // 重置后补回的余额会被算两遍（用掉 850 万后重置回 1300 万的客户会虚高 65%）。
+  const quota = usesPackage
+    ? packageQuota
+    : Math.max(num(row.balance), num(row.balance) + usedLastYear - num(row.resetPoints365d));
 
   if (num(row.usagePriorYear) > 0 && usedLastYear > 0) {
     /**

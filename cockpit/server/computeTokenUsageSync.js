@@ -14,6 +14,7 @@ import { withBusinessWriteLock } from './businessWriteLock.js';
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
 const UNUSED_CUSTOMERS_PATH = '/api/v1/power/unused-customers';
+const RECHARGE_HISTORY_PATH = '/api/v1/recharge/history';
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const EXTERNAL_API_TIMEOUT_MS = 8000;
 const DAY_SECONDS = 24 * 60 * 60;
@@ -25,6 +26,8 @@ const CUSTOMER_SINGLE_PAGE_SIZE = 20000;
 const UNUSED_PAGE_SIZE = 100;
 // 365 天窗口要扫全年流水，实测约 18 秒，远超默认 8 秒上限。
 const YEAR_WINDOW_TIMEOUT_MS = 90000;
+// 充值流水单页上限 10 万；只翻到超出 365 天为止，不遍历全部历史。
+const RECHARGE_PAGE_SIZE = 100000;
 
 function num(value, fallback = 0) {
   const parsed = Number(value);
@@ -300,6 +303,68 @@ export async function loadExternalUnusedCustomers({
   return byUser;
 }
 
+/**
+ * 检测套餐重置：两笔充值之间余额「不降反升」的部分，是充值以外补进来的点数。
+ *
+ * **只读 before/after_recharge_amount 两个余额字段**——充值金额与类型的口径不准，
+ * 一律不取；这里要的只是「余额有没有凭空上涨」这一个事实。
+ *
+ * 逐客户推导额度时必须减掉它：客户用掉 850 万后套餐被重置回 1300 万，
+ * 「当前余额 + 近365天消耗」会把这 850 万算两遍，期望虚高 65%。
+ * 实测 260 个客户（占有充值记录客户 12.4%）存在该现象，合计 3.64 亿点。
+ */
+export async function loadExternalQuotaResets({
+  baseUrl,
+  token,
+  rechargeHistoryPath = RECHARGE_HISTORY_PATH,
+  now = new Date(),
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const cutoff = now.getTime() - (365 * DAY_SECONDS * 1000);
+  const byUser = new Map();
+
+  for (let page = 1; ; page += 1) {
+    const payload = await getJson({
+      baseUrl,
+      token,
+      path: rechargeHistoryPath,
+      params: { page, page_size: RECHARGE_PAGE_SIZE },
+      fetchImpl,
+      timeoutMs: YEAR_WINDOW_TIMEOUT_MS,
+    });
+    const list = normalizeApiPayload(payload, `充值流水第 ${page} 页`).list ?? [];
+    if (!list.length) break;
+
+    let reachedCutoff = false;
+    for (const row of list) {
+      const at = new Date(row.created_at);
+      if (Number.isNaN(at.getTime())) continue;
+      if (at.getTime() < cutoff) { reachedCutoff = true; continue; }
+      const userId = intValue(row.user_id);
+      if (!byUser.has(userId)) byUser.set(userId, []);
+      byUser.get(userId).push({
+        at,
+        before: intValue(row.before_recharge_amount),
+        after: intValue(row.after_recharge_amount),
+      });
+    }
+    if (reachedCutoff || list.length < RECHARGE_PAGE_SIZE) break;
+  }
+
+  const resets = new Map();
+  byUser.forEach((events, userId) => {
+    events.sort((left, right) => left.at - right.at);
+    let total = 0;
+    for (let index = 1; index < events.length; index += 1) {
+      const jump = events[index].before - events[index - 1].after;
+      // 小额波动可能是并发扣减的时序噪音，只认显著上涨。
+      if (jump > 1000) total += jump;
+    }
+    if (total > 0) resets.set(userId, total);
+  });
+  return resets;
+}
+
 // 接口返回带时区的 ISO 时间；零值日期（0001-01-01）表示从未使用。
 function toDateOnly(value) {
   const text = stringValue(value);
@@ -310,7 +375,7 @@ function toDateOnly(value) {
 }
 
 // 把各窗口用量、最后使用日期与运营备注并回主窗口的客户行，键统一用 user_id。
-export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d = [], rows365d = [], rowsPriorYear = [], unusedByUser = new Map() }) {
+export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d = [], rows365d = [], rowsPriorYear = [], unusedByUser = new Map(), resetsByUser = new Map() }) {
   const indexOf = (rows) => new Map(rows.map((row) => [intValue(row.user_id), intValue(row.deduct)]));
   const usage7d = indexOf(rows7d);
   const usage30d = indexOf(rows30d);
@@ -326,6 +391,7 @@ export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d =
       deduct_30d: usage30d.get(userId) ?? 0,
       deduct_365d: usage365d.get(userId) ?? 0,
       deduct_prior_year: usagePriorYear.get(userId) ?? 0,
+      reset_365d: resetsByUser.get(userId) ?? 0,
       last_used_date: unused ? toDateOnly(unused.last_used_date) : null,
       // 运营在异常预警页写的人工跟进记录，比任何算法推断都准。
       ops_remark: unused
@@ -423,13 +489,16 @@ export async function loadExternalComputeTokenUsageSnapshot({
   const customerBoard = mainWindow.board;
 
   // 最后使用日期与运营备注来自异常预警接口，失败不阻断主流程落库。
-  const unusedByUser = await loadExternalUnusedCustomers({
-    baseUrl,
-    token,
-    startDate: beijingDateFromUnix(window7d.start_time),
-    endDate: beijingDateFromUnix(window7d.end_time),
-    fetchImpl,
-  }).catch(() => new Map());
+  const [unusedByUser, resetsByUser] = await Promise.all([
+    loadExternalUnusedCustomers({
+      baseUrl,
+      token,
+      startDate: beijingDateFromUnix(window7d.start_time),
+      endDate: beijingDateFromUnix(window7d.end_time),
+      fetchImpl,
+    }).catch(() => new Map()),
+    loadExternalQuotaResets({ baseUrl, token, now, fetchImpl }).catch(() => new Map()),
+  ]);
 
   const customerRows = mergeCustomerHealthInputs({
     customerRows: mainWindow.rows,
@@ -438,6 +507,7 @@ export async function loadExternalComputeTokenUsageSnapshot({
     rows365d: board365d.rows,
     rowsPriorYear: boardPriorYear.rows,
     unusedByUser,
+    resetsByUser,
   });
 
   const openingDailyRows = await loadExternalOpeningDailyRows({
@@ -561,9 +631,9 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
       INSERT INTO fact_compute_customer_snapshot
         (snapshot_date, user_id, phone, nick_name, level, sales_manager, customer_manager,
          deduct_points, deduct_points_7d, deduct_points_30d, deduct_points_365d,
-         deduct_points_prior_year, last_used_date, ops_remark, pool_points,
+         deduct_points_prior_year, reset_points_365d, last_used_date, ops_remark, pool_points,
          avg_ai_reply_rate, video_deduct_points, voc_deduct_points)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         user_id = VALUES(user_id),
         sales_manager = VALUES(sales_manager),
@@ -573,6 +643,7 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
         deduct_points_30d = VALUES(deduct_points_30d),
         deduct_points_365d = VALUES(deduct_points_365d),
         deduct_points_prior_year = VALUES(deduct_points_prior_year),
+        reset_points_365d = VALUES(reset_points_365d),
         last_used_date = VALUES(last_used_date),
         ops_remark = VALUES(ops_remark),
         pool_points = VALUES(pool_points),
@@ -593,6 +664,7 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
       intValue(row.deduct_30d),
       intValue(row.deduct_365d),
       intValue(row.deduct_prior_year),
+      intValue(row.reset_365d),
       row.last_used_date ?? null,
       row.ops_remark ?? null,
       intValue(row.pool),

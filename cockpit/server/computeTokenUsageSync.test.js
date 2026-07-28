@@ -316,7 +316,7 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
   assert.equal(customerInserts.length, 3);
   assert.match(customerInserts[0].sql, /snapshot_date, user_id, phone, nick_name, level/);
   assert.match(customerInserts[0].sql, /deduct_points_7d, deduct_points_30d, deduct_points_365d/);
-  assert.match(customerInserts[0].sql, /deduct_points_prior_year, last_used_date, ops_remark/);
+  assert.match(customerInserts[0].sql, /deduct_points_prior_year, reset_points_365d, last_used_date, ops_remark/);
   assert.doesNotMatch(customerInserts[0].sql, /recharge/, '充值流水口径不准，已停用');
   assert.match(customerInserts[0].sql, /ON DUPLICATE KEY UPDATE/);
   assert.deepEqual(customerInserts.map((entry) => entry.params.slice(0, 5)), [

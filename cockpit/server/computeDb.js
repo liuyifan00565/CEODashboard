@@ -92,6 +92,7 @@ const CUSTOMER_ROW_SELECT = `
          s.video_deduct_points AS videoUsage, s.voc_deduct_points AS vocUsage,
          s.deduct_points_7d AS usage7d, s.deduct_points_30d AS usage30d,
          s.deduct_points_365d AS usage365d, s.deduct_points_prior_year AS usagePriorYear,
+         s.reset_points_365d AS resetPoints365d,
          s.last_used_date AS lastUsedDate, s.ops_remark AS opsRemark
   FROM fact_compute_customer_snapshot s
   LEFT JOIN dim_compute_level l ON l.level = s.level
@@ -121,6 +122,7 @@ function mapCustomerRow(row) {
     usage30d: round0(row.usage30d),
     usage365d: round0(row.usage365d),
     usagePriorYear: round0(row.usagePriorYear),
+    resetPoints365d: round0(row.resetPoints365d),
     lastUsedDate: dateOnly(row.lastUsedDate),
   };
 }
