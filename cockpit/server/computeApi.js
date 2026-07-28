@@ -139,7 +139,7 @@ function normalizeApiPayload(payload, label) {
 
 const EXTERNAL_API_TIMEOUT_MS = 8000;
 
-async function getJson({ baseUrl, token, path, params, fetchImpl, timeoutMs = EXTERNAL_API_TIMEOUT_MS }) {
+export async function getJson({ baseUrl, token, path, params, fetchImpl, timeoutMs = EXTERNAL_API_TIMEOUT_MS }) {
   const url = new URL(endpointUrl(baseUrl, path));
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);

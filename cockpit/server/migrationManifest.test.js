@@ -66,6 +66,8 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260721_revenue_ownership_annotation',
     '20260716_compute_usage_daily_upsert_key',
     '20260716_compute_customer_snapshot_level_key',
+    '20260728_platform_account',
+    '20260728_platform_account_refresh',
     '20260716_presale_trial_lifecycle',
     '20260717_presale_trial_customer_fields',
     '20260717_account_system',
@@ -85,6 +87,9 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260721_drop_legacy_compute_tables',
     '20260721_data_maintenance_integrity',
     '20260722_drop_compute_target_table',
+    '20260728_drop_superseded_compute_tables',
+    '20260728_usage_daily_include_components',
+    '20260728_reconcile_account_level_history',
   ]);
 });
 

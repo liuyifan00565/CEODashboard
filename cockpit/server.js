@@ -58,7 +58,7 @@ import {
 } from './server/adminDataRollback.js';
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
 import { handleCustomerManagementRequest } from './server/customerManagement.js';
-import { handleCurrentCustomersRequest } from './server/currentCustomersApi.js';
+import { handleCurrentCustomersRefreshRequest, handleCurrentCustomersRequest } from './server/platformAccountDb.js';
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js';
 import {
   handleDailyDataCorrectionRequest,
@@ -70,7 +70,6 @@ import { verifyDatabaseSchema } from './server/schemaVersion.js';
 import { handleComputeSyncRequest, startComputeSyncScheduler } from './server/computeSyncScheduler.js';
 import {
   handleCurrentCustomerSyncRequest,
-  startCurrentCustomerSyncScheduler,
 } from './server/currentCustomerSyncScheduler.js';
 import { handleCrmSyncStartRequest, handleCrmSyncStatusRequest } from './server/crmSyncApi.js';
 
@@ -192,6 +191,16 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `当前客户接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/current-customers/refresh' && req.method === 'POST') {
+    requireAuth(handleCurrentCustomersRefreshRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `新客户刷新接口异常：${err.message}` }));
     });
     return;
   }
@@ -538,7 +547,6 @@ export async function startServer() {
     // 生产容器内置算力同步定时器：每天北京时间 00:10 自动落库，部署后无需宿主机 crontab。
     startComputeSyncScheduler();
     // 当前客户快照定时器：每天北京时间 06:00 全量落一份账号版本，供成交版本占比比对使用。
-    startCurrentCustomerSyncScheduler();
     // 日数据行级前后值每日清理；定时器不阻止进程退出，也不会创建业务快照。
     startDailyDataCorrectionCleanupScheduler();
   });

@@ -9,7 +9,6 @@
 // 更新时间: 2026-07-16 12:06:00 CST
 // 更新内容: 外部算力 API 落库窗口统一为本月自然月至当前时间。
 import { withBusinessWriteLock } from './businessWriteLock.js';
-import { resolveComputeCustomerIds } from './computeCustomerIdentity.js';
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -22,10 +21,6 @@ function num(value, fallback = 0) {
 
 function intValue(value) {
   return Math.round(num(value));
-}
-
-function stringValue(value) {
-  return String(value ?? '').trim();
 }
 
 function monthStartUnix(date) {
@@ -166,7 +161,12 @@ function customerBoardParams(window, { page, pageSize }) {
     limit_type: 1,
     page,
     page_size: pageSize,
-    sort_type: 1,
+    // sort_type=1 按窗口用量降序，约 4400 个账号并列为 0，这片并列区的顺序每次请求都会重排，
+    // 偏移分页因此漏号：实测全量扫描拿回 5737 行却只有 3997 个不重复账号。
+    // 漏掉的 1707 个账号窗口用量全部为 0，因此历史用量合计并没有算错，
+    // 错的是客户数与零用量客户群——它们此前从未被写进快照表。
+    // sort_type=2 按余额降序，几乎无并列值，实测分页完整。
+    sort_type: 2,
   };
 }
 
@@ -176,24 +176,6 @@ function customerListFromBoard(customerBoard) {
 
 function customerTotalFromBoard(customerBoard) {
   return intValue(customerBoard.customer_list?.total ?? customerListFromBoard(customerBoard).length);
-}
-
-function customerSnapshotKey(snapshotDate, row) {
-  const level = row.level == null || row.level === '' ? 0 : intValue(row.level);
-  return [
-    snapshotDate,
-    stringValue(row.phone),
-    stringValue(row.nick_name ?? row.owner ?? row.customer_name),
-    level,
-  ].join('\u0001');
-}
-
-function dedupeCustomerRows(snapshotDate, rows = []) {
-  const byKey = new Map();
-  for (const row of rows) {
-    byKey.set(customerSnapshotKey(snapshotDate, row), row);
-  }
-  return [...byKey.values()];
 }
 
 export function buildComputeSyncWindow(now = new Date()) {
@@ -339,6 +321,14 @@ async function upsertUsageDaily(connection, platformBoard) {
     const statDate = formatExternalDate(row.date);
     if (!statDate) continue;
     const pool = poolByDate.get(statDate);
+    // last_30_day_details.deduct 是不含组件的「基础」消耗，组件在同一行单列列出；
+    // 而窗口接口的 deduct 是含组件的总消耗。实测 2026-07 逐日恒等：
+    //   窗口 deduct = 基础 deduct + ocr + voc + video + 回复拦截 + 对话测试
+    // usage_points 驱动日趋势曲线，必须与顶部总量同口径，所以在这里补回组件；
+    // deduct_points 保留上游原始基础值，便于回溯核对。
+    const componentPoints = intValue(row.ocr_deduct) + intValue(row.voc_deduct)
+      + intValue(row.video_deduct) + intValue(row.reply_intercept_deduct)
+      + intValue(row.dialogue_test_deduct);
     await connection.execute(`
       INSERT INTO fact_compute_usage_daily
         (stat_date, usage_points, added_points, capacity_points, deduct_points, incr_points, pool_points,
@@ -359,7 +349,7 @@ async function upsertUsageDaily(connection, platformBoard) {
         synced_at = CURRENT_TIMESTAMP
     `, [
       statDate,
-      intValue(row.deduct),
+      intValue(row.deduct) + componentPoints,
       intValue(row.incr),
       intValue(pool?.pool ?? row.pool),
       intValue(row.deduct),
@@ -409,73 +399,6 @@ async function upsertCustomerSummary(connection, window, customerBoard) {
   return 1;
 }
 
-async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
-  let written = 0;
-  for (const row of dedupeCustomerRows(snapshotDate, customerRows)) {
-    await connection.execute(`
-      INSERT INTO fact_compute_customer_snapshot
-        (snapshot_date, phone, nick_name, level, sales_manager, customer_manager, deduct_points, pool_points,
-         avg_ai_reply_rate, video_deduct_points, voc_deduct_points)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (snapshot_date, phone, nick_name, level) DO UPDATE SET
-        sales_manager = EXCLUDED.sales_manager,
-        customer_manager = EXCLUDED.customer_manager,
-        deduct_points = EXCLUDED.deduct_points,
-        pool_points = EXCLUDED.pool_points,
-        avg_ai_reply_rate = EXCLUDED.avg_ai_reply_rate,
-        video_deduct_points = EXCLUDED.video_deduct_points,
-        voc_deduct_points = EXCLUDED.voc_deduct_points,
-        synced_at = CURRENT_TIMESTAMP
-    `, [
-      snapshotDate,
-      stringValue(row.phone),
-      stringValue(row.nick_name ?? row.owner ?? row.customer_name),
-      row.level == null || row.level === '' ? 0 : intValue(row.level),
-      stringValue(row.sales_manager) || null,
-      stringValue(row.customer_manager) || null,
-      intValue(row.deduct),
-      intValue(row.pool),
-      num(row.avg_ai_reply_rate ?? row.average_ai_reply_rate),
-      intValue(row.video_deduct),
-      intValue(row.voc_deduct),
-    ]);
-    written += 1;
-  }
-  return written;
-}
-
-async function upsertLevelPeriods(connection, window, customerBoard) {
-  let written = 0;
-  for (const row of customerBoard.level_deduct_details?.details ?? []) {
-    await connection.execute(`
-      INSERT INTO fact_compute_level_deduct_period
-        (start_time, end_time, level, deduct_points)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT (start_time, end_time, level) DO UPDATE SET
-        deduct_points = EXCLUDED.deduct_points,
-        synced_at = CURRENT_TIMESTAMP
-    `, [window.start_time, window.end_time, intValue(row.level), intValue(row.deduct)]);
-    written += 1;
-  }
-  return written;
-}
-
-async function upsertUsageRanges(connection, window, customerBoard) {
-  let written = 0;
-  for (const row of customerBoard.range_customer_details?.details ?? []) {
-    await connection.execute(`
-      INSERT INTO fact_compute_usage_range_period
-        (start_time, end_time, usage_range, customer_count)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT (start_time, end_time, usage_range) DO UPDATE SET
-        customer_count = EXCLUDED.customer_count,
-        synced_at = CURRENT_TIMESTAMP
-    `, [window.start_time, window.end_time, stringValue(row.range), intValue(row.num)]);
-    written += 1;
-  }
-  return written;
-}
-
 async function upsertOpeningDailyRows(connection, rows = []) {
   let written = 0;
   for (const row of rows) {
@@ -518,26 +441,20 @@ async function pruneSameDayPeriodSnapshots(connection, window) {
 }
 
 async function writeComputeTokenUsage(connection, snapshot) {
+  // 客户快照、版本消耗、用量区间三张表已于 2026-07-28 下线：
+  // 客户明细改由 dim_platform_account 提供，版本消耗与用量区间改为对该表现场聚合，
+  // 因此这里不再写入，客户身份也改由平台账号同步负责解析。
   const result = {
     platformPeriods: 0,
     usageDays: 0,
     customerSummaries: 0,
-    customerSnapshots: 0,
-    levelPeriods: 0,
-    usageRanges: 0,
     openingDays: 0,
-    linkedCustomers: 0,
   };
   await pruneSameDayPeriodSnapshots(connection, snapshot.window);
   result.platformPeriods = await upsertPlatformPeriod(connection, snapshot.window, snapshot.platformBoard ?? {});
   result.usageDays = await upsertUsageDaily(connection, snapshot.platformBoard ?? {});
   result.customerSummaries = await upsertCustomerSummary(connection, snapshot.window, snapshot.customerBoard ?? {});
-  result.customerSnapshots = await upsertCustomerSnapshots(connection, snapshot.window.snapshot_date, snapshot.customerRows ?? []);
-  result.levelPeriods = await upsertLevelPeriods(connection, snapshot.window, snapshot.customerBoard ?? {});
-  result.usageRanges = await upsertUsageRanges(connection, snapshot.window, snapshot.customerBoard ?? {});
   result.openingDays = await upsertOpeningDailyRows(connection, snapshot.openingDailyRows ?? []);
-  // 新快照落库后立即重算客户身份，算力页的客户 ID 始终跟随客户概览的主数据。
-  result.linkedCustomers = (await resolveComputeCustomerIds(connection)).linkedCustomers;
   return result;
 }
 

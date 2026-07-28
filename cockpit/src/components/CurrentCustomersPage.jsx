@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { CURRENT_CUSTOMER_PAGE_SIZE, loadCurrentCustomers } from '../data/currentCustomers';
+import { CURRENT_CUSTOMER_PAGE_SIZE, loadCurrentCustomers, refreshCurrentCustomers } from '../data/currentCustomers';
+import {
+  isColumnVisible,
+  readColumnPreferences,
+  toggleColumnPreference,
+  visibleColumns,
+  writeColumnPreferences,
+} from '../lib/tableColumnPreferences';
 import './CurrentCustomersPage.css';
 
 const NUMBER_FORMATTER = new Intl.NumberFormat('zh-CN');
@@ -9,7 +16,6 @@ const SEARCH_FIELDS = [
   { value: 'nick_name', label: '负责人' },
   { value: 'company_name', label: '企业' },
   { value: 'phone', label: '手机号' },
-  { value: 'search_shop_name', label: '店铺名称' },
   { value: 'sales_manager', label: '销售负责人' },
   { value: 'customer_manager', label: '客成负责人' },
   { value: 'industry_category', label: '行业类目' },
@@ -29,18 +35,8 @@ const LEVEL_OPTIONS = [
   { value: 11, label: '双年版' },
 ];
 
-const SORT_OPTIONS = [
-  { value: 1, label: '按开通时间降序' },
-  { value: 2, label: '按开通时间升序' },
-  { value: 3, label: '按店铺量降序' },
-  { value: 4, label: '按店铺量升序' },
-  { value: 5, label: '近 7 日用量降序' },
-  { value: 6, label: '近 7 日用量升序' },
-  { value: 7, label: '昨日用量降序' },
-  { value: 8, label: '昨日用量升序' },
-  { value: 9, label: '算力余额降序' },
-  { value: 10, label: '算力余额升序' },
-];
+// 关联账号是数组列，没有有意义的排序口径，服务端白名单里也没有它。
+const UNSORTABLE_COLUMNS = new Set(['assignedAccounts']);
 
 function number(value) {
   return NUMBER_FORMATTER.format(Number(value) || 0);
@@ -57,11 +53,20 @@ function statusMeta(status) {
   return { label: '未知', tone: 'neutral' };
 }
 
+// 筛选按钮和表格里的状态徽章共用 statusMeta，颜色与文案不会各说各的。
+const STATUS_FILTERS = [1, 0, 3].map((value) => ({ value, ...statusMeta(value) }));
+
 function usageChange(row) {
   const current = Number(row.yesterdayUsage) || 0;
   const previous = Number(row.previousDayUsage) || 0;
   if (!previous) return null;
   return ((current - previous) / previous) * 100;
+}
+
+function replyRate(value) {
+  const rate = Number(value) || 0;
+  // 无窗口用量的账号回复率一律回 0，和「真的 0% 回复」无法区分，因此统一显示为空。
+  return rate > 0 ? `${rate.toFixed(1)}%` : '—';
 }
 
 function accountLevelTone(level) {
@@ -93,6 +98,146 @@ function formatFetchedAt(value) {
   }).format(date);
 }
 
+const COLUMN_STORAGE_KEY = 'ceo-cockpit.currentCustomers.columns.v1';
+
+const COLUMNS = [
+  // 负责人是每行的身份列，隐藏后整张表无法辨认，因此锁定为始终显示。
+  { key: 'owner', label: '负责人', locked: true, className: 'cc-sticky', render: (row) => displayText(row.owner) },
+  { key: 'company', label: '企业', render: (row) => displayText(row.company) },
+  { key: 'industry', label: '行业类目', render: (row) => displayText(row.industry) },
+  {
+    key: 'accountType',
+    label: '账号类型',
+    render: (row) => (
+      <span className={`cc-level cc-level--${accountLevelTone(row.accountLevel)}`}>
+        {displayText(row.accountType)}
+      </span>
+    ),
+  },
+  { key: 'salesOwner', label: '销售负责人', render: (row) => displayText(row.salesOwner) },
+  { key: 'successOwner', label: '客成负责人', render: (row) => displayText(row.successOwner) },
+  {
+    key: 'assignedAccounts',
+    label: '关联账号',
+    render: (row) => (
+      <span className="cc-accounts" title={row.assignedAccounts.join('、')}>
+        {row.assignedAccounts.length ? row.assignedAccounts.slice(0, 2).join('、') : '—'}
+        {row.assignedAccounts.length > 2 ? ` +${row.assignedAccounts.length - 2}` : ''}
+      </span>
+    ),
+  },
+  { key: 'balance', label: '算力余额', className: 'cc-number', render: (row) => number(row.balance) },
+  { key: 'yesterdayUsage', label: '昨日用量', className: 'cc-number', render: (row) => number(row.yesterdayUsage) },
+  { key: 'last7DaysUsage', label: '近 7 日用量', className: 'cc-number', render: (row) => number(row.last7DaysUsage) },
+  {
+    key: 'usage30Days',
+    label: '本月用量',
+    title: '本月 1 日至昨日的累计消耗，与算力用量分析页口径一致',
+    className: 'cc-number',
+    render: (row) => number(row.usage30Days),
+  },
+  {
+    key: 'usageTotal',
+    label: '累计用量',
+    title: '开户至今累计消耗算力',
+    className: 'cc-number',
+    render: (row) => number(row.usageTotal),
+  },
+  {
+    key: 'averageReplyRate',
+    label: '平均回复率',
+    title: '近 30 日平均 AI 回复率，无用量时为空',
+    className: 'cc-number',
+    render: (row) => replyRate(row.averageReplyRate),
+  },
+  {
+    key: 'usageChange',
+    label: '较前日',
+    className: 'cc-number',
+    render: (row) => {
+      const change = usageChange(row);
+      if (change === null) return '—';
+      return `${change > 0 ? '+' : ''}${change.toFixed(1)}%`;
+    },
+    cellClassName: (row) => {
+      const change = usageChange(row);
+      if (change === null || change === 0) return '';
+      return change > 0 ? 'cc-change--up' : 'cc-change--down';
+    },
+  },
+  { key: 'openedAt', label: '开通时间', render: (row) => displayText(row.openedAt) },
+  { key: 'phone', label: '手机号', render: (row) => displayText(row.phone) },
+  {
+    key: 'status',
+    label: '状态',
+    render: (row) => {
+      const status = statusMeta(row.status);
+      return <span className={`cc-status cc-status--${status.tone}`}>{status.label}</span>;
+    },
+  },
+  {
+    key: 'remark',
+    label: '备注',
+    render: (row) => <span className="cc-remark" title={row.remark}>{displayText(row.remark)}</span>,
+  },
+  { key: 'expiresAt', label: '服务到期日期', render: (row) => displayText(row.expiresAt) },
+];
+
+// 锁定列不出现在选择列表里：它永远显示，列出来只会是一个点不动的勾选框。
+const SELECTABLE_COLUMNS = COLUMNS.filter((column) => !column.locked);
+
+function ColumnPicker({ preferences, onToggle, onReset }) {
+  const shown = visibleColumns(SELECTABLE_COLUMNS, preferences).length;
+  const rootRef = useRef(null);
+  const [open, setOpen] = useState(false);
+
+  // 原生 <details> 不会因为点击外部而收起，这里补上和其他下拉一致的关闭行为。
+  useEffect(() => {
+    if (!open) return undefined;
+    function handlePointerDown(event) {
+      if (rootRef.current?.contains(event.target)) return;
+      setOpen(false);
+    }
+    function handleKey(event) {
+      if (event.key === 'Escape') setOpen(false);
+    }
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  return (
+    <details
+      className="cc-columns"
+      ref={rootRef}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>已选 {shown}/{SELECTABLE_COLUMNS.length}</summary>
+      <div className="cc-columns__panel">
+        <ul>
+          {SELECTABLE_COLUMNS.map((column) => (
+            <li key={column.key}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={isColumnVisible(column, preferences)}
+                  onChange={() => onToggle(column.key)}
+                />
+                <span>{column.label}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <button type="button" onClick={onReset}>恢复默认</button>
+      </div>
+    </details>
+  );
+}
+
 function SummaryCard({ label, value, note }) {
   return (
     <article className="cc-kpi">
@@ -108,18 +253,25 @@ export default function CurrentCustomersPage() {
     searchField: 'nick_name',
     query: '',
     level: 0,
-    sortType: 1,
+    sortField: 'openedAt',
+    sortDir: 'desc',
+    statuses: STATUS_FILTERS.map((option) => option.value),
   });
   const [draftQuery, setDraftQuery] = useState('');
   const [page, setPage] = useState(1);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [columnPreferences, setColumnPreferences] = useState(() => (
+    typeof window === 'undefined' ? {} : readColumnPreferences(window.localStorage, COLUMN_STORAGE_KEY)
+  ));
   const [state, setState] = useState({
     status: 'loading',
     rows: [],
     total: 0,
     fetchedAt: '',
+    refreshedAt: '',
     error: '',
   });
+  const [refreshState, setRefreshState] = useState({ status: 'idle', message: '' });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -137,6 +289,7 @@ export default function CurrentCustomersPage() {
           rows: payload.rows,
           total: payload.total,
           fetchedAt: payload.fetchedAt,
+          refreshedAt: payload.refreshedAt,
           error: '',
         });
       })
@@ -151,6 +304,21 @@ export default function CurrentCustomersPage() {
 
     return () => controller.abort();
   }, [filters, page, refreshKey]);
+
+  const runRefresh = useCallback(() => {
+    setRefreshState({ status: 'running', message: '' });
+    refreshCurrentCustomers()
+      .then((result) => {
+        setRefreshState({
+          status: 'done',
+          message: result.inserted ? `新增 ${result.inserted} 个新开户账号` : '没有新开户账号',
+        });
+        setRefreshKey((value) => value + 1);
+      })
+      .catch((error) => {
+        setRefreshState({ status: 'error', message: error.message || '新客户刷新失败' });
+      });
+  }, []);
 
   const pageCount = Math.max(1, Math.ceil(state.total / CURRENT_CUSTOMER_PAGE_SIZE));
   const pageMetrics = useMemo(() => {
@@ -172,18 +340,51 @@ export default function CurrentCustomersPage() {
     setFilters((current) => ({ ...current, [key]: Number(value) }));
   }, []);
 
+  // 首次点某一列按降序（最大/最新在前，多数场景要看的就是这一头），
+  // 之后在该列上反复点就在降序和升序之间来回切。
+  const toggleSort = useCallback((key) => {
+    setPage(1);
+    setFilters((current) => ({
+      ...current,
+      sortField: key,
+      sortDir: current.sortField === key && current.sortDir === 'desc' ? 'asc' : 'desc',
+    }));
+  }, []);
+
+  const toggleStatus = useCallback((value) => {
+    setPage(1);
+    setFilters((current) => ({
+      ...current,
+      // 保持按钮的固定顺序，取消再勾选不会让请求参数换一个排列。
+      statuses: STATUS_FILTERS
+        .map((option) => option.value)
+        .filter((option) => (option === value
+          ? !current.statuses.includes(value)
+          : current.statuses.includes(option))),
+    }));
+  }, []);
+
+  const persistColumns = useCallback((next) => {
+    setColumnPreferences(next);
+    if (typeof window !== 'undefined') {
+      writeColumnPreferences(window.localStorage, COLUMN_STORAGE_KEY, next);
+    }
+  }, []);
+
+  const toggleColumn = useCallback((key) => {
+    setColumnPreferences((current) => {
+      const next = toggleColumnPreference(COLUMNS, current, key);
+      if (typeof window !== 'undefined') {
+        writeColumnPreferences(window.localStorage, COLUMN_STORAGE_KEY, next);
+      }
+      return next;
+    });
+  }, []);
+
+  const shownColumns = useMemo(() => visibleColumns(COLUMNS, columnPreferences), [columnPreferences]);
+
   return (
     <section className="cc-page" aria-label="当前客户看板">
-      <div className="cc-toolbar">
-        <div className="cc-toolbar__copy">
-          <strong>当前客户</strong>
-          <span>实时读取客户管理系统 · 最近刷新 {formatFetchedAt(state.fetchedAt)}</span>
-        </div>
-        <button type="button" className="cc-refresh" onClick={() => setRefreshKey((value) => value + 1)}>
-          刷新数据
-        </button>
-      </div>
-
       <div className="cc-kpi-grid">
         <SummaryCard label="符合条件客户" value={number(state.total)} note="上游接口总数" />
         <SummaryCard label="本页正常客户" value={number(pageMetrics.active)} note={`本页 ${state.rows.length} 条`} />
@@ -196,14 +397,6 @@ export default function CurrentCustomersPage() {
           <span>版本</span>
           <select value={filters.level} onChange={(event) => updateSelect('level', event.target.value)}>
             {LEVEL_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>排序</span>
-          <select value={filters.sortType} onChange={(event) => updateSelect('sortType', event.target.value)}>
-            {SORT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </select>
@@ -222,6 +415,33 @@ export default function CurrentCustomersPage() {
             ))}
           </select>
         </label>
+        <div className="cc-filters__columns">
+          <span>显示列</span>
+          <ColumnPicker
+            preferences={columnPreferences}
+            onToggle={toggleColumn}
+            onReset={() => persistColumns({})}
+          />
+        </div>
+        <div className="cc-statuses">
+          <span>状态</span>
+          <div>
+            {STATUS_FILTERS.map((option) => {
+              const on = filters.statuses.includes(option.value);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`cc-status-filter cc-status-filter--${option.tone}${on ? ' cc-status-filter--on' : ''}`}
+                  onClick={() => toggleStatus(option.value)}
+                  aria-pressed={on}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <label className="cc-search">
           <span>关键词</span>
           <div>
@@ -233,6 +453,27 @@ export default function CurrentCustomersPage() {
             <button type="submit">查询</button>
           </div>
         </label>
+        <div className="cc-filters__refresh">
+          <button
+            type="button"
+            className="cc-refresh"
+            onClick={runRefresh}
+            disabled={refreshState.status === 'running'}
+          >
+            {refreshState.status === 'running' ? '刷新中…' : '刷新新客户'}
+          </button>
+        </div>
+        <div className="cc-filters__status">
+          <span>
+            每日同步客户管理系统 · 数据截至 {formatFetchedAt(state.fetchedAt)}
+            {state.refreshedAt ? ` · 新客户已更新至 ${formatFetchedAt(state.refreshedAt)}` : ''}
+          </span>
+          {refreshState.message ? (
+            <small className={refreshState.status === 'error' ? 'cc-refresh-note cc-refresh-note--error' : 'cc-refresh-note'}>
+              {refreshState.message}
+            </small>
+          ) : null}
+        </div>
       </form>
 
       {state.status === 'error' ? (
@@ -248,69 +489,49 @@ export default function CurrentCustomersPage() {
             <table>
               <thead>
                 <tr>
-                  <th>负责人</th>
-                  <th>企业</th>
-                  <th>行业类目</th>
-                  <th>账号类型</th>
-                  <th>销售负责人</th>
-                  <th>客成负责人</th>
-                  <th>关联账号</th>
-                  <th className="cc-number">算力余额</th>
-                  <th className="cc-number">昨日用量</th>
-                  <th className="cc-number">近 7 日用量</th>
-                  <th className="cc-number">较前日</th>
-                  <th>开通时间</th>
-                  <th>手机号</th>
-                  <th>状态</th>
-                  <th>备注</th>
-                  <th>服务到期日期</th>
+                  {shownColumns.map((column) => {
+                    const sortable = !UNSORTABLE_COLUMNS.has(column.key);
+                    const active = sortable && filters.sortField === column.key;
+                    return (
+                      <th
+                        key={column.key}
+                        className={column.className}
+                        title={column.title}
+                        aria-sort={active ? (filters.sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
+                      >
+                        {sortable ? (
+                          <button
+                            type="button"
+                            className={`cc-sort${active ? ' cc-sort--active' : ''}`}
+                            onClick={() => toggleSort(column.key)}
+                          >
+                            {column.label}
+                            <span className="cc-sort__mark" aria-hidden="true">
+                              {active ? (filters.sortDir === 'asc' ? '↑' : '↓') : ''}
+                            </span>
+                          </button>
+                        ) : column.label}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
-                {state.rows.map((row) => {
-                  const status = statusMeta(row.status);
-                  const change = usageChange(row);
-                  return (
-                    <tr key={row.id}>
-                      <td className="cc-sticky">{displayText(row.owner)}</td>
-                      <td>{displayText(row.company)}</td>
-                      <td>{displayText(row.industry)}</td>
-                      <td>
-                        <span className={`cc-level cc-level--${accountLevelTone(row.accountLevel)}`}>
-                          {displayText(row.accountType)}
-                        </span>
+                {state.rows.map((row) => (
+                  <tr key={row.id}>
+                    {shownColumns.map((column) => (
+                      <td
+                        key={column.key}
+                        className={[column.className, column.cellClassName?.(row)].filter(Boolean).join(' ') || undefined}
+                      >
+                        {column.render(row)}
                       </td>
-                      <td>{displayText(row.salesOwner)}</td>
-                      <td>{displayText(row.successOwner)}</td>
-                      <td>
-                        <span className="cc-accounts" title={row.assignedAccounts.join('、')}>
-                          {row.assignedAccounts.length ? row.assignedAccounts.slice(0, 2).join('、') : '—'}
-                          {row.assignedAccounts.length > 2 ? ` +${row.assignedAccounts.length - 2}` : ''}
-                        </span>
-                      </td>
-                      <td className="cc-number">{number(row.balance)}</td>
-                      <td className="cc-number">{number(row.yesterdayUsage)}</td>
-                      <td className="cc-number">{number(row.last7DaysUsage)}</td>
-                      <td className={`cc-number ${
-                        change === null || change === 0
-                          ? ''
-                          : change > 0
-                            ? 'cc-change--up'
-                            : 'cc-change--down'
-                      }`}>
-                        {change === null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(1)}%`}
-                      </td>
-                      <td>{displayText(row.openedAt)}</td>
-                      <td>{displayText(row.phone)}</td>
-                      <td><span className={`cc-status cc-status--${status.tone}`}>{status.label}</span></td>
-                      <td><span className="cc-remark" title={row.remark}>{displayText(row.remark)}</span></td>
-                      <td>{displayText(row.expiresAt)}</td>
-                    </tr>
-                  );
-                })}
+                    ))}
+                  </tr>
+                ))}
                 {state.status === 'ready' && !state.rows.length && (
                   <tr>
-                    <td colSpan="16" className="cc-empty">没有符合当前条件的客户。</td>
+                    <td colSpan={shownColumns.length} className="cc-empty">没有符合当前条件的客户。</td>
                   </tr>
                 )}
               </tbody>

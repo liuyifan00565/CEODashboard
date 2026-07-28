@@ -9,11 +9,9 @@
       代称可以只绑渠道（某代理/团队）而不绑具体人员。两处都解析不到即"待归属"（channel_key 为空）。
 */
 import { queryRows } from './db.js';
-import { currentCustomerConfigFromEnv, loadCurrentCustomers } from './currentCustomersApi.js';
+import { currentCustomerConfigFromEnv } from './currentCustomersApi.js';
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
-const DEFAULT_PAGE_SIZE = 100;
-const MAX_PAGES = 500;
 
 /** 试用版等级。上游枚举见 currentCustomersApi.ACCOUNT_LEVEL_NAMES。 */
 export const TRIAL_LEVEL = 2;
@@ -40,12 +38,6 @@ function text(value) {
   return String(value ?? '').trim();
 }
 
-function nullableTimestamp(value) {
-  const normalized = text(value);
-  if (!normalized) return null;
-  return normalized.length === 10 ? `${normalized} 00:00:00` : normalized.slice(0, 19);
-}
-
 /**
  * 上游账号标识：优先取上游 id，缺失时回落手机号。
  * 两者都为空的行无法跨日稳定对齐，直接丢弃——否则会被当成"每天新出现的账号"。
@@ -57,114 +49,22 @@ export function accountKeyOf(row) {
   return text(row?.id) || text(row?.phone);
 }
 
-export function toSnapshotRow(row, snapshotDate) {
-  return {
-    snapshotDate,
-    accountKey: accountKeyOf(row),
-    phone: text(row?.phone).slice(0, 50),
-    nickName: text(row?.owner).slice(0, 200),
-    companyName: text(row?.company).slice(0, 200),
-    level: Number(row?.accountLevel) || 0,
-    salesManager: text(row?.salesOwner).slice(0, 80) || null,
-    customerManager: text(row?.successOwner).slice(0, 80) || null,
-    openedAt: nullableTimestamp(row?.openedAt),
-    expiresAt: nullableTimestamp(row?.expiresAt),
-  };
-}
-
-/** 全量分页拉取当前客户；上游单页上限 100，这里按 total 翻页直到取完。 */
-export async function loadAllCurrentCustomers({
-  baseUrl,
-  token,
-  listPath,
-  pageSize = DEFAULT_PAGE_SIZE,
-  fetchImpl = globalThis.fetch,
-  loadPage = loadCurrentCustomers,
-  maxPages = MAX_PAGES,
-} = {}) {
-  const rows = [];
-  let total = 0;
-
-  for (let page = 1; page <= maxPages; page += 1) {
-    const result = await loadPage({
-      baseUrl,
-      token,
-      listPath,
-      fetchImpl,
-      request: { page, pageSize },
-    });
-    if (!result) return { rows, total, pages: page - 1, truncated: false };
-
-    total = Number(result.total) || rows.length + result.rows.length;
-    rows.push(...result.rows);
-
-    if (!result.rows.length || rows.length >= total) {
-      return { rows, total, pages: page, truncated: false };
-    }
-  }
-
-  return { rows, total, pages: maxPages, truncated: true };
-}
-
-/**
- * 落当日快照。同一天重复执行按 (snapshot_date, account_key) 覆盖，
- * 因此手动补跑不会产生重复行，也不会污染成交比对。
- */
-export async function persistCurrentCustomerSnapshot(connection, { snapshotDate, rows }) {
-  const prepared = rows
-    .map((row) => toSnapshotRow(row, snapshotDate))
-    .filter((row) => row.accountKey);
-  if (!prepared.length) {
-    throw new Error('当前客户记录均缺少稳定账号标识（上游 id/手机号），本次不落库。');
-  }
-
-  await connection.execute(`
-    DELETE FROM fact_current_customer_snapshot
-    WHERE snapshot_date = ?
-  `, [snapshotDate]);
-
-  let written = 0;
-
-  for (const row of prepared) {
-    await connection.execute(`
-      INSERT INTO fact_current_customer_snapshot (
-        snapshot_date, account_key, phone, nick_name, company_name,
-        level, sales_manager, customer_manager, opened_at, expires_at, synced_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT (snapshot_date, account_key) DO UPDATE SET
-        phone = EXCLUDED.phone,
-        nick_name = EXCLUDED.nick_name,
-        company_name = EXCLUDED.company_name,
-        level = EXCLUDED.level,
-        sales_manager = EXCLUDED.sales_manager,
-        customer_manager = EXCLUDED.customer_manager,
-        opened_at = EXCLUDED.opened_at,
-        expires_at = EXCLUDED.expires_at,
-        synced_at = CURRENT_TIMESTAMP
-    `, [
-      row.snapshotDate,
-      row.accountKey,
-      row.phone,
-      row.nickName,
-      row.companyName,
-      row.level,
-      row.salesManager,
-      row.customerManager,
-      row.openedAt,
-      row.expiresAt,
-    ]);
-    written += 1;
-  }
-
-  return { snapshotDate, written, skipped: rows.length - prepared.length };
+/** 最新一个不晚于报告日的等级快照日。 */
+export async function readLatestLevelDate(connection, asOfDate) {
+  const rows = await queryRows(connection, `
+    SELECT MAX(stat_date) AS latest_date
+    FROM fact_account_level_daily
+    WHERE stat_date <= ?
+  `, [asOfDate]);
+  return rows[0]?.latest_date ? String(rows[0].latest_date).slice(0, 10) : '';
 }
 
 /** 上一个快照日；没有则返回空，此时无法比对成交。 */
 export async function findPreviousSnapshotDate(connection, snapshotDate) {
   const rows = await queryRows(connection, `
-    SELECT MAX(snapshot_date) AS previous_date
-    FROM fact_current_customer_snapshot
-    WHERE snapshot_date < ?
+    SELECT MAX(stat_date) AS previous_date
+    FROM fact_account_level_daily
+    WHERE stat_date < ?
   `, [snapshotDate]);
   return rows[0]?.previous_date ? String(rows[0].previous_date).slice(0, 10) : '';
 }
@@ -247,14 +147,18 @@ export async function detectCurrentCustomerDeals(connection, { snapshotDate }) {
 
   const [previousRows, currentRows] = await Promise.all([
     queryRows(connection, `
-      SELECT account_key, level
-      FROM fact_current_customer_snapshot
-      WHERE snapshot_date = ?
+      SELECT account_id AS account_key, level
+      FROM fact_account_level_daily
+      WHERE stat_date = ?
     `, [previousDate]),
     queryRows(connection, `
-      SELECT account_key, level, nick_name, company_name, sales_manager, customer_id
-      FROM fact_current_customer_snapshot
-      WHERE snapshot_date = ?
+      SELECT l.account_id AS account_key, l.level,
+             COALESCE(p.nick_name, '') AS nick_name,
+             COALESCE(p.company_name, '') AS company_name,
+             p.sales_manager, p.customer_id
+      FROM fact_account_level_daily l
+      LEFT JOIN dim_platform_account p ON p.account_id = l.account_id
+      WHERE l.stat_date = ?
     `, [snapshotDate]),
   ]);
 
@@ -268,10 +172,10 @@ export async function detectCurrentCustomerDeals(connection, { snapshotDate }) {
     if (!channelKey) unassigned += 1;
     const [result] = await connection.execute(`
       INSERT INTO fact_current_customer_deal (
-        account_key, deal_date, from_level, to_level,
+        account_id, deal_date, from_level, to_level,
         nick_name, company_name, sales_manager, channel_key, customer_id
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (account_key) DO NOTHING
+      ON CONFLICT (account_id) DO NOTHING
     `, [
       deal.accountKey,
       deal.dealDate,
@@ -293,8 +197,8 @@ export async function detectCurrentCustomerDeals(connection, { snapshotDate }) {
 export async function hasCurrentCustomerSnapshot(connection, snapshotDate) {
   const rows = await queryRows(connection, `
     SELECT 1 AS present
-    FROM fact_current_customer_snapshot
-    WHERE snapshot_date = ?
+    FROM fact_account_level_daily
+    WHERE stat_date = ?
     LIMIT 1
   `, [snapshotDate]);
   return rows.length > 0;
@@ -306,37 +210,18 @@ export function hasCurrentCustomerConfig(env = process.env) {
 }
 
 /** 一次完整同步：全量拉取 → 落当日快照 → 与前一快照日比对写成交事件。 */
-export async function runCurrentCustomerSync(connection, {
-  now = new Date(),
-  config = currentCustomerConfigFromEnv(),
-  pageSize = DEFAULT_PAGE_SIZE,
-  fetchImpl = globalThis.fetch,
-  loadPage = loadCurrentCustomers,
-} = {}) {
-  if (!config.baseUrl || !config.token) {
-    throw new Error('未配置当前客户接口（COMPUTE_API_BASE_URL/TOKEN），无法同步。');
+export async function runCurrentCustomerSync(connection, { now = new Date() } = {}) {
+  // 等级快照已随平台账号同步一起落库（persistPlatformAccounts → writeAccountLevelDaily），
+  // 这里不再单独全量翻一遍 get-list，只负责比对相邻两天的等级变化并入账成交。
+  const snapshotDate = await readLatestLevelDate(connection, beijingDateString(now));
+  if (!snapshotDate) {
+    throw new Error('尚无等级历史，请先执行 npm run sync:platform-accounts。');
   }
-
-  const snapshotDate = beijingDateString(now);
-  const { rows, total, pages, truncated } = await loadAllCurrentCustomers({
-    ...config,
-    pageSize,
-    fetchImpl,
-    loadPage,
-  });
-  if (truncated) {
-    throw new Error(`当前客户分页超过 ${MAX_PAGES} 页仍未取完（已取 ${rows.length}/${total}），本次不落库以免快照残缺。`);
-  }
-  if (!rows.length) {
-    throw new Error('当前客户接口返回 0 条记录，本次不落库以免把空快照当成真实状态。');
-  }
-
   await connection.beginTransaction();
   try {
-    const snapshot = await persistCurrentCustomerSnapshot(connection, { snapshotDate, rows });
     const deals = await detectCurrentCustomerDeals(connection, { snapshotDate });
     await connection.commit();
-    return { ...snapshot, upstreamTotal: total, pages, deals };
+    return { snapshotDate, deals };
   } catch (err) {
     await connection.rollback();
     throw err;

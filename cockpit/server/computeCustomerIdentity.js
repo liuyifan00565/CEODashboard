@@ -32,11 +32,17 @@ async function stableCustomerIdsByName(connection) {
  * 按客户名把算力快照挂到客户概览的稳定客户身份上。
  * 只接受唯一精确命中；未命中或归一后指向多个客户的名称保持为空，不按最早/最新记录猜测。
  */
-export async function resolveComputeCustomerIds(connection) {
+// 表名只能来自这份白名单：它要拼进 SQL，不能接受调用方传入的任意字符串。
+const RESOLVABLE_TABLES = Object.freeze(['dim_platform_account']);
+
+export async function resolveComputeCustomerIds(connection, table = RESOLVABLE_TABLES[0]) {
+  if (!RESOLVABLE_TABLES.includes(table)) {
+    throw new Error(`不支持解析客户身份的表：${table}`);
+  }
   const index = await stableCustomerIdsByName(connection);
   const nameRows = await queryRows(
     connection,
-    'SELECT DISTINCT nick_name FROM fact_compute_customer_snapshot',
+    `SELECT DISTINCT nick_name FROM ${table}`,
   );
 
   const namesByCustomerId = new Map();
@@ -55,7 +61,7 @@ export async function resolveComputeCustomerIds(connection) {
 
   // 客户概览删除客户或改名后旧关联必须消失，因此每次都从空重算而不是增量补写。
   await connection.execute(
-    'UPDATE fact_compute_customer_snapshot SET customer_id = NULL WHERE customer_id IS NOT NULL',
+    `UPDATE ${table} SET customer_id = NULL WHERE customer_id IS NOT NULL`,
   );
 
   let linkedRows = 0;
@@ -63,7 +69,7 @@ export async function resolveComputeCustomerIds(connection) {
     for (let start = 0; start < names.length; start += NAME_CHUNK_SIZE) {
       const chunk = names.slice(start, start + NAME_CHUNK_SIZE);
       const [result] = await connection.execute(
-        `UPDATE fact_compute_customer_snapshot SET customer_id = ?
+        `UPDATE ${table} SET customer_id = ?
          WHERE nick_name IN (${chunk.map(() => '?').join(', ')})`,
         [customerId, ...chunk],
       );

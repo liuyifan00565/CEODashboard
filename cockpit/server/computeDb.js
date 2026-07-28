@@ -84,16 +84,19 @@ function beijingYearMonth(now = new Date()) {
   return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+// 客户明细与版本/区间聚合都改为直读 dim_platform_account：
+// 它的 usage_window_points 与快照表同为 MTD 口径，指标不会位移，
+// 而且账号总体完整（快照表按 sort_type=1 分页时会漏掉零用量账号）。
 const CUSTOMER_ROW_SELECT = `
-  SELECT s.phone AS phone, s.nick_name AS owner,
+  SELECT p.phone AS phone, p.nick_name AS owner,
          COALESCE(l.level_name, '') AS "accountType",
-         s.deduct_points AS usage, s.pool_points AS balance, s.avg_ai_reply_rate AS "averageReplyRate",
-         COALESCE(s.sales_manager, '') AS "salesOwner", COALESCE(s.customer_manager, '') AS "successOwner",
-         s.video_deduct_points AS "videoUsage", s.voc_deduct_points AS "vocUsage"
-  FROM fact_compute_customer_snapshot s
-  LEFT JOIN dim_compute_level l ON l.level = s.level
-  WHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
-  ORDER BY s.deduct_points DESC
+         p.usage_window_points AS usage, p.balance_points AS balance,
+         p.avg_ai_reply_rate AS "averageReplyRate",
+         COALESCE(p.sales_manager, '') AS "salesOwner", COALESCE(p.customer_manager, '') AS "successOwner",
+         p.video_window_points AS "videoUsage", p.voc_window_points AS "vocUsage"
+  FROM dim_platform_account p
+  LEFT JOIN dim_compute_level l ON l.level = p.level
+  ORDER BY p.usage_window_points DESC, p.account_id
 `;
 
 function mapCustomerRow(row) {
@@ -116,17 +119,19 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
           (SELECT to_timestamp(MAX(end_time))::date FROM fact_compute_platform_period) AS "platformDate",
           (SELECT to_timestamp(MAX(end_time))::date FROM fact_compute_customer_summary_period) AS "customerSummaryDate",
           (SELECT MAX(stat_date) FROM fact_compute_usage_daily) AS "usageDate",
-          (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot) AS "customerSnapshotDate"
+          (SELECT MAX(usage_window_end) FROM dim_platform_account) AS "customerSnapshotDate"
       `),
       queryRows(connection, `
         SELECT
           (SELECT p.total_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS total_capacity,
           (SELECT p.incr_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS added_capacity,
           (SELECT p.deduct_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS consumed_capacity,
-          s.customer_num AS customer_count,
-          s.deduct_points AS customer_usage,
-          s.pool_points AS customer_balance,
-          s.customer_total AS total_customers,
+          -- 客户数/用量/余额改为直接由账号表聚合，和客户明细、版本消耗、区间分布同源，
+          -- 否则顶部 KPI 与下方表格会各自描述不同的账号总体（5088 / 5737 / 5742）。
+          (SELECT COUNT(*) FROM dim_platform_account) AS customer_count,
+          (SELECT COALESCE(SUM(usage_window_points), 0) FROM dim_platform_account) AS customer_usage,
+          (SELECT COALESCE(SUM(balance_points), 0) FROM dim_platform_account) AS customer_balance,
+          (SELECT COUNT(*) FROM dim_platform_account) AS total_customers,
           s.new_customer_num AS new_customers,
           s.new_shop_num AS new_stores,
           s.avg_ai_reply_rate AS average_reply_rate
@@ -139,19 +144,40 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
         FROM fact_compute_usage_daily
         ORDER BY stat_date
       `),
+      // 版本消耗由账号表按版本聚合，不再单独落一张周期表；口径同为 MTD。
       queryRows(connection, `
-        SELECT l.level_name AS name, d.deduct_points AS value
-        FROM fact_compute_level_deduct_period d
-        JOIN dim_compute_level l ON l.level = d.level
-        WHERE d.end_time = (SELECT MAX(end_time) FROM fact_compute_level_deduct_period)
-          AND d.level <> 1
-        ORDER BY d.deduct_points DESC
+        SELECT l.level_name AS name, SUM(p.usage_window_points) AS value
+        FROM dim_platform_account p
+        JOIN dim_compute_level l ON l.level = p.level
+        WHERE p.level <> 1
+        GROUP BY l.level_name
+        HAVING SUM(p.usage_window_points) > 0
+        ORDER BY value DESC
       `),
+      // 用量区间分布同样由账号表现场分桶，桶边界与上游 range_customer_details 保持一致。
       queryRows(connection, `
-        SELECT usage_range AS name, customer_count AS value
-        FROM fact_compute_usage_range_period
-        WHERE end_time = (SELECT MAX(end_time) FROM fact_compute_usage_range_period)
-        ORDER BY (substring(usage_range from '^[0-9]+'))::bigint NULLS LAST, usage_range
+        SELECT bucket AS name, COUNT(*) AS value, sort_key
+        FROM (
+          SELECT CASE
+                   WHEN usage_window_points = 0 THEN '算力用量=0'
+                   WHEN usage_window_points <= 100 THEN '0<算力用量<=100'
+                   WHEN usage_window_points <= 1000 THEN '100<算力用量<=1000'
+                   WHEN usage_window_points <= 5000 THEN '1000<算力用量<=5000'
+                   WHEN usage_window_points <= 10000 THEN '5000<算力用量<=10000'
+                   ELSE '算力用量>10000'
+                 END AS bucket,
+                 CASE
+                   WHEN usage_window_points = 0 THEN 0
+                   WHEN usage_window_points <= 100 THEN 1
+                   WHEN usage_window_points <= 1000 THEN 2
+                   WHEN usage_window_points <= 5000 THEN 3
+                   WHEN usage_window_points <= 10000 THEN 4
+                   ELSE 5
+                 END AS sort_key
+          FROM dim_platform_account
+        ) buckets
+        GROUP BY bucket, sort_key
+        ORDER BY sort_key
       `),
       queryRows(connection, `${CUSTOMER_ROW_SELECT} LIMIT 20`),
       queryRows(connection, `
@@ -245,11 +271,7 @@ export async function loadComputeDbCustomerPage({ page = 1, pageSize = 200 } = {
     const offset = (page - 1) * pageSize;
     const [rows, totalRows] = await Promise.all([
       queryRows(connection, `${CUSTOMER_ROW_SELECT} LIMIT ${pageSize} OFFSET ${offset}`),
-      queryRows(connection, `
-        SELECT COUNT(*) AS total
-        FROM fact_compute_customer_snapshot s
-        WHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM fact_compute_customer_snapshot)
-      `),
+      queryRows(connection, 'SELECT COUNT(*) AS total FROM dim_platform_account'),
     ]);
 
     return {

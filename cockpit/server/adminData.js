@@ -239,12 +239,11 @@ const CLEAR_ALL_PRESERVED_ITEMS = Object.freeze([
 ]);
 
 const CLEAR_ALL_EXTERNAL_COMPUTE_TABLES = Object.freeze([
-  'fact_compute_customer_snapshot',
   'fact_compute_customer_summary_period',
-  'fact_compute_level_deduct_period',
   'fact_compute_platform_period',
-  'fact_compute_usage_range_period',
   'fact_compute_usage_daily',
+  'dim_platform_account',
+  'fact_platform_account_daily',
 ]);
 
 const CLEAR_ALL_PRESERVED_TABLES = Object.freeze([

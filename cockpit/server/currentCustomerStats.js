@@ -24,8 +24,8 @@ function versionNameOf(level) {
 
 export async function readLatestSnapshotDate(connection) {
   const rows = await queryRows(connection, `
-    SELECT MAX(snapshot_date) AS latest_date
-    FROM fact_current_customer_snapshot
+    SELECT MAX(stat_date) AS latest_date
+    FROM fact_account_level_daily
   `);
   return rows[0]?.latest_date ? String(rows[0].latest_date).slice(0, 10) : '';
 }
@@ -37,10 +37,11 @@ export async function readLatestSnapshotDate(connection) {
 export async function readCurrentTrialChannelCounts(connection, { snapshotDate, resolver }) {
   if (!snapshotDate) return [];
   const rows = await queryRows(connection, `
-    SELECT COALESCE(sales_manager, '') AS sales_manager, COUNT(*) AS trial_count
-    FROM fact_current_customer_snapshot
-    WHERE snapshot_date = ? AND level = ?
-    GROUP BY COALESCE(sales_manager, '')
+    SELECT COALESCE(p.sales_manager, '') AS sales_manager, COUNT(*) AS trial_count
+    FROM fact_account_level_daily l
+    JOIN dim_platform_account p ON p.account_id = l.account_id
+    WHERE l.stat_date = ? AND l.level = ?
+    GROUP BY COALESCE(p.sales_manager, '')
   `, [snapshotDate, TRIAL_LEVEL]);
 
   const totals = new Map();
@@ -54,14 +55,14 @@ export async function readCurrentTrialChannelCounts(connection, { snapshotDate, 
 /** 本月成交事件明细；每条 = 一个账号首次从试用版转正式版。 */
 export async function readMonthlyCurrentCustomerDeals(connection, { monthStart, asOfDate, resolver }) {
   const rows = await queryRows(connection, `
-    SELECT account_key, deal_date, to_level, sales_manager, channel_key, nick_name, company_name
+    SELECT account_id, deal_date, to_level, sales_manager, channel_key, nick_name, company_name
     FROM fact_current_customer_deal
     WHERE deal_date >= ? AND deal_date <= ?
-    ORDER BY deal_date, account_key
+    ORDER BY deal_date, account_id
   `, [monthStart, asOfDate]);
 
   return rows.map((row) => ({
-    accountKey: String(row.account_key),
+    accountKey: String(row.account_id),
     dealDate: String(row.deal_date).slice(0, 10),
     channelKey: resolveSalesChannel(row.sales_manager, resolver)
       || String(row.channel_key || '')

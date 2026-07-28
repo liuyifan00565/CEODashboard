@@ -32,13 +32,20 @@ export const REQUIRED_COLUMNS = Object.freeze({
     'pool_points', 'avg_ai_reply_rate', 'new_customer_num', 'new_shop_num',
     'video_deduct_points', 'voc_deduct_points', 'synced_at',
   ],
-  fact_compute_customer_snapshot: [
-    'snapshot_date', 'phone', 'nick_name', 'customer_id', 'level', 'sales_manager', 'customer_manager',
-    'deduct_points', 'pool_points', 'avg_ai_reply_rate', 'video_deduct_points',
-    'voc_deduct_points', 'synced_at',
+  dim_platform_account: [
+    'account_id', 'user_id', 'nick_name', 'phone', 'level', 'sales_manager', 'customer_manager',
+    'balance_points', 'usage_window_points', 'usage_total_points', 'avg_ai_reply_rate',
+    'usage_window_start', 'usage_window_end', 'customer_id', 'synced_at',
   ],
-  fact_compute_level_deduct_period: ['start_time', 'end_time', 'level', 'deduct_points', 'synced_at'],
-  fact_compute_usage_range_period: ['start_time', 'end_time', 'usage_range', 'customer_count', 'synced_at'],
+  fact_platform_account_daily: [
+    'stat_date', 'account_id', 'deduct_points', 'video_deduct_points', 'voc_deduct_points',
+    'avg_ai_reply_rate', 'synced_at',
+  ],
+  fact_account_level_daily: ['stat_date', 'account_id', 'level', 'synced_at'],
+  fact_current_customer_deal: [
+    'account_id', 'deal_date', 'from_level', 'to_level', 'nick_name', 'company_name',
+    'sales_manager', 'channel_key', 'customer_id', 'synced_at',
+  ],
   fact_revenue_daily: ['record_uid'],
   fact_revenue_order: ['record_uid', 'order_no', 'customer_id'],
   fact_opening_account_daily: ['record_uid'],
@@ -100,8 +107,8 @@ export const REQUIRED_INDEXES = Object.freeze({
       parts: Object.freeze(['column:customer_id']),
     }),
   }),
-  fact_compute_customer_snapshot: Object.freeze({
-    idx_compute_snapshot_customer: Object.freeze({
+  dim_platform_account: Object.freeze({
+    dim_platform_account_idx_customer_id: Object.freeze({
       unique: false,
       parts: Object.freeze(['column:customer_id']),
     }),
@@ -182,7 +189,7 @@ export const REQUIRED_FOREIGN_KEYS = Object.freeze([
   ['fact_revenue_order', 'customer_id', 'dim_customer', 'customer_id'],
   ['fact_presale_trial', 'customer_id', 'dim_customer', 'customer_id'],
   ['fact_customer_refund', 'customer_id', 'dim_customer', 'customer_id'],
-  ['fact_compute_customer_snapshot', 'customer_id', 'dim_customer', 'customer_id'],
+  ['dim_platform_account', 'customer_id', 'dim_customer', 'customer_id'],
   ['fact_presale_trial_behavior', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_presale_trial_assignment', 'trial_id', 'fact_presale_trial', 'trial_id'],
   ['fact_presale_trial_extension', 'trial_id', 'fact_presale_trial', 'trial_id'],

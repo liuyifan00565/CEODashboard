@@ -1634,51 +1634,54 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       WHERE stat_date < ?
       ORDER BY stat_date
     `, [computeDates.today]),
+    // 版本消耗、用量区间、客户排行统一改由 dim_platform_account 现场聚合，
+    // 与 computeDb.js 同源同口径（MTD）；报告日截断保留为 usage_window_end < 今天。
     queryRows(connection, `
-      WITH reporting_boundary AS (
-        SELECT CAST(? AS BIGINT) AS end_time_exclusive
-      ), latest_period AS (
-        SELECT MAX(end_time) AS end_time
-        FROM fact_compute_level_deduct_period
-        WHERE end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-      )
-      SELECT l.level_name AS name, d.deduct_points AS value
-      FROM fact_compute_level_deduct_period d
-      JOIN dim_compute_level l ON l.level = d.level
-      WHERE d.end_time = (SELECT end_time FROM latest_period)
-        AND d.level <> 1
+      SELECT l.level_name AS name, SUM(p.usage_window_points) AS value
+      FROM dim_platform_account p
+      JOIN dim_compute_level l ON l.level = p.level
+      WHERE p.level <> 1
+        AND p.usage_window_end < CAST(? AS DATE)
+      GROUP BY l.level_name
+      HAVING SUM(p.usage_window_points) > 0
       ORDER BY value DESC
-    `, [computeEndTimeExclusive]),
+    `, [computeDates.today]),
     queryRows(connection, `
-      WITH reporting_boundary AS (
-        SELECT CAST(? AS BIGINT) AS end_time_exclusive
-      ), latest_period AS (
-        SELECT MAX(end_time) AS end_time
-        FROM fact_compute_usage_range_period
-        WHERE end_time < (SELECT end_time_exclusive FROM reporting_boundary)
-      )
-      SELECT usage_range AS name, customer_count AS value
-      FROM fact_compute_usage_range_period
-      WHERE end_time = (SELECT end_time FROM latest_period)
-      ORDER BY (substring(usage_range from '^[0-9]+'))::bigint NULLS LAST, usage_range
-    `, [computeEndTimeExclusive]),
+      SELECT bucket AS name, COUNT(*) AS value, sort_key
+      FROM (
+        SELECT CASE
+                 WHEN usage_window_points = 0 THEN '算力用量=0'
+                 WHEN usage_window_points <= 100 THEN '0<算力用量<=100'
+                 WHEN usage_window_points <= 1000 THEN '100<算力用量<=1000'
+                 WHEN usage_window_points <= 5000 THEN '1000<算力用量<=5000'
+                 WHEN usage_window_points <= 10000 THEN '5000<算力用量<=10000'
+                 ELSE '算力用量>10000'
+               END AS bucket,
+               CASE
+                 WHEN usage_window_points = 0 THEN 0
+                 WHEN usage_window_points <= 100 THEN 1
+                 WHEN usage_window_points <= 1000 THEN 2
+                 WHEN usage_window_points <= 5000 THEN 3
+                 WHEN usage_window_points <= 10000 THEN 4
+                 ELSE 5
+               END AS sort_key
+        FROM dim_platform_account
+        WHERE usage_window_end < CAST(? AS DATE)
+      ) buckets
+      GROUP BY bucket, sort_key
+      ORDER BY sort_key
+    `, [computeDates.today]),
     queryRows(connection, `
-      WITH reporting_boundary AS (
-        SELECT CAST(? AS DATE) AS today
-      ), latest_snapshot AS (
-        SELECT MAX(snapshot_date) AS snapshot_date
-        FROM fact_compute_customer_snapshot
-        WHERE snapshot_date < (SELECT today FROM reporting_boundary)
-      )
-      SELECT s.phone AS phone, s.nick_name AS owner, s.customer_id AS "customerId",
+      SELECT p.phone AS phone, p.nick_name AS owner, p.customer_id AS "customerId",
              COALESCE(l.level_name, '') AS "accountType",
-             s.deduct_points AS usage, s.pool_points AS balance, s.avg_ai_reply_rate AS "averageReplyRate",
-             COALESCE(s.sales_manager, '') AS "salesOwner", COALESCE(s.customer_manager, '') AS "successOwner",
-             s.video_deduct_points AS "videoUsage", s.voc_deduct_points AS "vocUsage"
-      FROM fact_compute_customer_snapshot s
-      LEFT JOIN dim_compute_level l ON l.level = s.level
-      WHERE s.snapshot_date = (SELECT snapshot_date FROM latest_snapshot)
-      ORDER BY usage DESC
+             p.usage_window_points AS usage, p.balance_points AS balance,
+             p.avg_ai_reply_rate AS "averageReplyRate",
+             COALESCE(p.sales_manager, '') AS "salesOwner", COALESCE(p.customer_manager, '') AS "successOwner",
+             p.video_window_points AS "videoUsage", p.voc_window_points AS "vocUsage"
+      FROM dim_platform_account p
+      LEFT JOIN dim_compute_level l ON l.level = p.level
+      WHERE p.usage_window_end < CAST(? AS DATE)
+      ORDER BY usage DESC, p.account_id
       LIMIT 20
     `, [computeDates.today]),
     queryRows(connection, `

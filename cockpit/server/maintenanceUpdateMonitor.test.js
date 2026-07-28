@@ -57,7 +57,7 @@ test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source
     biz_channel_cost_monthly: { latest_value: '2026-07', row_count: 3 },
     biz_labor_cost_monthly: { latest_value: '2026-06', row_count: 4 },
     fact_compute_usage_daily: { latest_value: '2026-07-14', row_count: 10 },
-    fact_compute_customer_snapshot: { latest_value: null, row_count: 0 },
+    fact_platform_account_daily: { latest_value: null, row_count: 0 },
   });
 
   const snapshot = await buildUpdateMonitorSnapshot(connection, {
@@ -73,8 +73,8 @@ test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source
   assert.equal(compute.rowCount, 10);
   assert.equal(compute.latestValue, '');
   assert.equal(compute.status, 'empty');
-  const customerSnapshotCall = connection.calls.find((call) => call.table === 'fact_compute_customer_snapshot');
-  assert.match(customerSnapshotCall.sql, /MAX\(snapshot_date\)/);
+  const customerSnapshotCall = connection.calls.find((call) => call.table === 'fact_platform_account_daily');
+  assert.match(customerSnapshotCall.sql, /MAX\(stat_date\)/);
 });
 
 test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', async () => {

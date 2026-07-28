@@ -43,7 +43,7 @@ function makeConnection({ lockAcquired = true } = {}) {
         return [[{ released: 1 }]];
       }
       if (normalized.startsWith('SELECT customer_id, canonical_name AS name')) return [[]];
-      if (normalized.startsWith('SELECT DISTINCT nick_name FROM fact_compute_customer_snapshot')) return [[]];
+      if (normalized.startsWith('SELECT DISTINCT nick_name FROM dim_platform_account')) return [[]];
       statements.push({ sql: normalized, params });
       return [{ affectedRows: 1 }];
     },
@@ -170,92 +170,6 @@ test('loadExternalOpeningDailyRows reads one customer summary per day', async ()
   assert.deepEqual(calls.map((url) => new URL(url).searchParams.get('page_size')), ['1', '1']);
 });
 
-test('persistComputeTokenUsage upserts customer snapshots without merging different levels', async () => {
-  const connection = makeConnection();
-  const result = await persistComputeTokenUsage(connection, {
-    window: {
-      start_time: 1781539200,
-      end_time: 1784131199,
-      snapshot_date: '2026-07-15',
-    },
-    platformBoard: {
-      total: 1000,
-      incr: 200,
-      deduct: 300,
-      reply_intercept_deduct: 9,
-      dialogue_test_deduct: 7,
-      last_30_day_details: [
-        { date: 20260715, deduct: 30, incr: 20, ocr_deduct: 3, voc_deduct: 4, video_deduct: 5, reply_intercept_deduct: 6, dialogue_test_deduct: 7 },
-      ],
-      last_30_day_pool: [
-        { date: 20260715, pool: 1000 },
-      ],
-    },
-    customerBoard: {
-      customer_num: 2,
-      deduct: 300,
-      pool: 1000,
-      avg_ai_reply_rate: 0.8,
-      new_customer_num: 154,
-      new_shop_num: 4751,
-      video_deduct: 50,
-      voc_deduct: 60,
-      customer_list: { total: 2, list: [] },
-      level_deduct_details: { details: [{ level: 2, deduct: 12 }, { level: 9, deduct: 34 }] },
-      range_customer_details: { details: [{ range: '算力用量=0', num: 1 }] },
-    },
-    customerRows: [
-      { phone: '138****0000', nick_name: '同名客户', level: 2, sales_manager: '销售A', customer_manager: '客成A', deduct: 0, pool: 100, avg_ai_reply_rate: 0.6 },
-      { phone: '138****0000', nick_name: '同名客户', level: 2, sales_manager: '销售A', customer_manager: '客成A', deduct: 5, pool: 150, avg_ai_reply_rate: 0.65 },
-      { phone: '138****0000', nick_name: '同名客户', level: 9, sales_manager: '销售A', customer_manager: '客成A', deduct: 10, pool: 200, avg_ai_reply_rate: 0.7 },
-      { phone: '139****0000', nick_name: '缺版本客户', sales_manager: '销售B', customer_manager: '客成B', deduct: 10, pool: 200, avg_ai_reply_rate: 0.7 },
-    ],
-    openingDailyRows: [
-      { date: '2026-07-15', openingCount: 13 },
-    ],
-  });
-
-  assert.deepEqual(connection.events, ['get-lock', 'begin', 'commit', 'release-lock']);
-  assert.deepEqual(result, {
-    platformPeriods: 1,
-    usageDays: 1,
-    customerSummaries: 1,
-    customerSnapshots: 3,
-    levelPeriods: 2,
-    usageRanges: 1,
-    openingDays: 1,
-    linkedCustomers: 0,
-  });
-  // 快照写完后必须重算客户身份，算力页的客户 ID 才会跟随客户概览的主数据。
-  const identityReset = connection.statements.findIndex((entry) => (
-    entry.sql.startsWith('UPDATE fact_compute_customer_snapshot SET customer_id = NULL')
-  ));
-  const lastSnapshotInsert = connection.statements.findLastIndex((entry) => (
-    entry.sql.startsWith('INSERT INTO fact_compute_customer_snapshot')
-  ));
-  assert.ok(lastSnapshotInsert >= 0 && identityReset > lastSnapshotInsert);
-  const customerInserts = connection.statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_compute_customer_snapshot'));
-  const openingDeletes = connection.statements.filter((entry) => entry.sql.startsWith('DELETE FROM fact_opening_account_daily'));
-  const openingInserts = connection.statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_opening_account_daily'));
-  const periodPrunes = connection.statements.filter((entry) => entry.sql.startsWith('DELETE FROM fact_compute_'));
-  assert.deepEqual(periodPrunes.map((entry) => entry.params), [
-    [1781539200, 1784044800, 1784131199, 1784131199],
-    [1781539200, 1784044800, 1784131199, 1784131199],
-    [1781539200, 1784044800, 1784131199, 1784131199],
-    [1781539200, 1784044800, 1784131199, 1784131199],
-  ]);
-  assert.equal(customerInserts.length, 3);
-  assert.match(customerInserts[0].sql, /snapshot_date, phone, nick_name, level/);
-  assert.match(customerInserts[0].sql, /ON CONFLICT \(snapshot_date, phone, nick_name, level\) DO UPDATE SET/);
-  assert.deepEqual(customerInserts.map((entry) => entry.params.slice(0, 4)), [
-    ['2026-07-15', '138****0000', '同名客户', 2],
-    ['2026-07-15', '138****0000', '同名客户', 9],
-    ['2026-07-15', '139****0000', '缺版本客户', 0],
-  ]);
-  assert.deepEqual(openingDeletes.map((entry) => entry.params), [['2026-07-15']]);
-  assert.deepEqual(openingInserts.map((entry) => entry.params), [['2026-07-15', 13]]);
-  assert.equal(connection.statements.some((entry) => /SELECT COALESCE\(MAX\(id\)/i.test(entry.sql)), false);
-});
 
 test('persistComputeTokenUsage returns 409 without starting a transaction when the business write lock is busy', async () => {
   const connection = makeConnection({ lockAcquired: false });
@@ -292,4 +206,35 @@ test('persistComputeSync keeps snapshot and opening backfill in one lock and one
   assert.deepEqual(result.openingBackfill, { openingDays: 1 });
   assert.equal(connection.events.filter((event) => event === 'get-lock').length, 1);
   assert.equal(connection.events.filter((event) => event === 'begin').length, 1);
+});
+
+// 上游 last_30_day_details.deduct 不含组件消耗，组件在同一行单列列出；
+// 而窗口接口的 deduct 是含组件的总量。日趋势曲线必须与顶部总量同口径，
+// 否则曲线会永远比 KPI 低约 2.8%。
+test('daily usage points add the itemized components back onto the base deduct', async () => {
+  const connection = makeConnection();
+  await persistComputeTokenUsage(connection, {
+    window: { start_time: 1782835200, end_time: 1785427199, snapshot_date: '2026-07-27' },
+    platformBoard: {
+      last_30_day_details: [{
+        date: '2026-07-03',
+        deduct: 5554665,
+        ocr_deduct: 39958,
+        voc_deduct: 96902,
+        video_deduct: 410,
+        reply_intercept_deduct: 0,
+        dialogue_test_deduct: 0,
+      }],
+      last_30_day_pool: [{ date: '2026-07-03', pool: 2670145599 }],
+    },
+    customerBoard: {},
+    customerRows: [],
+    openingDailyRows: [],
+  });
+
+  const insert = connection.statements.find((entry) => entry.sql.includes('INSERT INTO fact_compute_usage_daily'));
+  assert.ok(insert, 'daily usage row should be written');
+  // 参数顺序：stat_date, usage_points, added_points, capacity_points, deduct_points, ...
+  assert.equal(insert.params[1], 5691935, 'usage_points 应为基础值加回全部组件');
+  assert.equal(insert.params[4], 5554665, 'deduct_points 保留上游原始基础值');
 });

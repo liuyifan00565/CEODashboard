@@ -79,7 +79,7 @@ function mockConnection({
         return [[], []];
       }
       if (sql.includes('SELECT customer_id, canonical_name AS name')) return [[], []];
-      if (sql.includes('SELECT DISTINCT nick_name FROM fact_compute_customer_snapshot')) return [[], []];
+      if (sql.includes('SELECT DISTINCT nick_name FROM dim_platform_account')) return [[], []];
       if (sql.includes('SELECT trial_id, trial_code FROM fact_presale_trial')) {
         return [params.map((trialCode, index) => ({ trial_id: 100 + index, trial_code: trialCode })), []];
       }
@@ -314,7 +314,7 @@ function importConnection({ failSupersede = false, orderConflicts = [], existing
       if (normalized.startsWith('SELECT alias_id, customer_id, alias_name')) return [[], []];
       if (normalized.startsWith('SELECT customer_id, customer_code, normalized_name')) return [[], []];
       if (normalized.startsWith('SELECT customer_id, canonical_name AS name')) return [[], []];
-      if (normalized.startsWith('SELECT DISTINCT nick_name FROM fact_compute_customer_snapshot')) return [[], []];
+      if (normalized.startsWith('SELECT DISTINCT nick_name FROM dim_platform_account')) return [[], []];
       if (normalized.includes('jsonb_array_elements_text') && normalized.includes('GROUP BY lower(candidate.order_no)')) return [[], []];
       if (normalized.includes('FROM fact_revenue_order existing') && normalized.includes('jsonb_array_elements_text')) {
         return [orderConflicts, []];
@@ -468,7 +468,7 @@ test('persists matched payment, trial profile, assignment, and independent refun
   assert.ok(connection.calls.some((call) => call.sql.includes('DELETE FROM fact_presale_trial')));
   // 导入新增的客户主档必须立刻反映到算力快照，两边客户 ID 才会一致。
   assert.ok(connection.calls.some((call) => (
-    call.sql.includes('UPDATE fact_compute_customer_snapshot SET customer_id = NULL')
+    call.sql.includes('UPDATE dim_platform_account SET customer_id = NULL')
   )));
 });
 

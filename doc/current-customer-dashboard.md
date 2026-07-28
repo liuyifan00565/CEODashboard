@@ -1,3 +1,6 @@
+<!-- Update time: 2026-07-28 CST | Update content: Replaced the sort dropdown with click-to-sort headers (sortField/sortDir), made 累计用量 sortable, and added the three-way status filter. -->
+<!-- Update time: 2026-07-28 CST | Update content: Refresh button now runs an incremental upstream sync for new accounts; header splits 数据截至 / 新客户已更新至 and the UTC timestamp offset was fixed. -->
+<!-- Update time: 2026-07-28 CST | Update content: Page now reads dim_platform_account from the nightly sync instead of proxying the upstream API; shop-name filter retired. -->
 <!-- Update time: 2026-07-28 CST | Update content: Added the daily snapshot pipeline, atomic snapshot/deal persistence, trial-to-paid deal rule, sales alias channel attribution, and how the presale dashboard consumes them. -->
 <!-- Update time: 2026-07-27 CST | Update content: Added the live current-customer dashboard, server-side upstream proxy, and field contract. -->
 
@@ -10,7 +13,74 @@ The dashboard navigation includes a separate `当前客户` page. It is intentio
 - `客户概览`, which merges customer, trial, payment, and refund facts from the local PostgreSQL database.
 - `算力用量分析`, which reads the latest completed synchronized compute snapshot from PostgreSQL.
 
-`当前客户` reads the customer-management system live so operators can see its current customer records without waiting for the daily compute sync.
+`当前客户` lists platform accounts — the customer-management system's own records — rather than the contract customer master.
+
+## Data source (changed 2026-07-28)
+
+The page reads `dim_platform_account` from the local PostgreSQL database, refreshed by the nightly 06:00 Beijing compute sync. It no longer calls the upstream customer-management API on page load, so freshness is D-1 and the page header states 数据截至 with the sync timestamp instead of 实时读取.
+
+`GET /api/current-customers` is served by `server/platformAccountDb.js`. The query contract is unchanged, so the browser code is untouched; `fetchedAt` now carries `MAX(synced_at)`.
+
+## Refresh button (changed 2026-07-28)
+
+The header button is 刷新新客户 and posts to `POST /api/current-customers/refresh`. It previously read 刷新数据 but only re-ran the local query, so it could never return anything the nightly sync had not already stored.
+
+It now runs an incremental upstream sync in **~1.5s**: it pulls the newest `get-list` page (开通时间降序), inserts accounts opened since `MAX(opened_at)`, and refreshes profile plus 算力余额 / 昨日用量 / 近 7 日用量 for that newest batch. It is deliberately **not** a full sync — a full run costs ~10.5 minutes, dominated by the lifetime-usage board pass.
+
+It therefore does not refresh 近 30 日用量, 累计用量 or 平均回复率 for anyone, nor balances for accounts outside the newest page. Those still move only on the nightly 06:00 job. See `platform-account-table.md` for the column split and the watermark paging rule.
+
+## Sorting and the expiry filter (changed 2026-07-28)
+
+The 排序 dropdown was removed. Every column header is now a sort control except 关联账号, which has no meaningful ordering (`assigned_accounts` is a jsonb array and is absent from the server whitelist). The first click on a column sorts descending; clicking the same column again alternates ascending/descending. There is no third "unsorted" state. The active column shows ↓/↑ and carries `aria-sort`.
+
+累计用量 (`usage_total_points`) is sortable, as are the other previously unreachable columns — 本月用量, 平均回复率, 较前日, 状态, 服务到期日期 and the text columns.
+
+The browser contract changed accordingly: `sortType` (an opaque 1–10 enum pairing field and direction) is replaced by `sortField` + `sortDir`. **This is only the local browser→API contract.** `currentCustomersApi.js` still sends `sort_type` upstream — that parameter belongs to the upstream `get-list` endpoint and is untouched.
+
+`sortField` is whitelisted against `SORT_COLUMNS` in `server/platformAccountDb.js` (key → SQL expression) and `sortDir` collapses to `ASC`/`DESC`; neither is ever interpolated. Two details in that map:
+
+- **较前日** has no stored column. It sorts on the same ratio the page renders, `CASE WHEN usage_prev_day_points = 0 THEN NULL ELSE (usage_yesterday_points - usage_prev_day_points)::numeric / usage_prev_day_points END`, so rows with no previous day sink instead of counting as zero.
+- **Text columns** are `NOT NULL DEFAULT ''`, so blanks are empty strings, not NULL, and `NULLS LAST` alone does not move them. They sort through `NULLIF(col, '')` so the rows the table draws as 「—」 sink in both directions rather than filling the first ascending page.
+
+All sorts append `NULLS LAST` and keep the existing `account_id DESC` tie-breaker.
+
+### Status filter
+
+Three toggle buttons sit immediately left of the search box: 正常 (`status = 1`), 已停用 (`status = 0`) and 已过期 (`status = 3`). All three start selected, so the page's initial view is unchanged. Each button independently adds or removes its status from the `statuses` request parameter.
+
+The buttons reuse `statusMeta` — the same function that renders the 状态 column's badges — so label and colour cannot drift between filter and table. Colours follow the reserved status semantics in `agent-docs/ui-rules.md`: 正常 green (`--good`), 已过期 rose (`--warn`), 已停用 neutral (`--muted`). Unselected buttons keep only an outline and muted text; selected ones take their tone plus a 12% wash of it.
+
+Server-side behaviour in `buildPlatformAccountQuery`:
+
+- **All three selected → no WHERE condition at all.** Not `status IN (1, 0, 3)`. If upstream ever introduces a status outside `{0, 1, 3}`, the default view still shows those rows; they can only be excluded by the user actively narrowing the filter.
+- **A subset → `status IN (…)`** with values bound as parameters and filtered against the `FILTERABLE_STATUSES` whitelist, so nothing else reaches the query.
+- **None selected → `WHERE false`**, an honest empty list. Falling back to "show everything" would make the filter look broken.
+
+The filter uses the upstream `status` flag rather than `expires_at < CURRENT_DATE`. The two nearly agree — of 4,002 rows with `status = 3`, 3,996 also have a past `expires_at` — but the 6 that differ expire *today*. Upstream already flags those expired and the 状态 column renders that same field, so the accepted trade-off is that same-day expiries read as expired up to a day early, rather than having two competing definitions of "expired" on one page.
+
+### Layout
+
+The page header bar was removed. The title was redundant with the sidebar (the region keeps its accessible name from `<section aria-label="当前客户看板">`), and its remaining contents moved into the filter card: the button becomes a sixth grid column at the right end, and the freshness line plus the refresh result sit in a full-width caption row (`.cc-filters__status`) directly beneath it. This drops one card and about 78px of vertical space while keeping the button next to its own status text.
+
+查询 and 刷新新客户 end up adjacent but do very different things — one filters local rows, the other calls upstream. 查询 keeps the brand-violet primary style (`--control-solid`); 刷新新客户 drops to the glass secondary (transparent + `--line-2`) so the hierarchy signals the difference.
+
+The two freshness facts stay separate so a partial refresh cannot pass for a whole one:
+
+```
+每日同步客户管理系统 · 数据截至 07/28 15:03 · 新客户已更新至 07/28 16:15
+```
+
+`数据截至` is `MAX(synced_at)` (last full sync); `新客户已更新至` is `MAX(refreshed_at)` and only appears once a refresh has run. A full sync rebuilds the table and therefore clears `refreshed_at`, so 新客户已更新至 correctly disappears until the next incremental refresh.
+
+### Timestamp timezone fix
+
+`synced_at` / `refreshed_at` are stored as bare UTC timestamps (`TZ`/`PGTZ` are pinned to UTC in both `docker-compose.yml` and `docker-compose.aliyun.yml`). They were serialized without an offset, so the browser's `new Date()` read them as local time and 数据截至 under-reported freshness by 8 hours — a 15:03 Beijing sync displayed as 07:03. The API now emits an explicit `Z` suffix and the browser localizes it.
+
+The table gained a `累计用量` column: consumption since the account opened, from `dim_platform_account.usage_total_points`. It is not the same as the 算力用量 on the 算力用量分析 page, which is calendar month-to-date.
+
+The 店铺名称 (`search_shop_name`) search option was removed: upstream matches real shop names, but `get-list` returns only `shop_count` and never the shop names, so the filter cannot be served locally. See `platform-account-table.md`.
+
+The sections below describe the upstream request that the **sync** still performs. The browser no longer triggers it.
 
 ## Configuration and security boundary
 
@@ -102,8 +172,8 @@ The 售前与试用 dashboard needs the second question, so a separate daily sna
 ### What runs
 
 At 06:00 Beijing time the server pulls the full customer list page by page (upstream page size cap
-is 100) and writes one row per account into `fact_current_customer_snapshot`, keyed by
-`(snapshot_date, account_key)`. `account_key` is the upstream `id`, falling back to the phone number;
+is 100) and writes one row per account into `fact_account_level_daily`, keyed by
+`(stat_date, account_id)`. `account_id` is the upstream `id`, falling back to the phone number;
 rows with neither are dropped because they cannot be aligned across days. The UI-only
 `customer-{index}` fallback is never persisted as an account key.
 
@@ -127,7 +197,7 @@ today. Paid versions are 企业版、旗舰版、卓越版、创世版、至尊�
 
 - Upgrades between paid versions (启航版 → 卓越版) are **not** deals.
 - 个人版 and 免费版 are not paid versions.
-- `fact_current_customer_deal` is unique on `account_key`, so only the first conversion is recorded.
+- `fact_current_customer_deal` is unique on `account_id`, so only the first conversion is recorded.
 - `deal_date` is the snapshot date on which the change was observed, not the upstream 开通时间,
   which stays at the original trial opening date when an account is upgraded in place.
 

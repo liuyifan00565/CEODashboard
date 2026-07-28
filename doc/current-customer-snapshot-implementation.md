@@ -1,3 +1,12 @@
+<!-- Update time: 2026-07-28 CST | Update content: 该实现已与 dim_platform_account 模型合并，详见 platform-account-table.md。 -->
+
+> **已于 2026-07-28 合并**：本文描述的 `fact_current_customer_snapshot` 已下线。
+> 档案字段统一存放在 `dim_platform_account`，每日等级历史改存窄表 `fact_account_level_daily`
+> (`stat_date, account_id, level`)，成交表 `fact_current_customer_deal` 的键由 `account_key`
+> (VARCHAR) 改为 `account_id` (BIGINT)。等级快照不再单独全量拉取 `get-list`，改由平台账号同步
+> 一并写入。成交判定规则、渠道解析顺序、空快照与分页上限两条保护均保持不变。
+> 迁移细节见 `platform-account-table.md`。
+
 <!-- Update time: 2026-07-28 CST | Update content: 当前客户每日快照与成交识别的完整实施方案；快照写入与成交识别在同一事务内完成。 -->
 
 # 当前客户每日快照与成交版本占比 — 实施方案

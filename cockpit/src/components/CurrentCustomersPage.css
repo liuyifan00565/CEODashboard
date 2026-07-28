@@ -4,7 +4,6 @@
   min-width: 0;
 }
 
-.cc-toolbar,
 .cc-kpi,
 .cc-filters,
 .cc-table-panel,
@@ -15,27 +14,7 @@
   backdrop-filter: var(--dashboard-card-blur);
 }
 
-.cc-toolbar {
-  min-height: 64px;
-  padding: 12px 16px;
-  border-radius: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.cc-toolbar__copy {
-  display: grid;
-  gap: 4px;
-}
-
-.cc-toolbar__copy strong {
-  color: var(--txt);
-  font-size: 18px;
-}
-
-.cc-toolbar__copy span,
+.cc-filters__status,
 .cc-kpi small,
 .cc-filters label > span,
 .cc-pagination,
@@ -44,7 +23,92 @@
   font-size: 12px;
 }
 
+.cc-columns {
+  position: relative;
+  min-width: 0;
+}
+
+.cc-columns > summary {
+  list-style: none;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.cc-columns > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cc-columns__panel {
+  position: absolute;
+  right: 0;
+  top: 38px;
+  z-index: 6;
+  width: 220px;
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+  border-radius: 12px;
+  background: var(--dashboard-card-bg);
+  border: 1px solid var(--dashboard-card-border);
+  box-shadow: var(--dashboard-card-shadow);
+  backdrop-filter: var(--dashboard-card-blur);
+}
+
+.cc-columns__panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* 必须比 `.cc-filters label` 更具体：选择器在 .cc-filters 内部，两者特异性相同时后者会赢，
+   把复选框变成 grid 项——复选框被拉满整行、文字掉到下一行。 */
+.cc-columns__panel ul label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.cc-columns__panel ul label > span {
+  color: var(--txt);
+  font-size: 12px;
+  line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-columns__panel ul label:hover {
+  background: var(--glass-cell-hover);
+}
+
+.cc-columns__panel input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--brand-purple);
+  cursor: pointer;
+}
+
+
+.cc-columns__panel button {
+  justify-self: start;
+}
+
 .cc-refresh,
+.cc-status-filter,
+.cc-columns__panel button,
 .cc-search button,
 .cc-state button,
 .cc-pagination button {
@@ -62,10 +126,24 @@
 }
 
 .cc-refresh:hover,
+.cc-columns__panel button:hover,
 .cc-search button:hover,
 .cc-state button:hover,
 .cc-pagination button:not(:disabled):hover {
   background: var(--control-hover);
+}
+
+/* 查询和刷新新客户在筛选栏里紧挨着，但一个只筛本地行、一个会打到上游接口，
+   同权重的两个紫色主按钮很容易误点。查询是高频的那个，保留品牌紫；
+   刷新降一级走玻璃次级样式（透明底 + --line-2），层级差别就是提示。 */
+.cc-refresh {
+  color: var(--txt);
+  background: transparent;
+  border-color: var(--line-2);
+}
+
+.cc-refresh:disabled:hover {
+  background: transparent;
 }
 
 .cc-kpi-grid {
@@ -98,17 +176,93 @@
   padding: 12px;
   border-radius: 16px;
   display: grid;
-  grid-template-columns: minmax(130px, .7fr) minmax(180px, 1fr) minmax(130px, .8fr) minmax(260px, 1.5fr);
+  grid-template-columns:
+    minmax(130px, .7fr) minmax(130px, .8fr) minmax(120px, .6fr)
+    max-content minmax(240px, 1.4fr) max-content;
   gap: 10px;
+  /* 每个面板都有 backdrop-filter，各自形成层叠上下文，后面的兄弟节点默认盖住前面的。
+     显示列面板悬浮在筛选栏之外，必须把整条筛选栏抬到表格面板之上，否则会被卡片挡住。 */
+  position: relative;
+  z-index: 5;
 }
 
-.cc-filters label {
+/* 其余单元格是「标签 + 控件」的两行结构，这里的按钮只有一行，
+   贴底对齐才能和同排的下拉、输入框落在同一条基线上。 */
+.cc-filters__refresh {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* 状态筛选与其他筛选项一样是「标签 + 控件」两行结构。 */
+.cc-statuses {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cc-statuses > div {
+  display: flex;
+  gap: 6px;
+}
+
+/* 三个按钮的颜色直接沿用表格里状态徽章的语义色：
+   正常绿、已停用中性、已过期玫红，筛选器和表格不会各用一套配色。
+   未选中时只保留描边和灰字，选中时才上色并铺一层同色底。 */
+.cc-status-filter {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--line-2);
+  font-weight: 650;
+}
+
+.cc-status-filter:hover {
+  border-color: var(--select-border-active);
+}
+
+.cc-status-filter--on {
+  color: var(--tone);
+  border-color: color-mix(in srgb, var(--tone) 42%, transparent);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+}
+
+.cc-status-filter--good {
+  --tone: var(--good);
+}
+
+.cc-status-filter--risk {
+  --tone: var(--warn);
+}
+
+.cc-status-filter--neutral {
+  --tone: var(--muted);
+}
+
+/* 新鲜度说明与刷新结果占满整行，紧挨在刷新按钮下方：
+   按钮的反馈必须留在按钮旁边，时间戳也不能随页头一起消失。 */
+.cc-filters__status {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cc-filters label,
+.cc-filters__columns {
   min-width: 0;
   display: grid;
   gap: 6px;
 }
 
+.cc-filters__columns > span,
+.cc-statuses > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .cc-filters select,
+.cc-columns > summary,
 .cc-search input {
   width: 100%;
   height: 32px;
@@ -124,7 +278,9 @@
 }
 
 .cc-filters select:focus,
-.cc-search input:focus {
+.cc-search input:focus,
+.cc-columns[open] > summary,
+.cc-columns > summary:focus-visible {
   border-color: var(--select-border-active);
   box-shadow: 0 0 0 3px var(--focus-outline);
 }
@@ -195,6 +351,39 @@
   color: var(--muted);
   background: linear-gradient(rgba(0, 0, 0, .16), rgba(0, 0, 0, .16)), var(--bg);
   font-weight: 650;
+}
+
+/* 表头按钮撑满单元格，点哪儿都能排序；表头本身有 padding，按钮不再重复留白，
+   否则可排序列会比不可排序列（关联账号）宽一圈。 */
+.cc-sort {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  text-align: inherit;
+}
+
+/* 数字列整体右对齐，表头按钮要跟着靠右，否则标题和数字不在一条线上。 */
+.cc-number .cc-sort {
+  justify-content: flex-end;
+}
+
+.cc-sort:hover,
+.cc-sort--active {
+  color: var(--txt);
+}
+
+/* 箭头位固定占位，排序列切换时表头宽度不会跳。 */
+.cc-sort__mark {
+  display: inline-block;
+  min-width: 8px;
+  font-size: 11px;
 }
 
 .cc-table-scroll tbody tr:hover td {
@@ -340,9 +529,19 @@
   gap: 8px;
 }
 
-.cc-pagination button:disabled {
+.cc-pagination button:disabled,
+.cc-refresh:disabled {
   cursor: not-allowed;
   opacity: .42;
+}
+
+.cc-refresh-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cc-refresh-note--error {
+  color: var(--warn);
 }
 
 @media (max-width: 1180px) {
@@ -356,10 +555,21 @@
 }
 
 @media (max-width: 720px) {
-  .cc-toolbar,
   .cc-pagination {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  /* 单列布局下按钮撑满整行，留一个居左的小按钮会显得像没对齐。 */
+  .cc-filters__refresh > button,
+  .cc-statuses > div > button {
+    flex: 1;
+  }
+
+  .cc-filters__status {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
   }
 
   .cc-kpi-grid,

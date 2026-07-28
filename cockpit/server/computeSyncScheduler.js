@@ -1,4 +1,10 @@
 /*
+ 更新时间: 2026-07-28 CST
+ 更新内容: 平台账号同步同时写入 fact_platform_account_daily 的 D-1 逐日消耗，并重新解析 customer_id。
+ 更新时间: 2026-07-28 CST
+ 更新内容: 每日定时同步在算力落库之后追加平台账号主表同步（dim_platform_account），
+          当前客户页直读该表，因此它必须和算力事实表在同一次任务里刷新。
+          账号同步失败不回滚已完成的算力落库，只在结果里带回 platformAccountError。
  更新时间: 2026-07-27 CST
  更新内容: 定时同步时间从北京时间 00:10 调整为 06:00。00:10 距报告日（D-1）收盘仅 10 分钟，
           外部平台尚未完成 D-1 日聚合，导致每次都把 D-1 落成空值并写入完成标记，当日不再补跑，
@@ -21,6 +27,15 @@ import {
   loadExternalOpeningDailyRows,
   persistComputeSync,
 } from './computeTokenUsageSync.js';
+import { detectCurrentCustomerDeals } from './currentCustomerSync.js';
+import {
+  loadPlatformAccountDaily,
+  loadPlatformAccountSnapshot,
+  persistPlatformAccountDaily,
+  persistPlatformAccounts,
+  platformAccountConfigFromEnv,
+  yesterdayBeijingDate,
+} from './platformAccountSync.js';
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const RETRY_DELAY_MS = 30 * 60 * 1000;
@@ -77,10 +92,48 @@ export async function runScheduledComputeSync({ now = new Date() } = {}) {
   const openingRange = buildOpeningBackfillRange(now);
   const openingRows = await loadExternalOpeningDailyRows({ ...config, ...openingRange, now });
   const connection = await createDbConnection();
+  let result;
   try {
-    return await persistComputeSync(connection, snapshot, openingRows);
+    result = await persistComputeSync(connection, snapshot, openingRows);
   } finally {
     await connection.end();
+  }
+  return { ...result, ...(await runPlatformAccountSync(now)) };
+}
+
+// 平台账号表是当前客户页的唯一数据源，和算力事实表同批刷新。
+// 它的失败不能让已经成功的算力落库看起来像整体失败，因此单独捕获并回报。
+async function runPlatformAccountSync(now) {
+  const config = platformAccountConfigFromEnv();
+  try {
+    const snapshot = await loadPlatformAccountSnapshot({ ...config, now });
+    const statDate = yesterdayBeijingDate(now);
+    const daily = await loadPlatformAccountDaily({ ...config, statDate });
+    const connection = await createDbConnection();
+    try {
+      const { accounts, linkedCustomers, levelDate, levelRows } = await persistPlatformAccounts(connection, snapshot);
+      const { dailyRows } = await persistPlatformAccountDaily(connection, daily);
+      // 成交识别必须排在等级快照之后：它比对相邻两天的 fact_account_level_daily，
+      // 放在独立定时器里两者都在 06:00 触发，会出现「先比对、后落库」的竞态。
+      const deals = levelDate
+        ? await detectCurrentCustomerDeals(connection, { snapshotDate: levelDate })
+        : null;
+      return {
+        platformAccounts: accounts,
+        platformAccountsMatched: snapshot.matched,
+        platformAccountsLinkedCustomers: linkedCustomers,
+        platformAccountLevelDate: levelDate,
+        platformAccountLevelRows: levelRows,
+        platformAccountDailyDate: statDate,
+        platformAccountDailyRows: dailyRows,
+        currentCustomerDeals: deals,
+      };
+    } finally {
+      await connection.end();
+    }
+  } catch (err) {
+    console.error(`[compute-sync] 平台账号同步失败：${err.message}`);
+    return { platformAccountError: err.message };
   }
 }
 

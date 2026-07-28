@@ -60,7 +60,7 @@ import {
 } from './server/adminDataRollback.js'
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
 import { handleCustomerManagementRequest } from './server/customerManagement.js'
-import { handleCurrentCustomersRequest } from './server/currentCustomersApi.js'
+import { handleCurrentCustomersRefreshRequest, handleCurrentCustomersRequest } from './server/platformAccountDb.js'
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js'
 import {
   handleDailyDataCorrectionRequest,
@@ -158,6 +158,21 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `全量用户数据接口异常：${err.message}` }))
+          })
+        })
+        // 必须排在 /api/current-customers 之前：connect 按前缀顺序匹配，
+        // 否则刷新请求会先落进上面那条只收 GET 的路由并被 405 挡掉。
+        server.middlewares.use('/api/current-customers/refresh', (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requireAuth(handleCurrentCustomersRefreshRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `新客户刷新接口异常：${err.message}` }))
           })
         })
         server.middlewares.use('/api/current-customers', (req, res) => {

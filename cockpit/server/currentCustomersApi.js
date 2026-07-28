@@ -70,8 +70,12 @@ export function normalizeCurrentCustomerRow(row = {}, index = 0) {
   const snapshotAccountKey = text(row.id) || text(row.user_id) || text(row.phone);
 
   return {
+    // id 在完全没有标识时会回落成 customer-{index} 展示占位符；
+    // snapshotAccountKey 不带这个回落，落库一律用它，避免占位符被当成真实账号写进事实表。
     id: snapshotAccountKey || `customer-${index}`,
     snapshotAccountKey,
+    userId: finiteNumber(row.user_id),
+    shopCount: finiteNumber(row.shop_count),
     owner: text(row.nick_name ?? row.owner ?? row.customer_name),
     company: text(row.company_name),
     industry: text(row.industry_category),
@@ -199,44 +203,4 @@ export async function loadCurrentCustomers({
   }
 
   return normalizeApiPayload(payload);
-}
-
-function sendJson(res, statusCode, body) {
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  });
-  res.end(JSON.stringify(body));
-}
-
-export async function handleCurrentCustomersRequest(req, res) {
-  try {
-    const config = currentCustomerConfigFromEnv();
-    if (!config.baseUrl || !config.token) {
-      sendJson(res, 503, { error: '当前客户接口未配置（COMPUTE_API_BASE_URL/TOKEN）。' });
-      return;
-    }
-
-    const requestUrl = new URL(req.url || '/api/current-customers', 'http://internal');
-    const result = await loadCurrentCustomers({
-      ...config,
-      request: {
-        page: requestUrl.searchParams.get('page'),
-        pageSize: requestUrl.searchParams.get('pageSize'),
-        searchField: requestUrl.searchParams.get('searchField'),
-        query: requestUrl.searchParams.get('query'),
-        level: requestUrl.searchParams.get('level'),
-        sortType: requestUrl.searchParams.get('sortType'),
-      },
-    });
-
-    sendJson(res, 200, {
-      ...result,
-      page: positiveInt(requestUrl.searchParams.get('page'), 1),
-      pageSize: Math.min(MAX_PAGE_SIZE, positiveInt(requestUrl.searchParams.get('pageSize'), 50)),
-      fetchedAt: new Date().toISOString(),
-    });
-  } catch (error) {
-    sendJson(res, 502, { error: `当前客户接口异常：${error.message}` });
-  }
 }

@@ -20,8 +20,14 @@ test('adds current customers as a separate lazy dashboard page', () => {
 
 test('keeps the external token on the server and loads through the authenticated local route', () => {
   assert.match(dataSource, /fetchImpl\(`\/api\/current-customers\?\$\{params\}`/);
-  assert.doesNotMatch(pageSource, /COMPUTE_API_TOKEN|CURRENT_CUSTOMER_LIST_PATH|x-token|sessionStorage|localStorage/);
+  assert.doesNotMatch(pageSource, /COMPUTE_API_TOKEN|CURRENT_CUSTOMER_LIST_PATH|x-token|sessionStorage/);
   assert.doesNotMatch(dataSource, /COMPUTE_API_TOKEN|x-token|sessionStorage|localStorage/);
+  // 页面允许用 localStorage 记住「显示哪些列」，但只能存这一个 key——
+  // 客户数据和上游凭证都不得落到浏览器存储里。
+  const storageKeys = [...pageSource.matchAll(/localStorage,\s*([A-Z_]+)/g)].map((match) => match[1]);
+  assert.ok(storageKeys.length > 0);
+  assert.deepEqual([...new Set(storageKeys)], ['COLUMN_STORAGE_KEY']);
+  assert.match(pageSource, /const COLUMN_STORAGE_KEY = 'ceo-cockpit\.currentCustomers\.columns\.v1';/);
   assert.match(serverSource, /requireAuth\(handleCurrentCustomersRequest\)/);
   assert.match(viteSource, /requireAuth\(handleCurrentCustomersRequest\)/);
 });
@@ -44,8 +50,17 @@ test('gives each account version a distinct themed badge without coloring other 
 });
 
 test('keeps dropdowns, search input, and compact buttons aligned', () => {
-  assert.match(pageCss, /\.cc-filters select,\s*\.cc-search input\s*\{[\s\S]*?height:\s*32px;[\s\S]*?min-height:\s*32px;/);
+  // 显示列的触发器和其它下拉共用同一条规则，保证高度、圆角、边框完全一致。
+  assert.match(pageCss, /\.cc-filters select,\s*\.cc-columns > summary,\s*\.cc-search input\s*\{[\s\S]*?height:\s*32px;[\s\S]*?min-height:\s*32px;/);
   assert.match(pageCss, /\.cc-refresh,[\s\S]*?\.cc-pagination button\s*\{[\s\S]*?height:\s*32px;[\s\S]*?min-height:\s*32px;/);
+});
+
+// 选择列面板在 .cc-filters 内部，`.cc-filters label { display: grid }` 和
+// `.cc-columns__panel label` 特异性相同且位置更靠后，会把复选框拉成整行、文字挤到下一行。
+// 因此面板内的行必须用更具体的选择器锁住 flex 布局。
+test('keeps the column picker rows on one line despite the filter-bar label rule', () => {
+  assert.match(pageCss, /\.cc-columns__panel ul label\s*\{[\s\S]*?display:\s*flex;[\s\S]*?align-items:\s*center;/);
+  assert.doesNotMatch(pageCss, /\.cc-columns__panel label\s*\{/);
 });
 
 test('labels KPI scope so page-only aggregates are not confused with all customers', () => {

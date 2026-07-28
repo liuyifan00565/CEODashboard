@@ -65,6 +65,8 @@ test('builds the upstream customer filters and caps page size', () => {
 test('normalizes current customer rows without returning upstream-only structures', () => {
   assert.deepEqual(normalizeCurrentCustomerRow({
     id: 12,
+    user_id: 176592,
+    shop_count: 3,
     nick_name: '负责人',
     company_name: '示例企业',
     industry_category: '服饰',
@@ -84,6 +86,8 @@ test('normalizes current customer rows without returning upstream-only structure
   }), {
     id: '12',
     snapshotAccountKey: '12',
+    userId: 176592,
+    shopCount: 3,
     owner: '负责人',
     company: '示例企业',
     industry: '服饰',

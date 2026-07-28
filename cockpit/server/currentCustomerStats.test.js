@@ -19,7 +19,7 @@ function stubConnection(rowsBySqlFragment) {
 
 test('试用分布按销售负责人聚合后解析渠道，解析不到的归入待归属', async () => {
   const connection = stubConnection({
-    'FROM fact_current_customer_snapshot': () => ([
+    'FROM fact_account_level_daily': () => ([
       { sales_manager: '李四', trial_count: 10 },
       { sales_manager: '雪姐', trial_count: 4 },
       { sales_manager: '陈总', trial_count: 3 },
@@ -47,9 +47,9 @@ test('没有快照日时试用分布返回空数组，不查库', async () => {
 test('成交明细按最新映射重新解析渠道，解析不到才回落落库值', async () => {
   const connection = stubConnection({
     'FROM fact_current_customer_deal': () => ([
-      { account_key: 'A1', deal_date: '2026-07-05', to_level: 9, sales_manager: '雪姐', channel_key: null, nick_name: '张三', company_name: '甲公司' },
-      { account_key: 'A2', deal_date: '2026-07-08', to_level: 6, sales_manager: '陈总', channel_key: 'agent', nick_name: '', company_name: '乙公司' },
-      { account_key: 'A3', deal_date: '2026-07-09', to_level: 9, sales_manager: '陈总', channel_key: null, nick_name: '王五', company_name: '丙公司' },
+      { account_id: 6118, deal_date: '2026-07-05', to_level: 9, sales_manager: '雪姐', channel_key: null, nick_name: '张三', company_name: '甲公司' },
+      { account_id: 6119, deal_date: '2026-07-08', to_level: 6, sales_manager: '陈总', channel_key: 'agent', nick_name: '', company_name: '乙公司' },
+      { account_id: 6120, deal_date: '2026-07-09', to_level: 9, sales_manager: '陈总', channel_key: null, nick_name: '王五', company_name: '丙公司' },
     ]),
   });
   const resolver = { staffByName: new Map(), aliasByName: new Map([['雪姐', 'east']]) };

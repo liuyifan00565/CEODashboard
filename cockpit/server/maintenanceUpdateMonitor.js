@@ -14,7 +14,7 @@ const DATA_GROUPS = [
   { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_renewal_daily', dateColumn: 'stat_date' }] },
   { key: 'computeSync', name: '算力同步数据', structureLabel: '2 张事实表 · 日级数据', type: 'daily', sources: [
     { table: 'fact_compute_usage_daily', dateColumn: 'stat_date' },
-    { table: 'fact_compute_customer_snapshot', dateColumn: 'snapshot_date' },
+    { table: 'fact_platform_account_daily', dateColumn: 'stat_date' },
   ] },
   { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_delivery_order', dateColumn: 'delivery_date' }] },
   { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_delivery_target_monthly', dateColumn: 'year_month' }] },

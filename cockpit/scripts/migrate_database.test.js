@@ -37,6 +37,7 @@ test('includes compute token usage tables and level-aware snapshot dedup migrati
       '20260723_compute_customer_identity',
       '20260721_drop_legacy_compute_tables',
       '20260722_drop_compute_target_table',
+      '20260728_drop_superseded_compute_tables',
     ],
   );
 });
@@ -60,6 +61,8 @@ test('uses the shared dependency order and includes account and customer-name mi
       'maintenance:20260721_revenue_ownership_annotation',
       'compute:20260716_compute_usage_daily_upsert_key',
       'compute:20260716_compute_customer_snapshot_level_key',
+      'compute:20260728_platform_account',
+      'compute:20260728_platform_account_refresh',
       'presale:20260716_presale_trial_lifecycle',
       'presale:20260717_presale_trial_customer_fields',
       'account:20260717_account_system',
@@ -79,6 +82,9 @@ test('uses the shared dependency order and includes account and customer-name mi
       'cleanup:20260721_drop_legacy_compute_tables',
       'cleanup:20260721_data_maintenance_integrity',
       'cleanup:20260722_drop_compute_target_table',
+      'cleanup:20260728_drop_superseded_compute_tables',
+      'cleanup:20260728_usage_daily_include_components',
+      'cleanup:20260728_reconcile_account_level_history',
     ],
   );
 });
