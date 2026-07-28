@@ -61,6 +61,25 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   }),
   // 期望折扣：年度额度摊到每天后打七折，作为「应该用到」的水位。
   expectationDiscount: 0.7,
+  /**
+   * 有统一套餐额度的版本，未满一年时分子直接取套餐值（业务 2026-07-28 确认）。
+   * 用固定值的额外好处：**免疫套餐重置**——实测 260 个客户（占有充值记录客户 12.4%）
+   * 的余额在两次充值之间不降反升，是套餐被重置而非新购；
+   * 若按「余额 + 近365天消耗」累加，这些客户的期望会虚高（重置回 1300 万的创世版客户可虚高 65%）。
+   */
+  versionQuotas: Object.freeze({
+    启航版: 1799695,
+    卓越版: 5000000,
+    创世版: 12995911,
+  }),
+  /**
+   * 逐客户推导额度的版本，分子取「当前余额 + 近365天消耗」。两类：
+   * 1. 豪华版一客一议，没有统一套餐（业务明确：定制尊享版面议）；
+   * 2. 企业版与旗舰版实测没有单一额度——买了包的客户额度连续分布
+   *    （P50 分别约 8 万与 61 万，众数 10,000 那批是「开了版本没买算力包」的账户），
+   *    硬给一个固定值必然错，只能逐客户算。
+   */
+  perCustomerQuotaVersions: Object.freeze(['至尊版', '至尊版pro', '至尊版ultra', '定制尊享版', '企业版', '旗舰版']),
   // 归一化月度系数：全年加权和为 12，年度总量守恒。当前空表 → 全部为 1（未启用）。
   festivalCoefficients: buildFestivalCoefficients(),
   // 免费版与个人版不打分：511 个客户里近 7 天有消耗的是 0 个，打出来的分只是噪音。
@@ -162,22 +181,16 @@ export function getFestivalCoefficient(date, config = COMPUTE_HEALTH_CONFIG) {
 /**
  * 期望日均：算力是一次买一年的，所以满一年和未满一年要分开算。
  *
- * - **未满一年**（前一年窗口无消耗）：按套餐算——`(当前余额 + 近365天消耗) ÷ 365 × 70%`。
- *   括号里就是他至今拿到过的全部额度（恒等于初始赠额 + 期内补充）；
- *   只买过一次时它精确等于首次购买额度。
+ * - **未满一年**（前一年窗口无消耗）：按额度算 `年度额度 ÷ 365 × 70%`，
+ *   年度额度分两种取法——有统一套餐的版本直接取套餐值；
+ *   豪华版（一客一议）与无单一额度的版本（企业版/旗舰版）取
+ *   `当前余额 + 近365天消耗`，即他至今拿到过的全部点数。
  * - **满一年**：按实际算——`近365天消耗 ÷ 365 × 70%`，即拿他上一年真正用掉的量当标准。
  *
  * 七折是给「应该用到」留的余量：满打满算用完套餐才是 143% 达成。
  *
- * **刻意不引入版本级额度表，也不从数据反推额度当结论。**
- * 高端版本很可能逐客户定制而非统一套餐——即使某个版本的推导值高度集中，
- * 那也可能只是若干客户恰好谈成同一额度，不能当作该版本存在固定套餐的证据。
- * 逐客户推导天然覆盖所有情形：统一套餐的推出套餐值，多档的推出他买的那一档，
- * 面议的推出他谈成的额度；硬套版本级额度在定制场景下必然错。
- *
- * 业务于 2026-07-28 确认了三个参考值（启航版 1,799,695、卓越版 5,000,000、
- * 创世版 12,995,911），与本方法的逐客户推导吻合、误差 < 0.03%——
- * 仅用于验证方法可信，不作为版本额度写入配置。
+ * 额度表只收录业务确认过的三个版本；**不从数据反推额度当结论**——
+ * 豪华版一客一议，即便推导值高度集中也可能只是若干客户恰好谈成同一额度。
  */
 export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFIG) {
   const coefficient = context.festivalCoefficient * config.expectationDiscount;
@@ -188,9 +201,16 @@ export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFI
     return { value: usedLastYear / 365 * coefficient, source: '上年实际用量' };
   }
 
+  const version = String(row.accountType ?? '');
+  const quota = num(config.versionQuotas[version]);
+  if (quota > 0 && !config.perCustomerQuotaVersions.includes(version)) {
+    return { value: quota / 365 * coefficient, source: '套餐额度' };
+  }
+
+  // 一客一议或无单一套餐值的版本：用他自己拿到过的点数。
   const granted = num(row.balance) + usedLastYear;
   if (granted > 0) {
-    return { value: granted / 365 * coefficient, source: '套餐额度' };
+    return { value: granted / 365 * coefficient, source: '定制额度' };
   }
 
   // 两者都取不到时退到「同版本活跃客户日均中位数」——有数据支撑的现实水平，

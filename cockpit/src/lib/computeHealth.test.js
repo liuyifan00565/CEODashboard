@@ -76,13 +76,35 @@ test('期望分满一年与未满一年两套算法，都打七折', () => {
   assert.equal(tenured.source, '上年实际用量');
   assert.equal(Math.round(tenured.value), Math.round(3650000 / 365 * 0.7));
 
-  // 未满一年（前一年无消耗）：按套餐额度算，额度 = 当前余额 + 近365天消耗。
-  const fresh = resolveExpectedDaily(
+  // 未满一年 + 有统一套餐的版本：直接取套餐值，与他自己的余额/消耗无关——
+  // 这样套餐被重置多少次都不会把期望累加上去。
+  const packaged = resolveExpectedDaily(
     { accountType: '启航版', usage365d: 400000, usagePriorYear: 0, balance: 1400000 },
     makeContext()
   );
-  assert.equal(fresh.source, '套餐额度');
-  assert.equal(Math.round(fresh.value), Math.round(1800000 / 365 * 0.7));
+  assert.equal(packaged.source, '套餐额度');
+  assert.equal(Math.round(packaged.value), Math.round(1799695 / 365 * 0.7));
+
+  // 同一个启航版客户即使余额被重置到很高，期望也不变。
+  const afterReset = resolveExpectedDaily(
+    { accountType: '启航版', usage365d: 8500000, usagePriorYear: 0, balance: 13000000 },
+    makeContext()
+  );
+  assert.equal(Math.round(afterReset.value), Math.round(packaged.value));
+
+  // 豪华版一客一议：按他自己拿到过的点数算。
+  const custom = resolveExpectedDaily(
+    { accountType: '定制尊享版', usage365d: 20000000, usagePriorYear: 0, balance: 30000000 },
+    makeContext()
+  );
+  assert.equal(custom.source, '定制额度');
+  assert.equal(Math.round(custom.value), Math.round(50000000 / 365 * 0.7));
+
+  // 企业版/旗舰版实测无单一额度，同样逐客户算。
+  assert.equal(
+    resolveExpectedDaily({ accountType: '旗舰版', usage365d: 200000, usagePriorYear: 0, balance: 411070 }, makeContext()).source,
+    '定制额度'
+  );
 
   // 两者都取不到时退到同版本活跃中位数（相对基准，不打折）。
   const median = resolveExpectedDaily(
@@ -102,8 +124,8 @@ test('期望分满一年与未满一年两套算法，都打七折', () => {
 test('七折意味着刚好用完套餐是 143% 达成，而不是 100%', () => {
   const result = scoreCustomerHealth({
     accountType: '启航版',
-    usage7d: 7 * Math.round(1800000 / 365),
-    usage30d: 30 * Math.round(1800000 / 365),
+    usage7d: 7 * Math.round(1799695 / 365),
+    usage30d: 30 * Math.round(1799695 / 365),
     usage365d: 400000,
     usagePriorYear: 0,
     balance: 1400000,
