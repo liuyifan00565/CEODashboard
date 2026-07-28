@@ -14,7 +14,8 @@ import {
   resolveDailyUsage,
   resolveExpectedDaily,
   resolveDigestRatio,
-  resolveSinkAmount,
+  resolveFrozenAtExpiry,
+  resolveDaysToExpiry,
   resolveTenureDays,
   resolveTenureTier,
   isExpired,
@@ -255,9 +256,9 @@ test('余额续航不再加分：撑得久的客户不能因此拿高分', () =>
     { accountType: '启航版', usage7d: 7 * 900, usage30d: 30 * 900, balance: 2000000, usage365d: 900000 },
     context
   );
-  assert.equal(thin.score, fat.score, '余额不进分数，只进沉淀积分这根独立的轴');
-  // 但沉淀积分必须把两者分开——钱多且用不掉的才是要先做的。
-  assert.ok(fat.sink > thin.sink);
+  assert.equal(thin.score, fat.score, '余额不进分数，只进到期冻结这根独立的轴');
+  // 但到期冻结必须把两者分开——钱多且用不掉的才是要先做的。
+  assert.ok(fat.frozen > thin.frozen);
 });
 
 test('额度消化是独立维度：这个月冲得猛不代表这一单买对了', () => {
@@ -297,8 +298,8 @@ test('未满一年的客户消化维弃权：刚买的人算力当然还没动',
   }, context);
   assert.equal(slowRookie.band.key, 'stuck');
 
-  // 沉淀积分这根轴天生与客龄无关：按当前速度往前推，烧得慢的沉淀就是大。
-  assert.ok(slowRookie.sink > 1e8, '新客户身份不能掩盖 1 亿点烧不掉的事实');
+  // 到期冻结这根轴天生与客龄无关：按当前速度往前推，烧得慢的沉淀就是大。
+  assert.ok(slowRookie.frozen > 1e8, '新客户身份不能掩盖 1 亿点烧不掉的事实');
 });
 
 test('从未启用且无充值的客户得 0 分，不靠余额续航白拿分', () => {
@@ -410,23 +411,51 @@ test('分数分档边界', () => {
   assert.equal(resolveBand(0).key, 'stuck');
 });
 
-test('档名直接说事实，不用医学隐喻', () => {
-  // 「亚健康」听着像小毛病，实际那一档中位达成率只有 18%——名字必须自己把话说完。
+test('档名只用一套词汇、天然有序，不用问就懂', () => {
+  // 前一版叫「在消化 / 消化偏慢 / 算力在沉淀 / 算力基本不动」，业务直接问
+  // 「这四个都是什么意思」——后两个都像「没在动」，分不出差别。
   assert.deepEqual(
     COMPUTE_HEALTH_CONFIG.bands.map((band) => band.label),
-    ['在消化', '消化偏慢', '算力在沉淀', '算力基本不动']
+    ['消耗达标', '消耗偏慢', '消耗很少', '几乎没消耗']
   );
+  // 档位描述行为（消耗速度），不描述结果（到期会冻结多少）——
+  // 实测冻结率并不随档单调（25% / 69% / 53% / 95%），拿结果当档名会说错话。
+  COMPUTE_HEALTH_CONFIG.bands.forEach((band) => {
+    assert.match(band.label, /消耗/);
+  });
 });
 
-test('沉淀积分：按他自己最好的一年速度外推，一年后还剩多少烧不掉', () => {
-  // 余额 180 万，近30天日均 1000 点 → 年化 36.5 万；近365天实际用了 50 万。
-  // 取较快的 50 万（刻意保守，宁可低估风险）→ 沉淀 130 万。
-  const sink = resolveSinkAmount({
-    balance: 1800000, usage7d: 7 * 1000, usage30d: 30 * 1000, usage365d: 500000,
-  });
-  assert.equal(sink, 1300000);
-  // 烧得比余额还快的客户没有沉淀，不能出负数。
-  assert.equal(resolveSinkAmount({ balance: 100000, usage7d: 7 * 5000, usage30d: 30 * 5000 }), 0);
+test('到期冻结：按现在的速度，到合同到期还有多少点用不掉', () => {
+  const context = makeContext();
+  // 余额 180 万，日均 1,000 点，合同还剩 300 天 → 能烧掉 30 万，冻结 150 万。
+  // 到期时未用完的余额会被冻结（续费后恢复），这不是假想量。
+  const row = {
+    balance: 1800000, usage7d: 7 * 1000, usage30d: 30 * 1000,
+    serviceExpiresAt: new Date(NOW.getTime() + 300 * 86400000).toISOString().slice(0, 10),
+  };
+  // 到期日只有日期、now 带时区，天数取整到天；断言两者的关系而不是硬编码天数。
+  const days = resolveDaysToExpiry(row, context);
+  assert.ok(Math.abs(days - 300) <= 1, `剩余天数应约等于 300，实际 ${days}`);
+  assert.equal(resolveFrozenAtExpiry(row, context), 1800000 - 1000 * days);
+
+  // 停用的客户日均为 0 → 整笔余额都会冻结。
+  assert.equal(
+    resolveFrozenAtExpiry({ ...row, usage7d: 0, usage30d: 0 }, context),
+    1800000
+  );
+
+  // 烧得比余额还快的不出负数。
+  assert.equal(resolveFrozenAtExpiry({ ...row, usage7d: 7 * 50000, usage30d: 30 * 50000 }, context), 0);
+
+  // 已过期的剩余天数为 0，整笔冻结——他们现在就用不了了。
+  const expired = { ...row, serviceExpiresAt: '2026-01-01' };
+  assert.equal(resolveDaysToExpiry(expired, context), 0);
+  assert.equal(resolveFrozenAtExpiry(expired, context), 1800000);
+
+  // 没有到期日时退回 365 天老口径，不让接口故障导致整列失效。
+  const noExpiry = { ...row, serviceExpiresAt: null };
+  assert.equal(resolveDaysToExpiry(noExpiry, context), null);
+  assert.equal(resolveFrozenAtExpiry(noExpiry, context), Math.max(0, 1800000 - 1000 * 365));
 });
 
 test('同版本活跃中位数只统计有消耗客户', () => {
@@ -461,7 +490,7 @@ test('整批汇总：只有正式版进健康分，试用免费版单独计数',
   // 每一档都必须同时给出人数与金额——只有人数没有金额的档下不了决定。
   result.byBand.forEach((band) => {
     assert.equal(typeof band.balance, 'number', `${band.label} 缺金额`);
-    assert.equal(typeof band.sink, 'number', `${band.label} 缺沉淀`);
+    assert.equal(typeof band.frozen, 'number', `${band.label} 缺沉淀`);
   });
   // 停放区必须作为一行进交叉表：不打分不等于从「哪批人、多少钱」里消失。
   assert.ok(result.crossTable.some((row) => row.key === 'parked'));
@@ -781,8 +810,8 @@ test('先做谁：分数低且沉淀高的那一格直接给出清单', () => {
   const result = buildComputeHealth(rows, { now: NOW });
   assert.equal(result.focus.count, 1);
   assert.equal(result.focus.rows[0].owner, '大沉淀');
-  // 清单按沉淀积分降序——分数排不出存量。
-  assert.ok(result.focus.sink > 0);
+  // 清单按到期冻结降序——分数排不出存量。
+  assert.ok(result.focus.frozen > 0);
 });
 
 test('消化率分母按在册天数折算，新客户不再被当成「买大了用不掉」', () => {
@@ -900,7 +929,7 @@ test('折算修偏差、分段权重修可靠性——两件事都要做', () =>
     lastUsedDate: daysAgo(1), serviceExpiresAt: '2027-12-31',
   }, context);
   assert.equal(slowRookie.band.key, 'stuck');
-  assert.ok(slowRookie.sink > 1e8, '新客户身份不能掩盖 1 亿点烧不掉的事实');
+  assert.ok(slowRookie.frozen > 1e8, '新客户身份不能掩盖 1 亿点烧不掉的事实');
 });
 
 test('每个客龄档的权重都合计为 100，配置改动不会静默失衡', () => {

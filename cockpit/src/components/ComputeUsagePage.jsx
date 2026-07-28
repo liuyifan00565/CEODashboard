@@ -20,7 +20,7 @@ import {
   getComputeUsageTrend,
   getComputeVersionConsumption,
 } from '../data/mock';
-import { buildComputeHealth, resolveSinkTier, TOP_LIST_SIZE } from '../lib/computeHealth';
+import { buildComputeHealth, resolveFrozenTier, TOP_LIST_SIZE } from '../lib/computeHealth';
 import { COLOR } from '../lib/format';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
@@ -46,9 +46,9 @@ const CUSTOMER_SORT_FIELDS = [
   { key: 'balance', label: '算力余额', getValue: (row) => row.balance },
   { key: 'reply', label: '平均回复率', getValue: (row) => row.averageReplyRate },
   { key: 'health', label: '健康分', getValue: (row) => (row.health ? row.health.score : null) },
-  // 沉淀积分是「先做谁」的排序键：分数量的是速率，沉淀量的是存量，速率排不出存量。
-  // 实测按分数升序取前 20 只覆盖 5.1% 的沉淀，按沉淀取前 20 覆盖 26.5%。
-  { key: 'sink', label: '沉淀积分', getValue: (row) => (row.health ? row.health.sink : null) },
+  // 到期冻结是「先做谁」的排序键：分数量的是速率，冻结量的是存量，速率排不出存量。
+  // 实测按分数升序取前 20 只覆盖 5.1% 的冻结量，按冻结量取前 20 覆盖 26.5%。
+  { key: 'frozen', label: '到期冻结', getValue: (row) => (row.health ? row.health.frozen : null) },
 ];
 const CUSTOMER_SORT_DIRECTIONS = { asc: '升序', desc: '降序' };
 const CUSTOMER_COLUMN_FILTER_ALL = 'all';
@@ -298,9 +298,9 @@ function filterCustomerRowsByReason(rows, reasonFilter) {
 }
 
 /**
- * 交叉表下钻：一格 = 一个分档 × 一个沉淀档。
+ * 交叉表下钻：一格 = 一个分档 × 一个到期冻结档。
  *
- * 停放行的沉淀档按**余额**算，与引擎 crossTable 的 sinkOf 保持同一口径——
+ * 停放行的冻结档按**余额**算，与引擎 crossTable 的 frozenOf 保持同一口径——
  * 沉睡/流失/从未启用的客户没有「按当前速度烧掉多少」可言，整笔余额都是停着的。
  */
 function filterCustomerRowsByCross(rows, crossFilter) {
@@ -310,20 +310,20 @@ function filterCustomerRowsByCross(rows, crossFilter) {
     if (!row.health) return false;
     const parked = !row.health.scoreable;
     if (bandKey === 'parked') {
-      return parked && resolveSinkTier(Number(row.balance) || 0).key === tierKey;
+      return parked && resolveFrozenTier(Number(row.balance) || 0).key === tierKey;
     }
     if (parked || row.health.band.key !== bandKey) return false;
-    return row.health.sinkTier.key === tierKey;
+    return row.health.frozenTier.key === tierKey;
   });
 }
 
-// 「先做谁」= 分数低且沉淀高的那一格，口径与引擎 focus 一致。
+// 「先做谁」= 分数低且到期冻结高的那一格，口径与引擎 focus 一致。
 function filterCustomerRowsByFocus(rows, focusOn, health) {
   if (!focusOn || !health) return rows;
   return rows.filter((row) => row.health
     && row.health.scoreable
     && row.health.score < health.focusScoreBelow
-    && row.health.sink >= health.focusSinkAtLeast);
+    && row.health.frozen >= health.focusFrozenAtLeast);
 }
 
 function filterCustomerRowsBySegment(rows, segmentFilter) {
@@ -1176,8 +1176,8 @@ function HealthScorePanel({
           <span>算力加权健康分</span>
           <em>
             人数平均分 {health.averageScore} 分——两个一起看才说得清「人还行、算力不行」：
-            账上 {formatPoints(health.totalBalance)}，按当前速度一年后还有 {formatPoints(health.totalSink)}
-            （{formatPct(percentOf(health.totalSink, health.totalBalance))}）烧不掉。
+            账上 {formatPoints(health.totalBalance)}，按当前速度到合同到期还有 {formatPoints(health.totalFrozen)}
+            （{formatPct(percentOf(health.totalFrozen, health.totalBalance))}）用不掉、会被冻结。
             <br />
             正式版 {formatInt(health.formalCount)} 个，剥离沉睡与从未启用 {formatInt(health.parkedCount)} 个后
             {formatInt(scoredCount)} 个参与打分 · 试用版 {formatInt(health.trialCount)} 个单列 ·
@@ -1186,18 +1186,18 @@ function HealthScorePanel({
         </div>
 
         <div className="cpu-hs-bands" aria-label="健康分分档分布">
-          {/* 条宽按沉淀积分而不是人数：人数最多的档往往不是算力最多的档，
-              按人数画会把「296 个各自沉淀几万」画得比「12 个各自沉淀两千万」更宽。 */}
+          {/* 条宽按到期冻结而不是人数：人数最多的档往往不是算力最多的档，
+              按人数画会把「296 个各自冻结几万点」画得比「12 个各自冻结两千万点」更宽。 */}
           <div className="cpu-hs-bands__strip">
-            {health.byBand.filter((band) => band.sink > 0).map((band) => (
+            {health.byBand.filter((band) => band.frozen > 0).map((band) => (
               <button
                 type="button"
                 key={band.key}
                 className={`cpu-hs-bands__seg${activeBand === band.key ? ' cpu-hs-bands__seg--active' : ''}`}
-                style={{ flexGrow: band.sink, background: HEALTH_BAND_COLORS[band.key] }}
+                style={{ flexGrow: band.frozen, background: HEALTH_BAND_COLORS[band.key] }}
                 aria-pressed={activeBand === band.key}
                 aria-label={`筛选${band.label}客户并跳转到明细表`}
-                title={`${band.label} ${formatInt(band.count)} 个 · 沉淀 ${formatInt(band.sink)} 点`}
+                title={`${band.label} ${formatInt(band.count)} 个 · 到期冻结 ${formatInt(band.frozen)} 点`}
                 onClick={() => onSelectBand(band.key)}
               />
             ))}
@@ -1210,13 +1210,13 @@ function HealthScorePanel({
                   className={`cpu-hs-bands__chip${activeBand === band.key ? ' cpu-hs-bands__chip--active' : ''}`}
                   aria-pressed={activeBand === band.key}
                   aria-label={`筛选${band.label}客户并跳转到明细表`}
-                  title={`${formatInt(band.count)} 个客户 · 余额 ${formatInt(band.balance)} 点 · 一年后烧不掉 ${formatInt(band.sink)} 点`}
+                  title={`${formatInt(band.count)} 个客户 · 余额 ${formatInt(band.balance)} 点 · 一年后烧不掉 ${formatInt(band.frozen)} 点`}
                   onClick={() => onSelectBand(band.key)}
                 >
                   <i style={{ background: HEALTH_BAND_COLORS[band.key] }} aria-hidden="true" />
                   <span>{band.label}</span>
                   <b>{formatInt(band.count)}</b>
-                  <em>沉淀 {formatPoints(band.sink)}</em>
+                  <em>到期冻结 {formatPoints(band.frozen)}</em>
                 </button>
               </li>
             ))}
@@ -1224,30 +1224,30 @@ function HealthScorePanel({
         </div>
       </div>
 
-      {/* 先做谁：分数选人群，沉淀积分决定顺序。直接给出那一格，不让人自己交叉筛。 */}
+      {/* 先做谁：分数选人群，到期冻结决定顺序。直接给出那一格，不让人自己交叉筛。 */}
       {health.focus.count > 0 ? (
         <button
           type="button"
           className="cpu-hs-focus"
-          aria-label="筛选高沉淀低消化客户并跳转到明细表"
+          aria-label="筛选高冻结低消耗客户并跳转到明细表"
           onClick={() => onSelectFocus()}
         >
           <span className="cpu-hs-focus__title">先做谁</span>
           <b>{formatInt(health.focus.count)}</b>
           <span className="cpu-hs-focus__note">
-            分数低于 {health.focusScoreBelow} 且一年烧不掉 {formatPoints(health.focusSinkAtLeast)} 以上的客户
+            分数低于 {health.focusScoreBelow} 且到期冻结 {formatPoints(health.focusFrozenAtLeast)} 以上的客户
           </span>
           <span className="cpu-hs-focus__money">
-            合计沉淀 {formatPoints(health.focus.sink)} = 全体的 {formatPct(health.focus.share * 100)}
+            合计到期冻结 {formatPoints(health.focus.frozen)} = 全体的 {formatPct(health.focus.share * 100)}
           </span>
         </button>
       ) : null}
 
-      {/* 分档 × 沉淀积分交叉表。停放区作为第 5 行进表——
+      {/* 分档 × 到期冻结交叉表。停放区作为第 5 行进表——
           不打分不等于从「哪批人、多少算力」里消失。 */}
-      <div className="cpu-hs-cross" aria-label="健康分档与沉淀积分交叉分布">
+      <div className="cpu-hs-cross" aria-label="健康分档与到期冻结交叉分布">
         <table>
-          <caption>分档 × 一年后烧不掉的算力（人数 · 沉淀点数）· 点任一格下钻到明细</caption>
+          <caption>分档 × 到期冻结的算力（人数 · 冻结点数）· 点任一格下钻到明细</caption>
           <thead>
             <tr>
               <th scope="col">分档</th>
@@ -1275,12 +1275,12 @@ function HealthScorePanel({
                           type="button"
                           className={`cpu-hs-cross__cell${selected ? ' cpu-hs-cross__cell--active' : ''}`}
                           aria-pressed={Boolean(selected)}
-                          aria-label={`筛选${row.label}且沉淀${cell.label}的客户并跳转到明细表`}
-                          title={`${formatInt(cell.count)} 个客户 · 沉淀 ${formatInt(cell.sink)} 点`}
+                          aria-label={`筛选${row.label}且到期冻结${cell.label}的客户并跳转到明细表`}
+                          title={`${formatInt(cell.count)} 个客户 · 到期冻结 ${formatInt(cell.frozen)} 点`}
                           onClick={() => onSelectCross(row.key, cell.key)}
                         >
                           <b>{formatInt(cell.count)}</b>
-                          <em>{formatPoints(cell.sink)}</em>
+                          <em>{formatPoints(cell.frozen)}</em>
                         </button>
                       ) : '—'}
                     </td>
@@ -1288,7 +1288,7 @@ function HealthScorePanel({
                 })}
                 <td className="cpu-hs-cross__total">
                   <b>{formatInt(row.count)}</b>
-                  <em>{formatPoints(row.sink)}</em>
+                  <em>{formatPoints(row.frozen)}</em>
                 </td>
               </tr>
             ))}
@@ -1376,11 +1376,11 @@ function HealthScorePanel({
         与<b>额度消化</b>（近 365 天消耗 ÷ 年度额度，管「这一单是不是买大了」）。
         沉睡、余额续航、回复率都已移出分数——实测它们的名义权重合计 45 分，
         对分数排序的贡献只有 0.0006 / 0.0163 / 0.0092，85.9% 的客户开局白送 40 分；
-        其中余额续航的方向还是反的（撑得越久分越高，而续航与达成率秩相关 −0.912），等于给沉淀发奖。
+        其中余额续航的方向还是反的（撑得越久分越高，而续航与达成率秩相关 −0.912），等于给用不掉的算力发奖。
         它们现在分别是剥离规则、续费触发器和横切标记。
         <br />
-        <b>分数选人群，沉淀积分决定先做谁</b>——按分数升序取 20 人只覆盖 5.1% 的沉淀，
-        按沉淀积分取 20 人覆盖 26.5%，所以明细表默认按沉淀积分排序。
+        <b>分数选人群，到期冻结决定先做谁</b>——按分数升序取 20 人只覆盖 5.1% 的冻结量，
+        按到期冻结取 20 人覆盖 26.5%，所以明细表默认按到期冻结排序。
         期望日均与消化率共用同一个年度额度分母：有统一套餐的版本取套餐常量（客户续费时分数不塌），
         一客一议的版本按他自己拿到过的点数推导并扣掉套餐重置
         {health.festivalCoefficient === 1
@@ -2025,9 +2025,10 @@ export default function ComputeUsagePage({
                   activeSortDirection={activeSortDirection}
                   onSortChange={updateCustomerSort}
                 />
+                <th>剩余合同</th>
                 <CustomerSortableHeader
-                  label="沉淀积分"
-                  sortFieldKey="sink"
+                  label="到期冻结"
+                  sortFieldKey="frozen"
                   activeSortField={activeSortField}
                   activeSortDirection={activeSortDirection}
                   onSortChange={updateCustomerSort}
@@ -2068,8 +2069,16 @@ export default function ComputeUsagePage({
                       </span>
                     ) : null}
                   </td>
-                  <td className="cpu-table__sink" title={customer.health ? `${formatInt(customer.health.sink)} 点` : ''}>
-                    {customer.health ? formatPoints(customer.health.sink) : '—'}
+                  <td
+                    className="cpu-table__expiry"
+                    title={customer.serviceExpiresAt ? `到期日 ${customer.serviceExpiresAt}` : '无到期日'}
+                  >
+                    {customer.health?.daysToExpiry == null
+                      ? '—'
+                      : `${formatInt(customer.health.daysToExpiry)} 天`}
+                  </td>
+                  <td className="cpu-table__frozen" title={customer.health ? `${formatInt(customer.health.frozen)} 点` : ''}>
+                    {customer.health ? formatPoints(customer.health.frozen) : '—'}
                   </td>
                   <td className="cpu-table__reason">
                     {customer.health ? (

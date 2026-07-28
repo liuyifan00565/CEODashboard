@@ -87,7 +87,7 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   scales: Object.freeze({
     // 近30天日均 / 期望日均。零分线 0.10 不动：实测 [0,0.05) 与 [0.05,0.10) 两段
     // 沉淀率同为 93~99%、复购率置信区间重叠，0.05 处没有断点；沉淀率要过 0.10 才开始真的下行。
-    // 满分线 1.00 是结构锚点不是拟合值——达成率 ≥1.0 的 378 人沉淀积分精确为 0。
+    // 满分线 1.00 是结构锚点不是拟合值——达成率 ≥1.0 的 378 人到期冻结精确为 0。
     usage: Object.freeze({ zero: 0.10, full: 1.0 }),
     // 近365天消耗 / 年度额度。零分线 0.02 是全刻度最大的一跳：
     // [0,0.02) 的 166 人沉淀率 90%、复购率 10.2%，紧邻的 [0.02,0.05) 沉淀率立刻塌到 59%。
@@ -177,6 +177,16 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   // 它与达成率秩相关只有 0.067，抓的确实是另一类问题，所以保留为标记而不是分数维度。
   lowReplyRate: 55,
   /**
+   * 四档只用一套词汇「消耗」，天然有序，读的人不用问是什么意思。
+   *
+   * 前一版叫「在消化 / 消化偏慢 / 算力在沉淀 / 算力基本不动」，业务看了直接问
+   * 「这四个都是什么意思」——后两个都像「没在动」，分不出差别，说明名字没起好。
+   *
+   * 档位描述的是**行为**（消耗速度对不对得上期望），不是结果预测：
+   * 到期会冻结多少点是另一根轴（resolveFrozenAtExpiry），两者分开呈现，
+   * 不拿分档去暗示金额结果。各档中位达成率实测 151% / 62% / 34% / 9%。
+   */
+  /**
    * 四档的名字直接说事实，不用医学隐喻。
    *
    * 旧的「健康/亚健康/预警/危急」有两个问题：一是「亚健康」听着像小毛病，
@@ -194,16 +204,16 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
    * 且 resetPoints365d 读的是业务明确说过「不是很准」的算力充值流水，只能当提示。
    */
   bands: Object.freeze([
-    Object.freeze({ key: 'digesting', label: '在消化', min: 75 }),
-    Object.freeze({ key: 'slow', label: '消化偏慢', min: 45 }),
-    Object.freeze({ key: 'settling', label: '算力在沉淀', min: 20 }),
-    Object.freeze({ key: 'stuck', label: '算力基本不动', min: 0 }),
+    Object.freeze({ key: 'digesting', label: '消耗达标', min: 75 }),
+    Object.freeze({ key: 'slow', label: '消耗偏慢', min: 45 }),
+    Object.freeze({ key: 'settling', label: '消耗很少', min: 20 }),
+    Object.freeze({ key: 'stuck', label: '几乎没消耗', min: 0 }),
   ]),
   /**
-   * 沉淀积分的分档，作为版面上的第二根轴（列）。
+   * 到期冻结的分档，作为版面上的第二根轴（列）。
    * 切点取自实测集中度，不是等距：17 人握 3.83 亿，661 人只握 1.28 亿。
    */
-  sinkTiers: Object.freeze([
+  frozenTiers: Object.freeze([
     Object.freeze({ key: 'huge', label: '≥1000万', min: 1e7 }),
     Object.freeze({ key: 'large', label: '300–1000万', min: 3e6 }),
     Object.freeze({ key: 'medium', label: '100–300万', min: 1e6 }),
@@ -214,7 +224,7 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   // 「先做谁」那一格的门槛：分数低于此且沉淀高于此的客户构成运营清单。
   // 实测 74 人握全体沉淀的 43.4%，一张 A4 打得完。
   focusScoreBelow: 45,
-  focusSinkAtLeast: 3e6,
+  focusFrozenAtLeast: 3e6,
 });
 
 export const HEALTH_REASONS = Object.freeze({
@@ -540,32 +550,46 @@ export function isExpired(row, context) {
 }
 
 /**
- * 沉淀积分：**按他自己最好的一年速度外推，一年后还剩多少点烧不掉。**
+ * 到期冻结：**按他现在的速度，到合同到期那天还有多少点用不掉。**
  *
- * 单位是**算力点数**，不是钱。库里没有价格表，定制尊享版是一客一议面议，
- * 任何「点 → 元」的换算都只能拿单一套餐当锚点（16,800 元 / 20 万积分），
- * 而握着 17.2% 余额的 19 家定制尊享版价格未知——换算出来的元数会系统性偏错。
- * 所以口径一律给点数与占比，不做任何金额换算。
+ * ```
+ * 到期冻结 = max(0, 余额 − 当前日均 × 剩余合同天数)
+ * ```
  *
- * 这是版面的第二根轴，也是「先做谁」的唯一排序键。分数量的是速率，
- * 沉淀量的是存量，速率永远排不出存量——实测按分数升序取 20 人只覆盖 5.1% 的沉淀，
- * 按沉淀积分取 20 人覆盖 26.5%。
+ * 这不是假想量——按业务规则，合同到期时未用完的余额就是会被冻结（续费后恢复）。
+ * 上一版用的是「假想一年后烧不掉多少」，那个 365 天是拍的；
+ * 现在 `service_expires_at` 到手，horizon 换成真实剩余合同期。
  *
- * 取近30天年化与近365天实际消耗里**较快的一个**是刻意保守（宁可低估风险），
- * 也顺手挡掉「上个月恰好淡季」的单窗口漂移：与只用近30天的口径秩相关 0.9774，
- * 总额差 3.1%。
+ * 单位是**算力点数**，不是钱。库里没有价格表，定制尊享版一客一议面议，
+ * 任何「点 → 元」换算都只能拿单一套餐当锚点，会系统性偏错。
  *
- * 这一根轴**天生与客龄无关**：它按当前速度往前推，新客户只要烧得够快沉淀就小。
- * 所以「先做谁」清单不受消化维的客龄问题影响。
+ * 只用当前日均一个速率，不再取「当前速率与上年均速的较大者」：
+ * 对已经停用的客户，上年均速会凭空造出一段不会发生的未来消耗；
+ * 而对淡季客户，只用当前速率会高估冻结量——那是保守方向，且达成率就在旁边，人能看出来。
+ *
+ * 取不到到期日时退回 365 天（老口径），不让接口故障导致整列失效。
  */
-export function resolveSinkAmount(row) {
+export function resolveFrozenAtExpiry(row, context, config = COMPUTE_HEALTH_CONFIG) {
   const daily = resolveDailyUsage(row).value;
-  const bestYear = Math.max(daily * 365, num(row.usage365d));
-  return Math.max(0, num(row.balance) - bestYear);
+  const days = resolveDaysToExpiry(row, context);
+  const horizon = days === null ? 365 : Math.max(0, days);
+  return Math.max(0, num(row.balance) - daily * horizon);
 }
 
-export function resolveSinkTier(sink, config = COMPUTE_HEALTH_CONFIG) {
-  return config.sinkTiers.find((tier) => sink >= tier.min) ?? config.sinkTiers.at(-1);
+/**
+ * 距合同到期还有多少天；已过期为 0，没有到期日为 null。
+ *
+ * **取整到天**：到期日只有日期没有时分，而 now 带时区，直接相减会带出零点几天的
+ * 尾数（实测 300 天算成 299.33），冻结量跟着抖。到期这件事按天算就够了。
+ */
+export function resolveDaysToExpiry(row, context) {
+  if (!row.serviceExpiresAt) return null;
+  const days = daysBetween(row.serviceExpiresAt, context.now);
+  return days === null ? null : Math.max(0, Math.round(-days));
+}
+
+export function resolveFrozenTier(frozen, config = COMPUTE_HEALTH_CONFIG) {
+  return config.frozenTiers.find((tier) => frozen >= tier.min) ?? config.frozenTiers.at(-1);
 }
 
 function resolveReason(row, context, expected, dormancy, config) {
@@ -741,7 +765,7 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
   const quota = resolveQuota(row, config).value;
   const balanceDays = daily > 0 ? num(row.balance) / daily : null;
   const replyRate = num(row.averageReplyRate);
-  const sink = resolveSinkAmount(row);
+  const frozen = resolveFrozenAtExpiry(row, context, config);
   const metrics = {
     dailyUsage: daily,
     dailyWindowDays,
@@ -754,7 +778,7 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     trendRatio: daily30 > 0 ? daily7 / daily30 : null,
     balanceDays,
     balance: num(row.balance),
-    sink,
+    frozen,
     replyRate,
   };
 
@@ -783,8 +807,9 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     dailyWindowDays,
     dormantDays: dormancy.neverUsed ? null : Math.round(dormancy.days),
     neverUsed: dormancy.neverUsed,
-    sink,
-    sinkTier: resolveSinkTier(sink, config),
+    frozen,
+    frozenTier: resolveFrozenTier(frozen, config),
+    daysToExpiry: resolveDaysToExpiry(row, context),
     markers,
     metrics,
     tenureTier,
@@ -830,7 +855,7 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   const activeRows = scored.filter((row) => row.health.scoreable);
   const parkedRows = scored.filter((row) => !row.health.scoreable);
 
-  const totalSink = activeRows.reduce((sum, row) => sum + row.health.sink, 0)
+  const totalFrozen = activeRows.reduce((sum, row) => sum + row.health.frozen, 0)
     + parkedRows.reduce((sum, row) => sum + num(row.balance), 0);
 
   // 每一档都必须同时给出「多少人」和「多少算力」。只有人数没有算力的档是没用的——
@@ -838,21 +863,21 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   const byBand = config.bands.map((band) => {
     const members = activeRows.filter((row) => row.health.band.key === band.key);
     const balance = members.reduce((sum, row) => sum + num(row.balance), 0);
-    const sink = members.reduce((sum, row) => sum + row.health.sink, 0);
+    const frozen = members.reduce((sum, row) => sum + row.health.frozen, 0);
     return {
       ...band,
       count: members.length,
       balance,
-      sink,
-      sinkShare: totalSink > 0 ? sink / totalSink : 0,
-      sinkRate: balance > 0 ? sink / balance : 0,
+      frozen,
+      frozenShare: totalFrozen > 0 ? frozen / totalFrozen : 0,
+      frozenRate: balance > 0 ? frozen / balance : 0,
       averageScore: members.length
         ? Math.round(members.reduce((sum, row) => sum + row.health.score, 0) / members.length)
         : 0,
     };
   });
 
-  // 分档 × 沉淀积分的交叉表：**分数选人群，沉淀积分决定先做谁。**
+  // 分档 × 到期冻结的交叉表：**分数选人群，到期冻结决定先做谁。**
   // 停放区作为第 5 行进表——不打分不等于从「哪批人、多少算力」里消失，
   // 珠海市连盛 1,551 万点从未启用，在全口径沉淀里排进前 20。
   const parkedAsRow = { key: 'parked', label: '已停放（沉睡/流失/从未启用）' };
@@ -860,17 +885,17 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     const members = band.key === 'parked'
       ? parkedRows
       : activeRows.filter((row) => row.health.band.key === band.key);
-    const sinkOf = (row) => (band.key === 'parked' ? num(row.balance) : row.health.sink);
+    const frozenOf = (row) => (band.key === 'parked' ? num(row.balance) : row.health.frozen);
     return {
       ...band,
       count: members.length,
-      sink: members.reduce((sum, row) => sum + sinkOf(row), 0),
-      cells: config.sinkTiers.map((tier) => {
-        const hit = members.filter((row) => resolveSinkTier(sinkOf(row), config).key === tier.key);
+      frozen: members.reduce((sum, row) => sum + frozenOf(row), 0),
+      cells: config.frozenTiers.map((tier) => {
+        const hit = members.filter((row) => resolveFrozenTier(frozenOf(row), config).key === tier.key);
         return {
           ...tier,
           count: hit.length,
-          sink: hit.reduce((sum, row) => sum + sinkOf(row), 0),
+          frozen: hit.reduce((sum, row) => sum + frozenOf(row), 0),
         };
       }),
     };
@@ -878,13 +903,13 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
 
   // 「先做谁」= 分数低且沉淀高的那一格，直接给出清单而不是让人自己交叉筛。
   const focusRows = activeRows
-    .filter((row) => row.health.score < config.focusScoreBelow && row.health.sink >= config.focusSinkAtLeast)
-    .sort((a, b) => b.health.sink - a.health.sink);
+    .filter((row) => row.health.score < config.focusScoreBelow && row.health.frozen >= config.focusFrozenAtLeast)
+    .sort((a, b) => b.health.frozen - a.health.frozen);
   const focus = {
     count: focusRows.length,
     balance: focusRows.reduce((sum, row) => sum + num(row.balance), 0),
-    sink: focusRows.reduce((sum, row) => sum + row.health.sink, 0),
-    share: totalSink > 0 ? focusRows.reduce((sum, row) => sum + row.health.sink, 0) / totalSink : 0,
+    frozen: focusRows.reduce((sum, row) => sum + row.health.frozen, 0),
+    share: totalFrozen > 0 ? focusRows.reduce((sum, row) => sum + row.health.frozen, 0) / totalFrozen : 0,
     rows: focusRows,
   };
 
@@ -986,13 +1011,13 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     formalCount: formalRows.length,
     scoredCount: activeRows.length,
     parkedCount: parkedRows.length,
-    totalSink,
+    totalFrozen,
     totalBalance: allBalance,
     focusScoreBelow: config.focusScoreBelow,
-    focusSinkAtLeast: config.focusSinkAtLeast,
+    focusFrozenAtLeast: config.focusFrozenAtLeast,
     // 给 CEO 的一个数字：**算力加权健康分**。人数平均分会被大量小客户拉高，
     // 按算力加权才说得清「人还行、算力不行」——实测人数平均 55 分、算力加权 41 分。
-    powerWeightedScore: allBalance > 0 ? Math.round(100 * (1 - totalSink / allBalance)) : 0,
+    powerWeightedScore: allBalance > 0 ? Math.round(100 * (1 - totalFrozen / allBalance)) : 0,
     trialCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'trial').length,
     excludedCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'excluded').length,
     noiseCount: rows.length - cleanRows.length,
