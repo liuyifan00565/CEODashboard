@@ -1831,6 +1831,9 @@ export default function ComputeUsagePage({
                       <>
                         <span className="cpu-table__reason-head">{customer.health.reason}</span>
                         <em>{customer.health.detail}</em>
+                        {customer.opsRemark && (
+                          <i className="cpu-table__remark" title={customer.opsRemark}>备注：{customer.opsRemark}</i>
+                        )}
                       </>
                     ) : '不计分'}
                   </td>
