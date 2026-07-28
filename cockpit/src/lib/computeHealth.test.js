@@ -300,7 +300,15 @@ test('从未使用过的客户单独归因，指向交付而非运营', () => {
   assert.equal(result.reason, HEALTH_REASONS.neverUsed);
 });
 
-test('断崖下滑：近7日均不足近30日均一半', () => {
+test('断崖下滑要求原本达标，基数太小的比值不算断崖', () => {
+  // 基数太小：日均从 5 点掉到 1 点也是 80% 降幅，但他本来就没用起来。
+  const tiny = scoreCustomerHealth({
+    accountType: '卓越版', usage7d: 7 * 1, usage30d: 30 * 5,
+    balance: 5000000, averageReplyRate: 75, lastUsedDate: daysAgo(1),
+    usage365d: 5000000, usagePriorYear: 0,
+  }, makeContext());
+  assert.equal(tiny.reason, HEALTH_REASONS.underUsed, '基数太小应归用量不足而不是断崖');
+
   const result = scoreCustomerHealth({
     accountType: '卓越版',
     usage7d: 7000,          // 日均 1000
@@ -311,6 +319,17 @@ test('断崖下滑：近7日均不足近30日均一半', () => {
     usage365d: 5000000, usagePriorYear: 1,
   }, makeContext());
   assert.equal(result.reason, HEALTH_REASONS.collapsing);
+});
+
+test('近30天整月零消耗单列归因，与「用量不足」的动作不同', () => {
+  const result = scoreCustomerHealth({
+    accountType: '启航版', usage7d: 0, usage30d: 0, balance: 1799695,
+    lastUsedDate: daysAgo(45), usage365d: 500000, usagePriorYear: 0,
+  }, makeContext());
+  // 距最后使用 45 天，够不上 60 天沉睡线，但整月没动——推动扩用之前得先问清为什么停。
+  assert.equal(result.reason, HEALTH_REASONS.recentlyStopped);
+  assert.match(result.action, /先搞清为什么停了/);
+  assert.match(result.detail, /近 30 天零消耗/);
 });
 
 test('分数分档边界', () => {
