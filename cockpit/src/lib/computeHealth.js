@@ -168,6 +168,16 @@ export function getFestivalCoefficient(date, config = COMPUTE_HEALTH_CONFIG) {
  * - **满一年**：按实际算——`近365天消耗 ÷ 365 × 70%`，即拿他上一年真正用掉的量当标准。
  *
  * 七折是给「应该用到」留的余量：满打满算用完套餐才是 143% 达成。
+ *
+ * **刻意不引入版本级额度表，也不从数据反推额度当结论。**
+ * 高端版本很可能逐客户定制而非统一套餐——即使某个版本的推导值高度集中，
+ * 那也可能只是若干客户恰好谈成同一额度，不能当作该版本存在固定套餐的证据。
+ * 逐客户推导天然覆盖所有情形：统一套餐的推出套餐值，多档的推出他买的那一档，
+ * 面议的推出他谈成的额度；硬套版本级额度在定制场景下必然错。
+ *
+ * 业务于 2026-07-28 确认了三个参考值（启航版 1,799,695、卓越版 5,000,000、
+ * 创世版 12,995,911），与本方法的逐客户推导吻合、误差 < 0.03%——
+ * 仅用于验证方法可信，不作为版本额度写入配置。
  */
 export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFIG) {
   const coefficient = context.festivalCoefficient * config.expectationDiscount;
