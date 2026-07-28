@@ -251,14 +251,17 @@ test('余额续航不再加分：撑得久的客户不能因此拿高分', () =>
     { accountType: '启航版', usage7d: 7 * 900, usage30d: 30 * 900, balance: 2000000, usage365d: 900000 },
     context
   );
-  assert.equal(thin.score, fat.score, '余额不进分数，只进沉淀金额这根独立的轴');
-  // 但沉淀金额必须把两者分开——钱多且用不掉的才是要先做的。
+  assert.equal(thin.score, fat.score, '余额不进分数，只进沉淀积分这根独立的轴');
+  // 但沉淀积分必须把两者分开——钱多且用不掉的才是要先做的。
   assert.ok(fat.sink > thin.sink);
 });
 
 test('额度消化是独立维度：这个月冲得猛不代表这一单买对了', () => {
   const context = makeContext();
-  const base = { accountType: '创世版', balance: 12000000, usage7d: 7 * 30000, usage30d: 30 * 30000 };
+  // usagePriorYear > 0 = 满一年，消化维才生效（见下一个测试）。
+  const base = {
+    accountType: '创世版', balance: 12000000, usage7d: 7 * 30000, usage30d: 30 * 30000, usagePriorYear: 1,
+  };
   // 达成率相同，唯一差别是这一年总共用掉多少额度。
   const fastButOversold = scoreCustomerHealth({ ...base, usage365d: 500000 }, context);
   const steady = scoreCustomerHealth({ ...base, usage365d: 8000000 }, context);
@@ -266,6 +269,32 @@ test('额度消化是独立维度：这个月冲得猛不代表这一单买对�
   assert.ok(digestOf(fastButOversold) < 0.2, '一年只用掉 4% 额度，消化维必须低');
   assert.equal(digestOf(steady), 1, '一年用掉 62% 额度，超过 55% 满分线');
   assert.ok(steady.score - fastButOversold.score >= 20, '两维必须真的拉开差距');
+});
+
+test('未满一年的客户消化维弃权：刚买的人算力当然还没动', () => {
+  const context = makeContext();
+  // 新客户，全年消耗的绝大部分发生在最近 30 天，达成率 119%——健康的新客户。
+  const rookie = {
+    accountType: '定制尊享版', balance: 46986216, usage7d: 709666, usage30d: 2687704,
+    usage365d: 3027144, usagePriorYear: 0, lastUsedDate: daysAgo(1),
+  };
+  const result = scoreCustomerHealth(rookie, context);
+  assert.equal(
+    result.dimensions.find((d) => d.key === 'digest').value, null,
+    '不能把「他才买了一个月」算成「他没用」'
+  );
+  assert.ok(result.score >= 75, `健康的新客户应落在最好一档，实际 ${result.score}`);
+
+  // 但弃权不会放走真正的问题客户——好坏的信息全在速率维里。
+  // 蜀客集团同为新客户，达成率仅 12%，照样在最底档。
+  const slowRookie = scoreCustomerHealth({
+    accountType: '定制尊享版', balance: 126353111, usage7d: 229398, usage30d: 663612,
+    usage365d: 826941, usagePriorYear: 0, lastUsedDate: daysAgo(1),
+  }, context);
+  assert.equal(slowRookie.band.key, 'stuck');
+
+  // 沉淀积分这根轴天生与客龄无关：按当前速度往前推，烧得慢的沉淀就是大。
+  assert.ok(slowRookie.sink > 1e8, '新客户身份不能掩盖 1 亿点烧不掉的事实');
 });
 
 test('从未启用且无充值的客户得 0 分，不靠余额续航白拿分', () => {
@@ -385,7 +414,7 @@ test('档名直接说事实，不用医学隐喻', () => {
   );
 });
 
-test('沉淀金额：按他自己最好的一年速度外推，一年后还剩多少烧不掉', () => {
+test('沉淀积分：按他自己最好的一年速度外推，一年后还剩多少烧不掉', () => {
   // 余额 180 万，近30天日均 1000 点 → 年化 36.5 万；近365天实际用了 50 万。
   // 取较快的 50 万（刻意保守，宁可低估风险）→ 沉淀 130 万。
   const sink = resolveSinkAmount({
@@ -748,7 +777,7 @@ test('先做谁：分数低且沉淀高的那一格直接给出清单', () => {
   const result = buildComputeHealth(rows, { now: NOW });
   assert.equal(result.focus.count, 1);
   assert.equal(result.focus.rows[0].owner, '大沉淀');
-  // 清单按沉淀金额降序——分数排不出存量。
+  // 清单按沉淀积分降序——分数排不出存量。
   assert.ok(result.focus.sink > 0);
 });
 

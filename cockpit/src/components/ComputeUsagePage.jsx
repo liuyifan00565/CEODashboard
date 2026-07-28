@@ -46,9 +46,9 @@ const CUSTOMER_SORT_FIELDS = [
   { key: 'balance', label: '算力余额', getValue: (row) => row.balance },
   { key: 'reply', label: '平均回复率', getValue: (row) => row.averageReplyRate },
   { key: 'health', label: '健康分', getValue: (row) => (row.health ? row.health.score : null) },
-  // 沉淀金额是「先做谁」的排序键：分数量的是速率，沉淀量的是存量，速率排不出存量。
+  // 沉淀积分是「先做谁」的排序键：分数量的是速率，沉淀量的是存量，速率排不出存量。
   // 实测按分数升序取前 20 只覆盖 5.1% 的沉淀，按沉淀取前 20 覆盖 26.5%。
-  { key: 'sink', label: '沉淀金额', getValue: (row) => (row.health ? row.health.sink : null) },
+  { key: 'sink', label: '沉淀积分', getValue: (row) => (row.health ? row.health.sink : null) },
 ];
 const CUSTOMER_SORT_DIRECTIONS = { asc: '升序', desc: '降序' };
 const CUSTOMER_COLUMN_FILTER_ALL = 'all';
@@ -1165,7 +1165,7 @@ function HealthScorePanel({
         </div>
 
         <div className="cpu-hs-bands" aria-label="健康分分档分布">
-          {/* 条宽按沉淀金额而不是人数：人数最多的档往往不是钱最多的档，
+          {/* 条宽按沉淀积分而不是人数：人数最多的档往往不是钱最多的档，
               按人数画会把「296 个各自沉淀几万」画得比「12 个各自沉淀两千万」更宽。 */}
           <div className="cpu-hs-bands__strip">
             {health.byBand.filter((band) => band.sink > 0).map((band) => (
@@ -1203,7 +1203,7 @@ function HealthScorePanel({
         </div>
       </div>
 
-      {/* 先做谁：分数选人群，沉淀金额决定顺序。直接给出那一格，不让人自己交叉筛。 */}
+      {/* 先做谁：分数选人群，沉淀积分决定顺序。直接给出那一格，不让人自己交叉筛。 */}
       {health.focus.count > 0 ? (
         <button
           type="button"
@@ -1222,9 +1222,9 @@ function HealthScorePanel({
         </button>
       ) : null}
 
-      {/* 分档 × 沉淀金额交叉表。停放区作为第 5 行进表——
+      {/* 分档 × 沉淀积分交叉表。停放区作为第 5 行进表——
           不打分不等于从「哪批人、多少钱」里消失。 */}
-      <div className="cpu-hs-cross" aria-label="健康分档与沉淀金额交叉分布">
+      <div className="cpu-hs-cross" aria-label="健康分档与沉淀积分交叉分布">
         <table>
           <caption>分档 × 一年后烧不掉的金额（人数 · 沉淀）</caption>
           <thead>
@@ -1350,8 +1350,8 @@ function HealthScorePanel({
         其中余额续航的方向还是反的（撑得越久分越高，而续航与达成率秩相关 −0.912），等于给沉淀发奖。
         它们现在分别是剥离规则、续费触发器和横切标记。
         <br />
-        <b>分数选人群，沉淀金额决定先做谁</b>——按分数升序取 20 人只覆盖 5.1% 的沉淀，
-        按沉淀金额取 20 人覆盖 26.5%，所以明细表默认按沉淀金额排序。
+        <b>分数选人群，沉淀积分决定先做谁</b>——按分数升序取 20 人只覆盖 5.1% 的沉淀，
+        按沉淀积分取 20 人覆盖 26.5%，所以明细表默认按沉淀积分排序。
         期望日均与消化率共用同一个年度额度分母：有统一套餐的版本取套餐常量（客户续费时分数不塌），
         一客一议的版本按他自己拿到过的点数推导并扣掉套餐重置
         {health.festivalCoefficient === 1
@@ -1967,7 +1967,7 @@ export default function ComputeUsagePage({
                   onSortChange={updateCustomerSort}
                 />
                 <CustomerSortableHeader
-                  label="沉淀金额"
+                  label="沉淀积分"
                   sortFieldKey="sink"
                   activeSortField={activeSortField}
                   activeSortDirection={activeSortDirection}

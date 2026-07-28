@@ -860,8 +860,8 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.match(computePageSource, /const columnFilteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByColumnFilters\(customerRows, customerColumnFilters\),/);
   // 列筛选 → 分群 → 归因 → 健康分档 →「先做谁」，五层依次收窄且互不覆盖。
   assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByFocus\(\s*filterCustomerRowsByBand\(\s*filterCustomerRowsByReason\(\s*filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\),\s*customerReasonFilter\s*\),\s*customerBandFilter\s*\),\s*customerFocusFilter,\s*health\s*\),/);
-  // 沉淀金额是「先做谁」的排序键：分数量速率、沉淀量存量，速率排不出存量。
-  assert.match(computePageSource, /key:\s*'sink'[\s\S]*?label:\s*'沉淀金额'[\s\S]*?getValue:\s*\(row\) => \(row\.health \? row\.health\.sink : null\)/);
+  // 沉淀积分是「先做谁」的排序键：分数量速率、沉淀量存量，速率排不出存量。
+  assert.match(computePageSource, /key:\s*'sink'[\s\S]*?label:\s*'沉淀积分'[\s\S]*?getValue:\s*\(row\) => \(row\.health \? row\.health\.sink : null\)/);
   assert.match(computePageSource, /const sortedCustomers = useMemo\(\s*\(\) => sortCustomerRows\(filteredCustomers, customerSort\),/);
   assert.match(computePageSource, /function CustomerSortableHeader\(/);
   assert.match(computePageSource, /const isActive = activeSortField\.key === sortFieldKey;/);
