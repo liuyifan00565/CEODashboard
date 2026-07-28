@@ -190,6 +190,8 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
     Object.freeze({ key: 'medium', label: '100–300万', min: 1e6 }),
     Object.freeze({ key: 'small', label: '<100万', min: 0 }),
   ]),
+  // 在册不足这个天数的客户不计消化维——样本太短，比值不稳。
+  digestMinTenureDays: 30,
   // 「先做谁」那一格的门槛：分数低于此且沉淀高于此的客户构成运营清单。
   // 实测 74 人握全体沉淀的 43.4%，一张 A4 打得完。
   focusScoreBelow: 45,
@@ -197,6 +199,7 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
 });
 
 export const HEALTH_REASONS = Object.freeze({
+  expired: '过期待续约',
   neverUsed: '从未启用',
   churned: '已流失',
   deepDormant: '沉睡待召回',
@@ -213,6 +216,7 @@ export const HEALTH_REASONS = Object.freeze({
 // 「余额告急」按定义余额就低，纯按金额排序会永远把它压到最后，
 // 但它是唯一会在几天内直接停摆的一类，压到最后就等于看不见。
 export const REASON_ACTIONS = Object.freeze({
+  [HEALTH_REASONS.expired]: { action: '合同到期、余额冻结，销售谈续约——未用完的额度就是筹码' },
   [HEALTH_REASONS.neverUsed]: { action: '开户从未使用，排查交付与初始化' },
   [HEALTH_REASONS.churned]: { action: '余额已见底，只做批量策略不投人力' },
   [HEALTH_REASONS.deepDormant]: { action: '沉睡但余额尚存，重点召回' },
@@ -435,7 +439,7 @@ function resolveDormancy(row, context) {
 function scoreDimensions(row, context, expected, config) {
   const { scales } = config;
   const daily = resolveDailyUsage(row).value;
-  const quota = resolveQuota(row, config).value;
+  const digestRatio = resolveDigestRatio(row, context, config);
 
   return [
     {
@@ -444,31 +448,60 @@ function scoreDimensions(row, context, expected, config) {
     },
     {
       /**
-       * 额度取不到、**或客户还没满一年**时让出权重，由速率维独扛。
+       * 消化率的分母**按客户实际在册天数折算**，不是一律用整年额度。
        *
-       * 不能默认给 0 分：那等于把「我们不知道他买了多少」和
-       * 「他才买了一个月」都算成「他没用」。
+       * 刚买的客户近 365 天消耗天然就小，除以整年额度必然低分——不折算的话
+       * 新客户和「买大了用不掉」的老客户在这一维上长得一模一样。
+       * 实测未加折算时，未满一年的 992 人里消化维与客龄代理的秩相关高达 0.443，
+       * 而满一年的 125 人只有 −0.049：**对 89% 的客户，这一维大半在量「入职多久」。**
        *
-       * 满一年的门槛用 usagePriorYear > 0（前一年窗口有消耗），
-       * 与 resolveExpectedDaily 的口径同源。库里没有开通日期，这是唯一可靠的客龄信号。
-       *
-       * 为什么必须加这个门槛：实测未满一年的 992 人里，
-       * 消化维与客龄代理（近365天消耗 ÷ 近30天日均）的秩相关是 0.443，
-       * 而满一年的 125 人里只有 −0.049——**对 89% 的客户，这一维有相当一部分
-       * 在量「入职多久」而不是「用没用掉套餐」**。
-       *
-       * 典型误伤：广东水卫仕 近365天消耗的 89% 发生在最近 30 天、达成率 119%，
-       * 却因消化率只有 6.1% 被拖到 54 分「消化偏慢」。
-       *
-       * 放开门槛不会放走真正的问题客户——好坏的信息全在速率维里：
-       * 蜀客集团同为新客户，达成率 12%，改后 1→2 分，仍在最底档。
+       * 折算与 0.55 满分线自洽：一个在册 30 天、按期望水位消耗的客户，
+       * 分母是「额度 × 30/365」，消化率恰好落在 0.55 满分点——与老客户同一把尺子。
        */
       key: 'digest',
-      value: quota > 0 && num(row.usagePriorYear) > 0
-        ? linear(num(row.usage365d) / quota, scales.digest)
-        : null,
+      value: digestRatio === null ? null : linear(digestRatio, scales.digest),
     },
   ];
+}
+
+/**
+ * 消化率：近 365 天消耗 ÷ 按在册天数折算后的额度。
+ *
+ * 返回 null 表示这个客户还没攒够历史，这一维应当**弃权而不是给 0 分**——
+ * 「他才买了一个月」不等于「他没用」。
+ */
+export function resolveDigestRatio(row, context, config = COMPUTE_HEALTH_CONFIG) {
+  const quota = resolveQuota(row, config).value;
+  if (quota <= 0) return null;
+
+  const tenureDays = resolveTenureDays(row, context);
+  if (tenureDays === null) {
+    // 没有开通日时退回旧代理：满一年才计消化维。
+    // 该代理与真实客龄秩相关只有 0.768，纯属兜底，不让接口故障导致整维失效。
+    return num(row.usagePriorYear) > 0 ? num(row.usage365d) / quota : null;
+  }
+  // 在册不足 30 天仍然弃权：样本太短，一周波动就能把比值甩到两端。
+  if (tenureDays < config.digestMinTenureDays) return null;
+
+  const effectiveQuota = quota * Math.min(tenureDays, 365) / 365;
+  return effectiveQuota > 0 ? num(row.usage365d) / effectiveQuota : null;
+}
+
+// 在册天数。openedAt 来自客户管理列表 get-list 的 created_at，是唯一的真实客龄来源。
+export function resolveTenureDays(row, context) {
+  if (!row.openedAt) return null;
+  const days = daysBetween(row.openedAt, context.now);
+  return days === null || days < 0 ? null : days;
+}
+
+/**
+ * 合同是否已过期。过期客户的余额是**冻结的**（续费后恢复），他们消耗不了，
+ * 所以「用得够不够」对他们没有意义——不打分，单独成段交给销售谈续约。
+ */
+export function isExpired(row, context) {
+  if (!row.serviceExpiresAt) return false;
+  const days = daysBetween(row.serviceExpiresAt, context.now);
+  return days !== null && days > 0;
 }
 
 /**
@@ -506,6 +539,10 @@ function resolveReason(row, context, expected, dormancy, config) {
   const daily = resolveDailyUsage(row).value;
   const balance = num(row.balance);
   const replyRate = num(row.averageReplyRate);
+  // 过期排在最前：合同到期解释了下面所有的沉睡/流失/零消耗状态。
+  // 实测「已流失」194 人里 187 人（96%）其实是过期——把他们归成「流失」
+  // 并挂上「只做批量策略不投人力」，等于让销售放掉最好的续约线索。
+  if (isExpired(row, context)) return HEALTH_REASONS.expired;
   if (dormancy.neverUsed) return HEALTH_REASONS.neverUsed;
   if (dormancy.days > config.dormancyChurnedDays) return HEALTH_REASONS.churned;
   if (dormancy.days > config.dormancyDeepDays) return HEALTH_REASONS.deepDormant;
@@ -559,6 +596,8 @@ function resolveDetail(reason, metrics) {
   const { achievement, dormantDays, trendRatio, balanceDays, replyRate, expectedDaily, dailyUsage, balance } = metrics;
 
   switch (reason) {
+    case HEALTH_REASONS.expired:
+      return `合同已到期，${points(balance)}余额冻结待续约`;
     case HEALTH_REASONS.neverUsed:
       return `开户至今从未使用，${points(balance)}余额未动`;
     case HEALTH_REASONS.churned:
@@ -610,6 +649,8 @@ function resolveGroupDetail(reason, members) {
   const percent = (value) => `${Math.round(value)}%`;
 
   switch (reason) {
+    case HEALTH_REASONS.expired:
+      return `合计 ${points(totalBalance)}余额冻结，续费即恢复`;
     case HEALTH_REASONS.neverUsed:
       return `合计 ${points(totalBalance)}余额从未动用`;
     case HEALTH_REASONS.churned:
@@ -651,6 +692,7 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
 
   // 沉睡、流失与从未启用的客户仍然打分（明细表要能查到），但不进健康分的分布与均值口径。
   const scoreable = ![
+    HEALTH_REASONS.expired,
     HEALTH_REASONS.deepDormant,
     HEALTH_REASONS.churned,
     HEALTH_REASONS.neverUsed,
@@ -669,7 +711,8 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     expectedDaily: expected.value,
     achievement: expected.value > 0 ? daily / expected.value : 0,
     quota,
-    digestRatio: quota > 0 ? num(row.usage365d) / quota : null,
+    digestRatio: resolveDigestRatio(row, context, config),
+    tenureDays: resolveTenureDays(row, context),
     dormantDays: dormancy.neverUsed ? null : dormancy.days,
     trendRatio: daily30 > 0 ? daily7 / daily30 : null,
     balanceDays,
@@ -839,6 +882,11 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
 
   // 被剥离的两类各自成一段，仍然可点击下钻——剥离是不进分母，不是从视野里消失。
   const parkedSegments = [
+    {
+      reason: HEALTH_REASONS.expired,
+      label: '过期待续约',
+      note: '合同到期，余额冻结，续费即恢复',
+    },
     {
       reason: HEALTH_REASONS.deepDormant,
       label: '沉睡待召回',

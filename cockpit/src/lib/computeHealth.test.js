@@ -13,7 +13,10 @@ import {
   resolveBand,
   resolveDailyUsage,
   resolveExpectedDaily,
+  resolveDigestRatio,
   resolveSinkAmount,
+  resolveTenureDays,
+  isExpired,
   scoreTrialConversion,
   scoreCustomerHealth,
 } from './computeHealth.js';
@@ -639,7 +642,7 @@ test('沉睡再按 180 天切成「待召回」与「已流失」，两者动作
   assert.match(churned.detail, /余额仅剩/);
 });
 
-test('剥离段分三格：待召回、已流失、从未启用', () => {
+test('剥离段分四格：过期待续约、待召回、已流失、从未启用', () => {
   const rows = [
     { owner: '待召回甲', accountType: '卓越版', usage7d: 0, usage30d: 30 * (0) / 7, balance: 2000000, lastUsedDate: daysAgo(90) },
     { owner: '已流失乙', accountType: '卓越版', usage7d: 0, usage30d: 30 * (0) / 7, balance: 9800, lastUsedDate: daysAgo(300) },
@@ -648,7 +651,7 @@ test('剥离段分三格：待召回、已流失、从未启用', () => {
   ];
   const result = buildComputeHealth(rows, { now: NOW });
 
-  assert.equal(result.parkedSegments.length, 3);
+  assert.equal(result.parkedSegments.length, 4);
   assert.equal(result.parkedCount, 4);
   assert.equal(result.scoredCount, 0);
   const bySegment = Object.fromEntries(result.parkedSegments.map((item) => [item.reason, item]));
@@ -779,6 +782,81 @@ test('先做谁：分数低且沉淀高的那一格直接给出清单', () => {
   assert.equal(result.focus.rows[0].owner, '大沉淀');
   // 清单按沉淀积分降序——分数排不出存量。
   assert.ok(result.focus.sink > 0);
+});
+
+test('消化率分母按在册天数折算，新客户不再被当成「买大了用不掉」', () => {
+  const context = makeContext();
+  // 启航版额度 1,799,695。在册 30 天、按期望水位（额度×0.55/365/天）消耗的客户，
+  // 一个月用掉约 81,300 点——折算后消化率恰好落在 0.55 满分点，与老客户同一把尺子。
+  const monthOld = {
+    accountType: '启航版', openedAt: daysAgo(30), balance: 1700000,
+    usage365d: Math.round(1799695 * 0.55 / 365 * 30),
+  };
+  const ratio = resolveDigestRatio(monthOld, context);
+  assert.ok(Math.abs(ratio - 0.55) < 0.01, `折算后应约等于 0.55，实际 ${ratio}`);
+
+  // 不折算的话同一个客户只有 0.045——会被判成几乎没消化。
+  const unprorated = monthOld.usage365d / 1799695;
+  assert.ok(unprorated < 0.05);
+
+  // 满一年之后分母就是整年额度，不再折算。
+  const yearOld = { ...monthOld, openedAt: daysAgo(400), usage365d: 900000 };
+  assert.ok(Math.abs(resolveDigestRatio(yearOld, context) - 900000 / 1799695) < 1e-9);
+});
+
+test('在册不足 30 天弃权，没有开通日时退回旧代理', () => {
+  const context = makeContext();
+  const base = { accountType: '启航版', balance: 1700000, usage365d: 50000 };
+  // 样本太短，一周波动就能把比值甩到两端。
+  assert.equal(resolveDigestRatio({ ...base, openedAt: daysAgo(10) }, context), null);
+  assert.ok(resolveDigestRatio({ ...base, openedAt: daysAgo(31) }, context) > 0);
+
+  // 接口取不到开通日时不让整维失效，退回 usagePriorYear 代理。
+  assert.equal(resolveDigestRatio({ ...base, usagePriorYear: 0 }, context), null);
+  assert.ok(resolveDigestRatio({ ...base, usagePriorYear: 1 }, context) > 0);
+
+  assert.equal(resolveTenureDays({ openedAt: null }, context), null);
+  assert.equal(Math.round(resolveTenureDays({ openedAt: daysAgo(90) }, context)), 90);
+});
+
+test('过期客户单独成段，不打分——他们消耗不了，「用得够不够」没有意义', () => {
+  const context = makeContext();
+  const expired = {
+    accountType: '卓越版', serviceExpiresAt: '2026-03-31', balance: 2000000,
+    usage7d: 0, usage30d: 0, lastUsedDate: daysAgo(120),
+  };
+  assert.equal(isExpired(expired, context), true);
+
+  const result = scoreCustomerHealth(expired, context);
+  // 过期排在归因优先级最前：合同到期解释了下面所有的沉睡/流失/零消耗状态。
+  assert.equal(result.reason, HEALTH_REASONS.expired);
+  assert.equal(result.scoreable, false);
+  assert.match(result.action, /销售谈续约/);
+  assert.match(result.detail, /余额冻结待续约/);
+
+  // 未过期的同样条件客户仍走沉睡口径。
+  const alive = scoreCustomerHealth({ ...expired, serviceExpiresAt: '2027-03-31' }, context);
+  assert.equal(alive.reason, HEALTH_REASONS.deepDormant);
+
+  // 没有到期日时不能误判成过期。
+  assert.equal(isExpired({ serviceExpiresAt: null }, context), false);
+});
+
+test('过期与流失分开：把过期算成流失等于让销售放掉续约线索', () => {
+  const rows = [
+    // 过期大户：余额冻结、续费即恢复，是最强的续约筹码。
+    { owner: '过期大户', accountType: '卓越版', serviceExpiresAt: '2026-05-31', balance: 5000000, usage7d: 0, usage30d: 0, lastUsedDate: daysAgo(300) },
+    // 真流失：合同还在有效期内，人却不用了。
+    { owner: '真流失', accountType: '启航版', serviceExpiresAt: '2027-06-30', balance: 9800, usage7d: 0, usage30d: 0, lastUsedDate: daysAgo(300) },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  const bySegment = Object.fromEntries(result.parkedSegments.map((item) => [item.reason, item]));
+  assert.equal(bySegment[HEALTH_REASONS.expired].count, 1);
+  assert.equal(bySegment[HEALTH_REASONS.expired].balance, 5000000);
+  assert.equal(bySegment[HEALTH_REASONS.churned].count, 1);
+  // 两段动作相反：一个是销售去谈，一个是别投人力。
+  assert.match(bySegment[HEALTH_REASONS.expired].action, /续约/);
+  assert.match(bySegment[HEALTH_REASONS.churned].action, /不投人力/);
 });
 
 test('权重合计为 100，配置改动不会静默失衡', () => {
