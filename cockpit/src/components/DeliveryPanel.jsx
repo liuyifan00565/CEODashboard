@@ -60,12 +60,6 @@ function compactMonthLabel(label) {
   return month ? `${Number(month[1])}月` : String(label || '');
 }
 
-function getComparisonDirection(currentValue, previousValue) {
-  if (currentValue > previousValue) return 'up';
-  if (currentValue < previousValue) return 'down';
-  return 'flat';
-}
-
 function buildDistributionOption({ snapshot, metric, selectedChannel, tokens }) {
   const totalCount = snapshot.distribution.reduce((sum, item) => sum + Number(item.count || 0), 0);
   const totalAmount = snapshot.distribution.reduce((sum, item) => sum + Number(item.expectedAmountWan || 0), 0);
@@ -133,21 +127,39 @@ function buildDistributionOption({ snapshot, metric, selectedChannel, tokens }) 
   };
 }
 
-function buildConversionVersionOption({ rows, scopeName, tokens }) {
-  const total = rows.reduce((sum, row) => sum + Number(row.count || 0), 0);
-  const palette = [tokens.accentStart, tokens.semanticCapacity, tokens.accentMid, tokens.accentLine];
+function buildConversionTrendOption({ trend, tokens }) {
+  const labels = trend.map((row) => compactMonthLabel(row.monthLabel));
+  // 未满观察窗的月份排在末尾，实线画到最后一个成熟月，其后接虚线表示还会继续走高。
+  const lastMatureIndex = trend.reduce((last, row, index) => (row.isMature ? index : last), -1);
+  const hasPending = trend.some((row) => !row.isMature);
+  const rateOf = (row) => (row.startedCustomers > 0 ? row.conversionRate : null);
+  const matureSeriesData = trend.map((row, index) => (index <= lastMatureIndex ? rateOf(row) : null));
+  const pendingSeriesData = trend.map((row, index) => (
+    hasPending && index >= lastMatureIndex ? rateOf(row) : null
+  ));
 
   return {
     backgroundColor: 'transparent',
-    animationDuration: 0,
+    animationDuration: 420,
     animationDurationUpdate: 280,
-    animationEasingUpdate: 'cubicOut',
+    animationEasing: 'cubicOut',
     aria: {
       enabled: true,
-      description: `${scopeName}本月成交客户购买版本占比`,
+      description: `按试用开始月份分组的新开试用数与到期后 ${trend[0]?.graceDays || 7} 天内转化率趋势`,
+    },
+    grid: { top: 34, left: 8, right: 8, bottom: 6, containLabel: true },
+    legend: {
+      top: 0,
+      right: 0,
+      icon: 'roundRect',
+      itemWidth: 10,
+      itemHeight: 10,
+      itemGap: 14,
+      textStyle: { color: tokens.muted, fontSize: 11 },
+      data: ['新开试用', '转化率'],
     },
     tooltip: {
-      trigger: 'item',
+      trigger: 'axis',
       appendToBody: true,
       confine: true,
       backgroundColor: tokens.chartTooltipBg,
@@ -156,37 +168,84 @@ function buildConversionVersionOption({ rows, scopeName, tokens }) {
       padding: [11, 12],
       extraCssText: 'border-radius:12px;backdrop-filter:blur(18px) saturate(140%);box-shadow:0 14px 34px rgba(0,0,0,.34)',
       textStyle: { color: tokens.text, fontSize: 12, fontFamily: 'inherit' },
-      formatter: (params) => (
-        `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:7px">${params.data.name}</div>`
-        + `<div style="color:${tokens.muted}">${formatInt(params.data.count)}个 · ${formatPct(ratio(params.data.count, total))}</div>`
-      ),
+      formatter: (params) => {
+        const row = trend[params?.[0]?.dataIndex ?? 0];
+        if (!row) return '';
+        const line = (name, value, color) => (
+          `<div style="display:flex;justify-content:space-between;gap:22px;line-height:1.8;color:${tokens.muted}">`
+          + `<span>${name}</span><b style="color:${color || tokens.text}">${value}</b></div>`
+        );
+        return [
+          `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel}开始的试用</div>`,
+          line('新开试用', `${formatInt(row.startedCustomers)}个`),
+          line(`到期${row.graceDays}天内成交`, `${formatInt(row.wonInWindowCustomers)}个 · ${formatPct(row.conversionRate)}`, tokens.accentMid),
+          line('至今累计成交', `${formatInt(row.wonTotalCustomers)}个`),
+          line('仍在跟进 / 已流失', `${formatInt(row.openCustomers)} / ${formatInt(row.lostCustomers)}个`),
+          row.isMature
+            ? ''
+            : `<div style="margin-top:7px;color:${tokens.semanticGoal};font-size:11px">${formatInt(row.pendingCustomers)}个试用期还没走完，转化率还会继续走高</div>`,
+        ].join('');
+      },
     },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLine: { lineStyle: { color: tokens.chartAxis } },
+      axisTick: { show: false },
+      axisLabel: { color: tokens.muted, fontSize: 11 },
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: '新开试用',
+        nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
+        minInterval: 1,
+        splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
+        axisLabel: { color: tokens.muted, fontSize: 11 },
+      },
+      {
+        type: 'value',
+        name: '转化率',
+        nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'right' },
+        min: 0,
+        max: 100,
+        splitLine: { show: false },
+        axisLabel: { color: tokens.muted, fontSize: 11, formatter: '{value}%' },
+      },
+    ],
     series: [
       {
-        name: '成交版本占比',
-        type: 'pie',
-        radius: ['58%', '82%'],
-        center: ['50%', '51%'],
-        startAngle: 90,
-        clockwise: true,
-        minAngle: 3,
-        padAngle: 2,
-        stillShowZeroSum: false,
-        label: { show: false },
-        labelLine: { show: false },
-        emphasis: { scale: true, scaleSize: 4 },
-        itemStyle: {
-          borderColor: tokens.theme === 'light' ? '#F3F6FA' : '#0B1020',
-          borderWidth: 2,
-          borderRadius: 5,
-          shadowBlur: 5,
-          shadowColor: 'rgba(0,0,0,.18)',
-        },
-        data: rows.map((row, index) => ({
-          ...row,
-          value: row.count,
-          itemStyle: { color: palette[index % palette.length] },
-        })),
+        name: '新开试用',
+        type: 'bar',
+        yAxisIndex: 0,
+        barMaxWidth: 26,
+        itemStyle: { color: tokens.chartCyan, borderRadius: [5, 5, 0, 0], opacity: 0.62 },
+        data: trend.map((row) => row.startedCustomers),
+      },
+      {
+        name: '转化率',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: false,
+        connectNulls: false,
+        symbolSize: 7,
+        lineStyle: { width: 2.4, color: tokens.accentMid },
+        itemStyle: { color: tokens.accentMid },
+        data: matureSeriesData,
+      },
+      {
+        name: '转化率',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: false,
+        connectNulls: false,
+        symbolSize: 7,
+        symbol: 'emptyCircle',
+        legendHoverLink: false,
+        tooltip: { show: false },
+        lineStyle: { width: 2.4, color: tokens.accentLine, type: 'dashed' },
+        itemStyle: { color: tokens.accentLine },
+        data: pendingSeriesData,
       },
     ],
   };
@@ -263,17 +322,71 @@ function Panel({ title, subtitle, actions, className = '', onTitleClick = null, 
   );
 }
 
-function ComparisonSlope({ row, monthLabel, previousMonthLabel }) {
-  const direction = getComparisonDirection(row.currentRaw, row.previousRaw);
+// 存量视角：截止统计日累计开过多少试用账号，现在分别落在哪个状态。
+// 与队列视角对账——累计转正必然等于各月队列累计成交之和。
+function TrialInventoryBar({ inventory, asOfDate }) {
+  if (!inventory?.totalCustomers) return null;
+  const segments = [
+    { key: 'active', label: '当前在试', value: inventory.activeCustomers, tone: 'info' },
+    { key: 'overdue', label: '超期未处理', value: inventory.overdueCustomers, tone: 'warn' },
+    { key: 'won', label: '已转正', value: inventory.wonCustomers, tone: 'good' },
+    { key: 'lost', label: '已流失', value: inventory.lostCustomers, tone: 'risk' },
+  ].filter((segment) => segment.value > 0);
+
+  return (
+    <section className="dlv-inventory" aria-labelledby="delivery-inventory-title">
+      <div className="dlv-inventory__head">
+        <div>
+          <h3 id="delivery-inventory-title">累计试用用户</h3>
+          <p>
+            {inventory.firstMonthLabel ? `${inventory.firstMonthLabel}起` : '全部历史'}
+            {' 至 '}
+            {asOfDate}
+            {' · 累计转化率 '}
+            {formatPct(inventory.conversionRate)}
+          </p>
+        </div>
+        <strong className="dlv-inventory__total">
+          {formatInt(inventory.totalCustomers)}<em>个</em>
+        </strong>
+      </div>
+      <div className="dlv-inventory__bar" role="img" aria-label={segments.map((segment) => `${segment.label}${segment.value}个`).join('，')}>
+        {segments.map((segment) => (
+          <span
+            key={segment.key}
+            className={`dlv-inventory__seg dlv-inventory__seg--${segment.tone}`}
+            style={{ flexGrow: segment.value }}
+          />
+        ))}
+      </div>
+      <dl className="dlv-inventory__legend">
+        {segments.map((segment) => (
+          <div key={segment.key}>
+            <dt><i className={`dlv-inventory__dot dlv-inventory__dot--${segment.tone}`} aria-hidden="true" />{segment.label}</dt>
+            <dd>{formatInt(segment.value)}个 · {formatPct(ratio(segment.value, inventory.totalCustomers))}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function ComparisonTrendline({ row }) {
   const tone = safeTone(row.statusTone);
-  const currentPointY = direction === 'up' ? '18%' : direction === 'down' ? '82%' : '50%';
-  const ariaLabel = `${row.label}：${previousMonthLabel}${row.previousLabel}到${monthLabel}${row.currentLabel}，${row.status}，环比${row.changeLabel}`;
+  const values = row.points.map((point) => point.value);
+  const max = Math.max(...values);
+  const min = Math.min(...values);
+  const span = max - min;
+  // 全平时压在中线，避免除零把折线甩出画布。
+  const pointY = (value) => (span === 0 ? 50 : 82 - ((value - min) / span) * 64);
+  const pointX = (index) => (row.points.length === 1 ? 50 : 4 + (index / (row.points.length - 1)) * 92);
+  const polyline = row.points.map((point, index) => `${pointX(index)},${pointY(point.value)}`).join(' ');
 
   return (
     <article className="dlv-comparison-item">
       <figure
-        className={`dlv-slope dlv-slope--${tone} dlv-slope--${direction}`}
-        aria-label={ariaLabel}
+        className={`dlv-slope dlv-slope--${tone}`}
+        aria-label={`${row.label}最近${row.points.length}个月：${row.points.map((point) => `${point.monthLabel}${point.label}`).join('，')}`}
       >
         <figcaption className="dlv-slope__head">
           <span>{row.label}</span>
@@ -282,40 +395,46 @@ function ComparisonSlope({ row, monthLabel, previousMonthLabel }) {
             <b>{row.changeLabel}</b>
           </span>
         </figcaption>
-        <svg className="dlv-slope__plot" width="100%" height="28" aria-hidden="true" focusable="false">
-          <line className="dlv-slope__line" x1="4%" y1="50%" x2="96%" y2={currentPointY} pathLength="1" />
-          <circle className="dlv-slope__point dlv-slope__point--previous" cx="4%" cy="50%" r="3" />
-          <circle className="dlv-slope__point dlv-slope__point--current" cx="96%" cy={currentPointY} r="4" />
+        <svg className="dlv-slope__plot" viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="30" aria-hidden="true" focusable="false">
+          <polyline className="dlv-slope__line" points={polyline} vectorEffect="non-scaling-stroke" />
+          {row.points.map((point, index) => (
+            <circle
+              key={point.monthKey}
+              className={`dlv-slope__point${index < row.points.length - 1 ? ' dlv-slope__point--previous' : ' dlv-slope__point--current'}`}
+              cx={pointX(index)}
+              cy={pointY(point.value)}
+              r={index === row.points.length - 1 ? 4.5 : 3}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
         </svg>
         <div className="dlv-slope__values">
-          <span><em>{compactMonthLabel(previousMonthLabel)}</em><b>{row.previousLabel}</b></span>
-          <span><em>{compactMonthLabel(monthLabel)}</em><b>{row.currentLabel}</b></span>
+          {row.points.map((point, index) => (
+            <span key={point.monthKey} className={index === row.points.length - 1 ? 'is-current' : undefined}>
+              <em>{compactMonthLabel(point.monthLabel)}</em>
+              <b>{point.label}</b>
+            </span>
+          ))}
         </div>
       </figure>
     </article>
   );
 }
 
-function ComparisonBand({ rows, monthLabel, previousMonthLabel }) {
+function ComparisonBand({ rows, monthLabel }) {
+  const monthCount = rows[0]?.points?.length || 0;
   return (
     <section className="dlv-comparison-band" aria-labelledby="delivery-comparison-title">
       <header className="dlv-comparison-head">
         <div>
-          <h3 id="delivery-comparison-title">本月与上月交付对比</h3>
-          <p>连线只看方向，环比看幅度；风险和周期下降为改善</p>
+          <h3 id="delivery-comparison-title">近 {monthCount} 个月交付对比</h3>
+          <p>折线看走势，右上角环比看最近一个月的幅度；风险和周期下降为改善</p>
         </div>
-        <span className="dlv-period-note">{monthLabel} / {previousMonthLabel}</span>
+        <span className="dlv-period-note">截至 {monthLabel}</span>
       </header>
       {rows.length ? (
         <div className="dlv-comparison-grid">
-          {rows.map((row) => (
-            <ComparisonSlope
-              row={row}
-              monthLabel={monthLabel}
-              previousMonthLabel={previousMonthLabel}
-              key={row.key}
-            />
-          ))}
+          {rows.map((row) => <ComparisonTrendline row={row} key={row.key} />)}
         </div>
       ) : <EmptyBlock text="该月暂无可比较数据" />}
     </section>
@@ -480,12 +599,18 @@ function ExtensionPanel({
             <article className={`dlv-extension-row${canWriteBusinessData ? '' : ' dlv-extension-row--readonly'}`} role="listitem" key={candidate.id}>
               <div className="dlv-extension-row__identity">
                 <b>{candidate.customerName}</b>
-                <span>{candidate.channelName} · {candidate.configOwner || '未配置负责人'} · {candidate.expectedVersionName}</span>
+                <span>{candidate.channelName} · {candidate.configOwner || '未配置负责人'} · 意向{candidate.expectedVersionName}</span>
+                <span className="dlv-extension-row__meta">
+                  账号类型 {candidate.accountTypeName}
+                  {candidate.accountOpenedDate ? ` · 开通 ${candidate.accountOpenedDate}` : ' · 开通日期未知'}
+                </span>
               </div>
               <div className="dlv-extension-row__date">
                 <span>当前到期日</span>
                 <b>{candidate.expiryDate}</b>
-                {candidate.extensionDays > 0 && <em>累计延长 {candidate.extensionDays} 天</em>}
+                {candidate.extensionCount > 0
+                  ? <em>已延期 {candidate.extensionCount} 次 · 累计 {candidate.extensionDays} 天</em>
+                  : <em className="dlv-extension-row__none">未延期</em>}
               </div>
               <span className={`dlv-status dlv-status--${state.tone}`}>{state.label}</span>
               {canWriteBusinessData && (
@@ -581,6 +706,12 @@ export default function DeliveryPanel({
       : null,
     [snapshot, distributionMetric, distributionChannel, tokens, distributionTotal],
   );
+  const conversionTrendOption = useMemo(
+    () => (snapshot?.conversionTrend?.length
+      ? buildConversionTrendOption({ trend: snapshot.conversionTrend, tokens })
+      : null),
+    [snapshot, tokens],
+  );
   const chartEvents = useMemo(() => ({
     click: (params) => {
       if (params?.seriesType !== 'pie' || !params?.data?.key) return;
@@ -628,24 +759,16 @@ export default function DeliveryPanel({
   }
 
   const conversionRows = snapshot?.channelConversion ?? [];
-  const conversionPoolTotal = conversionRows.reduce((sum, row) => sum + Number(row.trialPoolUsers || 0), 0);
-  const conversionBehaviorTotal = conversionRows.reduce((sum, row) => sum + Number(row.trialBehaviorUsers || 0), 0);
-  const conversionClosedTotal = conversionRows.reduce((sum, row) => sum + Number(row.closedDeals || 0), 0);
+  const conversionCohortTotal = conversionRows.reduce((sum, row) => sum + Number(row.cohortStartedCustomers || 0), 0);
+  const conversionCohortWonTotal = conversionRows.reduce((sum, row) => sum + Number(row.cohortWonCustomers || 0), 0);
   const conversionScopeName = conversionChannel
     ? conversionRows.find((row) => row.channelKey === conversionChannel)?.name || '所选渠道'
     : '全部渠道';
-  const conversionVersionRows = useMemo(
-    () => conversionChannel
-      ? snapshot?.conversionVersionBreakdownByChannel?.[conversionChannel] ?? []
-      : snapshot?.conversionVersionBreakdown ?? [],
+  const versionFunnelRows = useMemo(
+    () => (conversionChannel
+      ? snapshot?.versionFunnelByChannel?.[conversionChannel] ?? []
+      : snapshot?.versionFunnel ?? []),
     [conversionChannel, snapshot],
-  );
-  const conversionVersionTotal = conversionVersionRows.reduce((sum, row) => sum + Number(row.count || 0), 0);
-  const conversionVersionOption = useMemo(
-    () => conversionVersionTotal > 0
-      ? buildConversionVersionOption({ rows: conversionVersionRows, scopeName: conversionScopeName, tokens })
-      : null,
-    [conversionScopeName, conversionVersionRows, conversionVersionTotal, tokens],
   );
 
   return (
@@ -681,7 +804,11 @@ export default function DeliveryPanel({
             <KpiCard
               label="试用转化率"
               value={formatPct(snapshot.kpis.conversionRate)}
-              helper={`本月成交 ${formatInt(snapshot.kpis.convertedCustomers)} / 试用池 ${formatInt(snapshot.kpis.conversionBase)}个 · 队列转化 ${formatInt(snapshot.kpis.cohortConvertedCustomers)} / ${formatInt(snapshot.kpis.conversionCohort)}个`}
+              helper={`本月开始${formatInt(snapshot.kpis.cohortStartedCustomers)}个 · 到期7天内成交${formatInt(snapshot.kpis.cohortWonCustomers)}个${
+                snapshot.kpis.cohortLateWonCustomers > 0 ? ` · 另有${formatInt(snapshot.kpis.cohortLateWonCustomers)}个超窗成交` : ''
+              }${
+                snapshot.kpis.cohortIsMature ? '' : ` · ${formatInt(snapshot.kpis.cohortPendingCustomers)}个试用期未走完`
+              }`}
               tone="good"
             />
             <KpiCard
@@ -707,11 +834,26 @@ export default function DeliveryPanel({
             />
           </div>
 
+          <TrialInventoryBar inventory={snapshot.trialInventory} asOfDate={snapshot.asOfDate} />
+
           <ComparisonBand
-            rows={snapshot.comparisonRows}
+            rows={snapshot.comparisonSeries?.length ? snapshot.comparisonSeries : []}
             monthLabel={snapshot.monthLabel}
-            previousMonthLabel={snapshot.previousMonthLabel}
           />
+
+          <Panel
+            className="dlv-card--conversion-trend"
+            title="每月试用转化趋势"
+            subtitle="按试用开始月份分组，成交只认试用到期后 7 天内（含已批延期）；虚线段的队列尚未走完观察期"
+          >
+            {conversionTrendOption ? (
+              <div className="dlv-trend-chart">
+                <EChart option={conversionTrendOption} style={{ height: '100%' }} />
+              </div>
+            ) : (
+              <div className="dlv-empty" role="status">暂无可对比的试用队列。</div>
+            )}
+          </Panel>
 
           <div className="dlv-overview-grid">
             <Panel
@@ -819,39 +961,41 @@ export default function DeliveryPanel({
           <div className="dlv-execution-grid">
             <Panel
               className="dlv-card--version-share"
-              title="成交版本占比"
-              subtitle={`${conversionScopeName} · 本月成交 ${formatInt(conversionVersionTotal)}个`}
+              title="各版本试用转化"
+              subtitle={`${conversionScopeName} · ${snapshot.monthLabel}开始的试用按意向版本拆分 · 灰底为试用数，填充为其中成交数`}
               actions={<span className="dlv-scope-badge">{conversionScopeName}</span>}
             >
               <div id="delivery-conversion-version-card" aria-live="polite">
-                {conversionVersionOption ? (
-                  <div className="dlv-version-share-body">
-                    <div className="dlv-ring-wrap">
-                      <EChart option={conversionVersionOption} style={{ height: '100%' }} />
-                      <div className="dlv-ring-center" aria-label={`${conversionScopeName}本月成交${formatInt(conversionVersionTotal)}个`}>
-                        <strong>{formatInt(conversionVersionTotal)}</strong>
-                        <span>成交客户</span>
-                      </div>
-                    </div>
-                    <div className="dlv-version-share-legend" aria-label={`${conversionScopeName}成交版本图例`}>
-                      {conversionVersionRows.map((row, index) => (
-                        <div className="dlv-version-share-row" key={row.key}>
-                          <span className={`dlv-version-share-swatch dlv-version-share-swatch--${index % 4}`} aria-hidden="true" />
+                {versionFunnelRows.length ? (
+                  <div className="dlv-version-funnel" role="list" aria-label="各版本试用转化">
+                    {versionFunnelRows.map((row, index) => (
+                      <article className="dlv-version-funnel__row" role="listitem" key={row.key}>
+                        <header>
                           <span>{row.name}</span>
-                          <b>{formatInt(row.count)}个</b>
-                          <em>{formatPct(ratio(row.count, conversionVersionTotal))}</em>
+                          <b>{row.trialCustomers > 0 ? formatPct(row.conversionRate) : '暂无试用'}</b>
+                        </header>
+                        <div
+                          className="dlv-version-funnel__track"
+                          role="img"
+                          aria-label={`${row.name}试用${formatInt(row.trialCustomers)}个，成交${formatInt(row.wonCustomers)}个`}
+                        >
+                          <span
+                            className={`dlv-version-funnel__fill dlv-version-funnel__fill--${index % 4}`}
+                            style={{ width: `${row.trialCustomers > 0 ? row.conversionRate : 0}%` }}
+                          />
                         </div>
-                      ))}
-                    </div>
+                        <footer>成交 {formatInt(row.wonCustomers)} / 试用 {formatInt(row.trialCustomers)}个</footer>
+                      </article>
+                    ))}
                   </div>
-                ) : <EmptyBlock text={`${conversionScopeName}暂无成交版本数据`} />}
+                ) : <EmptyBlock text={`${conversionScopeName}暂无试用队列`} />}
               </div>
             </Panel>
 
             <Panel
               className="dlv-card--conversion"
               title="按渠道试用转化率"
-              subtitle={`本月成交 ${formatInt(conversionClosedTotal)} / 试用池 ${formatInt(conversionPoolTotal)}个 · 队列转化 ${formatInt(snapshot.kpis.cohortConvertedCustomers)} / ${formatInt(conversionBehaviorTotal)}个 · 点击渠道查看成交版本占比`}
+              subtitle={`与顶部同口径 · ${snapshot.monthLabel}开始 ${formatInt(conversionCohortTotal)}个 · 到期7天内成交 ${formatInt(conversionCohortWonTotal)}个`}
             >
               {conversionRows.length ? (
                 <div className="dlv-conversion-list" role="list" aria-label="按渠道试用行为转化明细">
@@ -878,8 +1022,8 @@ export default function DeliveryPanel({
                       </div>
                       <dl className="dlv-detail-metrics dlv-detail-metrics--conversion">
                         <div><dt>当前试用</dt><dd>{formatInt(row.currentTrials)}个</dd></div>
-                        <div><dt>本月成交 / 试用池</dt><dd>{formatInt(row.closedDeals)} / {formatInt(row.trialPoolUsers)}个</dd></div>
-                        <div><dt>队列转化</dt><dd>{formatInt(row.cohortClosedDeals)} / {formatInt(row.trialBehaviorUsers)}个</dd></div>
+                        <div><dt>队列成交 / 新开</dt><dd>{formatInt(row.cohortWonCustomers)} / {formatInt(row.cohortStartedCustomers)}个</dd></div>
+                        <div><dt>本月成交（对照）</dt><dd>{formatInt(row.closedDeals)}个 · {formatPct(row.poolConversionRate)}</dd></div>
                         <div><dt>转化率</dt><dd>{formatPct(row.conversionRate)}</dd></div>
                       </dl>
                     </article>
