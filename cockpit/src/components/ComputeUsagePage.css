@@ -1594,51 +1594,56 @@
   color: var(--muted);
   font-size: 11px;
   text-align: left;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
 }
 
+/* 分隔线一律画在单元格底部（行与行之间），不要让线从行的中间穿过去。
+   此前 tbody th 用了 display:flex——flex 会让 <th> 不再作为表格单元格参与布局，
+   border-bottom 就画在 flex 盒自己的高度上，于是那条线横穿过档名，很容易看错行。 */
 .cpu-hs-cross th,
 .cpu-hs-cross td {
-  padding: 7px 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--line);
   text-align: right;
+  vertical-align: middle;
   white-space: nowrap;
 }
 
+/* 表头与表体之间用重线分开，让表格结构立得住。 */
 .cpu-hs-cross thead th {
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--faint);
+  font-size: 12px;
   font-weight: 700;
+  border-bottom: 2px solid var(--line-2);
 }
 
+/* 行首档名靠左，色点与文字同一基线内联——不用 flex，保住表格单元格语义。 */
 .cpu-hs-cross tbody th {
-  display: flex;
-  align-items: center;
-  gap: 7px;
   color: var(--txt);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   text-align: left;
 }
 
 .cpu-hs-cross tbody th i {
+  display: inline-block;
   width: 9px;
   height: 9px;
+  margin-right: 7px;
   border-radius: 3px;
-  flex: none;
+  vertical-align: baseline;
 }
 
-.cpu-hs-cross td b {
-  color: var(--txt);
-  font-size: 13px;
-  font-weight: 800;
+/* 整行悬停高亮：横向扫过去时不会串行。 */
+.cpu-hs-cross tbody tr:hover th,
+.cpu-hs-cross tbody tr:hover td {
+  background: var(--glass-cell);
 }
 
-.cpu-hs-cross td em {
-  display: block;
-  color: var(--muted);
-  font-size: 11px;
-  font-style: normal;
+/* 最后一行不画底线，避免和面板边缘叠成双线。 */
+.cpu-hs-cross tbody tr:last-child th,
+.cpu-hs-cross tbody tr:last-child td {
+  border-bottom: none;
 }
 
 .cpu-hs-cross__cell {
@@ -1655,21 +1660,37 @@
 
 .cpu-hs-cross__cell:hover,
 .cpu-hs-cross__cell:focus-visible {
-  border-color: var(--line);
-  background: var(--surface-2);
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
 }
 
 .cpu-hs-cross__cell--active {
-  border-color: var(--accent);
-  background: var(--surface-3);
+  border-color: var(--faint);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-cross td b {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.cpu-hs-cross td em {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
 }
 
 .cpu-hs-cross__empty {
-  color: var(--muted);
+  color: var(--faint);
 }
 
-.cpu-hs-cross__total {
-  border-left: 1px solid var(--line);
+/* 小计列与数据列之间加一条竖线分开，它不是同一类数字。 */
+.cpu-hs-cross th:last-child,
+.cpu-hs-cross td:last-child {
+  border-left: 1px solid var(--line-2);
 }
 
 .cpu-table__markers {
