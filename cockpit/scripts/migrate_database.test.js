@@ -59,6 +59,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'maintenance:20260721_revenue_fact_attribution',
       'maintenance:20260721_revenue_ownership',
       'maintenance:20260721_revenue_ownership_annotation',
+      'maintenance:20260729_revenue_structure_unallocated',
       'compute:20260716_compute_usage_daily_upsert_key',
       'compute:20260716_compute_customer_snapshot_level_key',
       'compute:20260728_platform_account',

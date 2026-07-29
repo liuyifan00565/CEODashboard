@@ -866,6 +866,36 @@ test('merges every structure row into the special channel bucket', () => {
   assert.deepEqual(snapshot.revenueStructure.year, [{ key: 'special', name: '特殊渠道', recovered: 324 }]);
 });
 
+// 未归属桶（结构行收入 + 无渠道退款）只进公司合计，不得变成第五个经营渠道。
+test('unassigned structure bucket reaches company totals but never becomes a channel row', () => {
+  const snapshot = mapDashboardRowsToSnapshot({
+    latestMonth: '2026-06',
+    useRevenueMonthly: true,
+    channels: [
+      { channel_id: 3001, channel_key: 'online', channel_name: '线上' },
+      { channel_id: 3004, channel_key: 'agent', channel_name: '代理' },
+    ],
+    // 月度合计取自 total 行，本身已包含未归属金额。
+    monthlyRevenueTotals: [{ year_month: '2026-06', recovered_wan: 303.64 }],
+    revenueDaily: [
+      { year_month: '2026-06', channel_key: 'online', recovered_wan: 127.9 },
+      { year_month: '2026-06', channel_key: 'agent', recovered_wan: 114.25 },
+    ],
+    refundRows: [
+      { year_month: '2026-06', channel_key: 'online', refund_wan: 8.66 },
+      // channel_key 为空即未归属退款（玺承退款）。
+      { year_month: '2026-06', channel_key: null, refund_wan: 1.84 },
+    ],
+  });
+
+  // 公司口径退款包含未归属的 1.84 万：8.66 + 1.84 = 10.5 → 11。
+  assert.equal(snapshot.kpi.monthRefund, 11);
+  // 渠道列表只有真实经营渠道，没有 null / __unassigned__ 行。
+  assert.deepEqual(snapshot.channels.map((row) => row.key), ['online', 'agent']);
+  // 线上只承担自己的退款，不承担未归属退款：127.9 - 8.66 = 119.24 → 119。
+  assert.equal(snapshot.channels.find((row) => row.key === 'online').recovered, 119);
+});
+
 // 结构行名称由 SQL 固定为「特殊渠道」，避免年度汇总借用当年第一条结构行（2026-01 玺承）的名字。
 test('annual structure label never borrows an individual structure row name', () => {
   const source = readFileSync(new URL('./dashboardData.js', import.meta.url), 'utf8');

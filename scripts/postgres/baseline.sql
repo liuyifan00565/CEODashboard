@@ -908,76 +908,88 @@ select department_tree.descendant_id AS descendant_id, department_tree.ancestor_
 from department_tree;
 
 CREATE VIEW v_revenue_company_monthly_allocated AS
-with monthly_totals as (
-  select min(fact_revenue_channel_monthly.monthly_revenue_id) AS source_id,
-    fact_revenue_channel_monthly.year_month AS year_month,
-    sum(fact_revenue_channel_monthly.gross_amount_yuan) AS total_gross_amount_yuan,
-    sum(fact_revenue_channel_monthly.refund_amount_yuan) AS total_refund_amount_yuan,
-    max(fact_revenue_channel_monthly.source_workbook) AS source_workbook,
-    max(fact_revenue_channel_monthly.source_sheet) AS source_sheet,
-    min(fact_revenue_channel_monthly.source_row_no) AS source_row_no
-  from fact_revenue_channel_monthly
-  where (fact_revenue_channel_monthly.record_level = 'total')
-  group by fact_revenue_channel_monthly.year_month
-),
-monthly_channels as (
-  select min(fact_revenue_channel_monthly.monthly_revenue_id) AS source_id,
-    fact_revenue_channel_monthly.year_month AS year_month,
-    fact_revenue_channel_monthly.channel_id AS channel_id,
-    max(fact_revenue_channel_monthly.source_name_raw) AS source_name_raw,
-    max(fact_revenue_channel_monthly.source_workbook) AS source_workbook,
-    max(fact_revenue_channel_monthly.source_sheet) AS source_sheet,
-    min(fact_revenue_channel_monthly.source_row_no) AS source_row_no,
-    sum(fact_revenue_channel_monthly.gross_amount_yuan) AS original_gross_amount_yuan,
-    sum(fact_revenue_channel_monthly.refund_amount_yuan) AS original_refund_amount_yuan
-  from fact_revenue_channel_monthly
-  where ((fact_revenue_channel_monthly.record_level = 'channel') and (fact_revenue_channel_monthly.channel_id is not null))
-  group by fact_revenue_channel_monthly.year_month, fact_revenue_channel_monthly.channel_id
-),
-effective_monthly_channels as (
-  select channel_row.source_id AS source_id, channel_row.year_month AS year_month, channel_row.channel_id AS channel_id, channel_row.source_name_raw AS source_name_raw, channel_row.source_workbook AS source_workbook, channel_row.source_sheet AS source_sheet, channel_row.source_row_no AS source_row_no, channel_row.original_gross_amount_yuan AS original_gross_amount_yuan, channel_row.original_refund_amount_yuan AS original_refund_amount_yuan
-  from monthly_channels channel_row
-  union all
-  select total_row.source_id AS source_id, total_row.year_month AS year_month, NULL AS channel_id, '未归属' AS source_name_raw, total_row.source_workbook AS source_workbook, total_row.source_sheet AS source_sheet, total_row.source_row_no AS source_row_no, total_row.total_gross_amount_yuan AS original_gross_amount_yuan, total_row.total_refund_amount_yuan AS original_refund_amount_yuan
-  from monthly_totals total_row
-  where (exists (select 1 from monthly_channels channel_row where (channel_row.year_month = total_row.year_month))) is false
-),
-weighted_channels as (
-  select channel_row.source_id AS source_id, channel_row.year_month AS year_month, channel_row.channel_id AS channel_id, channel_row.source_name_raw AS source_name_raw, channel_row.source_workbook AS source_workbook, channel_row.source_sheet AS source_sheet, channel_row.source_row_no AS source_row_no, channel_row.original_gross_amount_yuan AS original_gross_amount_yuan, channel_row.original_refund_amount_yuan AS original_refund_amount_yuan, total_row.total_gross_amount_yuan AS total_gross_amount_yuan, total_row.total_refund_amount_yuan AS total_refund_amount_yuan,
-    sum(channel_row.original_gross_amount_yuan) OVER (PARTITION BY channel_row.year_month) AS channel_gross_amount_yuan,
-    sum(channel_row.original_refund_amount_yuan) OVER (PARTITION BY channel_row.year_month) AS channel_refund_amount_yuan,
-    row_number() OVER (PARTITION BY channel_row.year_month ORDER BY channel_row.channel_id, channel_row.source_id) AS channel_rank,
-    count(0) OVER (PARTITION BY channel_row.year_month) AS channel_count
-  from (effective_monthly_channels channel_row join monthly_totals total_row on ((total_row.year_month = channel_row.year_month)))
-),
-rounded_channels as (
-  select weighted.source_id AS source_id, weighted.year_month AS year_month, weighted.channel_id AS channel_id, weighted.source_name_raw AS source_name_raw, weighted.source_workbook AS source_workbook, weighted.source_sheet AS source_sheet, weighted.source_row_no AS source_row_no, weighted.original_gross_amount_yuan AS original_gross_amount_yuan, weighted.original_refund_amount_yuan AS original_refund_amount_yuan, weighted.total_gross_amount_yuan AS total_gross_amount_yuan, weighted.total_refund_amount_yuan AS total_refund_amount_yuan, weighted.channel_gross_amount_yuan AS channel_gross_amount_yuan, weighted.channel_refund_amount_yuan AS channel_refund_amount_yuan, weighted.channel_rank AS channel_rank, weighted.channel_count AS channel_count,
-    cast(round((case when (weighted.channel_gross_amount_yuan <> 0) then ((weighted.total_gross_amount_yuan * weighted.original_gross_amount_yuan) / weighted.channel_gross_amount_yuan) when (weighted.channel_refund_amount_yuan <> 0) then ((weighted.total_gross_amount_yuan * weighted.original_refund_amount_yuan) / weighted.channel_refund_amount_yuan) else 0 end), 2) as numeric(18,2)) AS rounded_gross_amount_yuan,
-    cast(round((case when (weighted.channel_refund_amount_yuan <> 0) then ((weighted.total_refund_amount_yuan * weighted.original_refund_amount_yuan) / weighted.channel_refund_amount_yuan) when (weighted.channel_gross_amount_yuan <> 0) then ((weighted.total_refund_amount_yuan * weighted.original_gross_amount_yuan) / weighted.channel_gross_amount_yuan) else 0 end), 2) as numeric(18,2)) AS rounded_refund_amount_yuan
-  from weighted_channels weighted
-),
-allocated_channels as (
-  select rounded.source_id AS source_id, rounded.year_month AS year_month, rounded.channel_id AS channel_id, rounded.source_name_raw AS source_name_raw, rounded.source_workbook AS source_workbook, rounded.source_sheet AS source_sheet, rounded.source_row_no AS source_row_no, rounded.original_gross_amount_yuan AS original_gross_amount_yuan, rounded.original_refund_amount_yuan AS original_refund_amount_yuan, rounded.total_gross_amount_yuan AS total_gross_amount_yuan, rounded.total_refund_amount_yuan AS total_refund_amount_yuan, rounded.channel_gross_amount_yuan AS channel_gross_amount_yuan, rounded.channel_refund_amount_yuan AS channel_refund_amount_yuan, rounded.channel_rank AS channel_rank, rounded.channel_count AS channel_count, rounded.rounded_gross_amount_yuan AS rounded_gross_amount_yuan, rounded.rounded_refund_amount_yuan AS rounded_refund_amount_yuan,
-    cast((case when (rounded.channel_rank = rounded.channel_count) then (rounded.total_gross_amount_yuan - sum((case when (rounded.channel_rank < rounded.channel_count) then rounded.rounded_gross_amount_yuan else 0 end)) OVER (PARTITION BY rounded.year_month)) else rounded.rounded_gross_amount_yuan end) as numeric(18,2)) AS allocated_gross_amount_yuan,
-    cast((case when (rounded.channel_rank = rounded.channel_count) then (rounded.total_refund_amount_yuan - sum((case when (rounded.channel_rank < rounded.channel_count) then rounded.rounded_refund_amount_yuan else 0 end)) OVER (PARTITION BY rounded.year_month)) else rounded.rounded_refund_amount_yuan end) as numeric(18,2)) AS allocated_refund_amount_yuan
-  from rounded_channels rounded
+WITH monthly_totals AS (
+  SELECT MIN(monthly_revenue_id) AS source_id,
+         year_month,
+         SUM(gross_amount_yuan) AS total_gross_amount_yuan,
+         SUM(refund_amount_yuan) AS total_refund_amount_yuan,
+         MAX(source_workbook::text) AS source_workbook,
+         MAX(source_sheet::text) AS source_sheet,
+         MIN(source_row_no) AS source_row_no
+    FROM fact_revenue_channel_monthly
+   WHERE record_level::text = 'total'::text
+   GROUP BY year_month
+), monthly_channels AS (
+  SELECT MIN(monthly_revenue_id) AS source_id,
+         year_month,
+         channel_id,
+         MAX(source_name_raw::text) AS source_name_raw,
+         MAX(source_workbook::text) AS source_workbook,
+         MAX(source_sheet::text) AS source_sheet,
+         MIN(source_row_no) AS source_row_no,
+         SUM(gross_amount_yuan) AS gross_amount_yuan,
+         SUM(refund_amount_yuan) AS refund_amount_yuan
+    FROM fact_revenue_channel_monthly
+   WHERE record_level::text = 'channel'::text AND channel_id IS NOT NULL
+   GROUP BY year_month, channel_id
+), channel_totals AS (
+  SELECT year_month,
+         SUM(gross_amount_yuan) AS gross_amount_yuan,
+         SUM(refund_amount_yuan) AS refund_amount_yuan
+    FROM monthly_channels
+   GROUP BY year_month
+), unassigned_bucket AS (
+  -- total 行减去所有渠道行的差额：结构行收入、结构行退款和任何没有渠道归属的退款都落在这里。
+  -- 没有任何渠道行的月份，差额自然等于整月总额，与旧视图的「未归属」兜底行为一致。
+  SELECT total_row.source_id,
+         total_row.year_month,
+         NULL::bigint AS channel_id,
+         '未归属'::text AS source_name_raw,
+         total_row.source_workbook,
+         total_row.source_sheet,
+         total_row.source_row_no,
+         (total_row.total_gross_amount_yuan - COALESCE(channel_total.gross_amount_yuan, 0::numeric)) AS gross_amount_yuan,
+         (total_row.total_refund_amount_yuan - COALESCE(channel_total.refund_amount_yuan, 0::numeric)) AS refund_amount_yuan
+    FROM monthly_totals total_row
+    LEFT JOIN channel_totals channel_total ON channel_total.year_month = total_row.year_month
+), combined_rows AS (
+  SELECT source_id, year_month, channel_id, source_name_raw, source_workbook, source_sheet, source_row_no,
+         gross_amount_yuan, refund_amount_yuan
+    FROM monthly_channels
+  UNION ALL
+  SELECT source_id, year_month, channel_id, source_name_raw, source_workbook, source_sheet, source_row_no,
+         gross_amount_yuan, refund_amount_yuan
+    FROM unassigned_bucket
+   WHERE gross_amount_yuan <> 0::numeric OR refund_amount_yuan <> 0::numeric
 )
-select allocated.source_id AS source_id,
-  allocated.year_month AS year_month,
-  to_date(concat(allocated.year_month, '-01'), 'YYYY-MM-DD') AS stat_date,
-  allocated.channel_id AS channel_id,
-  coalesce(channel_department.department_id, channel_department_alias.department_id) AS department_id,
-  allocated.allocated_gross_amount_yuan AS gross_amount_yuan,
-  allocated.allocated_refund_amount_yuan AS refund_amount_yuan,
-  cast((allocated.allocated_gross_amount_yuan - allocated.allocated_refund_amount_yuan) as numeric(18,2)) AS net_amount_yuan,
-  allocated.source_name_raw AS source_name_raw,
-  allocated.source_workbook AS source_workbook,
-  allocated.source_sheet AS source_sheet,
-  allocated.source_row_no AS source_row_no
-from (((allocated_channels allocated
-  left join dim_channel channel_row on ((channel_row.channel_id = allocated.channel_id)))
-  left join dim_department channel_department on ((channel_department.department_code = (case channel_row.channel_key when 'online' then 'online-sales' when 'south' then 'south-sales' when 'east' then 'east-sales' when 'agent' then 'agent-sales' else NULL end))))
-  left join dim_department channel_department_alias on ((channel_department_alias.department_code = (case channel_row.channel_key when 'south' then 'south-region' when 'east' then 'east-region' else NULL end))));
+SELECT combined.source_id,
+       combined.year_month,
+       to_date(concat(combined.year_month, '-01'), 'YYYY-MM-DD'::text) AS stat_date,
+       combined.channel_id,
+       COALESCE(channel_department.department_id, channel_department_alias.department_id) AS department_id,
+       combined.gross_amount_yuan::numeric(18,2) AS gross_amount_yuan,
+       combined.refund_amount_yuan::numeric(18,2) AS refund_amount_yuan,
+       (combined.gross_amount_yuan - combined.refund_amount_yuan)::numeric(18,2) AS net_amount_yuan,
+       combined.source_name_raw,
+       combined.source_workbook,
+       combined.source_sheet,
+       combined.source_row_no
+  FROM combined_rows combined
+  LEFT JOIN dim_channel channel_row ON channel_row.channel_id = combined.channel_id
+  LEFT JOIN dim_department channel_department ON channel_department.department_code::text =
+    CASE channel_row.channel_key
+      WHEN 'online'::text THEN 'online-sales'::text
+      WHEN 'south'::text THEN 'south-sales'::text
+      WHEN 'east'::text THEN 'east-sales'::text
+      WHEN 'agent'::text THEN 'agent-sales'::text
+      ELSE NULL::text
+    END
+  LEFT JOIN dim_department channel_department_alias ON channel_department_alias.department_code::text =
+    CASE channel_row.channel_key
+      WHEN 'south'::text THEN 'south-region'::text
+      WHEN 'east'::text THEN 'east-region'::text
+      ELSE NULL::text
+    END;
 
 CREATE VIEW v_revenue_monthly_effective_override AS
 select override_row.override_id AS override_id, override_row.year_month AS year_month, override_row.department_id AS department_id, override_row.channel_id AS channel_id, override_row.recovered_amount_yuan AS recovered_amount_yuan, override_row.actual_opening_count AS actual_opening_count, override_row.order_count AS order_count, override_row.created_at AS created_at, override_row.updated_at AS updated_at
