@@ -814,8 +814,15 @@ test('uses the overview half-ring palette for compute donut charts', () => {
 });
 
 test('surfaces compute executive judgement, utilization, and customer actions', () => {
-  assert.match(computePageSource, /label:\s*'算力利用率'/);
-  assert.match(computePageSource, /value:\s*formatPct\(executive\.utilizationRate\)/);
+  // 「算力利用率」已删：它与年化利用率分子完全相同（同为本期消耗），
+  // 分母一个毛池一个净池，CEO 自己年化会算出 70.1% 而旁边写着 74.4%——
+  // 首屏唯一会被当场算穿的地方。那一格换成「到期冻结」，让首屏第一次出现钱。
+  assert.doesNotMatch(computePageSource, /label:\s*'算力利用率'/);
+  assert.match(computePageSource, /label:\s*'到期冻结'/);
+  assert.match(computePageSource, /label:\s*'年化利用率'/);
+  // executive.utilizationRate 仍在（经营判断的状态判定用它），但不再作为 KPI 主数字。
+  assert.match(computePageSource, /utilizationRate = percentOf\(overview\.consumedCapacity, overview\.totalCapacity\)/);
+  assert.match(computePageSource, /value:\s*formatPct\(annualizedUtilization\)/);
   assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.match(computePageSource, /低用量客户 \$\{formatInt\(lowUsageCount\)\} 个/);
   assert.match(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)/);

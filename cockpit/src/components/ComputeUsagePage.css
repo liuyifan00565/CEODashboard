@@ -1731,10 +1731,163 @@
   white-space: nowrap;
 }
 
-.cpu-hs-reasons {
-  display: grid;
-  gap: 6px;
+/* 口径说明折叠：hero 原本一行摊开 6 个数字讲「谁进谁不进分母」，
+   那是给审计看的，不是给 CEO 看的。 */
+.cpu-hs__scope {
+  margin-top: 4px;
+}
+
+.cpu-hs__scope summary {
+  display: inline-block;
+  color: var(--faint);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cpu-hs__scope[open] summary {
+  color: var(--muted);
+}
+
+/* 分档图例里的金额与人数同字重——条宽按人数，字重不能也偏向人数。 */
+.cpu-hs-bands__money {
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 700;
+  font-style: normal;
+}
+
+/* 停放段压成一行 chips：主数字仍给算力不给家数。 */
+.cpu-hs-parkedline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
+}
+
+.cpu-hs-parkedline__lead {
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cpu-hs-parkedline__chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--glass-cell);
+  cursor: pointer;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.cpu-hs-parkedline__chip:hover,
+.cpu-hs-parkedline__chip:focus-visible {
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-parkedline__chip--active {
+  border-color: var(--faint);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-parkedline__chip span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cpu-hs-parkedline__chip b {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-parkedline__chip em {
+  color: var(--faint);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 归因改成小表：三条数据用表比用条诚实（横条的 max(2,pct) 会把 0.8% 与 0.7% 夹平）。 */
+.cpu-hs-reasons {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.cpu-hs-reasons table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-reasons caption {
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left;
+  padding-bottom: 8px;
+}
+
+.cpu-hs-reasons th,
+.cpu-hs-reasons td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.cpu-hs-reasons thead th {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 700;
+  border-bottom: 2px solid var(--line-2);
+}
+
+.cpu-hs-reasons tbody th,
+.cpu-hs-reasons__action {
+  text-align: left;
+}
+
+.cpu-hs-reasons tbody tr:last-child th,
+.cpu-hs-reasons tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cpu-hs-reasons tbody tr:hover th,
+.cpu-hs-reasons tbody tr:hover td,
+.cpu-hs-reasons__row--active th,
+.cpu-hs-reasons__row--active td {
+  background: var(--glass-cell);
+}
+
+.cpu-hs-reasons__name {
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--txt);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.cpu-hs-reasons__name:hover,
+.cpu-hs-reasons__name:focus-visible {
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-reasons__action {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: normal;
 }
 
 .cpu-hs-reason {
@@ -1761,66 +1914,6 @@
 .cpu-hs-reason--active {
   border-color: var(--line-2);
   background: var(--glass-cell);
-}
-
-.cpu-hs-reason__name {
-  color: var(--txt);
-  font-size: 13px;
-  font-weight: 760;
-  white-space: nowrap;
-}
-
-.cpu-hs-reason__bar {
-  display: block;
-  height: 10px;
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 5px;
-  background: var(--glass-cell);
-}
-
-.cpu-hs-reason__bar i {
-  display: block;
-  height: 100%;
-  border-radius: 5px;
-}
-
-/* 归因分组的量化概括——「用量不足」四个字不够，要说清到底差多少 */
-.cpu-hs-reason__detail {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cpu-hs-reason__count,
-.cpu-hs-reason__share,
-.cpu-hs-reason__balance {
-  color: var(--txt);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.cpu-hs-reason__balance {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-/* 「前20 覆盖 x%」——一眼看出这条归因的运营清单要拉多长 */
-.cpu-hs-reason__share {
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.cpu-hs-reason__owner {
-  color: var(--muted);
-  font-size: 12px;
-  text-align: right;
-  white-space: nowrap;
 }
 
 .cpu-score-chip {
@@ -1886,9 +1979,3 @@
   .cpu-hs-reason {
     grid-template-columns: 92px minmax(60px, .6fr) minmax(0, 1.4fr) 46px 74px;
   }
-
-  .cpu-hs-reason__balance,
-  .cpu-hs-reason__owner {
-    display: none;
-  }
-}

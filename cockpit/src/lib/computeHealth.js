@@ -919,11 +919,16 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   // 分档 × 到期冻结的交叉表：**分数选人群，到期冻结决定先做谁。**
   // 停放区作为第 5 行进表——不打分不等于从「哪批人、多少算力」里消失，
   // 珠海市连盛 1,551 万点从未启用，在全口径沉淀里排进前 20。
-  const parkedAsRow = { key: 'parked', label: '已停放（过期/沉睡/流失/从未启用）' };
-  const crossTable = [...config.bands, parkedAsRow].map((band) => {
-    const members = band.key === 'parked'
-      ? parkedRows
-      : activeRows.filter((row) => row.health.band.key === band.key);
+  /**
+   * 交叉表**只放可评分客户**，不再带「已停放」那一行。
+   *
+   * 那一行的 count 433 / balance 1.79 亿与紧随其后的停放段一分不差——
+   * 同一批客户在同一屏被画了两遍，而重复源必然漂移（加「过期待续约」分段时
+   * 就只改了卡片、表头标签漏改）。删掉它同时消掉重复并把可见数字从 50 降到 40，
+   * 是唯一不损失任何信息的降密度方式：停放客户仍由下方的停放段承载。
+   */
+  const crossTable = config.bands.map((band) => {
+    const members = activeRows.filter((row) => row.health.band.key === band.key);
     // 按余额分格：余额是不需要任何公式的原始事实，合计能与 KPI 对上，
     // 且与「行 = 消耗快慢」构成两个独立维度。到期冻结随格附带，供悬停查看。
     return {
@@ -946,8 +951,19 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   // 「先做谁」= 分数低且沉淀高的那一格，直接给出清单而不是让人自己交叉筛。
   const focusRows = activeRows
     .filter((row) => row.health.score < config.focusScoreBelow && row.health.frozen >= config.focusFrozenAtLeast)
-    .sort((a, b) => b.health.frozen - a.health.frozen);
+    // 排序把到期日并进权重：同样冻结 1000 万，30 天后到期的比 2 年后到期的先做。
+    // 权重取 frozen / max(剩余天数, 30)——30 天是下限，避免已到期的除数趋零炸掉排序。
+    .sort((a, b) => {
+      const urgency = (row) => row.health.frozen / Math.max(row.health.daysToExpiry ?? 365, 30);
+      return urgency(b) - urgency(a);
+    });
+  // 「先做谁」的紧迫性来自**时间**不是金额：预付费到期冻结这件事，
+  // 到期日才是唯一的紧迫性来源。实测这 63 人到期日中位 265 天，
+  // 180 天内到期的只占这一组冻结额的 12.8%——不点破的话，「先」字是假的。
+  const focusNearRows = focusRows.filter((row) => (row.health.daysToExpiry ?? Infinity) <= 180);
   const focus = {
+    nearCount: focusNearRows.length,
+    nearFrozen: focusNearRows.reduce((sum, row) => sum + row.health.frozen, 0),
     count: focusRows.length,
     balance: focusRows.reduce((sum, row) => sum + num(row.balance), 0),
     frozen: focusRows.reduce((sum, row) => sum + row.health.frozen, 0),
@@ -966,6 +982,9 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   const byReason = [...reasonMap.entries()]
     .map(([reason, members]) => {
       const balance = members.reduce((sum, row) => sum + num(row.balance), 0);
+      // 金额口径统一到**到期冻结**：分档条、先做谁、交叉表都在说冻结，
+      // 归因排行却用余额，同屏三套金额会让人分不清哪个是"要救的钱"。
+      const frozen = members.reduce((sum, row) => sum + row.health.frozen, 0);
       // 按余额降序取前 20 个能覆盖这条归因多少算力——直接回答「运营清单要拉多长」。
       const topBalance = [...members]
         .sort((a, b) => num(b.balance) - num(a.balance))
@@ -977,6 +996,7 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
         detail: resolveGroupDetail(reason, members),
         count: members.length,
         balance,
+        frozen,
         topShare: balance > 0 ? topBalance / balance : 1,
         averageScore: Math.round(members.reduce((sum, row) => sum + row.health.score, 0) / members.length),
       };

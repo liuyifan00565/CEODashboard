@@ -133,8 +133,6 @@ const HEALTH_BAND_COLORS = {
   settling: 'color-mix(in srgb, var(--warn) 48%, transparent)',
   stuck: 'var(--warn)',
 };
-// 归因排行是排名不是身份，统一用品牌紫，identity 由行首文字承担。
-const HEALTH_REASON_BAR_COLOR = CATEGORICAL.violet;
 
 function formatInt(value) {
   return Number(value).toLocaleString('zh-CN');
@@ -462,11 +460,48 @@ function buildExecutiveSnapshot({ overview, trend, customerRows }) {
   const zeroUsage = customerRows.filter((row) => row.isZeroUsage).length;
   const usageDelta = (Number(latest.usage) || 0) - (Number(previous.usage) || 0);
   const usageDeltaRate = percentOf(usageDelta, previous.usage || latest.usage);
+  /**
+   * **周聚合**：日环比读不出趋势，只能读出噪音。
+   *
+   * 实测 7 月日用量均值 571 万、标准差 20 万，变异系数只有 3.6%——
+   * 「较前期 +4.8%」（07-27 比 07-26）完完全全落在噪音带里。
+   * 更糟的是它挂在一张写着「本月至今 27 天」的卡上，而中文里「环比」
+   * 默认读成月环比，看的人会读成「本月比上月涨了」，然后放心翻页。
+   *
+   * 真实方向是反的：周日均 573 → 583 → 578 → 548，月中见顶后一路下滑。
+   * 这是全页唯一一处会让人做出方向相反判断的地方，所以改用周聚合 + 距峰值。
+   */
+  const chronological = [...trend].reverse();
+  const weekMean = (offset) => {
+    const slice = chronological.slice(Math.max(0, chronological.length - 7 * (offset + 1)),
+      chronological.length - 7 * offset);
+    if (!slice.length) return 0;
+    return slice.reduce((sum, point) => sum + (Number(point.usage) || 0), 0) / slice.length;
+  };
+  const thisWeekMean = weekMean(0);
+  const lastWeekMean = weekMean(1);
+  const weekDeltaRate = lastWeekMean > 0 ? percentOf(thisWeekMean - lastWeekMean, lastWeekMean) : 0;
+  const peakPoint = chronological.reduce(
+    (best, point) => ((Number(point.usage) || 0) > (Number(best?.usage) || 0) ? point : best),
+    chronological[0]
+  );
+  const peakUsageValue = Number(peakPoint?.usage) || 0;
+  const gapToPeakRate = peakUsageValue > 0
+    ? percentOf((Number(latest.usage) || 0) - peakUsageValue, peakUsageValue)
+    : 0;
   const averageCustomerUsage = Math.round((Number(overview.customerUsage) || 0) / Math.max(Number(overview.customerCount) || 1, 1));
   const judgementAccountCount = customerRows.filter((row) => row.isJudgementAccount).length;
   const activeAccountCount = Math.max(judgementAccountCount - zeroUsage, 0);
   const activeAccountRate = percentOf(activeAccountCount, judgementAccountCount);
   const lowUsageRate = percentOf(lowUsageCount, judgementAccountCount);
+  const weekly = {
+    thisWeekMean,
+    lastWeekMean,
+    weekDeltaRate,
+    peakDay: peakPoint?.range ?? peakPoint?.label ?? '',
+    peakUsage: peakUsageValue,
+    gapToPeakRate,
+  };
 
   let status = '健康';
   let tone = 'healthy';
@@ -510,6 +545,7 @@ function buildExecutiveSnapshot({ overview, trend, customerRows }) {
       { label: '低用量客户', value: formatInt(lowUsageCount), segmentFilter: CUSTOMER_SEGMENT_FILTERS.lowUsage },
       { label: '零用量客户', value: formatInt(zeroUsage), segmentFilter: CUSTOMER_SEGMENT_FILTERS.zeroUsage },
     ],
+    weekly,
   };
 }
 
@@ -1208,14 +1244,6 @@ function HealthScorePanel({
   activeCross, onSelectCross, partial = false, loadedCount = 0,
 }) {
   const scoredCount = health.scoredCount;
-  // 条宽的分母用**可评分客户的总余额**，不是最大那条自身。
-  // 用最大值当分母会把第一名永远画成满格，读不出「它占整体多少」；
-  // 而且归因排行只覆盖有短板的客户，被判「健康」的那批完全不出现——
-  // 分母给全体，条形加起来不满格这件事本身就是信息。
-  const reasonBalanceTotal = Math.max(
-    health.byBand.reduce((sum, band) => sum + band.balance, 0),
-    1
-  );
 
   return (
     <Panel
@@ -1231,18 +1259,28 @@ function HealthScorePanel({
           <strong>{health.powerWeightedScore}</strong>
           <span>算力加权健康分</span>
           <em>
-            {/* 两个分数同人群（只算可评分客户），差值本身就是信息：
-                加权分低于人数平均分，说明余额大的客户比小客户用得差。 */}
-            人数平均分 {health.averageScore} 分——按人头与按算力各看一次，
-            差 {Math.abs(health.averageScore - health.powerWeightedScore)} 分说明
-            {health.powerWeightedScore < health.averageScore ? '余额大的客户用得更差' : '余额大的客户用得更好'}。
+            {/* 「人数平均分」这个**数字**已撤下，只留它的结论。
+                分数分布是硬双峰（0–9 分 192 家、90+ 367 家，两端占 52%，
+                而长得像「55 分」的 50–59 分只有 58 家、5.4%）——在双峰上取平均
+                本来就读不出东西；两个分数并排的唯一效果是让人记混。
+                但两者的**差**仍是信息：把余额 Top5 救到满分，加权分 +12.4、
+                人数平均分只 +0.3，说明它们不响应同一件事。 */}
+            {health.powerWeightedScore < health.averageScore
+              ? '余额大的客户比小客户用得更差'
+              : '余额大的客户比小客户用得更好'}
+            （按人头算是 {health.averageScore} 分）。
             <br />
-            账上 {formatPoints(health.totalBalance)}，按当前速度到合同到期有 {formatPoints(health.totalFrozen)}
+            账上 {formatPoints(health.totalBalance)}，按各自剩余合同期算有
+            {' '}{formatPoints(health.totalFrozen)}
             （{formatPct(percentOf(health.totalFrozen, health.totalBalance))}）用不掉、会被冻结。
-            <br />
-            正式版 {formatInt(health.formalCount)} 个，剥离过期/沉睡/流失/从未启用 {formatInt(health.parkedCount)} 个后
-            {formatInt(scoredCount)} 个参与打分 · 试用版 {formatInt(health.trialCount)} 个单列 ·
-            免费与个人版 {formatInt(health.excludedCount)} 个不打分 · 已剔除测试与已退账号 {formatInt(health.noiseCount)} 个
+            <details className="cpu-hs__scope">
+              <summary>口径</summary>
+              正式版 {formatInt(health.formalCount)} 个，剥离过期/沉睡/流失/从未启用
+              {' '}{formatInt(health.parkedCount)} 个后 {formatInt(scoredCount)} 个参与打分 ·
+              试用版 {formatInt(health.trialCount)} 个单列 ·
+              免费与个人版 {formatInt(health.excludedCount)} 个不打分 ·
+              已剔除测试与已退账号 {formatInt(health.noiseCount)} 个
+            </details>
           </em>
         </div>
 
@@ -1280,7 +1318,11 @@ function HealthScorePanel({
                   <i style={{ background: HEALTH_BAND_COLORS[band.key] }} aria-hidden="true" />
                   <span>{band.label}</span>
                   <b>{formatInt(band.count)}</b>
-                  <em>到期冻结 {formatPoints(band.frozen)}</em>
+                  {/* 金额与人数同字重：条宽按人数（业务已定），
+                      但字重若也偏向人数，整条就在替页面说「人数才是重点」，
+                      而钱的真相相反——消耗达标条宽 41% 只握 14% 的冻结，
+                      几乎没消耗条宽 28% 却握 47%。 */}
+                  <em className="cpu-hs-bands__money">{formatPoints(band.frozen)}</em>
                 </button>
               </li>
             ))}
@@ -1299,7 +1341,13 @@ function HealthScorePanel({
           <span className="cpu-hs-focus__title">先做谁</span>
           <b>{formatInt(health.focus.count)}</b>
           <span className="cpu-hs-focus__note">
-            分数低于 {health.focusScoreBelow} 且到期冻结 {formatPoints(health.focusFrozenAtLeast)} 以上的客户
+            分数低于 {health.focusScoreBelow} 且到期冻结 {formatPoints(health.focusFrozenAtLeast)} 以上
+            {health.focus.nearCount > 0 && (
+              <>
+                {' '}· 其中 180 天内到期 {formatInt(health.focus.nearCount)} 家
+                {' '}{formatPoints(health.focus.nearFrozen)}
+              </>
+            )}
           </span>
           <span className="cpu-hs-focus__money">
             合计到期冻结 {formatPoints(health.focus.frozen)} = 全体的 {formatPct(health.focus.share * 100)}
@@ -1365,66 +1413,82 @@ function HealthScorePanel({
         </table>
       </div>
 
-      <div className="cpu-hs-parked" aria-label="已剥离出健康分口径的客户">
+      {/* 停放段压成一行 chips：已流失只占全体冻结 0.64%、从未启用 1.41%，
+          却各占一张 19px 主数字卡，与占 47% 的「几乎没消耗」视觉权重相当，
+          等于教人把注意力平均分配。主数字仍给算力不给家数——那个取舍是对的。
+          位置挪到交叉表之后，接上原「已停放」行被删掉的位置。 */}
+      <div className="cpu-hs-parkedline" aria-label="已停放客户分段">
+        <span className="cpu-hs-parkedline__lead">
+          已停放 {formatInt(health.parkedCount)} 家 ·
+          {' '}{formatPoints(health.parkedSegments.reduce((sum, item) => sum + item.balance, 0))}
+        </span>
         {health.parkedSegments.map((segment) => {
           const selected = activeReason === segment.reason;
           return (
             <button
               type="button"
               key={segment.reason}
-              className={`cpu-hs-parked__item${selected ? ' cpu-hs-parked__item--active' : ''}`}
+              className={`cpu-hs-parkedline__chip${selected ? ' cpu-hs-parkedline__chip--active' : ''}`}
               aria-pressed={selected}
               aria-label={`筛选${segment.label}并跳转到明细表`}
+              title={`${segment.note} · ${segment.action}`}
               onClick={() => onSelectReason(segment.reason)}
             >
-              <span className="cpu-hs-parked__label">{segment.label}</span>
-              {/* 主数字给算力不给人数：三档里人数最多的恰好是算力最少的，
-                  按人数排版会把 CEO 引向价值最低的一档。 */}
-              <b title={`${formatInt(segment.balance)} 点`}>{formatPoints(segment.balance)}</b>
-              <span className="cpu-hs-parked__note">
-                {formatInt(segment.count)} 家 · {segment.note}
-              </span>
-              <span className="cpu-hs-parked__detail">
-                {segment.topShare >= 0.4
-                  ? `${segment.topOwner} 一家占 ${formatPct(segment.topShare * 100)}`
-                  : segment.detail}
-              </span>
+              <span>{segment.label === '从未启用' ? '正式版·从未启用' : segment.label}</span>
+              <b>{formatPoints(segment.balance)}</b>
+              <em>{formatInt(segment.count)} 家</em>
             </button>
           );
         })}
       </div>
 
-      <div className="cpu-hs-reasons" aria-label="低分归因分布">
-        {health.byReason.map((item) => {
-          const selected = activeReason === item.reason;
-          return (
-            <button
-              type="button"
-              key={item.reason}
-              className={`cpu-hs-reason${selected ? ' cpu-hs-reason--active' : ''}`}
-              aria-pressed={selected}
-              aria-label={`筛选${item.reason}客户并跳转到明细表`}
-              onClick={() => onSelectReason(item.reason)}
-            >
-              <span className="cpu-hs-reason__name">{item.reason}</span>
-              <span className="cpu-hs-reason__bar" aria-hidden="true">
-                <i
-                  style={{
-                    width: `${Math.max(2, percentOf(item.balance, reasonBalanceTotal))}%`,
-                    background: HEALTH_REASON_BAR_COLOR,
-                  }}
-                />
-              </span>
-              <span className="cpu-hs-reason__detail">{item.detail}</span>
-              <span className="cpu-hs-reason__count">{formatInt(item.count)}</span>
-              <span className="cpu-hs-reason__balance">{formatInt(item.balance)} 点</span>
-              <span className="cpu-hs-reason__share" title={`按余额排序看前 ${TOP_LIST_SIZE} 个客户，可覆盖这条归因 ${formatPct(item.topShare * 100)} 的算力`}>
-                前{TOP_LIST_SIZE} {formatPct(item.topShare * 100)}
-              </span>
-            </button>
-          );
-        })}
+      {/* 归因排行改成小表，并**剔掉「用量不足」**。
+          那一条占该块余额 87.8%、与分档条「消耗很少 + 几乎没消耗」96% 重合，
+          而且「为什么不用 — 因为用得不够」是同义反复，派不出活。
+          剩下三条是真正能分辨动作的：断崖下滑（老客户突然停）、
+          爬坡中（新客户在起量，别打扰）、近期停用（整月零消耗，先问为什么）。
+          横条也去掉了——Math.max(2, pct) 会把 0.8% 与 0.7% 夹成一样长，
+          三条数据用表比用条更诚实。金额口径统一到到期冻结。 */}
+      <div className="cpu-hs-reasons" aria-label="需要单独动作的客户分类">
+        <table>
+          <caption>需要单独动作的分类（「用量不足」不列——它与分档条重合，且派不出活）</caption>
+          <thead>
+            <tr>
+              <th scope="col">分类</th>
+              <th scope="col">客户数</th>
+              <th scope="col">到期冻结</th>
+              <th scope="col">建议动作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {health.byReason
+              .filter((item) => item.reason !== '用量不足')
+              .map((item) => {
+                const selected = activeReason === item.reason;
+                return (
+                  <tr key={item.reason} className={selected ? 'cpu-hs-reasons__row--active' : undefined}>
+                    <th scope="row">
+                      <button
+                        type="button"
+                        className="cpu-hs-reasons__name"
+                        aria-pressed={selected}
+                        aria-label={`筛选${item.reason}客户并跳转到明细表`}
+                        title={item.detail}
+                        onClick={() => onSelectReason(item.reason)}
+                      >
+                        {item.reason}
+                      </button>
+                    </th>
+                    <td>{formatInt(item.count)}</td>
+                    <td title={`${formatInt(item.frozen)} 点`}>{formatPoints(item.frozen)}</td>
+                    <td className="cpu-hs-reasons__action">{item.action}</td>
+                  </tr>
+                );
+              })}
+          </tbody>
+        </table>
       </div>
+
       <div className="cpu-hs-trial" aria-label="试用版活跃分布">
         <span className="cpu-hs-trial__title">
           试用版 {formatInt(health.trialRows.length)} 个 · 按是否还在用分档，不并入健康分
@@ -1630,14 +1694,26 @@ export default function ComputeUsagePage({
   // 合同时长中位数：池子烧完要多久，只有和合同期比才有意义。
   const contractYears = health ? health.medianContractYears : 0;
 
+  /**
+   * 五张卡的顺序讲一句话：**账上有多少钱 → 够烧几年 → 到期会冻结多少 → 本期烧了多少 → 谁在烧。**
+   *
+   * 三处刻意的取舍：
+   * 1. 「算力利用率」（本期消耗 ÷ 总容量 = 5.2%）已删。它与年化利用率**分子完全相同**，
+   *    分母一个用毛池、一个用净池——CEO 自己拿 5.2% × 365/27 会算出 70.1%，
+   *    而旁边写着 74.4%，是全页唯一会被当场算穿的地方。流量比存量本身也读不出经营含义。
+   * 2. 腾出来的位置给「到期冻结」——原先首屏五张卡**没有一个是钱**，
+   *    而这门生意的核心风险恰恰是「预付的算力到期用不掉」。
+   * 3. 「可用算力池」主数字改成净池。毛池 30.59 亿全页没有第二处使用
+   *    （年化用 28.81 亿、健康分面板用 28.39 亿），摆在主位只会制造第三个对不上的数。
+   */
   const kpis = [
     {
       label: '可用算力池',
-      value: formatInt(overview.totalCapacity),
-      sub: '当前可调度总容量',
-      meta: health
-        ? `扣掉已弃用 ${formatPoints(discardedPoints)}后 ${formatPoints(usablePoints)} · 净增 ${formatSignedInt(executive.netCapacity)}`
-        : `净增 ${formatSignedInt(executive.netCapacity)}`,
+      value: formatPoints(usablePoints),
+      sub: health
+        ? `总容量 ${formatPoints(overview.totalCapacity)}（含已弃用 ${formatPoints(discardedPoints)}）`
+        : '当前可调度总容量',
+      meta: `净增 ${executive.netCapacity >= 0 ? '+' : '−'}${formatPoints(Math.abs(executive.netCapacity))}`,
       metaTitle: health
         ? `已弃用 = 测试号与已退款账号持有的算力，共 ${formatInt(health.noiseCount)} 个账号 `
           + `${formatInt(discardedPoints)} 点；它们不会再被消耗，也不进健康分口径。`
@@ -1646,42 +1722,14 @@ export default function ComputeUsagePage({
       keywords: ['可用算力池', '算力总容量', '容量', '余额', '已弃用'],
     },
     {
-      label: '本期消耗算力',
-      value: formatInt(overview.consumedCapacity),
-      sub: `${consumedWindowLabel}累计消耗`,
-      meta: `峰值 ${formatWan(executive.peakUsage)} · ${executive.usageDeltaLabel}`,
-      tone: 'burn',
-      keywords: ['本期消耗算力', '消耗算力', '用量', '趋势'],
-    },
-    {
-      label: '算力利用率',
-      value: formatPct(executive.utilizationRate),
-      sub: `${consumedWindowLabel}消耗 / 总容量`,
-      meta: `客户均用 ${formatInt(executive.averageCustomerUsage)} 点`,
-      tone: 'reply',
-      keywords: ['算力利用率', '利用率', '供需', '效率'],
-    },
-    {
       /**
-       * 年化利用率：**按近 30 天的速度，一年能把可用算力池消耗掉几成。**
+       * 年化利用率：按本期实际速度推一年，能把可用算力池消耗掉几成。
+       * 除数用窗口真实天数（本月至今，实测 27 天），不写死 30——
+       * 每月 1 号窗口只剩 1 天，写死 30 会把年化压成 1/30，卡片会显示「40.8 年烧完」。
        *
-       *   年化利用率 = 近30天消耗 ÷ 30 × 365 ÷ 可用算力池
-       *
-       * 分母扣掉已弃用（测试号与已退款账号持有的算力）——那部分永远不会被消耗，
-       * 留在分母里会系统性低估利用率。
-       *
-       * 口径提示：分子取 getPlatformBoard 的本期消耗，分母是同源的 total 再减掉
-       * 由客户快照算出的已弃用量——**这一步是跨源的**，两个总量本身相差约 1,000 万点（0.3%）。
-       * 相比「把永远不会被消耗的 1.78 亿留在分母里」，这点误差可以接受，但不要声称同源。
-       *
-       * 为什么要单独一张卡：供需图里的「利用率」是**当日消耗 ÷ 当日池余额**，
-       * 分子是一天的流量、分母是按年买的存量，这个比值天然就在 0.2% 上下，
-       * 再好的经营也不可能让它变成 50%——CEO 看到 0.2% 会以为产品没人用。
-       * 年化之后才是能读的数。
-       *
-       * meta 那行把它和合同期摆在一起，这才是重点：
-       * 池子要 1.49 年才能烧完，而合同中位只有 1.07 年——按现在的速度，
-       * 合同到期时平均还有三成没用掉，那部分会被冻结。
+       * meta 那行才是重点：池子要 1.34 年烧完，而合同中位只有 1.07 年——
+       * 按现在的速度，合同到期时平均还有两成用不掉，那就是要冻结的钱。
+       * 两个年数并排，不需要心算。
        */
       label: '年化利用率',
       value: formatPct(annualizedUtilization),
@@ -1693,10 +1741,53 @@ export default function ComputeUsagePage({
       keywords: ['年化利用率', '年化', '利用率', '烧完', '合同'],
     },
     {
+      /**
+       * 到期冻结：**首屏唯一直接说钱的一张卡**，取代原来的「算力利用率 5.2%」。
+       *
+       * 按业务规则，合同到期时未用完的余额会被冻结（续费后恢复）——
+       * 这不是假想量，是会发生的事件。它把首屏与下面健康分面板的口径接上：
+       * 首屏年化隐含约两成用不掉，面板逐客户算是 60.8%，
+       * 差在 horizon（前者按整年、后者按各自剩余合同期，中位 246 天）。
+       */
+      label: '到期冻结',
+      value: health ? formatPoints(health.totalFrozen) : '—',
+      sub: health ? `占账上 ${formatPct(percentOf(health.totalFrozen, health.totalBalance))}` : '等待客户同步',
+      meta: health
+        ? `按各自剩余合同期逐客户算 · 账上 ${formatPoints(health.totalBalance)}`
+        : '',
+      tone: 'reply',
+      keywords: ['到期冻结', '冻结', '沉淀', '用不掉', '风险'],
+    },
+    {
+      label: '本期消耗算力',
+      value: formatPoints(overview.consumedCapacity),
+      sub: `${consumedWindowLabel}累计消耗`,
+      /**
+       * meta 用**周聚合**，不用日环比。
+       * 原先写「峰值 600万 · 较前期 +4.8%」——那个 +4.8% 是昨天比前天，
+       * 而 7 月日用量标准差 20 万、变异系数只有 3.6%，4.8% 完全落在噪音带里；
+       * 中文里「环比」还默认读成月环比，看的人会读成「本月比上月涨了」。
+       * 真实方向是反的：周日均 573 → 583 → 578 → 548，月中见顶后一路下滑。
+       */
+      meta: executive.weekly.lastWeekMean > 0
+        ? `本周日均 ${formatWan(Math.round(executive.weekly.thisWeekMean))} · `
+          + `较上周 ${executive.weekly.weekDeltaRate >= 0 ? '+' : ''}${formatPct(executive.weekly.weekDeltaRate)} · `
+          + `离峰值 ${formatPct(executive.weekly.gapToPeakRate)}`
+        : `峰值 ${formatWan(executive.peakUsage)}`,
+      metaTitle: executive.weekly.peakDay
+        ? `峰值 ${formatWan(executive.weekly.peakUsage)} 出现在 ${executive.weekly.peakDay}`
+        : undefined,
+      tone: 'burn',
+      keywords: ['本期消耗算力', '消耗算力', '用量', '趋势', '周环比'],
+    },
+    {
       label: '在用账户数',
       value: formatInt(executive.activeAccountCount),
-      sub: `占总客户 ${formatPct(executive.activeAccountRate)}`,
-      meta: `零用量 ${formatInt(executive.zeroUsage)} 个`,
+      // 分母是 judgementAccountCount（排除免费/个人/试用与噪音后的账号），
+      // 不是 overview.customerCount(5,742) 也不是 totalCustomers(5,088)——
+      // 一页四个「客户数」时，副标必须说清自己用的是哪一个。
+      sub: `占付费版账户 ${formatPct(executive.activeAccountRate)}`,
+      meta: `近 30 天零消耗 ${formatInt(executive.zeroUsage)} 个`,
       tone: 'active',
       keywords: ['在用账户数', '活跃账户', '在用客户', '激活'],
     },

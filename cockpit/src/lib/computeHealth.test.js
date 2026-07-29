@@ -493,7 +493,12 @@ test('整批汇总：只有正式版进健康分，试用免费版单独计数',
     assert.equal(typeof band.frozen, 'number', `${band.label} 缺沉淀`);
   });
   // 停放区必须作为一行进交叉表：不打分不等于从「哪批人、多少钱」里消失。
-  assert.ok(result.crossTable.some((row) => row.key === 'parked'));
+  // 交叉表只放可评分客户。停放客户由下方的停放段承载——
+  // 此前两处画同一批人（433 家 1.79 亿一分不差），重复源必然漂移。
+  assert.equal(result.crossTable.length, COMPUTE_HEALTH_CONFIG.bands.length);
+  assert.equal(result.crossTable.some((row) => row.key === 'parked'), false);
+  const crossCount = result.crossTable.reduce((sum, row) => sum + row.count, 0);
+  assert.equal(crossCount, result.scoredCount, '交叉表合计应等于可评分人数');
 
   // 「健康」不进归因排行——它不需要动作，健康客户数由分档条承担。
   const reasons = result.byReason.map((item) => item.reason);
