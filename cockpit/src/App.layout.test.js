@@ -151,7 +151,8 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.doesNotMatch(computePageSource, /field === 'accountType'\s*\? values\.filter\(\(value\) => isActionableAccountType\(value\)\)\s*:\s*values;/);
   assert.match(computePageSource, /\.\.\.values\.map\(\(value\) => \(\{ value, label: value \}\)\),/);
   assert.doesNotMatch(computePageSource, /非试用低用量客户/);
-  assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\);/);
+  // 五张卡：可用算力池 · 本期消耗 · 利用率 · 年化利用率 · 在用账户数
+  assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\);/);
   assert.match(computePageCss, /\.cpu-command__metrics \{[\s\S]*?grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);[\s\S]*?grid-auto-rows:\s*minmax\(64px, 1fr\);/);
   assert.match(computePageCss, /\.cpu-command__metric--button/);
   assert.match(computePageCss, /\.cpu-command__metric-icon/);
@@ -756,21 +757,24 @@ test('uses fixed 15-day compute trend sliders that only pan left and right', () 
 });
 
 test('adds a linked full-width compute supply-demand card below usage trend', () => {
-  assert.match(computePageSource, /function buildCapacityTrendOption\(\{ trend, tokens, totalCapacity \}\)/);
+  assert.match(computePageSource, /function buildCapacityTrendOption\(\{ trend, tokens \}\)/);
   assert.match(computePageSource, /const capacityColor = tokens\.semanticCapacity;/);
   assert.match(computePageSource, /capacity:\s*point\.capacity \?\? 0/);
   assert.match(computePageSource, /const buckets = buildChronologicalTrendPoints\(trend\);/);
   assert.equal((computePageSource.match(/const buckets = buildChronologicalTrendPoints\(trend\);/g) ?? []).length, 2);
   assert.match(computePageSource, /function buildChronologicalTrendPoints\(trend\) \{[\s\S]*?return buildTrendPoints\(trend\)\.reverse\(\);[\s\S]*?\}/);
-  assert.match(computePageSource, /const latestTrendPoint = buildTrendPoints\(trend\)\[0\];/);
-  assert.match(computePageSource, /const latestCapacityBase = latestTrendPoint\?\.capacity \|\| 1;/);
-  assert.match(computePageSource, /const capacityScale = totalCapacity \/ latestCapacityBase;/);
-  assert.match(computePageSource, /const capacity = buckets\.map\(\(point\) => Math\.round\(point\.capacity \* capacityScale \/ 10000\)\);/);
+  // 容量线用当日真实值，**不再**按今天的 KPI 反向拉伸整段历史。
+  // 旧写法 capacityScale = totalCapacity / trend[0].capacity 会把 2026-07-21 当天
+  // 真实的 280,014 万点显示成 297,275 万点（放大 6.16%），图上没有一天是真数。
+  assert.match(computePageSource, /const capacity = buckets\.map\(\(point\) => Math\.round\(point\.capacity\)\);/);
+  assert.doesNotMatch(computePageSource, /capacityScale/);
   assert.match(computePageSource, /const usage = buckets\.map\(\(point\) => Number\(point\.usage\) \|\| 0\);/);
   assert.match(computePageSource, /const utilization = buckets\.map\(\(point, index\) => percentOf\(usage\[index\], capacity\[index\]\)\);/);
-  assert.match(computePageSource, /const capacityTrendOption = useMemo\([\s\S]*?buildCapacityTrendOption\(\{ trend, tokens, totalCapacity: overview\.totalCapacity \}\),[\s\S]*?\[trend, tokens, overview\.totalCapacity\]/);
+  assert.match(computePageSource, /const capacityTrendOption = useMemo\([\s\S]*?buildCapacityTrendOption\(\{ trend, tokens \}\),[\s\S]*?\[trend, tokens\]/);
   assert.match(computePageSource, /title=\{`\$\{periodLabel\}算力供需关系`\}/);
-  assert.match(computePageSource, /sub="容量池 · 消耗 · 利用率"/);
+  // 两个数不同源（KPI 取 getPlatformBoard.total，日序列取 last_30_day_pool[].pool，
+  // 实测差约 6%），差异写在图注里，不靠拉伸历史藏起来。
+  assert.match(computePageSource, /sub="容量池取当日真实余额（与上方「可用算力池」不同源，约差 6%）· 利用率为日耗占池比"/);
   assert.match(computePageSource, /className="cpu-panel--capacity-trend"/);
   assert.match(computePageSource, /className="cpu-capacity-chart"/);
   assert.match(computePageSource, /className="cpu-capacity-echart"/);

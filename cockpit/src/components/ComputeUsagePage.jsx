@@ -766,13 +766,22 @@ function buildTrendOption({ trend, tokens }) {
   };
 }
 
-function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
+function buildCapacityTrendOption({ trend, tokens }) {
   const buckets = buildChronologicalTrendPoints(trend);
   const days = buckets.map((point) => point.label);
-  const latestTrendPoint = buildTrendPoints(trend)[0];
-  const latestCapacityBase = latestTrendPoint?.capacity || 1;
-  const capacityScale = totalCapacity / latestCapacityBase;
-  const capacity = buckets.map((point) => Math.round(point.capacity * capacityScale / 10000));
+  /**
+   * 容量线用**当日真实值**，不再按今天的 KPI 反向拉伸。
+   *
+   * 此前的写法是先算出「今天的 KPI 总容量 ÷ 最新一天的池余额」当系数，
+   * 把最新一天对齐到「可用算力池」KPI，然后整段历史乘这同一个系数——
+   * 实测 2026-07-21 当天真实池余额 280,014 万点，图上却显示 297,275 万点（放大 6.16%）。
+   * 图上每一天的容量都不是那天存在过的数。
+   *
+   * 两个数本来就不同源：KPI 取 getPlatformBoard.total，日序列取
+   * last_30_day_pool[].pool，实测差约 6%。差异该写在图注里让人知道，
+   * 不该靠拉伸历史把它藏起来。
+   */
+  const capacity = buckets.map((point) => Math.round(point.capacity));
   const usage = buckets.map((point) => Number(point.usage) || 0);
   const utilization = buckets.map((point, index) => percentOf(usage[index], capacity[index]));
   const showSlider = days.length > DEFAULT_VISIBLE_TREND_DAYS;
@@ -1539,10 +1548,18 @@ export default function ComputeUsagePage({
     [overview, trend, customerRows]
   );
 
+  // 年化利用率：按近 30 天的速度推一年，看能把可用算力池消耗掉几成。
+  // 供需图里那个「利用率」是日耗占池比（永远 0.2% 上下），读不出经营含义，故单列一张卡。
+  const annualizedBurn = Number(overview.consumedCapacity) / 30 * 365;
+
   // 总容量里含着测试号与已退款账号持有的算力，它们不会再被消耗。
   // 减掉之后才是真正还在客户手上、有可能被用掉的量——口径一律给点数，不做金额换算。
   const discardedPoints = health ? health.noiseBalance : 0;
   const usablePoints = Math.max(0, Number(overview.totalCapacity) - discardedPoints);
+  const annualizedUtilization = usablePoints > 0 ? percentOf(annualizedBurn, usablePoints) : 0;
+  const burnYears = annualizedBurn > 0 ? usablePoints / annualizedBurn : 0;
+  // 合同时长中位数：池子烧完要多久，只有和合同期比才有意义。
+  const contractYears = health ? health.medianContractYears : 0;
 
   const kpis = [
     {
@@ -1570,10 +1587,37 @@ export default function ComputeUsagePage({
     {
       label: '算力利用率',
       value: formatPct(executive.utilizationRate),
-      sub: '消耗 / 总容量',
+      sub: '近30天消耗 / 总容量',
       meta: `客户均用 ${formatInt(executive.averageCustomerUsage)} 点`,
       tone: 'reply',
       keywords: ['算力利用率', '利用率', '供需', '效率'],
+    },
+    {
+      /**
+       * 年化利用率：**按近 30 天的速度，一年能把可用算力池消耗掉几成。**
+       *
+       *   年化利用率 = 近30天消耗 ÷ 30 × 365 ÷ 可用算力池
+       *
+       * 分母扣掉已弃用（测试号与已退款账号持有的算力）——那部分永远不会被消耗，
+       * 留在分母里会系统性低估利用率。分子分母同取 getPlatformBoard 口径，不跨源混用。
+       *
+       * 为什么要单独一张卡：供需图里的「利用率」是**当日消耗 ÷ 当日池余额**，
+       * 分子是一天的流量、分母是按年买的存量，这个比值天然就在 0.2% 上下，
+       * 再好的经营也不可能让它变成 50%——CEO 看到 0.2% 会以为产品没人用。
+       * 年化之后才是能读的数。
+       *
+       * meta 那行把它和合同期摆在一起，这才是重点：
+       * 池子要 1.49 年才能烧完，而合同中位只有 1.07 年——按现在的速度，
+       * 合同到期时平均还有三成没用掉，那部分会被冻结。
+       */
+      label: '年化利用率',
+      value: formatPct(annualizedUtilization),
+      sub: '近30天速度 × 365 / 可用算力池',
+      meta: burnYears
+        ? `按此速度 ${burnYears.toFixed(2)} 年烧完 · 合同中位 ${contractYears ? `${contractYears.toFixed(2)} 年` : '—'}`
+        : '近30天无消耗',
+      tone: 'add',
+      keywords: ['年化利用率', '年化', '利用率', '烧完', '合同'],
     },
     {
       label: '在用账户数',
@@ -1587,8 +1631,8 @@ export default function ComputeUsagePage({
 
   const trendOption = useMemo(() => buildTrendOption({ trend, tokens }), [trend, tokens]);
   const capacityTrendOption = useMemo(
-    () => buildCapacityTrendOption({ trend, tokens, totalCapacity: overview.totalCapacity }),
-    [trend, tokens, overview.totalCapacity]
+    () => buildCapacityTrendOption({ trend, tokens }),
+    [trend, tokens]
   );
   const versionPieData = useMemo(
     () => applyComputeRingPalette(versions),
@@ -1902,7 +1946,7 @@ export default function ComputeUsagePage({
         <Panel
           className="cpu-panel--capacity-trend"
           title={`${periodLabel}算力供需关系`}
-          sub="容量池 · 消耗 · 利用率"
+          sub="容量池取当日真实余额（与上方「可用算力池」不同源，约差 6%）· 利用率为日耗占池比"
           active={matchesTerm(SEARCH_KEYWORDS.trend, searchTerm)}
         >
           <div className="cpu-capacity-chart">

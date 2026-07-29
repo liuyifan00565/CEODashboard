@@ -894,7 +894,7 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
   // 分档 × 到期冻结的交叉表：**分数选人群，到期冻结决定先做谁。**
   // 停放区作为第 5 行进表——不打分不等于从「哪批人、多少算力」里消失，
   // 珠海市连盛 1,551 万点从未启用，在全口径沉淀里排进前 20。
-  const parkedAsRow = { key: 'parked', label: '已停放（沉睡/流失/从未启用）' };
+  const parkedAsRow = { key: 'parked', label: '已停放（过期/沉睡/流失/从未启用）' };
   const crossTable = [...config.bands, parkedAsRow].map((band) => {
     const members = band.key === 'parked'
       ? parkedRows
@@ -1037,6 +1037,16 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     powerWeightedScore: allBalance > 0 ? Math.round(100 * (1 - totalFrozen / allBalance)) : 0,
     trialCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'trial').length,
     excludedCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'excluded').length,
+    // 合同时长中位数（年）。算力是一次买一年的，「池子要几年烧完」只有和它比才有意义：
+    // 实测池子要 1.49 年、合同中位 1.07 年——到期时平均还有三成没用掉。
+    medianContractYears: (() => {
+      const spans = scored
+        .filter((row) => row.openedAt && row.serviceExpiresAt)
+        .map((row) => (new Date(row.serviceExpiresAt) - new Date(row.openedAt)) / DAY_MS)
+        .filter((days) => days > 0)
+        .sort((left, right) => left - right);
+      return spans.length ? spans[Math.floor(spans.length / 2)] / 365 : 0;
+    })(),
     noiseCount: rows.length - cleanRows.length,
     // 被剔除账号（测试号 / 客户名或运营备注含已退款）持有的算力。
     // 实测 82 个账号握 1.78 亿点，比试用版 + 免费版加起来还多 5 倍——

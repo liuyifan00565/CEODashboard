@@ -15,10 +15,17 @@
   color: var(--txt);
 }
 
+/* 五张卡：可用算力池 · 本期消耗 · 利用率 · 年化利用率 · 在用账户数 */
 .cpu-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
+}
+
+@media (max-width: 1680px) {
+  .cpu-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .cpu-sync {
@@ -76,7 +83,7 @@
 
 .cpu-skeleton-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
 }
 
