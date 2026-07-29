@@ -273,7 +273,7 @@ export default function App() {
       })
       .catch((err) => {
         if (cancelled) return;
-        setComputeDataState({ status: 'error', error: err.message || '算力数据加载失败' });
+        setComputeDataState({ status: 'error', error: err.message || '积分数据加载失败' });
       });
 
     return () => {
@@ -332,7 +332,7 @@ export default function App() {
       await loadComputeData();
       setComputeDataState({ status: 'ready', error: '' });
     } catch (err) {
-      setComputeDataState({ status: 'error', error: err.message || '算力数据加载失败' });
+      setComputeDataState({ status: 'error', error: err.message || '积分数据加载失败' });
     }
   }
 

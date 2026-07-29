@@ -196,6 +196,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* KPI 卡的第二行小字（上期参照）。比 meta 更弱一档，别和主结论抢。 */
+.cpu-kpi__extra {
+  color: var(--faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .cpu-command {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(360px, .9fr);

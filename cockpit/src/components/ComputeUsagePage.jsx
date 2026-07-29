@@ -28,7 +28,8 @@ import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
 
 const SEARCH_KEYWORDS = {
-  overview: ['算力', '总容量', '新增', '消耗', '客户', '回复率', '余额', '利用率', '低用量', '低余额', '经营判断'],
+  // 「算力」保留为搜索词：业务口径已改叫积分，但过渡期两个词都要能搜到这一页。
+  overview: ['积分', '算力', '总容量', '新增', '消耗', '客户', '回复率', '余额', '利用率', '低用量', '低余额', '经营判断'],
   trend: ['趋势', '年', '月', '日', '日期', '自动回复', '商品同步', '容量', '供需', '利用率', '峰值'],
   version: ['版本', '试用版', '企业版', '旗舰版', '卓越版', '创世版', '启航版', '版本效率'],
   distribution: ['分布', '用量', '客户占比', '高消耗', '零用量', '激活'],
@@ -46,7 +47,7 @@ const DEFAULT_VISIBLE_TREND_DAYS = 15;
 const CUSTOMER_SORT_FIELDS = [
   // 与健康分同窗口（近30天）。usage 是本月至今，混用会在每月初造出大规模误报。
   { key: 'usage', label: '近30天用量', getValue: (row) => row.usage30d ?? row.usage },
-  { key: 'balance', label: '算力余额', getValue: (row) => row.balance },
+  { key: 'balance', label: '积分余额', getValue: (row) => row.balance },
   { key: 'reply', label: '平均回复率', getValue: (row) => row.averageReplyRate },
   { key: 'health', label: '健康分', getValue: (row) => (row.health ? row.health.score : null) },
   // 到期冻结是「先做谁」的排序键：分数量的是速率，冻结量的是存量，速率排不出存量。
@@ -64,6 +65,10 @@ const CUSTOMER_COLUMN_FILTERS = [
   { key: 'successOwner', label: '客成负责人' },
 ];
 const CUSTOMER_PAGE_SIZE_OPTIONS = [10, 20, 50, 100, 200, 500];
+// 日表在这一天之前是合成段（用量每天恰好 +11、容量每天恰好 +235，
+// 6/21 当天容量从 26,500 万点跳到 250,856 万点）。任何跨过它的窗口算出来都是假数。
+// 合成段随时间滑出窗口后这条守卫自动失效，届时可整条删掉。
+const DAILY_TRUSTED_FROM = '2026-06-21';
 const DEFAULT_CUSTOMER_PAGE_SIZE = 20;
 // 平涂系列色：品牌紫/青/品红/琥珀 + 低透明中性槽位 + 浅紫/蓝/中性灰（固定顺序，取自 lib/theme.js 统一分类色板）
 const COMPUTE_RING_COLORS = [
@@ -506,13 +511,13 @@ function buildExecutiveSnapshot({ overview, trend, customerRows }) {
   let status = '健康';
   let tone = 'healthy';
   let cause = `容量消耗率 ${formatPct(utilizationRate)}，当前容量池仍有余量。`;
-  let action = '继续观察新增算力与消耗峰值是否同步抬升。';
+  let action = '继续观察新增积分与消耗峰值是否同步抬升。';
 
   if (utilizationRate >= 75 || lowUsageRate >= 15 || lowUsageCount >= 50) {
     status = '偏紧';
     tone = 'risk';
     cause = `低用量客户 ${formatInt(lowUsageCount)} 个，低余额 ${formatInt(lowBalanceCount)} 个，消耗质量需要前置管控。`;
-    action = '先激活低用量客户，再处理低余额账户补充算力。';
+    action = '先激活低用量客户，再处理低余额账户补充积分。';
   } else if (lowUsageCount >= 10 || lowReplyCount >= 10) {
     status = '低效待激活';
     tone = 'warn';
@@ -772,7 +777,7 @@ function buildTrendOption({ trend, tokens }) {
         const bucket = buckets[params[0]?.dataIndex] ?? null;
         return [
           tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 算力用量`),
-          tooltipRow({ color: usageColor, label: '算力用量', value: formatWan(params.find((item) => item.seriesName === '算力用量')?.value || 0) }),
+          tooltipRow({ color: usageColor, label: '积分用量', value: formatWan(params.find((item) => item.seriesName === '积分用量')?.value || 0) }),
         ].join('');
       },
     },
@@ -900,7 +905,7 @@ function buildCapacityTrendOption({ trend, tokens }) {
         textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.55)',
         textShadowBlur: usePlainChartText ? 0 : 8,
       },
-      data: ['算力总容量', '算力用量', '利用率'],
+      data: ['积分总容量', '积分用量', '利用率'],
     },
     grid: { top: 42, left: 10, right: 12, bottom: showSlider ? 44 : 8, containLabel: true },
     dataZoom: showSlider ? [
@@ -958,13 +963,13 @@ function buildCapacityTrendOption({ trend, tokens }) {
       textStyle: { color: txt, fontSize: 13 },
       formatter: (params) => {
         const bucket = buckets[params[0]?.dataIndex] ?? null;
-        const capacityValue = params.find((item) => item.seriesName === '算力总容量')?.value || 0;
-        const usageValue = params.find((item) => item.seriesName === '算力用量')?.value || 0;
+        const capacityValue = params.find((item) => item.seriesName === '积分总容量')?.value || 0;
+        const usageValue = params.find((item) => item.seriesName === '积分用量')?.value || 0;
         const utilizationValue = params.find((item) => item.seriesName === '利用率')?.value || 0;
         return [
-          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 算力供需`),
-          tooltipRow({ color: capacityColor, label: '算力总容量', value: formatWan(capacityValue) }),
-          tooltipRow({ color: usageColor, label: '算力用量', value: formatWan(usageValue) }),
+          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 积分供需`),
+          tooltipRow({ color: capacityColor, label: '积分总容量', value: formatWan(capacityValue) }),
+          tooltipRow({ color: usageColor, label: '积分用量', value: formatWan(usageValue) }),
           tooltipRow({ color: utilizationColor, label: '利用率', value: formatPct(utilizationValue) }),
         ].join('');
       },
@@ -1000,7 +1005,7 @@ function buildCapacityTrendOption({ trend, tokens }) {
     ],
     series: [
       {
-        name: '算力总容量',
+        name: '积分总容量',
         type: 'line',
         smooth: true,
         symbol: 'circle',
@@ -1190,7 +1195,7 @@ function buildPieOption({ data, tokens, unitLabel, naturalLabelLayout = false })
   };
 }
 
-function KpiCard({ label, value, sub, meta, metaTitle, tone, active, onClick, actionLabel }) {
+function KpiCard({ label, value, sub, meta, metaTitle, extra, extraTitle, tone, active, onClick, actionLabel }) {
   const clickable = typeof onClick === 'function';
 
   return (
@@ -1215,6 +1220,7 @@ function KpiCard({ label, value, sub, meta, metaTitle, tone, active, onClick, ac
         <strong className="cpu-kpi__value">{value}</strong>
         <span className="cpu-kpi__sub">{sub}</span>
         <span className="cpu-kpi__meta" title={metaTitle}>{meta}</span>
+        {extra ? <span className="cpu-kpi__extra" title={extraTitle}>{extra}</span> : null}
       </article>
     </div>
   );
@@ -1257,7 +1263,7 @@ function HealthScorePanel({
       <div className="cpu-hs">
         <div className="cpu-hs__hero">
           <strong>{health.powerWeightedScore}</strong>
-          <span>算力加权健康分</span>
+          <span>积分加权健康分</span>
           <em>
             {/* 「人数平均分」这个**数字**已撤下，只留它的结论。
                 分数分布是硬双峰（0–9 分 192 家、90+ 367 家，两端占 52%，
@@ -1359,7 +1365,7 @@ function HealthScorePanel({
           不打分不等于从「哪批人、多少算力」里消失。 */}
       <div className="cpu-hs-cross" aria-label="健康分档与到期冻结交叉分布">
         <table>
-          <caption>分档 × 算力余额（人数 · 余额点数）· 点任一格下钻到明细，悬停看其中会到期冻结多少</caption>
+          <caption>分档 × 积分余额（人数 · 余额点数）· 点格子或行首下钻到明细，悬停看其中会到期冻结多少</caption>
           <thead>
             <tr>
               <th scope="col">分档</th>
@@ -1387,7 +1393,7 @@ function HealthScorePanel({
                           type="button"
                           className={`cpu-hs-cross__cell${selected ? ' cpu-hs-cross__cell--active' : ''}`}
                           aria-pressed={Boolean(selected)}
-                          aria-label={`筛选${row.label}且余额${cell.label}的客户并跳转到明细表`}
+                          aria-label={`筛选${row.label}且积分余额${cell.label}的客户并跳转到明细表`}
                           title={`${formatInt(cell.count)} 个客户 · 余额 ${formatInt(cell.balance)} 点`
                             + ` · 其中 ${formatInt(cell.frozen)} 点会到期冻结`}
                           onClick={() => onSelectCross(row.key, cell.key)}
@@ -1702,6 +1708,35 @@ export default function ComputeUsagePage({
   const consumedWindowDays = Number(overview.consumedWindowDays) || trendWindowDays;
   const consumedPoints = Number(overview.consumedCapacity) || 0;
   const annualizedBurn = consumedWindowDays > 0 ? consumedPoints / consumedWindowDays * 365 : 0;
+
+  /**
+   * **上期年化利用率**：本期窗口往前推同样长度的一段，用同样的方法年化。
+   *
+   * 为什么给参照：本期是「本月至今」，月初只有一两天，年化会抖。
+   * 实测 7 月逐日模拟，1 号显示 68.3%、月末终值 72.3%，偏差 4.1pt——
+   * 不算大，但读的人没有任何参照就无从判断这个数是高是低。
+   *
+   * 为什么**不用「上一自然月」**：业务在快速增长（6/21–6/30 日均 475 万点，
+   * 7 月 571 万，环比 +20%），拿上月年化会系统性低估约六分之一。
+   * 等长窗口紧贴本期，受增长漂移影响最小。
+   *
+   * 数据可信起点 2026-06-21：在那之前日表是合成段——用量每天恰好 +11、
+   * 容量每天恰好 +235，6/21 当天容量从 26,500 万点跳到 250,856 万点。
+   * 上期窗口只要有一天落在合成段里，算出来的就是假数（实测会显示 50.7%，
+   * 与本期 74.4% 并排会让人以为利用率涨了 24 个点）。所以不足即不显示。
+   * 等合成段随时间滑出窗口后，这个守卫自动失效，不用再回来改。
+   */
+  const previousAnnualized = (() => {
+    if (!consumedWindowDays || trend.length < consumedWindowDays * 2) return null;
+    const chronological = [...trend]
+      .sort((left, right) => String(left.range).localeCompare(String(right.range)));
+    const window = chronological.slice(-consumedWindowDays * 2, -consumedWindowDays);
+    if (window.length < consumedWindowDays) return null;
+    if (String(window[0].range ?? '') < DAILY_TRUSTED_FROM) return null;
+    const daily = window.reduce((sum, point) => sum + (Number(point.usage) || 0), 0)
+      / window.length * 10000;
+    return { rate: daily * 365, from: window[0].range, to: window.at(-1).range };
+  })();
   // 窗口标签：口径变了文案要跟着变，别再让页面上写着「近30天」而底下是本月至今。
   const consumedWindowLabel = consumedWindowDays > 0 ? `本月至今 ${consumedWindowDays} 天` : '本期';
 
@@ -1728,7 +1763,7 @@ export default function ComputeUsagePage({
    */
   const kpis = [
     {
-      label: '可用算力池',
+      label: '可用积分池',
       value: formatPoints(usablePoints),
       sub: health
         ? `总容量 ${formatPoints(overview.totalCapacity)}（含已弃用 ${formatPoints(discardedPoints)}）`
@@ -1739,7 +1774,7 @@ export default function ComputeUsagePage({
           + `${formatInt(discardedPoints)} 点；它们不会再被消耗，也不进健康分口径。`
         : undefined,
       tone: 'capacity',
-      keywords: ['可用算力池', '算力总容量', '容量', '余额', '已弃用'],
+      keywords: ['可用积分池', '积分总容量', '容量', '余额', '已弃用'],
     },
     {
       /**
@@ -1759,6 +1794,14 @@ export default function ComputeUsagePage({
       meta: burnYears
         ? `按此速度 ${burnYears.toFixed(2)} 年烧完 · 合同中位 ${contractYears ? `${contractYears.toFixed(2)} 年` : '—'}`
         : (consumedPoints > 0 ? '窗口天数缺失，暂时算不出年化' : '本期无消耗'),
+      // 上期同口径参照：本期是本月至今，月初只有一两天，没有参照就读不出高低。
+      extra: usablePoints > 0 && previousAnnualized
+        ? `上期同口径 ${formatPct(percentOf(previousAnnualized.rate, usablePoints))}`
+        : '上期数据不足，暂无参照',
+      extraTitle: previousAnnualized
+        ? `上期窗口 ${previousAnnualized.from} ~ ${previousAnnualized.to}（与本期等长 ${consumedWindowDays} 天）`
+          + '；不取上一自然月是因为业务月环比约 +20%，拿上月年化会系统性低估。'
+        : `日表可信数据自 ${DAILY_TRUSTED_FROM} 起，上期等长窗口尚未完全落在可信区间内`,
       tone: 'add',
       keywords: ['年化利用率', '年化', '利用率', '烧完', '合同'],
     },
@@ -1781,7 +1824,7 @@ export default function ComputeUsagePage({
       keywords: ['到期冻结', '冻结', '沉淀', '用不掉', '风险'],
     },
     {
-      label: '本期消耗算力',
+      label: '本期消耗积分',
       value: formatPoints(overview.consumedCapacity),
       sub: `${consumedWindowLabel}累计消耗`,
       /**
@@ -1800,7 +1843,7 @@ export default function ComputeUsagePage({
         ? `峰值 ${formatWan(executive.weekly.peakUsage)} 出现在 ${executive.weekly.peakDay}`
         : undefined,
       tone: 'burn',
-      keywords: ['本期消耗算力', '消耗算力', '用量', '趋势', '周环比'],
+      keywords: ['本期消耗积分', '消耗积分', '用量', '趋势', '周环比'],
     },
     {
       label: '在用账户数',
@@ -2047,8 +2090,8 @@ export default function ComputeUsagePage({
     return (
       <div className="cpu-page" data-ai-insight-target="compute">
         <div className="cpu-sync cpu-sync--error" role="alert">
-          <span>算力数据暂不可用</span>
-          <b>{computeDataState.error || '请稍后重试，或联系管理员检查算力同步任务。'}</b>
+          <span>积分数据暂不可用</span>
+          <b>{computeDataState.error || '请稍后重试，或联系管理员检查积分同步任务。'}</b>
         </div>
       </div>
     );
@@ -2065,6 +2108,8 @@ export default function ComputeUsagePage({
             sub={item.sub}
             meta={item.meta}
             metaTitle={item.metaTitle}
+            extra={item.extra}
+            extraTitle={item.extraTitle}
             tone={item.tone}
             active={matchesTerm(item.keywords, searchTerm)}
             onClick={item.onClick}
@@ -2084,7 +2129,7 @@ export default function ComputeUsagePage({
           <span className="cpu-command__text">{executive.cause}</span>
           <span className="cpu-command__action">{executive.action}</span>
         </div>
-        <div className="cpu-command__metrics" aria-label="算力经营判断指标">
+        <div className="cpu-command__metrics" aria-label="积分经营判断指标">
           {executive.metrics.map((metric) => (
             metric.segmentFilter ? (
               <button
@@ -2153,8 +2198,8 @@ export default function ComputeUsagePage({
       <div className="cpu-grid">
         <Panel
           className="cpu-panel--trend"
-          title={`${periodLabel}算力用量趋势`}
-          sub="算力用量"
+          title={`${periodLabel}积分用量趋势`}
+          sub="积分用量"
           active={matchesTerm(SEARCH_KEYWORDS.trend, searchTerm)}
         >
           <div className="cpu-trend-chart">
@@ -2164,8 +2209,8 @@ export default function ComputeUsagePage({
 
         <Panel
           className="cpu-panel--capacity-trend"
-          title={`${periodLabel}算力供需关系`}
-          sub="容量池取当日真实余额（与上方「可用算力池」不同源，约差 6%）· 利用率为日耗占池比"
+          title={`${periodLabel}积分供需关系`}
+          sub="容量池取当日真实余额（与上方「可用积分池」不同源，约差 6%）· 利用率为日耗占池比"
           active={matchesTerm(SEARCH_KEYWORDS.trend, searchTerm)}
         >
           <div className="cpu-capacity-chart">
@@ -2175,7 +2220,7 @@ export default function ComputeUsagePage({
 
         <Panel
           className="cpu-panel--health"
-          title="算力消耗构成"
+          title="积分消耗构成"
           sub="OCR · VOC · 视频 · 回复拦截 · 对话测试"
           active={matchesTerm(SEARCH_KEYWORDS.health, searchTerm)}
         >
@@ -2196,7 +2241,7 @@ export default function ComputeUsagePage({
 
         <Panel
           className="cpu-panel--pie cpu-panel--version-pie"
-          title="各版本算力消耗"
+          title="各版本积分消耗"
           animate={false}
           active={matchesTerm(SEARCH_KEYWORDS.version, searchTerm)}
         >
@@ -2208,7 +2253,7 @@ export default function ComputeUsagePage({
 
         <Panel
           className="cpu-panel--pie cpu-panel--usage-pie"
-          title="算力用量分布"
+          title="积分用量分布"
           animate={false}
           active={matchesTerm(SEARCH_KEYWORDS.distribution, searchTerm)}
         >
@@ -2221,7 +2266,7 @@ export default function ComputeUsagePage({
 
       <Panel
         className="cpu-panel--customers"
-        title="客户算力明细排行"
+        title="客户积分明细排行"
         sub={`${formatInt(customerTotal)} 条客户记录 · ${selectedSortLabel} · ${tableTotalNote}`}
         active={matchesTerm(SEARCH_KEYWORDS.customer, searchTerm)}
         panelRef={customerPanelRef}
@@ -2285,7 +2330,7 @@ export default function ComputeUsagePage({
                   onSortChange={updateCustomerSort}
                 />
                 <CustomerSortableHeader
-                  label="算力余额"
+                  label="积分余额"
                   sortFieldKey="balance"
                   activeSortField={activeSortField}
                   activeSortDirection={activeSortDirection}
