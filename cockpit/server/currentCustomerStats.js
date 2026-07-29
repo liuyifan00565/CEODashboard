@@ -1,6 +1,6 @@
 /*
- 更新时间: 2026-07-28 CST
- 更新内容: 售前看板两张饼图统一读取最新当前客户快照——"当前试用用户分布"取未过期试用版账号，
+ 更新时间: 2026-07-29 CST
+ 更新内容: 售前看板两张饼图统一读取最新当前客户快照——"当前试用用户分布"取全部月份中状态正常且未过期的试用版账号，
           "成交版本占比"按正式版账号的 opened_at（上游开通时间）筛选所选月。
  注意: 渠道读取时按最新人员/代称映射解析；解析不到即待归属，不使用历史猜测渠道兜底。
 */
@@ -29,7 +29,7 @@ export async function readLatestSnapshotDate(connection) {
 }
 
 /**
- * 最新快照日尚未过期的试用版账号按渠道汇总。
+ * 最新快照日状态正常且尚未过期的试用版账号按渠道汇总，不限制账号开通月份。
  * 先在库里按销售负责人聚合（几百行），再在应用层解析渠道，避免把几千行明细拉进内存。
  */
 export async function readCurrentTrialChannelCounts(connection, { snapshotDate, resolver }) {
@@ -41,6 +41,7 @@ export async function readCurrentTrialChannelCounts(connection, { snapshotDate, 
     WHERE l.stat_date = ?
       AND l.level = ?
       AND p.expires_at >= ?
+      AND p.status = 1
     GROUP BY COALESCE(p.sales_manager, '')
   `, [snapshotDate, TRIAL_LEVEL, snapshotDate]);
 

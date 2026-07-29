@@ -44,7 +44,7 @@ test('没有快照日时试用分布返回空数组，不查库', async () => {
   assert.deepEqual(await readCurrentTrialChannelCounts(connection, { snapshotDate: '', resolver: {} }), []);
 });
 
-test('当前试用分布按快照日排除已经到期的试用账号', async () => {
+test('当前试用分布统计全部月份中状态正常且快照日未到期的试用账号', async () => {
   let observedSql = '';
   let observedParams = [];
   const connection = stubConnection({
@@ -61,7 +61,9 @@ test('当前试用分布按快照日排除已经到期的试用账号', async ()
   });
 
   assert.match(observedSql, /p\.expires_at >= \?/);
+  assert.match(observedSql, /p\.status = 1/);
   assert.doesNotMatch(observedSql, /expires_at\s+IS\s+NULL/i);
+  assert.doesNotMatch(observedSql, /opened_at/i);
   assert.deepEqual(observedParams, ['2026-07-28', 2, '2026-07-28']);
 });
 

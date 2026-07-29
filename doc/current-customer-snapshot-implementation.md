@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-29 CST | Update content: 当前试用统计全部月份中状态正常且未过期的账号，无法解析销售归属时继续进入待归属。 -->
 <!-- Update time: 2026-07-28 CST | Update content: 该实现已与 dim_platform_account 模型合并，详见 platform-account-table.md。 -->
 <!-- Update time: 2026-07-28 CST | Update content: 成交版本恢复为环形占比图，按 dim_platform_account.opened_at 统计正式版成交；当前试用只统计未过期账号。 -->
 
@@ -12,7 +13,7 @@
 
 # 当前客户每日快照与成交版本占比 — 实施方案
 
-> **当前生效口径（2026-07-28 修订）**：业务已确认页面「开通时间」即试用转正式的成交时间。成交版本占比读取 `dim_platform_account`，筛选正式等级 `3,4,6,7,8,9,10,11`，按 `opened_at` 归入月份。当前试用等级来自最新 `fact_account_level_daily`，并结合 `dim_platform_account.expires_at` 排除已过期账号。下文的旧全量快照及 `fact_current_customer_deal` 是早期实施与兼容链路，当前看板不再读取。
+> **当前生效口径（2026-07-29 修订）**：业务已确认页面「开通时间」即试用转正式的成交时间。成交版本占比读取 `dim_platform_account`，筛选正式等级 `3,4,6,7,8,9,10,11`，按 `opened_at` 归入月份。当前试用读取最新 `fact_account_level_daily` 快照，统计 `level = 2`、`dim_platform_account.expires_at >= stat_date` 且 `dim_platform_account.status = 1` 的账号，不限制 `opened_at` 月份；更早开通但仍有效的正常试用账号也计入。销售负责人无法解析时归入「待归属」。下文的旧全量快照及 `fact_current_customer_deal` 是早期实施与兼容链路，当前看板不再读取。
 
 ## 1. 背景与要解决的问题
 
@@ -214,7 +215,7 @@ readCurrentCustomerDelivery(connection, {monthStart, asOfDate})
 
 三个设计要点：
 
-- **试用分布只统计最新 `fact_account_level_daily` 中 `level = 2` 且 `dim_platform_account.expires_at >= stat_date` 的未过期账号**，先在库里按 `sales_manager` 聚合（几百行），再在应用层解析渠道，避免把几千行明细拉进内存
+- **试用分布统计最新 `fact_account_level_daily` 中 `level = 2`、`dim_platform_account.expires_at >= stat_date` 且 `dim_platform_account.status = 1` 的账号**，不限制 `opened_at` 月份；先在库里按 `sales_manager` 聚合（几百行），再在应用层解析渠道，避免把几千行明细拉进内存
 - **本月成交读取 `dim_platform_account`**，筛选 `opened_at` 在月份范围内且 `level IN (3,4,6,7,8,9,10,11)` 的账号，不查询 `fact_current_customer_deal`
 - **渠道在读取时重新解析**；只认人员表和花名册精确姓名，未确认简称留在「待归属」
 

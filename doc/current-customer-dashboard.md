@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-29 CST | Update content: Current-trial distribution now counts every opening month while requiring normal status and an unexpired service date; unresolved sales owners remain unassigned. -->
 <!-- Update time: 2026-07-28 CST | Update content: Replaced the sort dropdown with click-to-sort headers (sortField/sortDir), made 累计用量 sortable, and added the three-way status filter. -->
 <!-- Update time: 2026-07-28 CST | Update content: Refresh button now runs an incremental upstream sync for new accounts; header splits 数据截至 / 新客户已更新至 and the UTC timestamp offset was fixed. -->
 <!-- Update time: 2026-07-28 CST | Update content: Page now reads dim_platform_account from the nightly sync instead of proxying the upstream API; shop-name filter retired. -->
@@ -225,7 +226,9 @@ resolver. They remain in the table for auditability but no longer inflate the ag
 `trialChannelCounts`, `deals`). When it is available:
 
 - 当前试用用户分布 takes its per-channel counts from level-2 accounts in the latest
-  `fact_account_level_daily` date whose `dim_platform_account.expires_at` is on or after that date.
+  `fact_account_level_daily` date whose `dim_platform_account.expires_at` is on or after that date
+  and whose `dim_platform_account.status = 1`. It does not restrict `opened_at`, so every earlier
+  opening month remains eligible; unresolved sales owners stay in 待归属.
 - 成交版本占比 is built from paid accounts in `dim_platform_account` whose `opened_at` falls in
   the selected month.
 - A valid snapshot with zero trial accounts sets every existing channel count to zero; only
