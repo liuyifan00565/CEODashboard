@@ -693,10 +693,22 @@ export function getComputeCustomerRows() {
   return [...COMPUTE_CUSTOMER_ROWS].sort((a, b) => b.usage - a.usage);
 }
 
-let COMPUTE_CUSTOMER_INDEX = new Map(COMPUTE_CUSTOMER_ROWS.map((row, index) => [row.phone, index]));
+/**
+ * 客户行的唯一键：**user_id 优先，手机号兜底**。
+ *
+ * 接口返回的手机号是掩码（150****1491），不同客户会碰撞——实测按手机号去重
+ * 静默丢掉 49 行，其中包括金额最大的一笔「从未启用」（珠海市连盛 1,550 万点）。
+ * user_id 是外部平台的稳定主键，与 ComputeUsagePage 的 customerHealthKey 同一把钥匙。
+ * 三处（初始索引 / 重建索引 / 追加）必须共用这一个函数，否则键不一致会查不到。
+ */
+function computeCustomerKey(row) {
+  return row.userId || row.phone;
+}
+
+let COMPUTE_CUSTOMER_INDEX = new Map(COMPUTE_CUSTOMER_ROWS.map((row, index) => [computeCustomerKey(row), index]));
 
 function reindexComputeCustomerRows() {
-  COMPUTE_CUSTOMER_INDEX = new Map(COMPUTE_CUSTOMER_ROWS.map((row, index) => [row.phone, index]));
+  COMPUTE_CUSTOMER_INDEX = new Map(COMPUTE_CUSTOMER_ROWS.map((row, index) => [computeCustomerKey(row), index]));
 }
 
 export function getComputeResourceHealth() {
@@ -1640,13 +1652,18 @@ export function applyComputeDashboardSnapshot(snapshot) {
 export function appendComputeCustomerRows(rows = []) {
   if (!Array.isArray(rows) || !rows.length) return COMPUTE_CUSTOMER_ROWS.length;
 
+  // 去重键用 **user_id**，不用手机号——接口返回的手机号是掩码（150****1491），
+  // 不同客户会碰撞。实测按手机号去重静默丢掉 49 行，其中包括金额最大的一笔
+  // 「从未启用」（珠海市连盛 1,550 万点）整行消失。
+  // user_id 是外部平台的稳定主键，与 ComputeUsagePage 的 customerHealthKey 同一把钥匙。
   rows.forEach((row) => {
-    const existingIndex = COMPUTE_CUSTOMER_INDEX.get(row.phone);
+    const key = computeCustomerKey(row);
+    const existingIndex = COMPUTE_CUSTOMER_INDEX.get(key);
     if (existingIndex !== undefined) {
       COMPUTE_CUSTOMER_ROWS[existingIndex] = row;
     } else {
       COMPUTE_CUSTOMER_ROWS.push(row);
-      COMPUTE_CUSTOMER_INDEX.set(row.phone, COMPUTE_CUSTOMER_ROWS.length - 1);
+      COMPUTE_CUSTOMER_INDEX.set(key, COMPUTE_CUSTOMER_ROWS.length - 1);
     }
   });
 

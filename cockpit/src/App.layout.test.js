@@ -824,7 +824,9 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
   assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.zeroUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isZeroUsage\);/);
   assert.match(computePageSource, /const LOW_BALANCE_POINTS = 1000000;/);
   assert.match(computePageSource, /const HIGH_USAGE_POINTS = 400000;/);
-  assert.match(computePageSource, /const LOW_REPLY_RATE = 60;/);
+  // 低回复率阈值从引擎取，页面不再另写一个——曾经页面 60、引擎 55，
+  // 同一行客户在「风险标签」列与「健康分标记」列被判成相反结论（86 家 1.76 亿点）。
+  assert.match(computePageSource, /const LOW_REPLY_RATE = COMPUTE_HEALTH_CONFIG\.lowReplyRate;/);
   assert.match(computePageSource, /function buildCustomerRiskProfile\(row\)/);
   assert.match(computePageSource, /<th>风险标签<\/th>/);
   assert.match(computePageSource, /<th>建议动作<\/th>/);

@@ -63,6 +63,11 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
    * 它们本来就不该占分数权重——尤其 balance，旧刻度「余额撑得越久分越高」
    * 与业务命题完全相反（续航↔达成率秩相关 −0.912），等于给沉淀发奖。
    */
+  /**
+   * 兜底权重：**仅当客龄档没给出该维度的权重时才用**（正常路径永远走 tenureWeightTiers）。
+   * 实测把它改成 {usage:1, digest:99} 全部 1512 个客户零变动——所以别在这里调参，
+   * 要调去改下面的 tenureWeightTiers。留着它是为了 weightOf 的空值兜底不至于是 undefined。
+   */
   weights: Object.freeze({ usage: 50, digest: 50 }),
   /**
    * **权重按客龄分段**（业务 2026-07-28 定：把半年和一年的权重分开）。
@@ -267,7 +272,10 @@ export const REASON_ACTIONS = Object.freeze({
   [HEALTH_REASONS.recentlyStopped]: { action: '整月没动静，先搞清为什么停了' },
   [HEALTH_REASONS.rampingUp]: { action: '正在起量，观察即可不必打扰' },
   [HEALTH_REASONS.underUsed]: { action: '低于应有水平，推动场景扩用' },
-  [HEALTH_REASONS.balanceRisk]: { action: '余额将尽，提醒充值', timeCritical: true },
+  // 下面两条 resolveReason 已不再返回（余额告急改为续费触发器标记、
+  // 效果不佳改为横切标记），保留仅为让历史快照里的旧归因值仍能查到文案，
+  // 新代码不要再往 resolveReason 里加回这两个分支。
+  [HEALTH_REASONS.balanceRisk]: { action: '余额将尽，提醒充值' },
   [HEALTH_REASONS.lowReply]: { action: '回复率偏低，排查话术与配置' },
   [HEALTH_REASONS.healthy]: { action: '保持观察' },
 });
@@ -665,6 +673,14 @@ function ratioPct(value) {
 }
 
 // 单客户归因细节：光说「用量不足」等于没说，要带上到底差多少。
+// 沉睡天数可能是 Infinity：有历史消耗但 lastUsedDate 为空的客户（数据源最早只追到
+// 538 天前，更早停用的会落回 null），resolveDormancy 给的是 { days: Infinity }。
+// 直接 Math.round 会把英文 Infinity 渲染到页面上——实测 2 个正式客户（合计 324 万点）
+// 的明细行显示「已 Infinity 天未使用」。停多久不可考，就直说不可考。
+function formatDormantDays(days) {
+  return Number.isFinite(days) ? `${Math.round(days)} 天` : '超过一年半';
+}
+
 function resolveDetail(reason, metrics) {
   const { achievement, dormantDays, trendRatio, balanceDays, replyRate, expectedDaily, dailyUsage, balance } = metrics;
 
@@ -674,9 +690,9 @@ function resolveDetail(reason, metrics) {
     case HEALTH_REASONS.neverUsed:
       return `开户至今从未使用，${points(balance)}余额未动`;
     case HEALTH_REASONS.churned:
-      return `已 ${Math.round(dormantDays)} 天未使用，余额仅剩 ${points(balance)}`;
+      return `已 ${formatDormantDays(dormantDays)}未使用，余额仅剩 ${points(balance)}`;
     case HEALTH_REASONS.deepDormant:
-      return `已 ${Math.round(dormantDays)} 天未使用，余额尚有 ${points(balance)}`;
+      return `已 ${formatDormantDays(dormantDays)}未使用，余额尚有 ${points(balance)}`;
     case HEALTH_REASONS.collapsing:
       return `日均 ${points(dailyUsage)}，较近 30 天 ${ratioPct(1 - trendRatio)} 降幅`;
     case HEALTH_REASONS.recentlyStopped:
@@ -819,7 +835,10 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     baselineSource: expected.source,
     dailyUsage: Math.round(daily),
     dailyWindowDays,
-    dormantDays: dormancy.neverUsed ? null : Math.round(dormancy.days),
+    // 不可考的沉睡天数给 null，不给 Infinity——前端拿到 Infinity 会直接印出来。
+    dormantDays: dormancy.neverUsed || !Number.isFinite(dormancy.days)
+      ? null
+      : Math.round(dormancy.days),
     neverUsed: dormancy.neverUsed,
     frozen,
     amountTier: resolveAmountTier(num(row.balance), config),
@@ -1032,9 +1051,25 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     totalBalance: allBalance,
     focusScoreBelow: config.focusScoreBelow,
     focusFrozenAtLeast: config.focusFrozenAtLeast,
-    // 给 CEO 的一个数字：**算力加权健康分**。人数平均分会被大量小客户拉高，
-    // 按算力加权才说得清「人还行、算力不行」——实测人数平均 55 分、算力加权 41 分。
-    powerWeightedScore: allBalance > 0 ? Math.round(100 * (1 - totalFrozen / allBalance)) : 0,
+    /**
+     * 给 CEO 的第二个数字：**按算力加权的健康分** = Σ(分数 × 余额) ÷ Σ余额。
+     *
+     * 与「人数平均分」同人群（只算可评分客户），两个一起看才说得清
+     * 「按人头还行、按算力不行」——实测人数平均 55 分、算力加权 50 分，
+     * 因为余额 100–500 万那 681 人（占 14.48 亿）中位分只有 44。
+     *
+     * 此处曾写成 `100 × (1 − totalFrozen / allBalance)`，那**根本不是加权分**，
+     * 与任何客户的 score 无关，只是冻结率的补数——而冻结率就印在它下面两行
+     * （39 = 100 − 60.8），同一个数在同屏被当成两条独立证据摆了两次。
+     * 冻结率有它自己的位置（hero 说明里的「用不掉、会被冻结」），不该占主数字。
+     */
+    powerWeightedScore: (() => {
+      const weight = activeRows.reduce((sum, row) => sum + num(row.balance), 0);
+      if (weight <= 0) return 0;
+      return Math.round(
+        activeRows.reduce((sum, row) => sum + row.health.score * num(row.balance), 0) / weight
+      );
+    })(),
     trialCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'trial').length,
     excludedCount: cleanRows.filter((row) => getVersionGroup(row.accountType, config) === 'excluded').length,
     // 合同时长中位数（年）。算力是一次买一年的，「池子要几年烧完」只有和它比才有意义：

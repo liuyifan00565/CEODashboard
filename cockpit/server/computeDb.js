@@ -146,6 +146,11 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
           (SELECT p.total_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS total_capacity,
           (SELECT p.incr_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS added_capacity,
           (SELECT p.deduct_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS consumed_capacity,
+          -- 本期窗口的实际天数。同步脚本用 monthStartUnix 取月初到昨天，是**本月至今**、
+          -- 不是滚动 30 天（buildComputeSyncWindow）。前端曾硬除以 30 做年化，
+          -- 27 天的量当 30 天算，低估 11%；每月 1 号除数会变成 1，年化直接失真。
+          (SELECT ROUND((p.end_time - p.start_time + 1) / 86400)
+             FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS consumed_window_days,
           s.customer_num AS customer_count,
           s.deduct_points AS customer_usage,
           s.pool_points AS customer_balance,
@@ -218,6 +223,8 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
         totalCapacity: round0(overview?.total_capacity),
         addedCapacity: round0(overview?.added_capacity),
         consumedCapacity: round0(overview?.consumed_capacity),
+        // 本期消耗覆盖的实际天数，供前端年化用——不要再假定它是 30。
+        consumedWindowDays: round0(overview?.consumed_window_days) || 0,
         customerCount: round0(overview?.customer_count),
         customerUsage: round0(overview?.customer_usage),
         customerBalance: round0(overview?.customer_balance),

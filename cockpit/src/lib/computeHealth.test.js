@@ -889,6 +889,37 @@ test('过期与流失分开：把过期算成流失等于让销售放掉续约�
   assert.match(bySegment[HEALTH_REASONS.churned].action, /不投人力/);
 });
 
+test('分档下钻必须排除已停放客户，否则剥离规则只在数字上生效', () => {
+  const rows = [
+    { owner: '活跃', accountType: '启航版', usage7d: 7 * 400, usage30d: 30 * 400, balance: 1799695, lastUsedDate: daysAgo(1), serviceExpiresAt: '2027-06-30' },
+    { owner: '已过期', accountType: '启航版', usage7d: 0, usage30d: 0, balance: 1799695, lastUsedDate: daysAgo(1), serviceExpiresAt: '2026-01-01' },
+    { owner: '已沉睡', accountType: '启航版', usage7d: 0, usage30d: 0, balance: 1799695, lastUsedDate: daysAgo(120), serviceExpiresAt: '2027-06-30' },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+  // 停放客户照样有 band（明细表要能查到分数），但不进 byBand 的统计。
+  const parked = result.rows.filter((row) => !row.health.scoreable);
+  assert.equal(parked.length, 2);
+  parked.forEach((row) => assert.ok(row.health.band, '停放客户仍应有 band，供明细表展示'));
+
+  // 页面的分档下钻必须同时判 scoreable，否则 chip 上的数字与表格行数对不上。
+  const bandCount = result.byBand.reduce((sum, band) => sum + band.count, 0);
+  const naive = result.rows.filter((row) => row.health.band).length;
+  assert.equal(bandCount, 1, 'byBand 只统计可评分客户');
+  assert.equal(naive, 3, '不判 scoreable 会多筛出 2 个已停放客户');
+});
+
+test('沉睡天数不可考时给 null，不能把 Infinity 渲染到页面上', () => {
+  // 数据源最早只追到 538 天前，更早停用的客户 lastUsedDate 为空，
+  // resolveDormancy 给的是 { days: Infinity }——直接 Math.round 会印出英文 Infinity。
+  const result = scoreCustomerHealth(
+    { accountType: '启航版', usage7d: 0, usage30d: 0, balance: 1799559, lastUsedDate: null, usage365d: 500000 },
+    makeContext()
+  );
+  assert.equal(result.dormantDays, null);
+  assert.doesNotMatch(result.detail, /Infinity/);
+  assert.match(result.detail, /超过一年半/);
+});
+
 test('权重按客龄分段：越新越看速率，满一年才两维等权', () => {
   const context = makeContext();
   const tierOf = (days) => resolveTenureTier({ openedAt: daysAgo(days) }, context);

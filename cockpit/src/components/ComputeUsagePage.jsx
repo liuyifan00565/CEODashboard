@@ -20,7 +20,7 @@ import {
   getComputeUsageTrend,
   getComputeVersionConsumption,
 } from '../data/mock';
-import { buildComputeHealth, resolveAmountTier, TOP_LIST_SIZE } from '../lib/computeHealth';
+import { COMPUTE_HEALTH_CONFIG, buildComputeHealth, resolveAmountTier, TOP_LIST_SIZE } from '../lib/computeHealth';
 import { COLOR } from '../lib/format';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
@@ -91,7 +91,10 @@ const COMPUTE_STACKED_PIE_LABELS = new Set([
   '1000<算力用量<=5000',
   '5000<算力用量<=10000',
 ]);
-const LOW_REPLY_RATE = 60;
+// 低回复率阈值**从引擎取**，不要在页面另写一个。
+// 曾经页面 60、引擎 55，同一行客户在「风险标签」列被判低回复、
+// 在「健康分标记」列却没有标记——86 家 1.76 亿点被判成相反结论。
+const LOW_REPLY_RATE = COMPUTE_HEALTH_CONFIG.lowReplyRate;
 const LOW_BALANCE_POINTS = 1000000;
 const LOW_USAGE_POINTS = 10000;
 const HIGH_USAGE_POINTS = 400000;
@@ -287,9 +290,21 @@ function filterCustomerRowsByColumnFilters(rows, filters) {
   }));
 }
 
+/**
+ * 分档下钻**必须同时判 scoreable**。
+ *
+ * scoreCustomerHealth 对所有正式版客户都会算出 band（明细表要能查到分数），
+ * 但引擎的 byBand 只统计 activeRows。漏判的话，页面上一行才刚声明
+ * 「已剥离出分母」的过期/沉睡/流失/从未启用客户会全部泄漏回四档：
+ * 实测「几乎没消耗」chip 显示 297，点开明细表 612 行，多出 315 行、
+ * 泄漏余额 1.68 亿点，而且按余额排序时它们排在最前（榜首是从未启用的
+ * 珠海市连盛 1,550 万点）——同屏的交叉表对同一档给的是 297，页面自相矛盾。
+ *
+ * 停放客户仍可从交叉表第 5 行与停放卡片触达，不会有人被孤立。
+ */
 function filterCustomerRowsByBand(rows, bandFilter) {
   if (!bandFilter) return rows;
-  return rows.filter((row) => row.health?.band.key === bandFilter);
+  return rows.filter((row) => row.health?.scoreable && row.health.band.key === bandFilter);
 }
 
 function filterCustomerRowsByReason(rows, reasonFilter) {
@@ -1163,7 +1178,7 @@ function Panel({ className = '', title, sub, active, animate = true, panelRef = 
 
 function HealthScorePanel({
   health, active, activeReason, onSelectReason, activeBand, onSelectBand, onSelectFocus,
-  activeCross, onSelectCross,
+  activeCross, onSelectCross, partial = false, loadedCount = 0,
 }) {
   const scoredCount = health.scoredCount;
   // 条形按涉及余额，与排序键一致——否则条长和排序看着对不上。
@@ -1173,7 +1188,9 @@ function HealthScorePanel({
     <Panel
       className="cpu-panel--health-score"
       title="客户健康分"
-      sub={`活跃正式版客户 · 超过 ${health.dormancyThresholdDays} 天无消耗的已剥离出分母`}
+      sub={partial
+        ? `⚠ 客户同步未完成，以下基于已加载的 ${formatInt(loadedCount)} 个客户，非全量`
+        : `活跃正式版客户 · 合同过期或超过 ${health.dormancyThresholdDays} 天无消耗的已剥离出分母`}
       active={active}
     >
       <div className="cpu-hs">
@@ -1181,11 +1198,16 @@ function HealthScorePanel({
           <strong>{health.powerWeightedScore}</strong>
           <span>算力加权健康分</span>
           <em>
-            人数平均分 {health.averageScore} 分——两个一起看才说得清「人还行、算力不行」：
-            账上 {formatPoints(health.totalBalance)}，按当前速度到合同到期还有 {formatPoints(health.totalFrozen)}
+            {/* 两个分数同人群（只算可评分客户），差值本身就是信息：
+                加权分低于人数平均分，说明余额大的客户比小客户用得差。 */}
+            人数平均分 {health.averageScore} 分——按人头与按算力各看一次，
+            差 {Math.abs(health.averageScore - health.powerWeightedScore)} 分说明
+            {health.powerWeightedScore < health.averageScore ? '余额大的客户用得更差' : '余额大的客户用得更好'}。
+            <br />
+            账上 {formatPoints(health.totalBalance)}，按当前速度到合同到期有 {formatPoints(health.totalFrozen)}
             （{formatPct(percentOf(health.totalFrozen, health.totalBalance))}）用不掉、会被冻结。
             <br />
-            正式版 {formatInt(health.formalCount)} 个，剥离沉睡与从未启用 {formatInt(health.parkedCount)} 个后
+            正式版 {formatInt(health.formalCount)} 个，剥离过期/沉睡/流失/从未启用 {formatInt(health.parkedCount)} 个后
             {formatInt(scoredCount)} 个参与打分 · 试用版 {formatInt(health.trialCount)} 个单列 ·
             免费与个人版 {formatInt(health.excludedCount)} 个不打分 · 已剔除测试与已退账号 {formatInt(health.noiseCount)} 个
           </em>
@@ -1386,8 +1408,8 @@ function HealthScorePanel({
       </div>
 
       <div className="cpu-panel-insight">
-        健康分只有两个维度、各占一半：<b>速率达成</b>（近 30 天日均 ÷ 期望日均，管「这个月烧得够不够快」）
-        与<b>额度消化</b>（近 365 天消耗 ÷ 年度额度，管「这一单是不是买大了」）。
+        健康分只有两个维度，权重按客龄分三档（半年内 80/20、半年到一年 65/35、满一年 50/50）：<b>速率达成</b>（近 30 天日均 ÷ 期望日均，管「这个月烧得够不够快」）
+        与<b>额度消化</b>（近 365 天消耗 ÷ 按在册天数折算后的年度额度，管「这一单是不是买大了」）。
         沉睡、余额续航、回复率都已移出分数——实测它们的名义权重合计 45 分，
         对分数排序的贡献只有 0.0006 / 0.0163 / 0.0092，85.9% 的客户开局白送 40 分；
         其中余额续航的方向还是反的（撑得越久分越高，而续航与达成率秩相关 −0.912），等于给用不掉的算力发奖。
@@ -1548,9 +1570,23 @@ export default function ComputeUsagePage({
     [overview, trend, customerRows]
   );
 
-  // 年化利用率：按近 30 天的速度推一年，看能把可用算力池消耗掉几成。
-  // 供需图里那个「利用率」是日耗占池比（永远 0.2% 上下），读不出经营含义，故单列一张卡。
-  const annualizedBurn = Number(overview.consumedCapacity) / 30 * 365;
+  /**
+   * 年化利用率：按本期实际速度推一年，看能把可用算力池消耗掉几成。
+   *
+   * **除数必须是本期窗口的真实天数，不能写死 30。**
+   * 同步脚本取的是「本月 1 日至昨天」（monthStartUnix），实测 2026-07 是 27 天；
+   * 硬除以 30 会把 27 天的量当 30 天算，年化低估 11%；更糟的是每月 1 号
+   * 窗口只有 1 天，除以 30 会把年化压成 1/30，卡片会显示「40.8 年烧完」。
+   *
+   * 供需图里那个「利用率」是当日消耗 ÷ 当日池余额（日流量 ÷ 存量，永远 0.2% 上下），
+   * 读不出经营含义，故单列这张卡。
+   */
+  const consumedWindowDays = Number(overview.consumedWindowDays) || 0;
+  const annualizedBurn = consumedWindowDays > 0
+    ? Number(overview.consumedCapacity) / consumedWindowDays * 365
+    : 0;
+  // 窗口标签：口径变了文案要跟着变，别再让页面上写着「近30天」而底下是本月至今。
+  const consumedWindowLabel = consumedWindowDays > 0 ? `本月至今 ${consumedWindowDays} 天` : '本期';
 
   // 总容量里含着测试号与已退款账号持有的算力，它们不会再被消耗。
   // 减掉之后才是真正还在客户手上、有可能被用掉的量——口径一律给点数，不做金额换算。
@@ -1579,7 +1615,7 @@ export default function ComputeUsagePage({
     {
       label: '本期消耗算力',
       value: formatInt(overview.consumedCapacity),
-      sub: '近30天累计消耗',
+      sub: `${consumedWindowLabel}累计消耗`,
       meta: `峰值 ${formatWan(executive.peakUsage)} · ${executive.usageDeltaLabel}`,
       tone: 'burn',
       keywords: ['本期消耗算力', '消耗算力', '用量', '趋势'],
@@ -1587,7 +1623,7 @@ export default function ComputeUsagePage({
     {
       label: '算力利用率',
       value: formatPct(executive.utilizationRate),
-      sub: '近30天消耗 / 总容量',
+      sub: `${consumedWindowLabel}消耗 / 总容量`,
       meta: `客户均用 ${formatInt(executive.averageCustomerUsage)} 点`,
       tone: 'reply',
       keywords: ['算力利用率', '利用率', '供需', '效率'],
@@ -1599,7 +1635,11 @@ export default function ComputeUsagePage({
        *   年化利用率 = 近30天消耗 ÷ 30 × 365 ÷ 可用算力池
        *
        * 分母扣掉已弃用（测试号与已退款账号持有的算力）——那部分永远不会被消耗，
-       * 留在分母里会系统性低估利用率。分子分母同取 getPlatformBoard 口径，不跨源混用。
+       * 留在分母里会系统性低估利用率。
+       *
+       * 口径提示：分子取 getPlatformBoard 的本期消耗，分母是同源的 total 再减掉
+       * 由客户快照算出的已弃用量——**这一步是跨源的**，两个总量本身相差约 1,000 万点（0.3%）。
+       * 相比「把永远不会被消耗的 1.78 亿留在分母里」，这点误差可以接受，但不要声称同源。
        *
        * 为什么要单独一张卡：供需图里的「利用率」是**当日消耗 ÷ 当日池余额**，
        * 分子是一天的流量、分母是按年买的存量，这个比值天然就在 0.2% 上下，
@@ -1612,10 +1652,10 @@ export default function ComputeUsagePage({
        */
       label: '年化利用率',
       value: formatPct(annualizedUtilization),
-      sub: '近30天速度 × 365 / 可用算力池',
+      sub: `${consumedWindowLabel}速度 × 365 / 可用算力池`,
       meta: burnYears
         ? `按此速度 ${burnYears.toFixed(2)} 年烧完 · 合同中位 ${contractYears ? `${contractYears.toFixed(2)} 年` : '—'}`
-        : '近30天无消耗',
+        : '本期无消耗',
       tone: 'add',
       keywords: ['年化利用率', '年化', '利用率', '烧完', '合同'],
     },
@@ -1912,9 +1952,15 @@ export default function ComputeUsagePage({
         </div>
       </section>
 
-      {health ? (
+      {/* 客户是分页后台同步的，同步途中 buildComputeHealth 只看得到已到的那几页。
+          实测首屏 20 个客户时算力加权健康分是 93，全量到齐后是 50——中间那个数
+          既不是真相也无法察觉。所以必须等同步完成再出面板，不能先给一个会自己变的数。
+          同步失败时仍然渲染（否则页面永远空着），但在副标题里写明是部分数据。 */}
+      {health && customerSyncState.status !== 'loading' ? (
         <HealthScorePanel
           health={health}
+          partial={customerSyncState.status === 'error'}
+          loadedCount={customers.length}
           active={matchesTerm(SEARCH_KEYWORDS.healthScore, searchTerm)}
           activeReason={customerReasonFilter}
           onSelectReason={applyCustomerReasonFilter}
@@ -1926,8 +1972,20 @@ export default function ComputeUsagePage({
         />
       ) : (
         <div className="cpu-sync cpu-sync--loading" role="status">
-          <span>客户健康分等待近 7 天口径落库</span>
-          <b>执行 npm run sync:compute 后自动出现；在此之前不展示会误导的分数。</b>
+          {customerSyncState.status === 'loading' ? (
+            <>
+              <span>
+                客户健康分等待全量客户同步
+                （{formatInt(customers.length)}/{formatInt(customerSyncState.total)}）
+              </span>
+              <b>只按已加载的客户算分会给出一个会自己变的数，同步完成后自动出现。</b>
+            </>
+          ) : (
+            <>
+              <span>客户健康分等待近 7 天口径落库</span>
+              <b>执行 npm run sync:compute 后自动出现；在此之前不展示会误导的分数。</b>
+            </>
+          )}
         </div>
       )}
 
@@ -2100,6 +2158,17 @@ export default function ComputeUsagePage({
               </tr>
             </thead>
             <tbody>
+              {!customerPageRows.length && (
+                <tr>
+                  {/* 筛空时必须说清楚是「筛没了」而不是「坏了」，并给一条出路。
+                      实测经营判断小卡与健康分入口叠加后，43% 的两击组合命中 0 条。 */}
+                  <td className="cpu-table__empty" colSpan={13}>
+                    {customerFilterLabel
+                      ? `当前筛选「${customerFilterLabel}」没有命中任何客户 —— 这几个条件是叠加的，点上方「清除」回到全量。`
+                      : '没有客户记录。'}
+                  </td>
+                </tr>
+              )}
               {customerPageRows.map((customer) => (
                 <tr key={customer.rowKey} className={`cpu-table-row cpu-table-row--${customer.riskTone}`}>
                   <td>{customer.phone}</td>
