@@ -61,6 +61,8 @@ function pointsInt(source, key) {
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const EXTERNAL_API_TIMEOUT_MS = 8000;
 const DAY_SECONDS = 24 * 60 * 60;
+// 主同步窗口的天数；与前端 ComputeUsagePage 的 TRAILING_WINDOW_DAYS 必须是同一个数。
+const SYNC_WINDOW_DAYS = 30;
 // 客户列表按用量降序返回，零消耗客户全部并列且没有稳定 tiebreaker：
 // 翻页会重复取到同一批行并漏掉另一批（实测 5082 条按 500/页翻 11 页，去重后只剩 3744 个客户，丢 26%）。
 // 单次大页请求不分页就没有漂移，实测一次返回 5082 条不到 1 秒。
@@ -83,12 +85,6 @@ function intValue(value) {
 
 function stringValue(value) {
   return String(value ?? '').trim();
-}
-
-function monthStartUnix(date) {
-  const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
-  const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1);
-  return Math.floor((utcStart - BEIJING_OFFSET_MS) / 1000);
 }
 
 function dayStartUnix(date) {
@@ -334,11 +330,20 @@ function dedupeCustomerRows(snapshotDate, rows = []) {
   return [...byKey.values()];
 }
 
+/**
+ * 主同步窗口 = **近 30 个完整日**（昨天往前数 30 天）。
+ *
+ * 与后台管理系统 /lmr/hmanager/#/computingDashboard 的「近 30 日」同口径，
+ * 也与接口自己的 last_30_day_pool / last_30_day_details 对齐；
+ * 只读路径 buildExternalComputeRequestWindow 本来就是这个窗口，这次让落库路径跟上。
+ *
+ * 原先取「本月 1 日至昨天」，两个毛病：每月 1 号窗口只剩 1 天，任何按速度外推的
+ * 数都会失真；同一份快照里 deduct_7d/deduct_30d 又是滚动窗口，两套口径并存无法对账。
+ */
 export function buildComputeSyncWindow(now = new Date()) {
-  const end_time = dayStartUnix(now) - 1;
-  const reportingDay = new Date(end_time * 1000);
+  const { start_time, end_time } = buildTrailingWindow(SYNC_WINDOW_DAYS, now);
   return {
-    start_time: monthStartUnix(reportingDay),
+    start_time,
     end_time,
     snapshot_date: beijingDateFromUnix(end_time),
   };
@@ -588,7 +593,6 @@ export async function loadExternalComputeTokenUsageSnapshot({
   const window = buildComputeSyncWindow(now);
   const openingDate = buildYesterdayOpeningDate(now);
   const window7d = buildTrailingWindow(7, now);
-  const window30d = buildTrailingWindow(30, now);
   const window365d = buildTrailingWindow(365, now);
   // 前一年窗口只用来判账龄：该区间有消耗即视为已满一年。
   const windowPriorYear = buildTrailingWindow(365, now, 365);
@@ -606,16 +610,20 @@ export async function loadExternalComputeTokenUsageSnapshot({
   });
 
   // 365 天窗口数据量大、耗时约 18 秒，超时上限单独放宽。
-  const [platformPayload, mainWindow, board7d, board30d, board365d, boardPriorYear] = await Promise.all([
+  const [platformPayload, mainWindow, board7d, board365d, boardPriorYear] = await Promise.all([
     getJson({ baseUrl, token, path: platformBoardPath, params: window, fetchImpl }),
-    fetchWindow(window, '客户算力列表'),
+    fetchWindow(window, '客户算力列表（近30天 · 主窗口）'),
     fetchWindow(window7d, '客户算力列表（近7天）'),
-    fetchWindow(window30d, '客户算力列表（近30天）'),
     fetchWindow(window365d, '客户算力列表（近365天）', YEAR_WINDOW_TIMEOUT_MS),
     fetchWindow(windowPriorYear, '客户算力列表（前一年）', YEAR_WINDOW_TIMEOUT_MS),
   ]);
   const platformBoard = normalizeApiPayload(platformPayload, '平台算力概览');
   const customerBoard = mainWindow.board;
+  // 主窗口本身就是近 30 天（buildComputeSyncWindow → buildTrailingWindow(30)），
+  // 直接复用，不再为同一个窗口多发一次两万行的大页请求。
+  // **主窗口口径若再变，这里必须改回独立请求**：rows30d 必须是滚动 30 天，
+  // 健康分、主因、到期冻结全部建在它上面，跟着主窗口漂会静默算错分。
+  const board30d = mainWindow;
 
   // 最后使用日期、运营备注、套餐重置与生命周期日期分别来自三个辅助接口，
   // 任一失败都不阻断主流程落库——对应字段留空，健康分自动退到次级口径。
@@ -866,10 +874,19 @@ async function upsertOpeningDailyRows(connection, rows = []) {
   return written;
 }
 
+/**
+ * 同一个报告日只保留本次要写的那一行，其余全删。
+ *
+ * 周期表主键是 (start_time, end_time)，**start_time 变了就是新的一行**——
+ * 窗口口径从「本月至今」改成「近 30 天」时，同一天会同时存在两行 end_time 相同、
+ * start_time 不同的记录，而读取侧是 `ORDER BY end_time DESC LIMIT 1`，
+ * 取到哪一行不确定：页面会在两套口径之间随机跳。
+ * 所以条件不能再锁 start_time，按报告日整天清、排除本次这一行即可。
+ */
 async function pruneSameDayPeriodSnapshots(connection, window) {
   const dayRange = beijingDateRangeUnix(window.snapshot_date);
-  const rangeCondition = 'start_time = ? AND end_time BETWEEN ? AND ? AND end_time <> ?';
-  const rangeParams = [window.start_time, dayRange.start, dayRange.end, window.end_time];
+  const rangeCondition = 'end_time BETWEEN ? AND ? AND NOT (start_time = ? AND end_time = ?)';
+  const rangeParams = [dayRange.start, dayRange.end, window.start_time, window.end_time];
 
   await connection.execute(
     `DELETE FROM fact_compute_platform_period WHERE ${rangeCondition}`,

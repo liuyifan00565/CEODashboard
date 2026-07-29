@@ -45,7 +45,8 @@ const DIM_TREND_LABELS = {
 };
 const DEFAULT_VISIBLE_TREND_DAYS = 15;
 const CUSTOMER_SORT_FIELDS = [
-  // 与健康分同窗口（近30天）。usage 是本月至今，混用会在每月初造出大规模误报。
+  // 与健康分同窗口（近30天）。主窗口改成滚动 30 天后 usage 与 usage30d 应当相等，
+  // 但仍以 usage30d 为准：它由客户级滚动窗口直接算出，不受主窗口口径变动影响。
   { key: 'usage', label: '近30天用量', getValue: (row) => row.usage30d ?? row.usage },
   { key: 'balance', label: '积分余额', getValue: (row) => row.balance },
   { key: 'reply', label: '平均回复率', getValue: (row) => row.averageReplyRate },
@@ -65,10 +66,9 @@ const CUSTOMER_COLUMN_FILTERS = [
   { key: 'successOwner', label: '客成负责人' },
 ];
 const CUSTOMER_PAGE_SIZE_OPTIONS = [10, 20, 50, 100, 200, 500];
-// 日表在这一天之前是合成段（用量每天恰好 +11、容量每天恰好 +235，
-// 6/21 当天容量从 26,500 万点跳到 250,856 万点）。任何跨过它的窗口算出来都是假数。
-// 合成段随时间滑出窗口后这条守卫自动失效，届时可整条删掉。
-const DAILY_TRUSTED_FROM = '2026-06-21';
+// 首屏「新增/消耗」的统计窗口，与同步脚本 buildComputeSyncWindow 保持同一个数。
+// 只在接口没回 consumedWindowDays 时兜底，正常路径以落库窗口反算的天数为准。
+const TRAILING_WINDOW_DAYS = 30;
 const DEFAULT_CUSTOMER_PAGE_SIZE = 20;
 // 平涂系列色：品牌紫/青/品红/琥珀 + 低透明中性槽位 + 浅紫/蓝/中性灰（固定顺序，取自 lib/theme.js 统一分类色板）
 const COMPUTE_RING_COLORS = [
@@ -215,11 +215,11 @@ function getCustomerPageNumbers(currentPage, pageCount) {
  * 经营判断的风险画像。
  *
  * **窗口用近30天（usage30d），不用 usage。**
- * usage 是 deduct_points = 本月至今（同步窗口取月初到昨天），而同一行里的
- * 健康分 / 主因 / 到期冻结全部建在滚动 30 天上。混用的后果：1,512 个正式版里
- * 969 个两值不等，今天已有 20 行显示「健康分 100 · 消耗达标」却紧挨着
- * 「低用量」标签和「客成激活」动作；到每月 2 号，低用量会从 772 暴涨到 1,438，
- * 高消耗归零——一次纯粹由口径造出来的大规模误报。
+ * 主同步窗口已改成滚动 30 天，两者现在应当相等；仍然锁死 usage30d，是因为它由
+ * 客户级滚动窗口直接算出，不跟着主窗口口径走——而同一行里的健康分 / 主因 /
+ * 到期冻结全部建在滚动 30 天上。这条曾经是真实事故：主窗口还是「本月至今」时，
+ * 1,512 个正式版里 969 个两值不等，20 行显示「健康分 100 · 消耗达标」却紧挨着
+ * 「低用量」标签；每月 2 号低用量会从 772 暴涨到 1,438——纯口径造出来的大规模误报。
  *
  * **同时剔除噪音账号**（测试号 / 运营备注含退款）。同一屏的 KPI 正文已经写着
  * 「扣掉已弃用 1.78 亿点」、健康分区写着「已剔除测试与已退账号 82 个」，
@@ -472,8 +472,8 @@ function buildExecutiveSnapshot({ overview, trend, customerRows }) {
    *
    * 实测 7 月日用量均值 571 万、标准差 20 万，变异系数只有 3.6%——
    * 「较前期 +4.8%」（07-27 比 07-26）完完全全落在噪音带里。
-   * 更糟的是它挂在一张写着「本月至今 27 天」的卡上，而中文里「环比」
-   * 默认读成月环比，看的人会读成「本月比上月涨了」，然后放心翻页。
+   * 更糟的是它挂在一张写着窗口天数的卡上，而中文里「环比」默认读成月环比，
+   * 看的人会读成「本月比上月涨了」，然后放心翻页。
    *
    * 真实方向是反的：周日均 573 → 583 → 578 → 548，月中见顶后一路下滑。
    * 这是全页唯一一处会让人做出方向相反判断的地方，所以改用周聚合 + 距峰值。
@@ -1676,101 +1676,53 @@ export default function ComputeUsagePage({
   );
 
   /**
-   * 年化利用率：按本期实际速度推一年，看能把可用算力池消耗掉几成。
+   * 首屏口径统一为**近 30 天**（昨天往前数 30 个完整日），对齐后台管理系统
+   * /lmr/hmanager/#/computingDashboard 的「近 30 日」，也对齐接口自己的
+   * last_30_day_details。落库窗口见同步脚本 buildComputeSyncWindow。
    *
-   * **除数必须是本期窗口的真实天数，不能写死 30。**
-   * 同步脚本取的是「本月 1 日至昨天」（monthStartUnix），实测 2026-07 是 27 天；
-   * 硬除以 30 会把 27 天的量当 30 天算，年化低估 11%；更糟的是每月 1 号
-   * 窗口只有 1 天，除以 30 会把年化压成 1/30，卡片会显示「40.8 年烧完」。
+   * 原先是「本月 1 日至昨天」，两个毛病：月初窗口只剩一两天，任何按速度外推的
+   * 数都会剧烈抖动（每月 1 号能把「几年烧完」抬到 40 年）；且同一页上
+   * 「近 30 天零消耗」与「本期消耗」并列，两个口径对不上。
    *
-   * 供需图里那个「利用率」是当日消耗 ÷ 当日池余额（日流量 ÷ 存量，永远 0.2% 上下），
-   * 读不出经营含义，故单列这张卡。
+   * 仍然优先用接口回的 consumedWindowDays——它是从落库的 start/end 反算的，
+   * 万一某次同步写进了别的窗口，除数会跟着变，不会拿一个假定的 30 去除。
    */
-  /**
-   * 本期窗口的天数。优先用接口给的 consumedWindowDays，**取不到时从趋势日表兜底**。
-   *
-   * 兜底不是可选项：vite 的 server 中间件在启动时一次性加载 computeDb.js，
-   * 之后改文件不热重载——新加的字段在旧进程里永远是 undefined。
-   * 没有兜底时除数为 0，卡片会显示「年化利用率 0% · 本期无消耗」，
-   * 而本期实际消耗了 1.59 亿点。**一个自信的错数比一个空状态危险得多。**
-   *
-   * 兜底口径：同步窗口是「本月 1 日至昨天」，所以数一数趋势日表里
-   * 与最新一天同月的天数即可。两者应当相等，不等时以接口为准。
-   */
-  const trendWindowDays = (() => {
-    // **不要假设 trend 的排序方向**。实测服务端快照给的是升序（最旧在前），
-    // 而页面里另有 buildChronologicalTrendPoints 靠 reverse 取时序——
-    // 按 trend[0] 当最新会数到上个月去（实测兜底算出 30 而真实窗口是 27）。
-    // 直接取最大日期，与顺序无关。
-    const months = trend.map((point) => String(point.range ?? '').slice(0, 7)).filter(Boolean);
-    if (!months.length) return 0;
-    const latestMonth = months.reduce((max, month) => (month > max ? month : max), months[0]);
-    return months.filter((month) => month === latestMonth).length;
-  })();
-  const consumedWindowDays = Number(overview.consumedWindowDays) || trendWindowDays;
+  const consumedWindowDays = Number(overview.consumedWindowDays) || TRAILING_WINDOW_DAYS;
   const consumedPoints = Number(overview.consumedCapacity) || 0;
-  const annualizedBurn = consumedWindowDays > 0 ? consumedPoints / consumedWindowDays * 365 : 0;
-
-  /**
-   * **上期年化利用率**：本期窗口往前推同样长度的一段，用同样的方法年化。
-   *
-   * 为什么给参照：本期是「本月至今」，月初只有一两天，年化会抖。
-   * 实测 7 月逐日模拟，1 号显示 68.3%、月末终值 72.3%，偏差 4.1pt——
-   * 不算大，但读的人没有任何参照就无从判断这个数是高是低。
-   *
-   * 为什么**不用「上一自然月」**：业务在快速增长（6/21–6/30 日均 475 万点，
-   * 7 月 571 万，环比 +20%），拿上月年化会系统性低估约六分之一。
-   * 等长窗口紧贴本期，受增长漂移影响最小。
-   *
-   * 数据可信起点 2026-06-21：在那之前日表是合成段——用量每天恰好 +11、
-   * 容量每天恰好 +235，6/21 当天容量从 26,500 万点跳到 250,856 万点。
-   * 上期窗口只要有一天落在合成段里，算出来的就是假数（实测会显示 50.7%，
-   * 与本期 74.4% 并排会让人以为利用率涨了 24 个点）。所以不足即不显示。
-   * 等合成段随时间滑出窗口后，这个守卫自动失效，不用再回来改。
-   */
-  const previousAnnualized = (() => {
-    if (!consumedWindowDays || trend.length < consumedWindowDays * 2) return null;
-    const chronological = [...trend]
-      .sort((left, right) => String(left.range).localeCompare(String(right.range)));
-    const window = chronological.slice(-consumedWindowDays * 2, -consumedWindowDays);
-    if (window.length < consumedWindowDays) return null;
-    if (String(window[0].range ?? '') < DAILY_TRUSTED_FROM) return null;
-    const daily = window.reduce((sum, point) => sum + (Number(point.usage) || 0), 0)
-      / window.length * 10000;
-    return { rate: daily * 365, from: window[0].range, to: window.at(-1).range };
-  })();
-  // 窗口标签：口径变了文案要跟着变，别再让页面上写着「近30天」而底下是本月至今。
-  const consumedWindowLabel = consumedWindowDays > 0 ? `本月至今 ${consumedWindowDays} 天` : '本期';
+  const addedPoints = Number(overview.addedCapacity) || 0;
+  const consumedWindowLabel = `近 ${consumedWindowDays} 天`;
 
   // 总容量里含着测试号与已退款账号持有的算力，它们不会再被消耗。
   // 减掉之后才是真正还在客户手上、有可能被用掉的量——口径一律给点数，不做金额换算。
   const discardedPoints = health ? health.noiseBalance : 0;
   const usablePoints = Math.max(0, Number(overview.totalCapacity) - discardedPoints);
   /**
-   * 年化的分母用**接口的总容量**，不用扣掉已弃用后的净池。
+   * 「按此速度几年烧完」：用近 30 天的消耗速度推一年，看池子能撑多久。
    *
-   * 净池在数学上更"干净"（那 1.78 亿永远不会被消耗，留在分母里会低估约 4 个点），
-   * 但它让这张卡**无法被主数字复算**：CEO 拿卡片上的 30.62 亿去除，
-   * 会算出 70.1% 而页面写着 74.4%，是首屏最容易被当场算穿的地方。
-   * 可复算 > 数学纯度。已弃用的影响写在 sub 里说明，不藏在分母里。
+   * 分母用**接口的总容量**，不用扣掉已弃用后的净池。净池数学上更干净
+   * （那部分永远不会被消耗），但会让这个年数无法被卡片上的主数字复算，
+   * 而首屏最经不起的就是当场算不平。已弃用的影响写在「可用积分池」副标里。
+   *
+   * 这行现在挂在「到期冻结」下面：年数只有和合同期并排才有意义，而到期冻结
+   * 正是「合同到期时还剩多少」的点数答案——同一件事的比率版与点数版，放一起。
    */
+  const annualizedBurn = consumedWindowDays > 0 ? consumedPoints / consumedWindowDays * 365 : 0;
   const utilizationBase = Number(overview.totalCapacity) || 0;
-  const annualizedUtilization = utilizationBase > 0 ? percentOf(annualizedBurn, utilizationBase) : 0;
   const burnYears = annualizedBurn > 0 ? utilizationBase / annualizedBurn : 0;
   // 合同时长中位数：池子烧完要多久，只有和合同期比才有意义。
   const contractYears = health ? health.medianContractYears : 0;
 
   /**
-   * 五张卡的顺序讲一句话：**账上有多少钱 → 够烧几年 → 到期会冻结多少 → 本期烧了多少 → 谁在烧。**
+   * 五张卡的顺序讲一句话：**账上有多少 → 到期会冻结多少 → 近 30 天进了多少 → 出了多少 → 谁在用。**
    *
    * 三处刻意的取舍：
-   * 1. 「算力利用率」（本期消耗 ÷ 总容量 = 5.2%）已删。它与年化利用率**分子完全相同**，
-   *    分母一个用毛池、一个用净池——CEO 自己拿 5.2% × 365/27 会算出 70.1%，
-   *    而旁边写着 74.4%，是全页唯一会被当场算穿的地方。流量比存量本身也读不出经营含义。
-   * 2. 腾出来的位置给「到期冻结」——原先首屏五张卡**没有一个是钱**，
-   *    而这门生意的核心风险恰恰是「预付的算力到期用不掉」。
-   * 3. 「可用算力池」主数字改成净池。毛池 30.59 亿全页没有第二处使用
-   *    （年化用 28.81 亿、健康分面板用 28.39 亿），摆在主位只会制造第三个对不上的数。
+   * 1. 「年化利用率」已删。它和「到期冻结」回答的是同一个问题（预付的积分用不用得掉），
+   *    但它按整池、整年、可互相调剂来算，得出「约两成用不掉」；到期冻结逐客户按各自
+   *    剩余合同期算是六成。同屏两个差 2.4 倍的答案，读的人只会不信这一整行。
+   *    留下的是它真正值钱的那半句——「几年烧完 vs 合同中位几年」，移到到期冻结底下。
+   * 2. 腾出的位置给「新增积分」，与「消耗积分」并排：这门生意的结构性风险就是
+   *    卖得比用得快，进出两个数挨着放，差额（净增）不用心算。
+   * 3. 「可用积分池」主数字仍取接口总容量，不换成净池——首屏头号数字必须与后台看板对得上。
    */
   const kpis = [
     {
@@ -1789,8 +1741,8 @@ export default function ComputeUsagePage({
       sub: health
         ? `与后台看板同源 · 其中已弃用 ${formatPoints(discardedPoints)}（测试号与已退款账号）`
         : '当前可调度总容量',
-      meta: `净增 ${executive.netCapacity >= 0 ? '+' : '−'}${formatPoints(Math.abs(executive.netCapacity))}`
-        + `${health ? ` · 扣除已弃用后 ${formatPoints(usablePoints)}` : ''}`,
+      // 净增已移到「新增积分」卡——它是新增 − 消耗，跟那两张卡放一起才读得懂。
+      meta: health ? `扣除已弃用后 ${formatPoints(usablePoints)}` : '',
       metaTitle: health
         ? `已弃用 = 测试号与已退款账号持有的积分，共 ${formatInt(health.noiseCount)} 个账号 `
           + `${formatInt(discardedPoints)} 点；它们不会再被消耗，也不进健康分口径。`
@@ -1802,53 +1754,54 @@ export default function ComputeUsagePage({
     },
     {
       /**
-       * 年化利用率：按本期实际速度推一年，能把可用算力池消耗掉几成。
-       * 除数用窗口真实天数（本月至今，实测 27 天），不写死 30——
-       * 每月 1 号窗口只剩 1 天，写死 30 会把年化压成 1/30，卡片会显示「40.8 年烧完」。
-       *
-       * meta 那行才是重点：池子要 1.34 年烧完，而合同中位只有 1.07 年——
-       * 按现在的速度，合同到期时平均还有两成用不掉，那就是要冻结的钱。
-       * 两个年数并排，不需要心算。
-       */
-      label: '年化利用率',
-      value: formatPct(annualizedUtilization),
-      sub: `${consumedWindowLabel}速度 × 365 / 可用算力池`,
-      // 空态要分清是「真没消耗」还是「窗口天数取不到、算不出」——
-      // 后者说成「本期无消耗」是在拿一个错误结论冒充事实。
-      meta: burnYears
-        ? `按此速度 ${burnYears.toFixed(2)} 年烧完 · 合同中位 ${contractYears ? `${contractYears.toFixed(2)} 年` : '—'}`
-        : (consumedPoints > 0 ? '窗口天数缺失，暂时算不出年化' : '本期无消耗'),
-      // 上期同口径参照：本期是本月至今，月初只有一两天，没有参照就读不出高低。
-      extra: utilizationBase > 0 && previousAnnualized
-        ? `上期同口径 ${formatPct(percentOf(previousAnnualized.rate, utilizationBase))}`
-        : '上期数据不足，暂无参照',
-      extraTitle: previousAnnualized
-        ? `上期窗口 ${previousAnnualized.from} ~ ${previousAnnualized.to}（与本期等长 ${consumedWindowDays} 天）`
-          + '；不取上一自然月是因为业务月环比约 +20%，拿上月年化会系统性低估。'
-        : `日表可信数据自 ${DAILY_TRUSTED_FROM} 起，上期等长窗口尚未完全落在可信区间内`,
-      tone: 'add',
-      keywords: ['年化利用率', '年化', '利用率', '烧完', '合同'],
-    },
-    {
-      /**
-       * 到期冻结：**首屏唯一直接说钱的一张卡**，取代原来的「算力利用率 5.2%」。
+       * 到期冻结：**首屏唯一直接说钱的一张卡**，位置前移到第二格。
        *
        * 按业务规则，合同到期时未用完的余额会被冻结（续费后恢复）——
-       * 这不是假想量，是会发生的事件。它把首屏与下面健康分面板的口径接上：
-       * 首屏年化隐含约两成用不掉，面板逐客户算是 60.8%，
-       * 差在 horizon（前者按整年、后者按各自剩余合同期，中位 246 天）。
+       * 这不是假想量，是会发生的事件。
+       *
+       * meta 收下了原「年化利用率」卡唯一值钱的那句：几年烧完 vs 合同中位几年。
+       * 两个年数的差 = 合同到期时平均用不掉的比例，与主数字（逐客户按各自剩余
+       * 合同期算出的点数）指向同一件事，但主数字更严——积分不能在客户之间调剂，
+       * 别人烧得快救不了沉睡账户手上的余额。差异写进 metaTitle，别让人自己猜。
        */
       label: '到期冻结',
       value: health ? formatPoints(health.totalFrozen) : '—',
-      sub: health ? `占账上 ${formatPct(percentOf(health.totalFrozen, health.totalBalance))}` : '等待客户同步',
-      meta: health
-        ? `按各自剩余合同期逐客户算 · 账上 ${formatPoints(health.totalBalance)}`
-        : '',
+      sub: health
+        ? `占账上 ${formatPct(percentOf(health.totalFrozen, health.totalBalance))} · 按各自剩余合同期逐客户算`
+        : '等待客户同步',
+      // 空态要分清是「真没消耗」还是「窗口天数取不到、算不出」——
+      // 后者说成「无消耗」是在拿一个错误结论冒充事实。
+      meta: burnYears
+        ? `按此速度 ${burnYears.toFixed(2)} 年烧完 · 合同中位 ${contractYears ? `${contractYears.toFixed(2)} 年` : '—'}`
+        : (consumedPoints > 0 ? '窗口天数缺失，暂时算不出烧完年数' : `${consumedWindowLabel}无消耗`),
+      metaTitle: burnYears
+        ? `按${consumedWindowLabel}的消耗速度推一年，可用积分池 ${burnYears.toFixed(2)} 年烧完`
+          + `${contractYears ? `，而合同中位只有 ${contractYears.toFixed(2)} 年` : ''}。`
+          + '两个年数按整池、可互相调剂来算，得到的用不掉比例比主数字低——'
+          + '主数字是逐客户按各自剩余合同期算的，积分不能在客户之间调剂，那个更接近真实敞口。'
+        : undefined,
+      extra: health ? `账上 ${formatPoints(health.totalBalance)}` : undefined,
       tone: 'reply',
-      keywords: ['到期冻结', '冻结', '沉淀', '用不掉', '风险'],
+      keywords: ['到期冻结', '冻结', '沉淀', '用不掉', '风险', '烧完', '合同'],
     },
     {
-      label: '本期消耗积分',
+      /**
+       * 新增积分与消耗积分并排：一进一出，差额就是净增。
+       * 预付制生意里，长期「新增 > 消耗」不是好消息——多出来的部分不会凭空消失，
+       * 它会沉淀成左边那张「到期冻结」。所以净增挂在这里，不挂在可用积分池上。
+       */
+      label: '新增积分',
+      value: formatPoints(addedPoints),
+      sub: `${consumedWindowLabel}累计新增`,
+      meta: `日均 ${formatPoints(Math.round(addedPoints / Math.max(consumedWindowDays, 1)))}`
+        + ` · 净增 ${executive.netCapacity >= 0 ? '+' : '−'}${formatPoints(Math.abs(executive.netCapacity))}`,
+      metaTitle: `净增 = ${consumedWindowLabel}新增 − 同窗口消耗。`
+        + '为正说明充值比消耗快，多出来的部分会沉淀下来，最终计入到期冻结的敞口。',
+      tone: 'add',
+      keywords: ['新增积分', '新增', '充值', '净增', '供需'],
+    },
+    {
+      label: '消耗积分',
       value: formatPoints(overview.consumedCapacity),
       sub: `${consumedWindowLabel}累计消耗`,
       /**
@@ -1867,7 +1820,7 @@ export default function ComputeUsagePage({
         ? `峰值 ${formatWan(executive.weekly.peakUsage)} 出现在 ${executive.weekly.peakDay}`
         : undefined,
       tone: 'burn',
-      keywords: ['本期消耗积分', '消耗积分', '用量', '趋势', '周环比'],
+      keywords: ['消耗积分', '本期消耗积分', '用量', '趋势', '周环比'],
     },
     {
       label: '在用账户数',

@@ -155,7 +155,7 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.doesNotMatch(computePageSource, /field === 'accountType'\s*\? values\.filter\(\(value\) => isActionableAccountType\(value\)\)\s*:\s*values;/);
   assert.match(computePageSource, /\.\.\.values\.map\(\(value\) => \(\{ value, label: value \}\)\),/);
   assert.doesNotMatch(computePageSource, /非试用低用量客户/);
-  // 五张卡：可用积分池 · 本期消耗 · 利用率 · 年化利用率 · 在用账户数
+  // 五张卡：可用积分池 · 到期冻结 · 新增积分 · 消耗积分 · 在用账户数
   assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\);/);
   assert.match(computePageCss, /\.cpu-command__metrics \{[\s\S]*?grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);[\s\S]*?grid-auto-rows:\s*minmax\(64px, 1fr\);/);
   assert.match(computePageCss, /\.cpu-command__metric--button/);
@@ -814,15 +814,27 @@ test('uses the overview half-ring palette for compute donut charts', () => {
 });
 
 test('surfaces compute executive judgement, utilization, and customer actions', () => {
-  // 「算力利用率」已删：它与年化利用率分子完全相同（同为本期消耗），
-  // 分母一个毛池一个净池，CEO 自己年化会算出 70.1% 而旁边写着 74.4%——
-  // 首屏唯一会被当场算穿的地方。那一格换成「到期冻结」，让首屏第一次出现钱。
+  // 首屏五张卡：可用积分池 · 到期冻结 · 新增积分 · 消耗积分 · 在用账户数。
+  // 「算力利用率」与「年化利用率」都已删——两者与「到期冻结」回答同一个问题
+  // （预付的积分用不用得掉），却因为按整池、整年、可互相调剂来算而给出更乐观的答案；
+  // 同屏两个差 2.4 倍的答案会让人不信这一整行。年化唯一值钱的那半句
+  // 「几年烧完 vs 合同中位几年」保留，移到「到期冻结」的 meta。
   assert.doesNotMatch(computePageSource, /label:\s*'算力利用率'/);
+  assert.doesNotMatch(computePageSource, /label:\s*'年化利用率'/);
   assert.match(computePageSource, /label:\s*'到期冻结'/);
-  assert.match(computePageSource, /label:\s*'年化利用率'/);
+  assert.match(computePageSource, /label:\s*'新增积分'/);
+  assert.match(computePageSource, /label:\s*'消耗积分'/);
+  // 新增与消耗必须相邻，净增才不用心算；顺序也锁住：新增在前、消耗在后。
+  assert.match(computePageSource, /label:\s*'新增积分'[\s\S]*?label:\s*'消耗积分'/);
+  assert.doesNotMatch(computePageSource, /label:\s*'消耗积分'[\s\S]*?label:\s*'新增积分'/);
+  // 「几年烧完 · 合同中位」这行现在挂在到期冻结下面。
+  assert.match(computePageSource, /label:\s*'到期冻结'[\s\S]*?按此速度 \$\{burnYears\.toFixed\(2\)\} 年烧完 · 合同中位/);
   // executive.utilizationRate 仍在（经营判断的状态判定用它），但不再作为 KPI 主数字。
   assert.match(computePageSource, /utilizationRate = percentOf\(overview\.consumedCapacity, overview\.totalCapacity\)/);
-  assert.match(computePageSource, /value:\s*formatPct\(annualizedUtilization\)/);
+  // 窗口口径统一为滚动 30 天，不再出现「本月至今」。
+  assert.match(computePageSource, /const consumedWindowDays = Number\(overview\.consumedWindowDays\) \|\| TRAILING_WINDOW_DAYS;/);
+  assert.match(computePageSource, /const consumedWindowLabel = `近 \$\{consumedWindowDays\} 天`;/);
+  assert.doesNotMatch(computePageSource, /本月至今 \$\{consumedWindowDays\} 天/);
   assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.match(computePageSource, /低用量客户 \$\{formatInt\(lowUsageCount\)\} 个/);
   assert.match(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)/);

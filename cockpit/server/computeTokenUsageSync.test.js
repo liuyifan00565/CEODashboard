@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-29 CST
+// 更新内容: 落库窗口改为北京时间近 30 个完整日（至 D-1），与后台管理系统「近 30 日」同口径。
 // 更新时间: 2026-07-17 11:30:00 CST
 // 更新内容: 算力接口落库窗口固定为北京时间本月至 D-1，并覆盖月初回落上月的边界与业务写锁。
 // 更新时间: 2026-07-16 14:24:00 CST
@@ -48,18 +50,26 @@ function makeConnection({ lockAcquired = true } = {}) {
   };
 }
 
-test('buildComputeSyncWindow uses the Beijing reporting month through D-1', () => {
+test('buildComputeSyncWindow uses the trailing 30 complete Beijing days through D-1', () => {
+  // 2026-06-16 00:00:00 +08 ~ 2026-07-15 23:59:59 +08，整 30 天。
   assert.deepEqual(buildComputeSyncWindow(new Date('2026-07-16T10:00:00+08:00')), {
-    start_time: 1782835200,
+    start_time: 1781539200,
     end_time: 1784131199,
     snapshot_date: '2026-07-15',
   });
 
+  // 跨月不再让窗口塌回 1 天：8 月 1 号取到的仍是完整 30 天（2026-07-02 ~ 07-31）。
   assert.deepEqual(buildComputeSyncWindow(new Date('2026-08-01T00:30:00+08:00')), {
-    start_time: 1782835200,
+    start_time: 1782921600,
     end_time: 1785513599,
     snapshot_date: '2026-07-31',
   });
+
+  // 窗口长度恒为 30 天——前端按天数外推的「几年烧完」才不会随月份长短漂移。
+  for (const iso of ['2026-07-16T10:00:00+08:00', '2026-08-01T00:30:00+08:00', '2026-03-01T09:00:00+08:00']) {
+    const window = buildComputeSyncWindow(new Date(iso));
+    assert.equal((window.end_time - window.start_time + 1) / 86400, 30);
+  }
 });
 
 test('buildOpeningBackfillRange uses current Beijing month through yesterday', () => {
@@ -69,10 +79,10 @@ test('buildOpeningBackfillRange uses current Beijing month through yesterday', (
   });
 });
 
-// 三个窗口的 start_time：月窗口、近7天、近30天，终点同为 D-1 23:59:59。
-const MONTH_WINDOW_START = 1782835200;
+// 各窗口的 start_time，终点同为 D-1 23:59:59。
+// 主窗口已经就是近 30 天，所以近 30 天不再单列一个窗口——同步侧直接复用主窗口的结果。
+const MAIN_WINDOW_START = 1781539200;
 const WINDOW_7D_START = 1783526400;
-const WINDOW_30D_START = 1781539200;
 const WINDOW_365D_START = 1752595200;
 const WINDOW_PRIOR_YEAR_START = 1721059200;
 
@@ -128,7 +138,7 @@ function jsonResponse(data) {
   return { ok: true, status: 200, json: async () => ({ status_code: 200, data }) };
 }
 
-test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合并健康分输入', async () => {
+test('loadExternalComputeTokenUsageSnapshot 单次大页拉取四个窗口并合并健康分输入', async () => {
   const calls = [];
   const snapshot = await loadExternalComputeTokenUsageSnapshot({
     baseUrl: 'https://pre.zhihuige.cc/csrc/',
@@ -143,7 +153,8 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合
       // 恒有 deduct = deduct_points × 5。夹具照搬这个形状，断言值一律是**积分**——
       // 同步层一旦退回去读不带后缀的字段，这里立刻变成 5 倍。
       customerRowsByWindow: {
-        [MONTH_WINDOW_START]: [
+        // 主窗口 = 近 30 天，同一份数据既当主列表也当 rows30d。
+        [MAIN_WINDOW_START]: [
           { user_id: 1, phone: '1', nick_name: '一号', level: 9, deduct: 1500, deduct_points: 300, pool: 1500, pool_points: 300 },
           { user_id: 2, phone: '2', nick_name: '二号', level: 2, deduct: 100, deduct_points: 20, pool: 1000, pool_points: 200 },
           { user_id: 3, phone: '3', nick_name: '三号', level: 6, deduct: 50, deduct_points: 10, pool: 500, pool_points: 100 },
@@ -151,10 +162,6 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合
         [WINDOW_7D_START]: [
           { user_id: 1, deduct: 350, deduct_points: 70 },
           { user_id: 3, deduct: 0, deduct_points: 0 },
-        ],
-        [WINDOW_30D_START]: [
-          { user_id: 1, deduct: 1500, deduct_points: 300 },
-          { user_id: 3, deduct: 50, deduct_points: 10 },
         ],
         [WINDOW_365D_START]: [
           { user_id: 1, deduct: 18250, deduct_points: 3650 },
@@ -172,7 +179,13 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合
   const boardCalls = calls
     .filter((call) => new URL(call.url).pathname.endsWith('/getCustomerBoardList'))
     .filter((call) => new URL(call.url).searchParams.get('page_size') !== '1');
-  assert.equal(boardCalls.length, 5, '月窗口 + 近7天 + 近30天 + 近365天 + 前一年，各一次');
+  // 主窗口就是近 30 天，不再单独为近 30 天多发一次两万行的大页请求。
+  assert.equal(boardCalls.length, 4, '主窗口（近30天）+ 近7天 + 近365天 + 前一年，各一次');
+  assert.equal(
+    boardCalls.filter((call) => new URL(call.url).searchParams.get('start_time') === String(MAIN_WINDOW_START)).length,
+    1,
+    '同一个窗口只发一次'
+  );
   assert.equal(boardCalls.every((call) => new URL(call.url).searchParams.get('page') === '1'), true);
   assert.equal(calls.every((call) => call.options.headers['x-token'] === 'secret-token'), true);
 
@@ -193,7 +206,7 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合
 
   assert.deepEqual(snapshot.openingDailyRows, [{ date: '2026-07-15', openingCount: 154 }]);
   assert.deepEqual(snapshot.window, {
-    start_time: MONTH_WINDOW_START,
+    start_time: MAIN_WINDOW_START,
     end_time: 1784131199,
     snapshot_date: '2026-07-15',
   });
@@ -211,7 +224,7 @@ test('loadExternalComputeTokenUsageSnapshot 单页没取全客户时直接报错
         calls: [],
         shortPage: true,
         customerRowsByWindow: {
-          [MONTH_WINDOW_START]: [{ user_id: 1, phone: '1', nick_name: '一号', level: 9, deduct: 300, pool: 300 }],
+          [MAIN_WINDOW_START]: [{ user_id: 1, phone: '1', nick_name: '一号', level: 9, deduct: 300, pool: 300 }],
         },
       }),
     }),
@@ -310,11 +323,15 @@ test('persistComputeTokenUsage upserts customer snapshots without merging differ
   const openingDeletes = connection.statements.filter((entry) => entry.sql.startsWith('DELETE FROM fact_opening_account_daily'));
   const openingInserts = connection.statements.filter((entry) => entry.sql.startsWith('INSERT INTO fact_opening_account_daily'));
   const periodPrunes = connection.statements.filter((entry) => entry.sql.startsWith('DELETE FROM fact_compute_'));
+  // 清理条件按报告日整天扫、排除本次这一行（不再锁 start_time）——
+  // 窗口口径变更时同一天会留下两行 end_time 相同、start_time 不同的记录，
+  // 而读取侧只按 end_time 排序取第一行，留着就会在两套口径之间随机跳。
+  assert.match(periodPrunes[0].sql, /end_time BETWEEN \? AND \? AND NOT \(start_time = \? AND end_time = \?\)/);
   assert.deepEqual(periodPrunes.map((entry) => entry.params), [
-    [1781539200, 1784044800, 1784131199, 1784131199],
-    [1781539200, 1784044800, 1784131199, 1784131199],
-    [1781539200, 1784044800, 1784131199, 1784131199],
-    [1781539200, 1784044800, 1784131199, 1784131199],
+    [1784044800, 1784131199, 1781539200, 1784131199],
+    [1784044800, 1784131199, 1781539200, 1784131199],
+    [1784044800, 1784131199, 1781539200, 1784131199],
+    [1784044800, 1784131199, 1781539200, 1784131199],
   ]);
   assert.equal(customerInserts.length, 3);
   assert.match(customerInserts[0].sql, /snapshot_date, user_id, phone, nick_name, level/);

@@ -146,9 +146,10 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
           (SELECT p.total_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS total_capacity,
           (SELECT p.incr_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS added_capacity,
           (SELECT p.deduct_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS consumed_capacity,
-          -- 本期窗口的实际天数。同步脚本用 monthStartUnix 取月初到昨天，是**本月至今**、
-          -- 不是滚动 30 天（buildComputeSyncWindow）。前端曾硬除以 30 做年化，
-          -- 27 天的量当 30 天算，低估 11%；每月 1 号除数会变成 1，年化直接失真。
+          -- 统计窗口的实际天数。同步脚本 buildComputeSyncWindow 取「昨天往前数 30 个完整日」，
+          -- 与后台管理系统的「近 30 日」同口径，正常情况下这里就是 30。
+          -- 仍然从落库的 start/end 反算、不写死：万一某次同步换了窗口，前端按天数外推的
+          -- 「几年烧完」会跟着变，而不是拿一个假定的 30 去除出一个自信的错数。
           (SELECT ROUND((p.end_time - p.start_time + 1) / 86400)
              FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS consumed_window_days,
           s.customer_num AS customer_count,
