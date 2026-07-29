@@ -35,17 +35,17 @@
   gap: 16px;
   min-height: 42px;
   padding: 10px 14px;
-  border: 1px solid rgba(255,255,255,.16);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(12,14,20,.54);
-  color: rgba(255,255,255,.74);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+  background: var(--glass-cell);
+  color: var(--muted);
+  box-shadow: inset 0 1px 0 var(--line-2);
 }
 
 .cpu-sync span {
   font-size: 13px;
   font-weight: 700;
-  color: rgba(255,255,255,.9);
+  color: var(--txt);
 }
 
 .cpu-sync b {
@@ -53,7 +53,7 @@
   font-size: 12px;
   font-weight: 500;
   text-align: right;
-  color: rgba(255,255,255,.62);
+  color: var(--muted);
 }
 
 .cpu-sync--error {
@@ -153,8 +153,8 @@
 
 .cpu-kpi--match,
 .cpu-panel--match {
-  border-color: rgba(255,255,255,.44);
-  box-shadow: 0 22px 66px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.24);
+  border-color: var(--faint);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--line-2);
 }
 
 .cpu-kpi-slot[data-search-current="true"] .cpu-kpi,
@@ -1541,7 +1541,10 @@
   border: 1px solid var(--line);
   border-left: 3px solid var(--warn);
   border-radius: 10px;
-  background: var(--surface-2);
+  /* 曾用 var(--surface-2)/var(--surface-3)——这两个变量全仓库零定义，
+     var() 无 fallback 时 background 落回 transparent，
+     健康分面板里唯一的行动号召看不出是按钮，hover 也没反馈。 */
+  background: var(--glass-cell);
   cursor: pointer;
   text-align: left;
   min-width: 0;
@@ -1550,7 +1553,7 @@
 .cpu-hs-focus:hover,
 .cpu-hs-focus:focus-visible {
   border-color: var(--warn);
-  background: var(--surface-3);
+  background: var(--glass-cell-hover);
 }
 
 .cpu-hs-focus__title {

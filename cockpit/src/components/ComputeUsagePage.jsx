@@ -20,7 +20,9 @@ import {
   getComputeUsageTrend,
   getComputeVersionConsumption,
 } from '../data/mock';
-import { COMPUTE_HEALTH_CONFIG, buildComputeHealth, resolveAmountTier, TOP_LIST_SIZE } from '../lib/computeHealth';
+import {
+  COMPUTE_HEALTH_CONFIG, buildComputeHealth, isNoiseAccount, resolveAmountTier, TOP_LIST_SIZE,
+} from '../lib/computeHealth';
 import { COLOR } from '../lib/format';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
@@ -42,13 +44,16 @@ const DIM_TREND_LABELS = {
 };
 const DEFAULT_VISIBLE_TREND_DAYS = 15;
 const CUSTOMER_SORT_FIELDS = [
-  { key: 'usage', label: '算力用量', getValue: (row) => row.usage },
+  // 与健康分同窗口（近30天）。usage 是本月至今，混用会在每月初造出大规模误报。
+  { key: 'usage', label: '近30天用量', getValue: (row) => row.usage30d ?? row.usage },
   { key: 'balance', label: '算力余额', getValue: (row) => row.balance },
   { key: 'reply', label: '平均回复率', getValue: (row) => row.averageReplyRate },
   { key: 'health', label: '健康分', getValue: (row) => (row.health ? row.health.score : null) },
   // 到期冻结是「先做谁」的排序键：分数量的是速率，冻结量的是存量，速率排不出存量。
   // 实测按分数升序取前 20 只覆盖 5.1% 的冻结量，按冻结量取前 20 覆盖 26.5%。
   { key: 'frozen', label: '到期冻结', getValue: (row) => (row.health ? row.health.frozen : null) },
+  // 剩余合同是这一版唯一的新信息，必须能排——按它排出来的头部就是最急的续约名单。
+  { key: 'expiry', label: '剩余合同', getValue: (row) => (row.health ? row.health.daysToExpiry : null) },
 ];
 const CUSTOMER_SORT_DIRECTIONS = { asc: '升序', desc: '降序' };
 const CUSTOMER_COLUMN_FILTER_ALL = 'all';
@@ -115,11 +120,18 @@ const CUSTOMER_SEGMENT_META = {
 // 健康分四档是有极性的状态，用绿↔玫瑰双极色而不是分类色板；
 // 中间两档取同色相的低透明度，避免引入未登记的新色值。
 // 每一档都带文字标签，identity 不依赖颜色（绿/红是色盲高风险对）。
+/**
+ * 四档颜色走**主题变量**，不走 COLOR.good/COLOR.warn 那两个暗色常量——
+ * 后者是 hex，切到亮色主题不变色，实测亮色下「消耗偏慢」对比度只有 1.60:1。
+ *
+ * 颜色永远不是唯一的身份标识：分档条每一段都带文字标签，
+ * 明细表的分数 chip 也有数字，色盲读者不依赖绿/玫瑰也能区分。
+ */
 const HEALTH_BAND_COLORS = {
-  digesting: COLOR.good,
-  slow: `${COLOR.good}7A`,
-  settling: `${COLOR.warn}7A`,
-  stuck: COLOR.warn,
+  digesting: 'var(--good)',
+  slow: 'color-mix(in srgb, var(--good) 48%, transparent)',
+  settling: 'color-mix(in srgb, var(--warn) 48%, transparent)',
+  stuck: 'var(--warn)',
 };
 // 归因排行是排名不是身份，统一用品牌紫，identity 由行首文字承担。
 const HEALTH_REASON_BAR_COLOR = CATEGORICAL.violet;
@@ -194,11 +206,26 @@ function getCustomerPageNumbers(currentPage, pageCount) {
   return [1, 'ellipsis-start', currentPage - 1, currentPage, currentPage + 1, 'ellipsis-end', pageCount];
 }
 
+/**
+ * 经营判断的风险画像。
+ *
+ * **窗口用近30天（usage30d），不用 usage。**
+ * usage 是 deduct_points = 本月至今（同步窗口取月初到昨天），而同一行里的
+ * 健康分 / 主因 / 到期冻结全部建在滚动 30 天上。混用的后果：1,512 个正式版里
+ * 969 个两值不等，今天已有 20 行显示「健康分 100 · 消耗达标」却紧挨着
+ * 「低用量」标签和「客成激活」动作；到每月 2 号，低用量会从 772 暴涨到 1,438，
+ * 高消耗归零——一次纯粹由口径造出来的大规模误报。
+ *
+ * **同时剔除噪音账号**（测试号 / 运营备注含退款）。同一屏的 KPI 正文已经写着
+ * 「扣掉已弃用 1.78 亿点」、健康分区写着「已剔除测试与已退账号 82 个」，
+ * 而这里却把其中 56 个算进「零用量 496」交给客成去激活。
+ */
 function buildCustomerRiskProfile(row) {
-  const usage = Number(row.usage) || 0;
+  const usage = Number(row.usage30d ?? row.usage) || 0;
   const balance = Number(row.balance) || 0;
   const replyRate = Number(row.averageReplyRate) || 0;
-  const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES.some((type) => String(row.accountType || '').includes(type));
+  const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES.some((type) => String(row.accountType || '').includes(type))
+    && !isNoiseAccount(row.owner ?? row.nickName, undefined, row.opsRemark);
   const lowBalance = judgementAccount && usage > 0 && (balance <= LOW_BALANCE_POINTS || balance / usage <= BALANCE_COVERAGE_RISK);
   const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;
   const highUsage = judgementAccount && usage >= HIGH_USAGE_POINTS;
@@ -1181,8 +1208,14 @@ function HealthScorePanel({
   activeCross, onSelectCross, partial = false, loadedCount = 0,
 }) {
   const scoredCount = health.scoredCount;
-  // 条形按涉及余额，与排序键一致——否则条长和排序看着对不上。
-  const topReasonBalance = Math.max(...health.byReason.map((item) => item.balance), 1);
+  // 条宽的分母用**可评分客户的总余额**，不是最大那条自身。
+  // 用最大值当分母会把第一名永远画成满格，读不出「它占整体多少」；
+  // 而且归因排行只覆盖有短板的客户，被判「健康」的那批完全不出现——
+  // 分母给全体，条形加起来不满格这件事本身就是信息。
+  const reasonBalanceTotal = Math.max(
+    health.byBand.reduce((sum, band) => sum + band.balance, 0),
+    1
+  );
 
   return (
     <Panel
@@ -1377,7 +1410,7 @@ function HealthScorePanel({
               <span className="cpu-hs-reason__bar" aria-hidden="true">
                 <i
                   style={{
-                    width: `${Math.max(2, percentOf(item.balance, topReasonBalance))}%`,
+                    width: `${Math.max(2, percentOf(item.balance, reasonBalanceTotal))}%`,
                     background: HEALTH_REASON_BAR_COLOR,
                   }}
                 />
@@ -1743,6 +1776,13 @@ export default function ComputeUsagePage({
     customerReasonFilter,
     health?.byBand.find((band) => band.key === customerBandFilter)?.label,
     customerFocusFilter ? '先做谁' : '',
+    // 列筛选（账号类型/销售/客成）此前既不进标签也不被清除——
+    // 静默收窄比筛空更糟：分档条写 447，表里只有 42 条，而唯一线索是漏斗图标变色。
+    ...CUSTOMER_COLUMN_FILTERS
+      .map((field) => {
+        const value = customerColumnFilters[field.key];
+        return value && value !== CUSTOMER_COLUMN_FILTER_ALL ? `${field.label} ${value}` : '';
+      }),
     customerCrossFilter
       ? `${health?.crossTable.find((row) => row.key === customerCrossFilter.bandKey)?.label ?? ''}`
         + ` · 沉淀 ${health?.crossTable[0]?.cells.find((cell) => cell.key === customerCrossFilter.tierKey)?.label ?? ''}`
@@ -1774,7 +1814,14 @@ export default function ComputeUsagePage({
   function applyCustomerSegmentFilter(nextFilter) {
     const nextSegmentFilter = customerSegmentFilter === nextFilter ? CUSTOMER_SEGMENT_FILTER_ALL : nextFilter;
     setCustomerSegmentFilter(nextSegmentFilter);
-    setCustomerSort(CUSTOMER_SEGMENT_META[nextSegmentFilter]?.sort ?? 'usage-desc');
+    // **取消筛选时不碰排序。** 此前取消会走 `?.sort ?? 'usage-desc'`，
+    // 而 'all' 不在 CUSTOMER_SEGMENT_META 里，于是落回用量降序——
+    // 那既不是用户选的，也和工具栏「清除」按钮的行为不一致（后者完全不动排序）。
+    // 两条取消路径给出不同结果，且都不是用户的选择。
+    if (nextSegmentFilter !== CUSTOMER_SEGMENT_FILTER_ALL) {
+      const presetSort = CUSTOMER_SEGMENT_META[nextSegmentFilter]?.sort;
+      if (presetSort) setCustomerSort(presetSort);
+    }
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {
@@ -1783,6 +1830,7 @@ export default function ComputeUsagePage({
   }
 
   function clearCustomerSegmentFilter() {
+    setCustomerColumnFilters(buildInitialCustomerColumnFilters());
     setCustomerSegmentFilter(CUSTOMER_SEGMENT_FILTER_ALL);
     setCustomerReasonFilter('');
     setCustomerBandFilter('');
@@ -2117,7 +2165,7 @@ export default function ComputeUsagePage({
                   onChange={updateCustomerColumnFilter}
                 />
                 <CustomerSortableHeader
-                  label="算力用量"
+                  label="近30天用量"
                   sortFieldKey="usage"
                   activeSortField={activeSortField}
                   activeSortDirection={activeSortDirection}
@@ -2144,7 +2192,13 @@ export default function ComputeUsagePage({
                   activeSortDirection={activeSortDirection}
                   onSortChange={updateCustomerSort}
                 />
-                <th>剩余合同</th>
+                <CustomerSortableHeader
+                  label="剩余合同"
+                  sortFieldKey="expiry"
+                  activeSortField={activeSortField}
+                  activeSortDirection={activeSortDirection}
+                  onSortChange={updateCustomerSort}
+                />
                 <CustomerSortableHeader
                   label="到期冻结"
                   sortFieldKey="frozen"
@@ -2176,7 +2230,7 @@ export default function ComputeUsagePage({
                   <td>{customer.accountType}</td>
                   <td>{customer.salesOwner}</td>
                   <td>{customer.successOwner}</td>
-                  <td>{formatInt(customer.usage)}</td>
+                  <td>{formatInt(customer.usage30d ?? customer.usage)}</td>
                   <td>{formatInt(customer.balance)}</td>
                   <td>{formatPct(customer.averageReplyRate)}</td>
                   <td className="cpu-table__score">

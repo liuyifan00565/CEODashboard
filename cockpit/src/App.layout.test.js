@@ -120,7 +120,11 @@ test('uses neutral dark glass backgrounds without BorderGlow sweep for top compu
 test('uses low-usage health logic and a low-balance customer card in compute overview', () => {
   assert.match(computePageSource, /const LOW_USAGE_POINTS = 10000;/);
   assert.match(computePageSource, /const JUDGEMENT_EXCLUDED_ACCOUNT_TYPES = \['免费版', '个人版', '试用版'\];/);
-  assert.match(computePageSource, /const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES\.some\(\(type\) => String\(row\.accountType \|\| ''\)\.includes\(type\)\);/);
+  // 经营判断口径同时剔除噪音账号——同屏 KPI 已声明扣掉 1.78 亿点已弃用，
+  // 这里若不剔，56 个死号会被算进「零用量」交给客成去激活。
+  assert.match(computePageSource, /const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES\.some\(\(type\) => String\(row\.accountType \|\| ''\)\.includes\(type\)\)\s*&& !isNoiseAccount\(row\.owner \?\? row\.nickName, undefined, row\.opsRemark\);/);
+  // 风险画像与健康分同窗口（近30天）。usage 是本月至今，混用会在每月初造出大规模误报。
+  assert.match(computePageSource, /const usage = Number\(row\.usage30d \?\? row\.usage\) \|\| 0;/);
   assert.match(computePageSource, /const lowBalance = judgementAccount && usage > 0 && \(balance <= LOW_BALANCE_POINTS \|\| balance \/ usage <= BALANCE_COVERAGE_RISK\);/);
   assert.match(computePageSource, /const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;/);
   assert.match(computePageSource, /const zeroUsage = judgementAccount && usage <= 0;/);
@@ -842,7 +846,9 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
 
 test('uses mutually exclusive table-header sorting and pagination in compute customer ranking', () => {
   assert.match(computePageSource, /CUSTOMER_SORT_FIELDS = \[/);
-  assert.match(computePageSource, /key:\s*'usage'[\s\S]*?label:\s*'算力用量'[\s\S]*?getValue:\s*\(row\) => row\.usage/);
+  assert.match(computePageSource, /key:\s*'usage'[\s\S]*?label:\s*'近30天用量'[\s\S]*?getValue:\s*\(row\) => row\.usage30d \?\? row\.usage/);
+  // 剩余合同必须可排序——按它排出来的头部就是最急的续约名单。
+  assert.match(computePageSource, /key:\s*'expiry'[\s\S]*?label:\s*'剩余合同'[\s\S]*?getValue:\s*\(row\) => \(row\.health \? row\.health\.daysToExpiry : null\)/);
   assert.match(computePageSource, /key:\s*'balance'[\s\S]*?label:\s*'算力余额'[\s\S]*?getValue:\s*\(row\) => row\.balance/);
   assert.match(computePageSource, /key:\s*'reply'[\s\S]*?label:\s*'平均回复率'[\s\S]*?getValue:\s*\(row\) => row\.averageReplyRate/);
   assert.doesNotMatch(computePageSource, /算力用量 \/ 全部/);
@@ -900,7 +906,7 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.match(computePageSource, /<CustomerColumnHeader\s+label="账号类型"\s+filterKey="accountType"/);
   assert.match(computePageSource, /<CustomerColumnHeader\s+label="销售负责人"\s+filterKey="salesOwner"/);
   assert.match(computePageSource, /<CustomerColumnHeader\s+label="客成负责人"\s+filterKey="successOwner"/);
-  assert.match(computePageSource, /<CustomerSortableHeader\s+label="算力用量"\s+sortFieldKey="usage"/);
+  assert.match(computePageSource, /<CustomerSortableHeader\s+label="近30天用量"\s+sortFieldKey="usage"/);
   assert.match(computePageSource, /<CustomerSortableHeader\s+label="算力余额"\s+sortFieldKey="balance"/);
   assert.match(computePageSource, /<CustomerSortableHeader\s+label="平均回复率"\s+sortFieldKey="reply"/);
   assert.match(computePageSource, /className="cpu-th-filter"/);
