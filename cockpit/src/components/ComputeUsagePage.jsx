@@ -105,9 +105,11 @@ const COMPUTE_STACKED_PIE_LABELS = new Set([
 // 曾经页面 60、引擎 55，同一行客户在「风险标签」列被判低回复、
 // 在「健康分标记」列却没有标记——86 家 1.76 亿点被判成相反结论。
 const LOW_REPLY_RATE = COMPUTE_HEALTH_CONFIG.lowReplyRate;
-const LOW_BALANCE_POINTS = 1000000;
-const LOW_USAGE_POINTS = 10000;
-const HIGH_USAGE_POINTS = 400000;
+// 三个阈值的单位都是**积分**。2026-07-29 全链路从底层计费单位折算为积分（÷5）时
+// 同步下调，否则口径变了、门槛没变，等于把标准悄悄收严 5 倍。
+const LOW_BALANCE_POINTS = 200000;
+const LOW_USAGE_POINTS = 2000;
+const HIGH_USAGE_POINTS = 80000;
 const BALANCE_COVERAGE_RISK = 3;
 const CUSTOMER_SEGMENT_FILTER_ALL = 'all';
 const CUSTOMER_SEGMENT_FILTERS = {
@@ -1744,8 +1746,17 @@ export default function ComputeUsagePage({
   // 减掉之后才是真正还在客户手上、有可能被用掉的量——口径一律给点数，不做金额换算。
   const discardedPoints = health ? health.noiseBalance : 0;
   const usablePoints = Math.max(0, Number(overview.totalCapacity) - discardedPoints);
-  const annualizedUtilization = usablePoints > 0 ? percentOf(annualizedBurn, usablePoints) : 0;
-  const burnYears = annualizedBurn > 0 ? usablePoints / annualizedBurn : 0;
+  /**
+   * 年化的分母用**接口的总容量**，不用扣掉已弃用后的净池。
+   *
+   * 净池在数学上更"干净"（那 1.78 亿永远不会被消耗，留在分母里会低估约 4 个点），
+   * 但它让这张卡**无法被主数字复算**：CEO 拿卡片上的 30.62 亿去除，
+   * 会算出 70.1% 而页面写着 74.4%，是首屏最容易被当场算穿的地方。
+   * 可复算 > 数学纯度。已弃用的影响写在 sub 里说明，不藏在分母里。
+   */
+  const utilizationBase = Number(overview.totalCapacity) || 0;
+  const annualizedUtilization = utilizationBase > 0 ? percentOf(annualizedBurn, utilizationBase) : 0;
+  const burnYears = annualizedBurn > 0 ? utilizationBase / annualizedBurn : 0;
   // 合同时长中位数：池子烧完要多久，只有和合同期比才有意义。
   const contractYears = health ? health.medianContractYears : 0;
 
@@ -1763,15 +1774,28 @@ export default function ComputeUsagePage({
    */
   const kpis = [
     {
+      /**
+       * 主数字**必须等于后台看板的数**（getPlatformBoard.total）。
+       *
+       * 曾按审计建议把主位换成扣掉已弃用后的净池 28.81 亿——理由是毛池全页
+       * 没有第二处使用。那个理由本身没错，但漏了更重要的一条：
+       * **驾驶舱的头号数字与源系统对不上，再有道理的调整也是在破坏信任。**
+       * 业务对照后台管理系统（/lmr/hmanager/#/computingDashboard）一眼就发现不一致。
+       *
+       * 已弃用的 1.78 亿仍然要说，但只作为副标信息，不再**悄悄替换**主数字。
+       */
       label: '可用积分池',
-      value: formatPoints(usablePoints),
+      value: formatPoints(overview.totalCapacity),
       sub: health
-        ? `总容量 ${formatPoints(overview.totalCapacity)}（含已弃用 ${formatPoints(discardedPoints)}）`
+        ? `与后台看板同源 · 其中已弃用 ${formatPoints(discardedPoints)}（测试号与已退款账号）`
         : '当前可调度总容量',
-      meta: `净增 ${executive.netCapacity >= 0 ? '+' : '−'}${formatPoints(Math.abs(executive.netCapacity))}`,
+      meta: `净增 ${executive.netCapacity >= 0 ? '+' : '−'}${formatPoints(Math.abs(executive.netCapacity))}`
+        + `${health ? ` · 扣除已弃用后 ${formatPoints(usablePoints)}` : ''}`,
       metaTitle: health
-        ? `已弃用 = 测试号与已退款账号持有的算力，共 ${formatInt(health.noiseCount)} 个账号 `
+        ? `已弃用 = 测试号与已退款账号持有的积分，共 ${formatInt(health.noiseCount)} 个账号 `
           + `${formatInt(discardedPoints)} 点；它们不会再被消耗，也不进健康分口径。`
+          + '主数字与后台管理系统同源（getPlatformBoard.total），'
+          + '数值为最近一次同步落库时的快照，与后台实时值可能有小幅时差。'
         : undefined,
       tone: 'capacity',
       keywords: ['可用积分池', '积分总容量', '容量', '余额', '已弃用'],
@@ -1795,8 +1819,8 @@ export default function ComputeUsagePage({
         ? `按此速度 ${burnYears.toFixed(2)} 年烧完 · 合同中位 ${contractYears ? `${contractYears.toFixed(2)} 年` : '—'}`
         : (consumedPoints > 0 ? '窗口天数缺失，暂时算不出年化' : '本期无消耗'),
       // 上期同口径参照：本期是本月至今，月初只有一两天，没有参照就读不出高低。
-      extra: usablePoints > 0 && previousAnnualized
-        ? `上期同口径 ${formatPct(percentOf(previousAnnualized.rate, usablePoints))}`
+      extra: utilizationBase > 0 && previousAnnualized
+        ? `上期同口径 ${formatPct(percentOf(previousAnnualized.rate, utilizationBase))}`
         : '上期数据不足，暂无参照',
       extraTitle: previousAnnualized
         ? `上期窗口 ${previousAnnualized.from} ~ ${previousAnnualized.to}（与本期等长 ${consumedWindowDays} 天）`

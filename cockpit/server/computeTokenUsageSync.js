@@ -17,6 +17,47 @@ const UNUSED_CUSTOMERS_PATH = '/api/v1/power/unused-customers';
 const RECHARGE_HISTORY_PATH = '/api/v1/recharge/history';
 // 客户管理列表：唯一提供开通时间与服务到期日的接口，POST + JSON body。
 const CUSTOMER_LIST_PATH = '/api/v1/customer-management/get-list';
+
+/**
+ * **积分单位换算。**
+ *
+ * 接口每个金额字段都有两份：`xxx` 与 `xxx_points`，**后者才是业务口径的积分**。
+ * 实测 `xxx / xxx_points` 恒等于 5.000000（平台看板、客户看板、逐日明细、
+ * 版本消耗、单客户行，无一例外），即 1 积分 = 5 个底层计费单位。
+ *
+ * 此前全链路读的是不带后缀的那个，导致页面上每个金额都是后台看板的 5 倍：
+ * 后台「积分总容量 612,504,932.8」，我们显示 3,058,771,782。
+ *
+ * 少数字段没有 `_points` 兄弟（`total`、`incr`、`balance_power`、充值流水金额），
+ * 实测它们与带 `_points` 的字段同量级（balance_power 与 pool 在 4,552 个客户上
+ * 逐一相等，与 pool_points 零个匹配），所以按同一汇率折算。
+ */
+const POINTS_PER_UNIT = 5;
+
+// 有 _points 就用它；没有就按汇率折。两者都在时顺手校验汇率没变。
+function pointsOf(source, key) {
+  if (!source) return 0;
+  const raw = source[key];
+  const pointsKey = `${key}_points`;
+  const hasPoints = Object.prototype.hasOwnProperty.call(source, pointsKey);
+  if (!hasPoints) return num(raw) / POINTS_PER_UNIT;
+
+  const points = num(source[pointsKey]);
+  const base = num(raw);
+  // 汇率变了就是接口口径变了，宁可炸掉也不要静默出一份 5 倍的数。
+  if (base !== 0 && points !== 0) {
+    const ratio = base / points;
+    if (Math.abs(ratio - POINTS_PER_UNIT) > 0.01) {
+      throw new Error(`积分汇率异常：${key} 的 base/points = ${ratio}，预期 ${POINTS_PER_UNIT}`);
+    }
+  }
+  return points;
+}
+
+// 落库列是整数，四舍五入；积分带一位小数（如 612,504,932.8），取整误差可忽略。
+function pointsInt(source, key) {
+  return Math.round(pointsOf(source, key));
+}
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const EXTERNAL_API_TIMEOUT_MS = 8000;
 const DAY_SECONDS = 24 * 60 * 60;
@@ -427,8 +468,8 @@ export async function loadExternalQuotaResets({
       if (!byUser.has(userId)) byUser.set(userId, []);
       byUser.get(userId).push({
         at,
-        before: intValue(row.before_recharge_amount),
-        after: intValue(row.after_recharge_amount),
+        before: pointsInt(row, 'before_recharge_amount'),
+        after: pointsInt(row, 'after_recharge_amount'),
       });
     }
     if (reachedCutoff || list.length < RECHARGE_PAGE_SIZE) break;
@@ -459,7 +500,7 @@ function toDateOnly(value) {
 
 // 把各窗口用量、最后使用日期、运营备注与生命周期日期并回主窗口的客户行，键统一用 user_id。
 export function mergeCustomerHealthInputs({ customerRows, rows7d = [], rows30d = [], rows365d = [], rowsPriorYear = [], unusedByUser = new Map(), resetsByUser = new Map(), lifecycleByUser = new Map() }) {
-  const indexOf = (rows) => new Map(rows.map((row) => [intValue(row.user_id), intValue(row.deduct)]));
+  const indexOf = (rows) => new Map(rows.map((row) => [intValue(row.user_id), pointsInt(row, 'deduct')]));
   const usage7d = indexOf(rows7d);
   const usage30d = indexOf(rows30d);
   const usage365d = indexOf(rows365d);
@@ -629,11 +670,11 @@ async function upsertPlatformPeriod(connection, window, platformBoard) {
   `, [
     window.start_time,
     window.end_time,
-    intValue(platformBoard.total),
-    intValue(platformBoard.incr),
-    intValue(platformBoard.deduct),
-    intValue(platformBoard.reply_intercept_deduct),
-    intValue(platformBoard.dialogue_test_deduct),
+    pointsInt(platformBoard, 'total'),
+    pointsInt(platformBoard, 'incr'),
+    pointsInt(platformBoard, 'deduct'),
+    pointsInt(platformBoard, 'reply_intercept_deduct'),
+    pointsInt(platformBoard, 'dialogue_test_deduct'),
   ]);
   return 1;
 }
@@ -665,17 +706,17 @@ async function upsertUsageDaily(connection, platformBoard) {
         synced_at = CURRENT_TIMESTAMP
     `, [
       statDate,
-      intValue(row.deduct),
-      intValue(row.incr),
-      intValue(pool?.pool ?? row.pool),
-      intValue(row.deduct),
-      intValue(row.incr),
-      intValue(pool?.pool ?? row.pool),
-      intValue(row.ocr_deduct),
-      intValue(row.voc_deduct),
-      intValue(row.video_deduct),
-      intValue(row.reply_intercept_deduct),
-      intValue(row.dialogue_test_deduct),
+      pointsInt(row, 'deduct'),
+      pointsInt(row, 'incr'),
+      pointsInt(pool ?? row, 'pool'),
+      pointsInt(row, 'deduct'),
+      pointsInt(row, 'incr'),
+      pointsInt(pool ?? row, 'pool'),
+      pointsInt(row, 'ocr_deduct'),
+      pointsInt(row, 'voc_deduct'),
+      pointsInt(row, 'video_deduct'),
+      pointsInt(row, 'reply_intercept_deduct'),
+      pointsInt(row, 'dialogue_test_deduct'),
     ]);
     written += 1;
   }
@@ -704,13 +745,13 @@ async function upsertCustomerSummary(connection, window, customerBoard) {
     window.end_time,
     intValue(customerBoard.customer_num),
     customerTotalFromBoard(customerBoard),
-    intValue(customerBoard.deduct),
-    intValue(customerBoard.pool),
+    pointsInt(customerBoard, 'deduct'),
+    pointsInt(customerBoard, 'pool'),
     num(customerBoard.avg_ai_reply_rate ?? customerBoard.average_ai_reply_rate),
     intValue(customerBoard.new_customer_num),
     intValue(customerBoard.new_shop_num),
-    intValue(customerBoard.video_deduct),
-    intValue(customerBoard.voc_deduct),
+    pointsInt(customerBoard, 'video_deduct'),
+    pointsInt(customerBoard, 'voc_deduct'),
   ]);
   return 1;
 }
@@ -753,7 +794,9 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
       row.level == null || row.level === '' ? 0 : intValue(row.level),
       stringValue(row.sales_manager) || null,
       stringValue(row.customer_manager) || null,
-      intValue(row.deduct),
+      pointsInt(row, 'deduct'),
+      // deduct_7d/30d/365d/prior_year 与 reset_365d 在 mergeCustomerHealthInputs
+      // 里已经过 pointsInt 折算，**不能再折一次**。
       intValue(row.deduct_7d),
       intValue(row.deduct_30d),
       intValue(row.deduct_365d),
@@ -763,10 +806,10 @@ async function upsertCustomerSnapshots(connection, snapshotDate, customerRows) {
       row.opened_at ?? null,
       row.service_expires_at ?? null,
       row.ops_remark ?? null,
-      intValue(row.pool),
+      pointsInt(row, 'pool'),
       num(row.avg_ai_reply_rate ?? row.average_ai_reply_rate),
-      intValue(row.video_deduct),
-      intValue(row.voc_deduct),
+      pointsInt(row, 'video_deduct'),
+      pointsInt(row, 'voc_deduct'),
     ]);
     written += 1;
   }
@@ -783,7 +826,7 @@ async function upsertLevelPeriods(connection, window, customerBoard) {
       ON DUPLICATE KEY UPDATE
         deduct_points = VALUES(deduct_points),
         synced_at = CURRENT_TIMESTAMP
-    `, [window.start_time, window.end_time, intValue(row.level), intValue(row.deduct)]);
+    `, [window.start_time, window.end_time, intValue(row.level), pointsInt(row, 'deduct')]);
     written += 1;
   }
   return written;

@@ -139,27 +139,30 @@ test('loadExternalComputeTokenUsageSnapshot 单次大页拉取五个窗口并合
     now: new Date('2026-07-16T10:00:00+08:00'),
     fetchImpl: buildSnapshotFetchImpl({
       calls,
+      // 接口每个金额字段都返回两份：`deduct` 是底层计费单位，`deduct_points` 是积分，
+      // 恒有 deduct = deduct_points × 5。夹具照搬这个形状，断言值一律是**积分**——
+      // 同步层一旦退回去读不带后缀的字段，这里立刻变成 5 倍。
       customerRowsByWindow: {
         [MONTH_WINDOW_START]: [
-          { user_id: 1, phone: '1', nick_name: '一号', level: 9, deduct: 300, pool: 300 },
-          { user_id: 2, phone: '2', nick_name: '二号', level: 2, deduct: 20, pool: 200 },
-          { user_id: 3, phone: '3', nick_name: '三号', level: 6, deduct: 10, pool: 100 },
+          { user_id: 1, phone: '1', nick_name: '一号', level: 9, deduct: 1500, deduct_points: 300, pool: 1500, pool_points: 300 },
+          { user_id: 2, phone: '2', nick_name: '二号', level: 2, deduct: 100, deduct_points: 20, pool: 1000, pool_points: 200 },
+          { user_id: 3, phone: '3', nick_name: '三号', level: 6, deduct: 50, deduct_points: 10, pool: 500, pool_points: 100 },
         ],
         [WINDOW_7D_START]: [
-          { user_id: 1, deduct: 70 },
-          { user_id: 3, deduct: 0 },
+          { user_id: 1, deduct: 350, deduct_points: 70 },
+          { user_id: 3, deduct: 0, deduct_points: 0 },
         ],
         [WINDOW_30D_START]: [
-          { user_id: 1, deduct: 300 },
-          { user_id: 3, deduct: 10 },
+          { user_id: 1, deduct: 1500, deduct_points: 300 },
+          { user_id: 3, deduct: 50, deduct_points: 10 },
         ],
         [WINDOW_365D_START]: [
-          { user_id: 1, deduct: 3650 },
-          { user_id: 2, deduct: 730 },
+          { user_id: 1, deduct: 18250, deduct_points: 3650 },
+          { user_id: 2, deduct: 3650, deduct_points: 730 },
         ],
         // 前一年有消耗即视为已满一年——只有 1 号客户满一年。
         [WINDOW_PRIOR_YEAR_START]: [
-          { user_id: 1, deduct: 1000 },
+          { user_id: 1, deduct: 5000, deduct_points: 1000 },
         ],
       },
     }),

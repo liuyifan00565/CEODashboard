@@ -118,7 +118,7 @@ test('uses neutral dark glass backgrounds without BorderGlow sweep for top compu
 });
 
 test('uses low-usage health logic and a low-balance customer card in compute overview', () => {
-  assert.match(computePageSource, /const LOW_USAGE_POINTS = 10000;/);
+  assert.match(computePageSource, /const LOW_USAGE_POINTS = 2000;/);
   assert.match(computePageSource, /const JUDGEMENT_EXCLUDED_ACCOUNT_TYPES = \['免费版', '个人版', '试用版'\];/);
   // 经营判断口径同时剔除噪音账号——同屏 KPI 已声明扣掉 1.78 亿点已弃用，
   // 这里若不剔，56 个死号会被算进「零用量」交给客成去激活。
@@ -833,8 +833,8 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
   assert.match(computePageSource, /executive\.metrics\.map\(\(metric\) =>/);
   assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.highUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isHighUsage\);/);
   assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.zeroUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isZeroUsage\);/);
-  assert.match(computePageSource, /const LOW_BALANCE_POINTS = 1000000;/);
-  assert.match(computePageSource, /const HIGH_USAGE_POINTS = 400000;/);
+  assert.match(computePageSource, /const LOW_BALANCE_POINTS = 200000;/);
+  assert.match(computePageSource, /const HIGH_USAGE_POINTS = 80000;/);
   // 低回复率阈值从引擎取，页面不再另写一个——曾经页面 60、引擎 55，
   // 同一行客户在「风险标签」列与「健康分标记」列被判成相反结论（86 家 1.76 亿点）。
   assert.match(computePageSource, /const LOW_REPLY_RATE = COMPUTE_HEALTH_CONFIG\.lowReplyRate;/);
