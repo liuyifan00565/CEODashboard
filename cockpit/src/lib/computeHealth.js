@@ -210,10 +210,24 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
     Object.freeze({ key: 'stuck', label: '几乎没消耗', min: 0 }),
   ]),
   /**
-   * 到期冻结的分档，作为版面上的第二根轴（列）。
-   * 切点取自实测集中度，不是等距：17 人握 3.83 亿，661 人只握 1.28 亿。
+   * 交叉表列的金额分档，**按算力余额切，不按到期冻结切**。
+   * 切点取自实测集中度，不是等距：少数人握大头，长尾人数多但金额小。
+   *
+   * 为什么是余额：
+   * 1. **按冻结切会让最大的一笔钱消失在最小的格子里**——XNDSFK-主账号余额 1.73 亿
+   *    是全场最大，但他在正常烧，冻结为 0，会落进「<100万」那一格；
+   *    VCJ+傲尔 1,613 万同理。这张表因此答不了「我的钱在谁手里」。
+   * 2. **合计要能和 KPI 对上**：按余额切的全表合计 28.39 亿 = 正式版总盘，
+   *    与「可用算力池」对得上；按冻结切合计 17.27 亿，对不上任何一个 KPI。
+   * 3. **行已经在表达「烧得快不快」了**，列再用冻结量等于同一件事说两遍；
+   *    换成余额，行×列才是两个独立维度。实测「消耗达标 × ≥1000万」
+   *    按冻结切只有 1 人 1,264 万，按余额切是 13 人 2.39 亿——
+   *    这批达标的大客户此前完全看不见。
+   *
+   * 到期冻结没有消失，它仍是分档条、「先做谁」与明细表排序键的口径，
+   * 在交叉表里降为单元格的悬停信息。
    */
-  frozenTiers: Object.freeze([
+  amountTiers: Object.freeze([
     Object.freeze({ key: 'huge', label: '≥1000万', min: 1e7 }),
     Object.freeze({ key: 'large', label: '300–1000万', min: 3e6 }),
     Object.freeze({ key: 'medium', label: '100–300万', min: 1e6 }),
@@ -588,8 +602,8 @@ export function resolveDaysToExpiry(row, context) {
   return days === null ? null : Math.max(0, Math.round(-days));
 }
 
-export function resolveFrozenTier(frozen, config = COMPUTE_HEALTH_CONFIG) {
-  return config.frozenTiers.find((tier) => frozen >= tier.min) ?? config.frozenTiers.at(-1);
+export function resolveAmountTier(amount, config = COMPUTE_HEALTH_CONFIG) {
+  return config.amountTiers.find((tier) => amount >= tier.min) ?? config.amountTiers.at(-1);
 }
 
 function resolveReason(row, context, expected, dormancy, config) {
@@ -808,7 +822,7 @@ export function scoreCustomerHealth(row, context, config = COMPUTE_HEALTH_CONFIG
     dormantDays: dormancy.neverUsed ? null : Math.round(dormancy.days),
     neverUsed: dormancy.neverUsed,
     frozen,
-    frozenTier: resolveFrozenTier(frozen, config),
+    amountTier: resolveAmountTier(num(row.balance), config),
     daysToExpiry: resolveDaysToExpiry(row, context),
     markers,
     metrics,
@@ -885,17 +899,20 @@ export function buildComputeHealth(rows, { now = new Date() } = {}, config = COM
     const members = band.key === 'parked'
       ? parkedRows
       : activeRows.filter((row) => row.health.band.key === band.key);
-    const frozenOf = (row) => (band.key === 'parked' ? num(row.balance) : row.health.frozen);
+    // 按余额分格：余额是不需要任何公式的原始事实，合计能与 KPI 对上，
+    // 且与「行 = 消耗快慢」构成两个独立维度。到期冻结随格附带，供悬停查看。
     return {
       ...band,
       count: members.length,
-      frozen: members.reduce((sum, row) => sum + frozenOf(row), 0),
-      cells: config.frozenTiers.map((tier) => {
-        const hit = members.filter((row) => resolveFrozenTier(frozenOf(row), config).key === tier.key);
+      balance: members.reduce((sum, row) => sum + num(row.balance), 0),
+      frozen: members.reduce((sum, row) => sum + row.health.frozen, 0),
+      cells: config.amountTiers.map((tier) => {
+        const hit = members.filter((row) => resolveAmountTier(num(row.balance), config).key === tier.key);
         return {
           ...tier,
           count: hit.length,
-          frozen: hit.reduce((sum, row) => sum + frozenOf(row), 0),
+          balance: hit.reduce((sum, row) => sum + num(row.balance), 0),
+          frozen: hit.reduce((sum, row) => sum + row.health.frozen, 0),
         };
       }),
     };

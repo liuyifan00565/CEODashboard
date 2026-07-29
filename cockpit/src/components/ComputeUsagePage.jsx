@@ -20,7 +20,7 @@ import {
   getComputeUsageTrend,
   getComputeVersionConsumption,
 } from '../data/mock';
-import { buildComputeHealth, resolveFrozenTier, TOP_LIST_SIZE } from '../lib/computeHealth';
+import { buildComputeHealth, resolveAmountTier, TOP_LIST_SIZE } from '../lib/computeHealth';
 import { COLOR } from '../lib/format';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
@@ -300,8 +300,8 @@ function filterCustomerRowsByReason(rows, reasonFilter) {
 /**
  * 交叉表下钻：一格 = 一个分档 × 一个到期冻结档。
  *
- * 停放行的冻结档按**余额**算，与引擎 crossTable 的 frozenOf 保持同一口径——
- * 沉睡/流失/从未启用的客户没有「按当前速度烧掉多少」可言，整笔余额都是停着的。
+ * 列按**算力余额**分档，与引擎 crossTable 同一口径——余额是原始事实，
+ * 不需要任何公式，合计还能和「可用算力池」对上。
  */
 function filterCustomerRowsByCross(rows, crossFilter) {
   if (!crossFilter) return rows;
@@ -309,11 +309,8 @@ function filterCustomerRowsByCross(rows, crossFilter) {
   return rows.filter((row) => {
     if (!row.health) return false;
     const parked = !row.health.scoreable;
-    if (bandKey === 'parked') {
-      return parked && resolveFrozenTier(Number(row.balance) || 0).key === tierKey;
-    }
-    if (parked || row.health.band.key !== bandKey) return false;
-    return row.health.frozenTier.key === tierKey;
+    if (bandKey === 'parked' ? !parked : (parked || row.health.band.key !== bandKey)) return false;
+    return resolveAmountTier(Number(row.balance) || 0).key === tierKey;
   });
 }
 
@@ -1247,7 +1244,7 @@ function HealthScorePanel({
           不打分不等于从「哪批人、多少算力」里消失。 */}
       <div className="cpu-hs-cross" aria-label="健康分档与到期冻结交叉分布">
         <table>
-          <caption>分档 × 到期冻结的算力（人数 · 冻结点数）· 点任一格下钻到明细</caption>
+          <caption>分档 × 算力余额（人数 · 余额点数）· 点任一格下钻到明细，悬停看其中会到期冻结多少</caption>
           <thead>
             <tr>
               <th scope="col">分档</th>
@@ -1275,20 +1272,25 @@ function HealthScorePanel({
                           type="button"
                           className={`cpu-hs-cross__cell${selected ? ' cpu-hs-cross__cell--active' : ''}`}
                           aria-pressed={Boolean(selected)}
-                          aria-label={`筛选${row.label}且到期冻结${cell.label}的客户并跳转到明细表`}
-                          title={`${formatInt(cell.count)} 个客户 · 到期冻结 ${formatInt(cell.frozen)} 点`}
+                          aria-label={`筛选${row.label}且余额${cell.label}的客户并跳转到明细表`}
+                          title={`${formatInt(cell.count)} 个客户 · 余额 ${formatInt(cell.balance)} 点`
+                            + ` · 其中 ${formatInt(cell.frozen)} 点会到期冻结`}
                           onClick={() => onSelectCross(row.key, cell.key)}
                         >
                           <b>{formatInt(cell.count)}</b>
-                          <em>{formatPoints(cell.frozen)}</em>
+                          <em>{formatPoints(cell.balance)}</em>
                         </button>
                       ) : '—'}
                     </td>
                   );
                 })}
-                <td className="cpu-hs-cross__total">
+                <td
+                  className="cpu-hs-cross__total"
+                  title={`${formatInt(row.count)} 个客户 · 余额 ${formatInt(row.balance)} 点`
+                    + ` · 其中 ${formatInt(row.frozen)} 点会到期冻结`}
+                >
                   <b>{formatInt(row.count)}</b>
-                  <em>{formatPoints(row.frozen)}</em>
+                  <em>{formatPoints(row.balance)}</em>
                 </td>
               </tr>
             ))}
