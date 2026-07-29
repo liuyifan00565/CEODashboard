@@ -641,6 +641,10 @@ function buildTrendPoints(trend) {
     range: point.range ?? point.day,
     capacity: point.capacity ?? 0,
     usage: point.usage,
+    // 构成用原始积分：万点取整会把两千点的增值功能抹成 0。
+    // usagePoints 是后加的字段，旧快照（或没热重载的 server 进程）取不到时按万点回推。
+    usagePoints: Number(point.usagePoints) || (Number(point.usage) || 0) * 10000,
+    breakdown: point.breakdown ?? {},
   }));
 }
 
@@ -660,10 +664,35 @@ function getTrendZoomRange(pointCount) {
   };
 }
 
+/**
+ * 日度积分用量趋势：按消耗类型堆叠。
+ *
+ * **接口只对五个增值功能给了日度金额，其余约 97% 没有任何分类字段。**
+ * 实测 2026-07-28：日消耗 112.2 万点，OCR 1.54 万 + VOC 1.65 万 + 视频 0.04 万
+ * + 回复拦截 0 + 对话测试 0 = 3.2 万点，占 2.9%。所以差额单列一段「主对话消耗」——
+ * 它是残差，不是某个产品功能，名字就只能说到这一步；给残差安功能名等于编数。
+ *
+ * 「回复拦截」（自动回复）确有日度数据但极小且已归零：6/30 是 2,019 点、7/1 是 9,249 点，
+ * 7/10 之后每天都是 0。它在图上几乎不可见是**事实**，不是漏采——所以图例可点选，
+ * 关掉「主对话消耗」后纵轴自动重算，五个增值功能才读得出来。
+ *
+ * 原先只有一条总量序列 + 每根柱子头上一排数字；数字排成一行既挡视线又读不出结构，
+ * 换成堆叠后总量看柱高、构成看分段、精确值看悬停。
+ */
+const TREND_BASE_SERIES_NAME = '主对话消耗';
+// 分类与配色和「积分消耗构成」面板同名同色（server/computeApi.js buildResourceHealth），
+// 同一个词在一页里必须是同一个颜色，否则两处对照时会读成两件事。
+const TREND_BREAKDOWN_SERIES = [
+  { key: 'ocr', name: 'OCR识别', color: '#8E86FF' },
+  { key: 'voc', name: 'VOC分析', color: '#B89CFF' },
+  { key: 'video', name: '视频识别', color: '#D9D1FF' },
+  { key: 'replyIntercept', name: '回复拦截', color: '#F06A8B' },
+  { key: 'dialogueTest', name: '对话测试', color: '#C9A96B' },
+];
+
 function buildTrendOption({ trend, tokens }) {
   const buckets = buildChronologicalTrendPoints(trend);
   const days = buckets.map((point) => point.label);
-  const usage = buckets.map((point) => point.usage);
   const showSlider = days.length > DEFAULT_VISIBLE_TREND_DAYS;
   const { sliderStartValue, sliderEndValue, sliderValueSpan } = getTrendZoomRange(days.length);
   const txt = tokens.chartText;
@@ -681,26 +710,21 @@ function buildTrendOption({ trend, tokens }) {
       { offset: 1, color: tokens.chartActualBarBottom },
     ],
   };
-  const usagePeakLineColor = tokens.semanticGoal;
-  const usagePeakLabelColor = tokens.chartText;
   const usePlainChartText = tokens.theme === 'light';
-  const maxUsage = Math.max(...usage);
-  const usagePeakLineData = usage.map((value) => ({
-    value,
-    symbolSize: value === maxUsage ? 9 : 7,
-    label: {
-      show: true,
-      position: 'top',
-      color: usagePeakLabelColor,
-      fontSize: 12,
-      fontWeight: 780,
-      formatter: (params) => formatWan(params.value),
-      textBorderColor: usePlainChartText ? 'transparent' : 'rgba(13,0,22,.82)',
-      textBorderWidth: usePlainChartText ? 0 : 2,
-      textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.82)',
-      textShadowBlur: usePlainChartText ? 0 : 6,
-    },
+  // 纵轴单位是万点，但**不取整**：取整会让不足 1 万点的增值功能整条变成 0。
+  const toWan = (points) => (Number(points) || 0) / 10000;
+  const breakdownData = TREND_BREAKDOWN_SERIES.map((meta) => ({
+    ...meta,
+    data: buckets.map((point) => toWan(point.breakdown?.[meta.key])),
   }));
+  // 主对话消耗 = 当日总消耗 − 五个增值功能，夹到 0 以上：
+  // 总量与分项来自接口的不同字段，个别日子分项之和略大于总量时不能画成负段。
+  const baseData = buckets.map((point) => {
+    const typed = TREND_BREAKDOWN_SERIES
+      .reduce((sum, meta) => sum + (Number(point.breakdown?.[meta.key]) || 0), 0);
+    return toWan(Math.max(0, (Number(point.usagePoints) || 0) - typed));
+  });
+  const totals = buckets.map((point) => toWan(point.usagePoints));
 
   return {
     backgroundColor: 'transparent',
@@ -708,20 +732,22 @@ function buildTrendOption({ trend, tokens }) {
     legend: {
       top: 0,
       left: 'center',
-      selectedMode: false,
-      itemWidth: 18,
-      itemHeight: 12,
-      itemGap: 22,
+      // **可点选**：主对话消耗占 97%，不关掉它就永远看不见五个增值功能。
+      selectedMode: true,
+      itemWidth: 14,
+      itemHeight: 10,
+      itemGap: 14,
       textStyle: {
         color: txt,
-        fontSize: 18,
-        fontWeight: 850,
+        fontSize: 13,
+        fontWeight: 700,
         textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.55)',
         textShadowBlur: usePlainChartText ? 0 : 8,
       },
-      data: ['算力用量'],
+      inactiveColor: faint,
+      data: [TREND_BASE_SERIES_NAME, ...TREND_BREAKDOWN_SERIES.map((meta) => meta.name)],
     },
-    grid: { top: 42, left: 10, right: 12, bottom: showSlider ? 44 : 8, containLabel: true },
+    grid: { top: 48, left: 10, right: 12, bottom: showSlider ? 44 : 8, containLabel: true },
     dataZoom: showSlider ? [
       {
         type: 'inside',
@@ -776,10 +802,23 @@ function buildTrendOption({ trend, tokens }) {
       extraCssText: tooltipExtraCss(),
       textStyle: { color: txt, fontSize: 13 },
       formatter: (params) => {
-        const bucket = buckets[params[0]?.dataIndex] ?? null;
+        const index = params[0]?.dataIndex ?? 0;
+        const bucket = buckets[index] ?? null;
+        const total = totals[index] ?? 0;
+        // 只列当天有值的分段：五个增值功能里长期有三个是 0，
+        // 每天都把 0 摆出来会把真正在动的两项埋掉。
+        const rows = [
+          { color: usageColor, label: TREND_BASE_SERIES_NAME, value: baseData[index] ?? 0 },
+          ...breakdownData.map((meta) => ({ color: meta.color, label: meta.name, value: meta.data[index] ?? 0 })),
+        ].filter((row) => row.value > 0);
+
         return [
-          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 算力用量`),
-          tooltipRow({ color: usageColor, label: '积分用量', value: formatWan(params.find((item) => item.seriesName === '积分用量')?.value || 0) }),
+          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 积分用量 ${formatWan(total)}`),
+          ...rows.map((row) => tooltipRow({
+            color: row.color,
+            label: row.label,
+            value: `${formatWan(row.value)}${total > 0 ? ` · ${formatPct(percentOf(row.value, total))}` : ''}`,
+          })),
         ].join('');
       },
     },
@@ -798,45 +837,36 @@ function buildTrendOption({ trend, tokens }) {
       splitLine: { lineStyle: { color: line } },
       axisLine: { show: false },
     },
+    // 堆叠顺序：主对话消耗在底，五个增值功能自下而上，圆角只给最顶上那段。
+    // 顶段随图例开关变化，所以每段都给圆角——ECharts 会把被覆盖的圆角画在接缝里，
+    // 视觉上仍只有最上面一段是圆的。
     series: [
       {
-        name: '算力用量',
+        name: TREND_BASE_SERIES_NAME,
         type: 'bar',
+        stack: 'usage',
         barWidth: 22,
         barCategoryGap: '42%',
         itemStyle: {
           color: usageBarColor,
           borderRadius: [4, 4, 0, 0],
         },
-        emphasis: { itemStyle: { color: '#ffffff' } },
-        data: usage,
+        emphasis: { focus: 'series' },
+        data: baseData,
       },
-      {
-        name: '算力用量',
-        type: 'line',
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: 7,
-        showSymbol: true,
-        z: 4,
-        lineStyle: { color: usagePeakLineColor, width: 2.4, shadowBlur: 14, shadowColor: 'rgba(224,164,92,.26)' },
+      ...breakdownData.map((meta) => ({
+        name: meta.name,
+        type: 'bar',
+        stack: 'usage',
+        barWidth: 22,
+        barCategoryGap: '42%',
         itemStyle: {
-          color: usagePeakLineColor,
-          borderColor: '#ffffff',
-          borderWidth: 2,
-          shadowBlur: 12,
-          shadowColor: 'rgba(224,164,92,.26)',
+          color: meta.color,
+          borderRadius: [4, 4, 0, 0],
         },
-        emphasis: {
-          scale: true,
-          itemStyle: {
-            color: usagePeakLineColor,
-            borderColor: '#ffffff',
-            borderWidth: 2.5,
-          },
-        },
-        data: usagePeakLineData,
-      },
+        emphasis: { focus: 'series' },
+        data: meta.data,
+      })),
     ],
     media: [
       {
@@ -2176,7 +2206,7 @@ export default function ComputeUsagePage({
         <Panel
           className="cpu-panel--trend"
           title={`${periodLabel}积分用量趋势`}
-          sub="积分用量"
+          sub="按消耗类型堆叠 · 接口只给五个增值功能的日度金额，其余计入主对话消耗 · 点图例可单看增值功能"
           active={matchesTerm(SEARCH_KEYWORDS.trend, searchTerm)}
         >
           <div className="cpu-trend-chart">

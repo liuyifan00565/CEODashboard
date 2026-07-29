@@ -164,7 +164,9 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
         LIMIT 1
       `),
       queryRows(connection, `
-        SELECT stat_date, usage_points, added_points, capacity_points
+        SELECT stat_date, usage_points, added_points, capacity_points,
+               ocr_deduct_points, voc_deduct_points, video_deduct_points,
+               reply_intercept_deduct_points, dialogue_test_deduct_points
         FROM fact_compute_usage_daily
         ORDER BY stat_date
       `),
@@ -242,6 +244,19 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
         usage: round0(num(row.usage_points) / 10000),
         addOn: round0(num(row.added_points) / 10000),
         capacity: round0(num(row.capacity_points) / 10000),
+        // 日度构成一律给**原始积分**，不折成万点再取整：回复拦截这类增值功能一天
+        // 只有两千点上下，除以一万取整会全部变成 0，图上就是一条永远贴地的空序列。
+        usagePoints: round0(row.usage_points),
+        // 接口只对这五个增值功能给了日度金额，**其余约 97% 的消耗没有任何分类字段**
+        // （实测 7/28：日消耗 112 万点，五项合计 3.2 万点）。前端把差额单列成一段，
+        // 不给它安产品名——残差安上功能名就是在编数。
+        breakdown: {
+          ocr: round0(row.ocr_deduct_points),
+          voc: round0(row.voc_deduct_points),
+          video: round0(row.video_deduct_points),
+          replyIntercept: round0(row.reply_intercept_deduct_points),
+          dialogueTest: round0(row.dialogue_test_deduct_points),
+        },
       })),
       computeVersionConsumption: versionRows.map((row) => ({ name: row.name, value: round0(row.value) })),
       computeUsageDistribution: distributionRows.map((row) => ({ name: row.name, value: round0(row.value) })),

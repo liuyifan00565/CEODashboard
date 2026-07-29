@@ -177,25 +177,28 @@ test('removes the compute page inner title and ratio header block', () => {
   assert.match(computePageCss, /\.cpu-page \{[\s\S]*?margin-top:\s*0;/);
 });
 
-test('keeps only compute usage in the compute trend chart with clear non-fluorescent value labels', () => {
-  assert.match(computePageSource, /data:\s*\['算力用量'\]/);
-  assert.match(computePageSource, /sub="积分用量"/);
+test('stacks the compute trend chart by consumption type instead of one labelled series', () => {
+  // 原先只有一条总量柱 + 每根柱头一排数字。数字排成一行既挡视线又读不出结构，
+  // 换成按消耗类型堆叠：总量看柱高、构成看分段、精确值看悬停。
+  assert.doesNotMatch(computePageSource, /data:\s*\['算力用量'\]/);
+  assert.doesNotMatch(computePageSource, /const usagePeakLineData = usage\.map\(\(value\) => \(\{/);
+  assert.match(computePageSource, /const TREND_BASE_SERIES_NAME = '主对话消耗';/);
+  assert.match(computePageSource, /\{ key: 'replyIntercept', name: '回复拦截', color: '#F06A8B' \}/);
+  // 五个增值功能的名称与配色必须和「积分消耗构成」面板一致（server buildResourceHealth）。
+  for (const name of ['OCR识别', 'VOC分析', '视频识别', '回复拦截', '对话测试']) {
+    assert.match(computePageSource, new RegExp(`name: '${name}'`));
+  }
+  assert.match(computePageSource, /stack:\s*'usage'/);
+  assert.match(computePageSource, /data:\s*\[TREND_BASE_SERIES_NAME, \.\.\.TREND_BREAKDOWN_SERIES\.map\(\(meta\) => meta\.name\)\]/);
+  // 图例必须可点选：主对话消耗占 97%，不关掉它五个增值功能永远是贴地的一条线。
+  assert.match(computePageSource, /selectedMode:\s*true/);
+  // 残差夹到 0 以上——总量与分项来自接口不同字段，分项之和偶尔略大于总量时不能画负段。
+  assert.match(computePageSource, /toWan\(Math\.max\(0, \(Number\(point\.usagePoints\) \|\| 0\) - typed\)\)/);
+  // 万点**不取整**：取整会把不足 1 万点的增值功能整条抹成 0。
+  assert.match(computePageSource, /const toWan = \(points\) => \(Number\(points\) \|\| 0\) \/ 10000;/);
+  assert.doesNotMatch(computePageSource, /sub="积分用量"/);
+  assert.match(computePageSource, /sub="按消耗类型堆叠 · 接口只给五个增值功能的日度金额，其余计入主对话消耗 · 点图例可单看增值功能"/);
   assert.doesNotMatch(computePageSource, /同步观察总容量/);
-  assert.match(computePageSource, /itemWidth:\s*18/);
-  assert.match(computePageSource, /itemHeight:\s*12/);
-  assert.match(computePageSource, /itemGap:\s*22/);
-  assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
-  assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'bar'/);
-  assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
-  assert.match(computePageSource, /const usagePeakLineColor = tokens\.semanticGoal;/);
-  assert.match(computePageSource, /const usagePeakLabelColor = tokens\.chartText;/);
-  assert.match(computePageSource, /const maxUsage = Math\.max\(\.\.\.usage\);/);
-  assert.match(computePageSource, /const usagePeakLineData = usage\.map\(\(value\) => \(\{/);
-  assert.match(computePageSource, /label:\s*\{[\s\S]*?show:\s*true[\s\S]*?color:\s*usagePeakLabelColor,[\s\S]*?fontWeight:\s*780,[\s\S]*?formatter:\s*\(params\) => formatWan\(params\.value\)[\s\S]*?textBorderColor:\s*usePlainChartText \? 'transparent' : 'rgba\(13,0,22,\.82\)'[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.82\)'/);
-  assert.doesNotMatch(computePageSource, /label:\s*value === maxUsage \?/);
-  assert.doesNotMatch(computePageSource, /textShadowColor:\s*'rgba\(255,74,255,\.78\)'/);
-  assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(224,164,92,\.26\)'/);
-  assert.match(computePageSource, /itemStyle:\s*\{[\s\S]*?color:\s*usagePeakLineColor,[\s\S]*?borderColor:\s*'#ffffff'/);
   assert.match(computePageSource, /barCategoryGap:\s*'42%'/);
   assert.doesNotMatch(computePageSource, /目标用量/);
   assert.doesNotMatch(computePageSource, /完成率%/);
@@ -203,12 +206,15 @@ test('keeps only compute usage in the compute trend chart with clear non-fluores
   assert.doesNotMatch(computePageSource, /barGap:\s*'-100%'/);
   const usageTrendSource = computePageSource.match(/function buildTrendOption[\s\S]*?function buildCapacityTrendOption/)?.[0] ?? '';
   assert.doesNotMatch(usageTrendSource, /yAxisIndex:\s*1/);
+  // 用量趋势图里不再有折线序列（供需图那张仍然有，所以只在本函数范围内断言）。
+  assert.doesNotMatch(usageTrendSource, /type:\s*'line'/);
+  assert.equal((usageTrendSource.match(/stack:\s*'usage'/g) ?? []).length, 2, '主对话消耗一处 + 五个增值功能共用一处 map');
   assert.doesNotMatch(computePageSource, /const completionColor = '#f472b6';/);
+  assert.doesNotMatch(computePageSource, /textShadowColor:\s*'rgba\(255,74,255,\.78\)'/);
   assert.doesNotMatch(computePageSource, /#dfff00/);
   assert.doesNotMatch(computePageSource, /#ff4d5f/);
   assert.match(computePageSource, /axisLabel:\s*\{ color: faint, fontSize: 12, interval: 0, hideOverlap: false, margin: 12 \}/);
   assert.match(computePageSource, /xAxis:\s*\{ axisLabel:\s*\{ interval: 0, hideOverlap: false, fontSize: 11 \} \}/);
-  assert.doesNotMatch(computePageSource, /stack:\s*'usage'/);
   assert.doesNotMatch(computePageSource, /name:\s*'总容量'[\s\S]*?type:\s*'line'/);
 });
 
