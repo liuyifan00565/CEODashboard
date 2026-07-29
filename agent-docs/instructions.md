@@ -47,7 +47,12 @@
 ### PR & merge
 
 - After a focused feature commit, push the feature branch and create/update one PR for that branch unless the user says not to; later commits update the same PR.
-- Merge only on explicit user approval (`merge`, `ship it`, etc.). Prefer GitHub PR merge, and **squash** it (`gh pr merge <n> --squash`) so each PR lands on `main` as one commit; write the squash message as the feature's summary, not a list of the branch's intermediate commits. If PR creation/merge is unavailable — or for small, obvious, low-risk edits the user approves — fall back to direct local merge into `main`.
+- Merge only on explicit user approval (`merge`, `ship it`, etc.). Prefer GitHub PR merge. Pick the merge mode by what the branch actually contains:
+  - **One logical change → `gh pr merge <n> --squash`.** Write the squash message as the feature's summary, not a list of the branch's intermediate commits.
+  - **More than one logical change → `gh pr merge <n> --rebase`,** so each lands on `main` as its own commit. The test: if the PR description needs more than one bullet to say *what changed*, it is more than one change. Squashing these together makes them impossible to `git revert` or `git bisect` separately — an unrelated bug fix riding along with a feature should not become unrevertable because they shared a branch.
+  - `--rebase` requires every commit on the branch to stand on its own: each must build and pass tests, because `bisect` will land on it. If they don't, either clean them up first (`git commit --fixup <sha>` while iterating, then `git rebase -i --autosquash`) or squash instead.
+  - If PR creation/merge is unavailable — or for small, obvious, low-risk edits the user approves — fall back to direct local merge into `main`.
+- Prefer landing a PR once its change is done over letting one branch keep absorbing new requests; a branch that accumulates several unrelated features is what forces the bad merge-mode choice above.
 - Before PR update or merge: fetch latest `main`, integrate it into the feature branch, resolve conflicts, and rerun relevant verification.
 - Never force-push `main` or any shared branch.
 
