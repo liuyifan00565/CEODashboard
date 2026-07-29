@@ -1678,10 +1678,30 @@ export default function ComputeUsagePage({
    * 供需图里那个「利用率」是当日消耗 ÷ 当日池余额（日流量 ÷ 存量，永远 0.2% 上下），
    * 读不出经营含义，故单列这张卡。
    */
-  const consumedWindowDays = Number(overview.consumedWindowDays) || 0;
-  const annualizedBurn = consumedWindowDays > 0
-    ? Number(overview.consumedCapacity) / consumedWindowDays * 365
-    : 0;
+  /**
+   * 本期窗口的天数。优先用接口给的 consumedWindowDays，**取不到时从趋势日表兜底**。
+   *
+   * 兜底不是可选项：vite 的 server 中间件在启动时一次性加载 computeDb.js，
+   * 之后改文件不热重载——新加的字段在旧进程里永远是 undefined。
+   * 没有兜底时除数为 0，卡片会显示「年化利用率 0% · 本期无消耗」，
+   * 而本期实际消耗了 1.59 亿点。**一个自信的错数比一个空状态危险得多。**
+   *
+   * 兜底口径：同步窗口是「本月 1 日至昨天」，所以数一数趋势日表里
+   * 与最新一天同月的天数即可。两者应当相等，不等时以接口为准。
+   */
+  const trendWindowDays = (() => {
+    // **不要假设 trend 的排序方向**。实测服务端快照给的是升序（最旧在前），
+    // 而页面里另有 buildChronologicalTrendPoints 靠 reverse 取时序——
+    // 按 trend[0] 当最新会数到上个月去（实测兜底算出 30 而真实窗口是 27）。
+    // 直接取最大日期，与顺序无关。
+    const months = trend.map((point) => String(point.range ?? '').slice(0, 7)).filter(Boolean);
+    if (!months.length) return 0;
+    const latestMonth = months.reduce((max, month) => (month > max ? month : max), months[0]);
+    return months.filter((month) => month === latestMonth).length;
+  })();
+  const consumedWindowDays = Number(overview.consumedWindowDays) || trendWindowDays;
+  const consumedPoints = Number(overview.consumedCapacity) || 0;
+  const annualizedBurn = consumedWindowDays > 0 ? consumedPoints / consumedWindowDays * 365 : 0;
   // 窗口标签：口径变了文案要跟着变，别再让页面上写着「近30天」而底下是本月至今。
   const consumedWindowLabel = consumedWindowDays > 0 ? `本月至今 ${consumedWindowDays} 天` : '本期';
 
@@ -1734,9 +1754,11 @@ export default function ComputeUsagePage({
       label: '年化利用率',
       value: formatPct(annualizedUtilization),
       sub: `${consumedWindowLabel}速度 × 365 / 可用算力池`,
+      // 空态要分清是「真没消耗」还是「窗口天数取不到、算不出」——
+      // 后者说成「本期无消耗」是在拿一个错误结论冒充事实。
       meta: burnYears
         ? `按此速度 ${burnYears.toFixed(2)} 年烧完 · 合同中位 ${contractYears ? `${contractYears.toFixed(2)} 年` : '—'}`
-        : '本期无消耗',
+        : (consumedPoints > 0 ? '窗口天数缺失，暂时算不出年化' : '本期无消耗'),
       tone: 'add',
       keywords: ['年化利用率', '年化', '利用率', '烧完', '合同'],
     },
