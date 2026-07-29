@@ -3,8 +3,8 @@ import { authAwareFetch } from '../lib/auth';
 import AccessibleDialog from './AccessibleDialog';
 
 const PRESERVED_LABELS = {
-  external_compute: '外部算力数据',
-  compute: '外部算力数据',
+  external_compute: '外部积分数据',
+  compute: '外部积分数据',
   accounts: '账号',
   sessions: '会话',
   audit: '审计记录',
@@ -164,7 +164,7 @@ export default function AdminDataRollbackSection({ onDataChanged }) {
         return;
       }
       setExecuteState('success');
-      setExecuteMessage(body?.message || `已将业务数据恢复到 ${source?.cutoffLabel || source?.rollbackMonthLabel || '备份恢复点'}；外部算力与基础资料未改变。`);
+      setExecuteMessage(body?.message || `已将业务数据恢复到 ${source?.cutoffLabel || source?.rollbackMonthLabel || '备份恢复点'}；外部积分与基础资料未改变。`);
       onDataChanged?.();
       await loadStatus();
     } catch (error) {
@@ -215,7 +215,7 @@ export default function AdminDataRollbackSection({ onDataChanged }) {
         </dl>
 
         <p className="adm-rollback-preserved">
-          <strong>明确保留：</strong>{preserved.length ? preserved.join('、') : '外部算力数据、账号、会话、基础资料、审计及迁移记录'}
+          <strong>明确保留：</strong>{preserved.length ? preserved.join('、') : '外部积分数据、账号、会话、基础资料、审计及迁移记录'}
         </p>
         {sectionMessage && <p className={`adm-message adm-message--${executionUnresolved || previewState === 'error' || sourceState === 'error' || sourceState === 'blocked' ? 'error' : sourceState === 'ready' ? 'ready' : 'idle'}`} role={executionUnresolved || previewState === 'error' || sourceState === 'error' || sourceState === 'blocked' ? 'alert' : 'status'}>{sectionMessage}</p>}
       </section>
@@ -251,7 +251,7 @@ export default function AdminDataRollbackSection({ onDataChanged }) {
           </div>
         )}
 
-        <p className="adm-rollback-warning" role="note">这是全库灾备恢复，不属于日数据的 30 天撤销；外部算力、账号、会话、基础资料、审计与迁移记录不参与恢复。</p>
+        <p className="adm-rollback-warning" role="note">这是全库灾备恢复，不属于日数据的 30 天撤销；外部积分、账号、会话、基础资料、审计与迁移记录不参与恢复。</p>
 
         <form className="adm-form" onSubmit={handleExecute}>
           <label className="adm-field">

@@ -215,7 +215,7 @@ const CLEAR_ALL_TABLE_LABELS = Object.freeze({
   fact_revenue_monthly_override: '组织月度实际覆盖',
   fact_renewal_daily: '续费日报',
   fact_version_sales_daily: '版本销售日报',
-  fact_opening_account_daily: '开户日报（不含外部算力开户）',
+  fact_opening_account_daily: '开户日报（不含外部积分开户）',
   fact_revenue_daily: '回款日报',
   fact_delivery_order: '交付订单',
   biz_delivery_target_monthly: '交付目标',
@@ -232,9 +232,9 @@ const CLEAR_ALL_FUTURE_PLAN_SPECS = Object.freeze([
 ]);
 
 const CLEAR_ALL_PRESERVED_ITEMS = Object.freeze([
-  Object.freeze({ key: 'externalCompute', label: '外部算力事实数据', description: '算力同步事实、快照、分布及资源健康数据均保留。' }),
+  Object.freeze({ key: 'externalCompute', label: '外部积分事实数据', description: '积分同步事实、快照、分布及资源健康数据均保留。' }),
   Object.freeze({ key: 'accounts', label: '账号、角色与会话', description: '登录账号、权限角色、有效会话与强制改密状态均保留。' }),
-  Object.freeze({ key: 'masterData', label: '组织与基础资料', description: '组织、人员、渠道、渠道来源、产品版本及有效算力等级维表均保留。' }),
+  Object.freeze({ key: 'masterData', label: '组织与基础资料', description: '组织、人员、渠道、渠道来源、产品版本及有效积分等级维表均保留。' }),
   Object.freeze({ key: 'systemRecords', label: '导入、审计与系统记录', description: '导入批次、管理员审计及迁移记录均保留。' }),
 ]);
 

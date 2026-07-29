@@ -52,7 +52,7 @@ test('registers all six canonical daily datasets and excludes compute opening da
   ]) {
     assert.match(pageSource, new RegExp(`key: '${fieldKey}'`));
   }
-  assert.match(pageSource, /外部算力同步产生的开户数据不在本页显示，也不会被修改/);
+  assert.match(pageSource, /外部积分同步产生的开户数据不在本页显示，也不会被修改/);
   assert.match(pageSource, /数据口径|当前来源只读/);
 });
 

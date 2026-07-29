@@ -178,7 +178,7 @@ const TABLES = Object.freeze([
 
 export const BUSINESS_ROLLBACK_TABLES = Object.freeze(TABLES.map((item) => item.table));
 export const BUSINESS_ROLLBACK_PRESERVED = Object.freeze([
-  '外部算力事实数据',
+  '外部积分事实数据',
   '组织、人员、渠道与产品版本基础资料',
   '账号、会话、权限与审计记录',
   '数据库迁移、导入记录与 AI 配置',
@@ -731,7 +731,7 @@ async function assertOpeningIdRemapSafety(liveConnection, sourceConnection, cont
     if (!sourceIds.has(id)) continue;
     const remapped = negativeId(id);
     if (id.startsWith('-') || externalIds.has(remapped) || sourceIds.has(remapped)) {
-      throw new BusinessRollbackError('业务开户行与算力开户行主键冲突且无法安全重映射', 'ROLLBACK_OPENING_ID_CONFLICT');
+      throw new BusinessRollbackError('业务开户行与积分开户行主键冲突且无法安全重映射', 'ROLLBACK_OPENING_ID_CONFLICT');
     }
   }
   return externalIds;
@@ -756,7 +756,7 @@ function normalizedSourceRow(context, config, row, openingState) {
     if (openingState.externalIds.has(sourceId)) normalized.id = negativeId(sourceId);
     const outputId = String(normalized.id);
     if (openingState.externalIds.has(outputId) || openingState.stagedIds.has(outputId)) {
-      throw new BusinessRollbackError('业务开户行与算力开户行主键冲突且无法安全重映射', 'ROLLBACK_OPENING_ID_CONFLICT');
+      throw new BusinessRollbackError('业务开户行与积分开户行主键冲突且无法安全重映射', 'ROLLBACK_OPENING_ID_CONFLICT');
     }
     openingState.stagedIds.add(outputId);
   }
@@ -1246,7 +1246,7 @@ async function verifyAppliedRollback(connection, context, externalOpeningFingerp
   }
   const afterExternal = await openingExternalFingerprint(connection, context);
   if (afterExternal !== externalOpeningFingerprint) {
-    throw new BusinessRollbackError('外部算力开户数据发生变化，事务已回滚', 'ROLLBACK_COMPUTE_SLICE_CHANGED', 500);
+    throw new BusinessRollbackError('外部积分开户数据发生变化，事务已回滚', 'ROLLBACK_COMPUTE_SLICE_CHANGED', 500);
   }
 }
 

@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  ACCOUNT_PAGE_SIZE,
+  REFRESH_PAGE_SIZE,
+  BOARD_PAGE_SIZE,
   beijingDateRange,
   persistPlatformAccounts,
   writeAccountLevelDaily,
@@ -11,6 +14,7 @@ import {
   loadPlatformAccountSnapshot,
   mergePlatformAccountRows,
   platformAccountConfigFromEnv,
+  platformAccountListFields,
   upsertPlatformAccountListRows,
   writePlatformAccountDaily,
   writePlatformAccounts,
@@ -24,17 +28,16 @@ function account(overrides = {}) {
   return {
     id: '6118',
     userId: 176592,
-    shopCount: 3,
     owner: '青麦电商',
     company: '青麦电商有限公司',
     industry: '女装',
     accountLevel: 2,
     salesOwner: '发哥',
     successOwner: '郑惠敏',
-    balance: 10200,
-    yesterdayUsage: 40,
-    previousDayUsage: 30,
-    last7DaysUsage: 120,
+    balance: 2040,
+    yesterdayUsage: 8,
+    dayChangePct: 33.33,
+    last7DaysUsage: 24,
     openedAt: '2026-07-27 19:44:23',
     phone: '19975276906',
     status: 1,
@@ -46,7 +49,7 @@ function account(overrides = {}) {
 test('merges board metrics onto accounts by upstream id', () => {
   const merged = mergePlatformAccountRows(
     [account()],
-    [{ id: 6118, deduct: 5000, video_deduct: 12, voc_deduct: 34, avg_ai_reply_rate: 0.81 }],
+    [{ id: 6118, deduct_points: 1000, video_deduct_points: 2.4, voc_deduct_points: 6.8, avg_ai_reply_rate: 0.81 }],
     WINDOW,
   );
 
@@ -56,29 +59,29 @@ test('merges board metrics onto accounts by upstream id', () => {
   const [row] = merged.rows;
   assert.equal(row.accountId, 6118);
   assert.equal(row.userId, 176592);
-  assert.equal(row.usageWindowPoints, 5000);
-  assert.equal(row.videoWindowPoints, 12);
-  assert.equal(row.vocWindowPoints, 34);
+  assert.equal(row.usageWindowPoints, 1000);
+  assert.equal(row.videoWindowPoints, 2.4);
+  assert.equal(row.vocWindowPoints, 6.8);
   // 上游按 0-1 小数返回回复率，落库统一换算成 0-100，避免把 0.81 当成 0.81%。
   assert.equal(row.avgAiReplyRate, 81);
-  assert.equal(row.usage7dPoints, 120);
-  assert.equal(row.balancePoints, 10200);
+  assert.equal(row.usage7dPoints, 24);
+  assert.equal(row.balancePoints, 2040);
 });
 
 test('takes lifetime usage from the wide-window pass, not the 30-day pass', () => {
   const { rows } = mergePlatformAccountRows(
     [account()],
-    [{ id: 6118, deduct: 7662213 }],
+    [{ id: 6118, deduct_points: 1532442.6 }],
     WINDOW,
-    [{ id: 6118, deduct: 17627244 }],
+    [{ id: 6118, deduct_points: 3525448.8 }],
   );
-  assert.equal(rows[0].usageWindowPoints, 7662213);
-  assert.equal(rows[0].usageTotalPoints, 17627244);
+  assert.equal(rows[0].usageWindowPoints, 1532442.6);
+  assert.equal(rows[0].usageTotalPoints, 3525448.8);
 });
 
 test('leaves lifetime usage at zero when the wide-window pass has no row', () => {
-  const { rows } = mergePlatformAccountRows([account()], [{ id: 6118, deduct: 500 }], WINDOW, []);
-  assert.equal(rows[0].usageWindowPoints, 500);
+  const { rows } = mergePlatformAccountRows([account()], [{ id: 6118, deduct_points: 100 }], WINDOW, []);
+  assert.equal(rows[0].usageWindowPoints, 100);
   assert.equal(rows[0].usageTotalPoints, 0);
 });
 
@@ -110,7 +113,7 @@ test('normalizes blank upstream dates to null instead of empty strings', () => {
 test('pages both upstream sources and requests the drift-free board sort', () => {
   const boardPages = [];
   const listPages = [];
-  const boardRow = (id) => ({ id, deduct: id, video_deduct: 0, voc_deduct: 0, avg_ai_reply_rate: 0.5 });
+  const boardRow = (id) => ({ id, deduct_points: id, video_deduct_points: 0, voc_deduct_points: 0, avg_ai_reply_rate: 0.5 });
 
   const fetchImpl = async (url, options) => {
     if (String(url).includes('getCustomerBoardList')) {
@@ -122,16 +125,16 @@ test('pages both upstream sources and requests the drift-free board sort', () =>
       });
       const page = Number(params.get('page'));
       const list = page === 1
-        ? Array.from({ length: 200 }, (unused, index) => boardRow(index + 1))
-        : [boardRow(201)];
-      return { ok: true, status: 200, json: async () => ({ status_code: 200, data: { customer_list: { total: 201, list } } }) };
+        ? Array.from({ length: BOARD_PAGE_SIZE }, (unused, index) => boardRow(index + 1))
+        : [boardRow(BOARD_PAGE_SIZE + 1)];
+      return { ok: true, status: 200, json: async () => ({ status_code: 200, data: { customer_list: { total: BOARD_PAGE_SIZE + 1, list } } }) };
     }
     const body = JSON.parse(options.body);
     listPages.push(body.page);
     const list = body.page === 1
-      ? Array.from({ length: 100 }, (unused, index) => ({ id: index + 1, user_id: index + 1, nick_name: `店铺${index + 1}` }))
-      : [{ id: 101, user_id: 101, nick_name: '店铺101' }];
-    return { ok: true, status: 200, json: async () => ({ status_code: 200, data: { total: 101, list } }) };
+      ? Array.from({ length: ACCOUNT_PAGE_SIZE }, (unused, index) => ({ id: index + 1, user_id: index + 1, nick_name: `店铺${index + 1}` }))
+      : [{ id: ACCOUNT_PAGE_SIZE + 1, user_id: ACCOUNT_PAGE_SIZE + 1, nick_name: '末页店铺' }];
+    return { ok: true, status: 200, json: async () => ({ status_code: 200, data: { total: ACCOUNT_PAGE_SIZE + 1, list } }) };
   };
 
   return loadPlatformAccountSnapshot({
@@ -141,7 +144,7 @@ test('pages both upstream sources and requests the drift-free board sort', () =>
     now: new Date('2026-07-31T02:00:00Z'),
   }).then((snapshot) => {
     assert.deepEqual(listPages, [1, 2]);
-    // 算力看板要翻两轮：30 天窗口和「开户至今」累计窗口，各自分页到底。
+    // 积分看板要翻两轮：30 天窗口和「开户至今」累计窗口，各自分页到底。
     assert.deepEqual(boardPages.map((entry) => entry.page), [1, 2, 1, 2]);
     // sort_type=1 按实时用量排序会漂移，全量分页必须固定用 sort_type=2。
     assert.deepEqual([...new Set(boardPages.map((entry) => entry.sortType))], [2]);
@@ -149,9 +152,9 @@ test('pages both upstream sources and requests the drift-free board sort', () =>
     assert.equal(windows.length, 2);
     // 累计窗口的起点固定为 2020-01-01，远早于 30 天窗口。
     assert.equal(windows[0], Math.floor(Date.UTC(2020, 0, 1) / 1000));
-    assert.equal(snapshot.rows.length, 101);
-    assert.equal(snapshot.matched, 101);
-    assert.equal(snapshot.accountTotal, 101);
+    assert.equal(snapshot.rows.length, ACCOUNT_PAGE_SIZE + 1);
+    assert.equal(snapshot.matched, ACCOUNT_PAGE_SIZE + 1);
+    assert.equal(snapshot.accountTotal, ACCOUNT_PAGE_SIZE + 1);
     // 累计用量来自第二轮窗口，必须真的落到行上。
     assert.equal(snapshot.rows[0].usageTotalPoints, 1);
   });
@@ -253,7 +256,7 @@ test('daily rows carry the requested day and normalize the reply rate to 0-100',
       status: 200,
       json: async () => ({
         status_code: 200,
-        data: { customer_list: { total: 1, list: [{ id: 6118, deduct: 5000, video_deduct: 3, voc_deduct: 4, avg_ai_reply_rate: 0.66 }] } },
+        data: { customer_list: { total: 1, list: [{ id: 6118, deduct_points: 1000, video_deduct_points: 3, voc_deduct_points: 4, avg_ai_reply_rate: 0.66 }] } },
       }),
     };
   };
@@ -269,7 +272,7 @@ test('daily rows carry the requested day and normalize the reply rate to 0-100',
   assert.deepEqual(daily.rows, [{
     statDate: '2026-07-20',
     accountId: 6118,
-    deductPoints: 5000,
+    deductPoints: 1000,
     videoDeductPoints: 3,
     vocDeductPoints: 4,
     avgAiReplyRate: 66,
@@ -317,7 +320,7 @@ function listRow(id, openedAt) {
 
 test('stops after the first page once it reaches accounts older than the watermark', async () => {
   // 整页 100 行，但最后一行已经比水位线旧，说明新开户的账号都在这一页里了。
-  const page1 = Array.from({ length: 100 }, (unused, index) => (
+  const page1 = Array.from({ length: REFRESH_PAGE_SIZE }, (unused, index) => (
     listRow(index + 1, index < 3 ? '2026-07-28 20:00:00' : '2026-07-20 10:00:00')
   ));
   const { fetchImpl, requested } = listFetchStub({ 1: page1 });
@@ -330,15 +333,15 @@ test('stops after the first page once it reaches accounts older than the waterma
   });
 
   assert.equal(result.pages, 1);
-  assert.equal(result.rows.length, 100);
-  // 开通时间降序：第 1 页就是最新开户的 100 个账号。
-  assert.deepEqual(requested, [{ page: 1, sortType: 1, pageSize: 100 }]);
+  assert.equal(result.rows.length, REFRESH_PAGE_SIZE);
+  // 开通时间降序：第 1 页就是最新开户的那一批账号。
+  assert.deepEqual(requested, [{ page: 1, sortType: 1, pageSize: REFRESH_PAGE_SIZE }]);
 });
 
 test('keeps paging while a full page is still newer than the watermark', async () => {
   const fresh = (index) => listRow(index + 1, '2026-07-28 20:00:00');
-  const page1 = Array.from({ length: 100 }, (unused, index) => fresh(index));
-  const page2 = Array.from({ length: 100 }, (unused, index) => (
+  const page1 = Array.from({ length: REFRESH_PAGE_SIZE }, (unused, index) => fresh(index));
+  const page2 = Array.from({ length: REFRESH_PAGE_SIZE }, (unused, index) => (
     index < 50 ? listRow(index + 101, '2026-07-28 08:00:00') : listRow(index + 101, '2026-07-10 08:00:00')
   ));
   const { fetchImpl, requested } = listFetchStub({ 1: page1, 2: page2 });
@@ -351,11 +354,11 @@ test('keeps paging while a full page is still newer than the watermark', async (
   });
 
   assert.deepEqual(requested.map((entry) => entry.page), [1, 2]);
-  assert.equal(result.rows.length, 200);
+  assert.equal(result.rows.length, REFRESH_PAGE_SIZE * 2);
 });
 
 test('an unsynced table only takes page 1 instead of walking the whole upstream list', async () => {
-  const page1 = Array.from({ length: 100 }, (unused, index) => listRow(index + 1, '2026-07-28 20:00:00'));
+  const page1 = Array.from({ length: REFRESH_PAGE_SIZE }, (unused, index) => listRow(index + 1, '2026-07-28 20:00:00'));
   const { fetchImpl, requested } = listFetchStub({ 1: page1, 2: page1 });
 
   const result = await loadPlatformAccountListPages({
@@ -366,7 +369,7 @@ test('an unsynced table only takes page 1 instead of walking the whole upstream 
   });
 
   assert.deepEqual(requested.map((entry) => entry.page), [1]);
-  assert.equal(result.rows.length, 100);
+  assert.equal(result.rows.length, REFRESH_PAGE_SIZE);
 });
 
 test('the incremental upsert never writes board-sourced columns or the full-sync timestamp', async () => {
@@ -374,7 +377,7 @@ test('the incremental upsert never writes board-sourced columns or the full-sync
   const connection = {
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      return [[{ inserted: true }, { inserted: false }]];
+      return [[{ account_id: 1 }]];
     },
   };
 
@@ -383,21 +386,23 @@ test('the incremental upsert never writes board-sourced columns or the full-sync
     { accountId: 2, userId: 2, nickName: 'B', phone: '', companyName: '', industryCategory: '', level: 2, salesManager: '', customerManager: '', shopCount: 0, status: 1, openedAt: '2026-07-28 19:00:00', expiresAt: null, balancePoints: 20, usageYesterdayPoints: 1, usagePrevDayPoints: 2, usage7dPoints: 3, remark: '', assignedAccounts: [] },
   ]);
 
-  assert.deepEqual(counts, { inserted: 1, updated: 1 });
+  // DO NOTHING：冲突行不进 RETURNING，返回行数即真正新增的账号数。
+  assert.deepEqual(counts, { inserted: 1, skipped: 1 });
   const [{ sql }] = statements;
-  // 算力看板字段没有随刷新一起写入，否则一次没有看板数据的刷新会把它们清成 0。
+  // 积分看板字段没有随刷新一起写入，否则一次没有看板数据的刷新会把它们清成 0。
   for (const column of ['usage_window_points', 'video_window_points', 'voc_window_points', 'avg_ai_reply_rate', 'usage_total_points']) {
     assert.doesNotMatch(sql, new RegExp(column), column);
   }
   // synced_at 只在插入时写死 NULL，冲突分支不碰它：它表示上一次全量同步。
   assert.match(sql, /NULL, CURRENT_TIMESTAMP\)/);
   assert.doesNotMatch(sql, /synced_at = /);
-  assert.match(sql, /ON CONFLICT \(account_id\) DO UPDATE SET/);
-  assert.match(sql, /refreshed_at = EXCLUDED\.refreshed_at/);
+  assert.match(sql, /ON CONFLICT \(account_id\) DO NOTHING/);
+  // 冲突时整行不动，refreshed_at 也不再更新。
+  assert.doesNotMatch(sql, /refreshed_at = EXCLUDED/);
 });
 
 // 维表是整表重建的：上游一旦返回空列表就会把 dim_platform_account 清空，
-// 当前客户页和算力页会同时变白，等级历史也会缺一天让成交识别把试用号全判成流失。
+// 当前客户页和积分页会同时变白，等级历史也会缺一天让成交识别把试用号全判成流失。
 test('refuses to persist an empty account list instead of wiping the dimension', async () => {
   const connection = {
     execute: async () => { throw new Error('不应该执行任何写入'); },
@@ -427,4 +432,60 @@ test('level history replaces the day rather than appending, and keeps every acco
   assert.equal(statements.length, 3);
   assert.equal(statements[1].params.length, 200 * 3);
   assert.equal(statements[2].params.length, 50 * 3);
+});
+
+// 上游先给积分字段，旧字段是积分的 5 倍。两者都在时必须以积分为准，
+// 只有积分缺失才按 /5 兜底——否则同一列会混进两种量纲。
+test('prefers upstream point fields and falls back to legacy divided by five', () => {
+  const both = mergePlatformAccountRows(
+    [account()],
+    [{ id: 6118, deduct_points: 1000, deduct: 5000 }],
+    WINDOW,
+  );
+  assert.equal(both.rows[0].usageWindowPoints, 1000, '积分字段存在时不得再除以 5');
+
+  const legacyOnly = mergePlatformAccountRows(
+    [account()],
+    [{ id: 6118, deduct: 5000 }],
+    WINDOW,
+  );
+  assert.equal(legacyOnly.rows[0].usageWindowPoints, 1000, '仅有旧字段时换算成积分');
+});
+
+// 维表和逐日事实表是两条独立的取数路径，都必须走积分字段。
+// 只改其中一条会让当天的逐日行比其它天大 5 倍，且总量对不上 MTD。
+test('daily rows read upstream point fields, not the legacy five-times values', async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      status_code: 200,
+      data: { customer_list: { total: 1, list: [
+        { id: 6118, deduct_points: 1000, deduct: 5000, video_deduct_points: 2, video_deduct: 10, voc_deduct_points: 3, voc_deduct: 15, avg_ai_reply_rate: 0.5 },
+      ] } },
+    }),
+  });
+  const daily = await loadPlatformAccountDaily({
+    baseUrl: 'https://example.test/csrc', token: 'secret', statDate: '2026-07-28', fetchImpl,
+  });
+  assert.equal(daily.rows[0].deductPoints, 1000, '有积分字段时不得回落到旧口径');
+  assert.equal(daily.rows[0].videoDeductPoints, 2);
+  assert.equal(daily.rows[0].vocDeductPoints, 3);
+});
+
+// 刷新按钮只补新账号和档案/状态变化。上游能给的最新用量只到 D-1，与昨夜全量同步相同；
+// 余额虽实时，但只刷余额会让同一行里余额是「刚才」、用量是「昨天」。
+// 因此已存在账号的积分列一律保持全量同步写入的值。
+test('refresh only inserts new accounts and never touches existing rows', async () => {
+  let sql = '';
+  const connection = {
+    execute: async (text) => { sql = text; return [[]]; },
+  };
+  await upsertPlatformAccountListRows(connection, [platformAccountListFields(account())]);
+
+  assert.match(sql, /^INSERT INTO dim_platform_account/);
+  // 刷新只负责补新账号；已有行的任何一列都不改写，表里每一行的所有字段保持同一个时点。
+  assert.match(sql, /ON CONFLICT \(account_id\) DO NOTHING/);
+  assert.doesNotMatch(sql, /DO UPDATE SET/);
+  assert.doesNotMatch(sql, /EXCLUDED/);
 });

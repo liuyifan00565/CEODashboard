@@ -26,8 +26,8 @@
 - 开户数：`fact_opening_account_daily.stat_date`
 - 版本销售：`fact_version_sales_daily.stat_date`
 - 续费数据：`fact_renewal_daily.stat_date`
-- 算力用量：`fact_compute_usage_daily.stat_date`
-- 算力客户：`fact_compute_customer_daily.stat_date`
+- 积分用量：`fact_compute_usage_daily.stat_date`
+- 积分客户：`fact_compute_customer_daily.stat_date`
 - 交付订单：`fact_delivery_order`
 - 交付目标：`biz_delivery_target_monthly.year_month`
 

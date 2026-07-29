@@ -5,15 +5,15 @@
 // 更新时间: 2026-07-17 CST
 // 更新内容: 覆盖数据更新看板语义状态卡片、筛选胶囊和响应式布局。
 // 更新时间: 2026-07-16 23:48:00 CST
-// 更新内容: 覆盖算力经营判断小卡用图标和选中态表示可筛选，移除点击提示文字。
+// 更新内容: 覆盖积分经营判断小卡用图标和选中态表示可筛选，移除点击提示文字。
 // 更新时间: 2026-07-16 23:32:00 CST
 // 更新内容: 覆盖懒加载页面切换不再显示正在加载页面文字占位。
 // 更新时间: 2026-07-16 20:58:00 CST
-// 更新内容: 覆盖算力页零用量经营判断不再引用 distribution 参数，并移除回款内联目标文字。
+// 更新内容: 覆盖积分页零用量经营判断不再引用 distribution 参数，并移除回款内联目标文字。
 // 更新时间: 2026-07-16 20:42:00 CST
-// 更新内容: 覆盖算力页经营判断排除免费版、个人版和试用版，并锁定回款目标内联显示。
+// 更新内容: 覆盖积分页经营判断排除免费版、个人版和试用版，并锁定回款目标内联显示。
 // 更新时间: 2026-07-16 18:55:00 CST
-// 更新内容: 覆盖算力页高低用量和低余额全版本统计，并锁定趋势滑动条15天窗口。
+// 更新内容: 覆盖积分页高低用量和低余额全版本统计，并锁定趋势滑动条15天窗口。
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import test from 'node:test';
@@ -119,7 +119,9 @@ test('uses neutral dark glass backgrounds without BorderGlow sweep for top compu
 });
 
 test('uses low-usage health logic and a low-balance customer card in compute overview', () => {
-  assert.match(computePageSource, /const LOW_USAGE_POINTS = 10000;/);
+  // 2026-07-29 口径由 token 改为积分（points = 旧值 / 5），三个阈值同步除以 5，
+  // 保证同一批客户仍落在同一档，而不是因为换算悄悄变严 5 倍。
+  assert.match(computePageSource, /const LOW_USAGE_POINTS = 2000;/);
   assert.match(computePageSource, /const JUDGEMENT_EXCLUDED_ACCOUNT_TYPES = \['免费版', '个人版', '试用版'\];/);
   assert.match(computePageSource, /const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES\.some\(\(type\) => String\(row\.accountType \|\| ''\)\.includes\(type\)\);/);
   assert.match(computePageSource, /const lowBalance = judgementAccount && usage > 0 && \(balance <= LOW_BALANCE_POINTS \|\| balance \/ usage <= BALANCE_COVERAGE_RISK\);/);
@@ -172,15 +174,15 @@ test('removes the compute page inner title and ratio header block', () => {
 });
 
 test('keeps only compute usage in the compute trend chart with clear non-fluorescent value labels', () => {
-  assert.match(computePageSource, /data:\s*\['算力用量'\]/);
-  assert.match(computePageSource, /sub="算力用量"/);
+  assert.match(computePageSource, /data:\s*\['积分用量'\]/);
+  assert.match(computePageSource, /sub="积分用量"/);
   assert.doesNotMatch(computePageSource, /同步观察总容量/);
   assert.match(computePageSource, /itemWidth:\s*18/);
   assert.match(computePageSource, /itemHeight:\s*12/);
   assert.match(computePageSource, /itemGap:\s*22/);
   assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
-  assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'bar'/);
-  assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
+  assert.match(computePageSource, /name:\s*'积分用量'[\s\S]*?type:\s*'bar'/);
+  assert.match(computePageSource, /name:\s*'积分用量'[\s\S]*?type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
   assert.match(computePageSource, /const usagePeakLineColor = tokens\.semanticGoal;/);
   assert.match(computePageSource, /const usagePeakLabelColor = tokens\.chartText;/);
   assert.match(computePageSource, /const maxUsage = Math\.max\(\.\.\.usage\);/);
@@ -431,8 +433,8 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(appSource, /authState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
   assert.doesNotMatch(appSource, /analysisMonthRequest|analysisRequestVersion|analysisSwitchState/);
   assert.doesNotMatch(appSource, /loadComputeData\(\)[\s\S]*?dashboardDataState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
-  // 客户概览升级为主看板页面（isCustomerPage 分支），维护台恢复独立的客户业务工作簿导入页。
-  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'daily-data-correction'[\s\S]*?<DailyDataCorrectionPage[\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCustomerPage \? \([\s\S]*?<CustomerManagementPage \/>[\s\S]*?\) : isComputePage \? \(/);
+  // 客户概览页已于 2026-07-29 下线；客户主数据仍由维护台的客户业务工作簿导入页维护。
+  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'daily-data-correction'[\s\S]*?<DailyDataCorrectionPage[\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCurrentCustomersPage \? \(/);
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{[\s\S]*?activePage = 'target-maintenance',[\s\S]*?user,[\s\S]*?onDataChanged,[\s\S]*?\}\)/);
   assert.match(maintenancePageSource, /function handleImported\(\) \{[\s\S]*?onDataChanged\?\.\(\);/);
   assert.match(maintenancePageSource, /setDataVersion\(\(v\) => v \+ 1\);[\s\S]*?markSaved\(\);[\s\S]*?onDataChanged\?\.\(\);/);
@@ -471,9 +473,9 @@ test('admin data clear panel previews and submits an explicit scope', () => {
   assert.match(panel, /previewIsCurrent && currentPreview\.totalRows === 0/);
   assert.match(panel, /所选范围暂无数据/);
   assert.match(panel, /按范围清空业务数据/);
-  assert.match(panel, /外部同步算力事实始终保留/);
+  assert.match(panel, /外部同步积分事实始终保留/);
   assert.match(panel, /previewToken: currentPreview\.previewToken/);
-  assert.match(schema, /业务目标（不含算力）/);
+  assert.match(schema, /业务目标（不含积分）/);
   assert.doesNotMatch(schema, /key: 'compute'/);
   assert.match(page, /<AdminDataClearPanel onDataChanged=\{onDataChanged\}/);
   assert.match(page, /const canClear = user\?\.role === 'super_admin'\s*&& hasPermission\(user, PERMISSIONS\.CLEAR_DATA\);/);
@@ -786,14 +788,14 @@ test('adds a linked full-width compute supply-demand card below usage trend', ()
   assert.match(computePageSource, /const usage = buckets\.map\(\(point\) => Number\(point\.usage\) \|\| 0\);/);
   assert.match(computePageSource, /const utilization = buckets\.map\(\(point, index\) => percentOf\(usage\[index\], capacity\[index\]\)\);/);
   assert.match(computePageSource, /const capacityTrendOption = useMemo\([\s\S]*?buildCapacityTrendOption\(\{ trend, tokens, totalCapacity: overview\.totalCapacity \}\),[\s\S]*?\[trend, tokens, overview\.totalCapacity\]/);
-  assert.match(computePageSource, /title=\{`\$\{periodLabel\}算力供需关系`\}/);
+  assert.match(computePageSource, /title=\{`\$\{periodLabel\}积分供需关系`\}/);
   assert.match(computePageSource, /sub="容量池 · 消耗 · 利用率"/);
   assert.match(computePageSource, /className="cpu-panel--capacity-trend"/);
   assert.match(computePageSource, /className="cpu-capacity-chart"/);
   assert.match(computePageSource, /className="cpu-capacity-echart"/);
   assert.match(computePageSource, /option=\{capacityTrendOption\}/);
-  assert.match(computePageSource, /name:\s*'算力总容量'[\s\S]*?type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?areaStyle:/);
-  assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'bar'/);
+  assert.match(computePageSource, /name:\s*'积分总容量'[\s\S]*?type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?areaStyle:/);
+  assert.match(computePageSource, /name:\s*'积分用量'[\s\S]*?type:\s*'bar'/);
   assert.match(computePageSource, /name:\s*'利用率'[\s\S]*?type:\s*'line'[\s\S]*?yAxisIndex:\s*1/);
   assert.match(computePageSource, /tooltipRow\(\{ color: utilizationColor, label: '利用率', value: formatPct\(utilizationValue\) \}\)/);
   assert.match(computePageSource, /fillerColor:\s*'rgba\(126,167,255,\.22\)'/);
@@ -823,7 +825,7 @@ test('uses the overview half-ring palette for compute donut charts', () => {
 });
 
 test('surfaces compute executive judgement, utilization, and customer actions', () => {
-  assert.match(computePageSource, /label:\s*'算力利用率'/);
+  assert.match(computePageSource, /label:\s*'积分利用率'/);
   assert.match(computePageSource, /value:\s*formatPct\(executive\.utilizationRate\)/);
   assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.match(computePageSource, /低用量客户 \$\{formatInt\(lowUsageCount\)\} 个/);
@@ -835,8 +837,8 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
   assert.match(computePageSource, /executive\.metrics\.map\(\(metric\) =>/);
   assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.highUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isHighUsage\);/);
   assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.zeroUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isZeroUsage\);/);
-  assert.match(computePageSource, /const LOW_BALANCE_POINTS = 1000000;/);
-  assert.match(computePageSource, /const HIGH_USAGE_POINTS = 400000;/);
+  assert.match(computePageSource, /const LOW_BALANCE_POINTS = 200000;/);
+  assert.match(computePageSource, /const HIGH_USAGE_POINTS = 80000;/);
   assert.match(computePageSource, /const LOW_REPLY_RATE = 60;/);
   assert.match(computePageSource, /function buildCustomerRiskProfile\(row\)/);
   assert.match(computePageSource, /<th>风险标签<\/th>/);
@@ -853,11 +855,11 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
 
 test('uses mutually exclusive table-header sorting and pagination in compute customer ranking', () => {
   assert.match(computePageSource, /CUSTOMER_SORT_FIELDS = \[/);
-  assert.match(computePageSource, /key:\s*'usage'[\s\S]*?label:\s*'算力用量'[\s\S]*?getValue:\s*\(row\) => row\.usage/);
-  assert.match(computePageSource, /key:\s*'balance'[\s\S]*?label:\s*'算力余额'[\s\S]*?getValue:\s*\(row\) => row\.balance/);
+  assert.match(computePageSource, /key:\s*'usage'[\s\S]*?label:\s*'积分用量'[\s\S]*?getValue:\s*\(row\) => row\.usage/);
+  assert.match(computePageSource, /key:\s*'balance'[\s\S]*?label:\s*'积分余额'[\s\S]*?getValue:\s*\(row\) => row\.balance/);
   assert.match(computePageSource, /key:\s*'reply'[\s\S]*?label:\s*'平均回复率'[\s\S]*?getValue:\s*\(row\) => row\.averageReplyRate/);
-  assert.doesNotMatch(computePageSource, /算力用量 \/ 全部/);
-  assert.doesNotMatch(computePageSource, /算力余额 \/ 全部/);
+  assert.doesNotMatch(computePageSource, /积分用量 \/ 全部/);
+  assert.doesNotMatch(computePageSource, /积分余额 \/ 全部/);
   assert.doesNotMatch(computePageSource, /平均回复率 \/ 全部/);
   assert.match(computePageSource, /CUSTOMER_SORT_DIRECTIONS = \{[\s\S]*?asc:\s*'升序'[\s\S]*?desc:\s*'降序'/);
   assert.match(computePageSource, /CUSTOMER_COLUMN_FILTER_ALL = 'all';/);
@@ -905,8 +907,8 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.match(computePageSource, /<CustomerColumnHeader\s+label="账号类型"\s+filterKey="accountType"/);
   assert.match(computePageSource, /<CustomerColumnHeader\s+label="销售负责人"\s+filterKey="salesOwner"/);
   assert.match(computePageSource, /<CustomerColumnHeader\s+label="客成负责人"\s+filterKey="successOwner"/);
-  assert.match(computePageSource, /<CustomerSortableHeader\s+label="算力用量"\s+sortFieldKey="usage"/);
-  assert.match(computePageSource, /<CustomerSortableHeader\s+label="算力余额"\s+sortFieldKey="balance"/);
+  assert.match(computePageSource, /<CustomerSortableHeader\s+label="积分用量"\s+sortFieldKey="usage"/);
+  assert.match(computePageSource, /<CustomerSortableHeader\s+label="积分余额"\s+sortFieldKey="balance"/);
   assert.match(computePageSource, /<CustomerSortableHeader\s+label="平均回复率"\s+sortFieldKey="reply"/);
   assert.match(computePageSource, /className="cpu-th-filter"/);
   assert.match(computePageSource, /className=\{`cpu-column-filter/);
@@ -948,7 +950,7 @@ test('shows compute component consumption as a health panel', () => {
   assert.match(computePageSource, /getComputeResourceHealth/);
   assert.match(computePageSource, /const resourceHealth = getComputeResourceHealth\(\);/);
   assert.match(computePageSource, /SEARCH_KEYWORDS[\s\S]*?health:\s*\['构成', 'OCR', 'VOC', '视频', '拦截', '对话测试', '组件消耗'\]/);
-  assert.match(computePageSource, /title="算力消耗构成"/);
+  assert.match(computePageSource, /title="积分消耗构成"/);
   assert.match(computePageSource, /className="cpu-panel--health"/);
   assert.match(computePageCss, /\.cpu-panel--health \{[\s\S]*?grid-area:\s*health;/);
   assert.match(computePageCss, /\.cpu-health \{[\s\S]*?grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\);/);

@@ -1,5 +1,5 @@
 // 更新时间: 2026-07-28 CST
-// 更新内容: 新增平台账号主表同步：把「当前客户」列表（get-list）与算力看板（getCustomerBoardList）
+// 更新内容: 新增平台账号主表同步：把「当前客户」列表（get-list）与积分看板（getCustomerBoardList）
 //          按上游主键 id 合并成 dim_platform_account 的一行账号级事实。
 //          新增增量刷新：按开通时间水位线只翻最新几页 get-list，补新账号并刷新这批账号的
 //          档案与余额字段，供「当前客户」页的刷新按钮调用。
@@ -9,28 +9,43 @@ import {
   getJson,
   percentValue,
 } from './computeApi.js';
-import { buildComputeSyncWindow } from './computeTokenUsageSync.js';
+import { buildComputeSyncWindow } from './computeUsageSync.js';
 import { currentCustomerConfigFromEnv, loadCurrentCustomers } from './currentCustomersApi.js';
 import { resolveComputeCustomerIds } from './computeCustomerIdentity.js';
 import { queryRows } from './db.js';
 
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
-// get-list 服务端把 page_size 限制在 100，算力看板允许更大分页。
-const ACCOUNT_PAGE_SIZE = 100;
-const BOARD_PAGE_SIZE = 200;
-// sort_type=1 按窗口算力用量降序，sort_type=2 按算力余额降序。
+// 两个接口的耗时几乎只取决于请求次数和窗口宽度，与每页行数无关：
+// 实测 board 单日窗口 200 行 565ms、2000 行 401ms；get-list 100 行 1232ms、2000 行 1441ms。
+// 按 2000 行分页后 5700+ 账号由 29 页降到 3 页，累计窗口那一轮从约 7 分钟降到约 45 秒。
+export const ACCOUNT_PAGE_SIZE = 2000;
+export const BOARD_PAGE_SIZE = 2000;
+// sort_type=1 按窗口积分用量降序，sort_type=2 按积分余额降序。
 // 全量分页必须用 2：用量维度下约 4400 个账号并列为 0，这一大片并列的内部顺序在每次请求间
 // 重排，偏移分页因此漏号——实测 5737 个账号只取回 3997 个不重复账号，接口自报 total 也只有 5088。
 // 余额几乎没有并列值，分页实测稳定（5741 行 / 5741 个不重复 id）。余额本身会随扣费变化，
 // 所以稳定性是实测结论而非接口保证；同步结果里的 matched/unmatched 计数就是它的护栏。
 const BOARD_SORT_TYPE = 2;
 const INSERT_CHUNK_SIZE = 200;
-// 失控保护：正常 5700+ 账号约 58 页，上游若一直返回满页就会无限翻下去。
-const MAX_ACCOUNT_PAGES = 500;
+// 失控保护：2000 行分页下 5700+ 账号只需 3 页，上游若一直返回满页就会无限翻下去。
+const MAX_ACCOUNT_PAGES = 50;
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 // 累计用量没有专门的接口字段，靠一个足够早的起点把窗口拉成「开户至今」。
 // 实测起点取 2015/2018/2020/2022 返回的合计完全一致（967,145,565），说明已经覆盖全部历史；
 // start_time=0 会被上游拒绝（HTTP 400），因此固定用 2020-01-01。
+// 上游积分 = 旧口径 / 5。积分字段缺失时按此换算兜底，避免两种量纲混进同一列。
+const LEGACY_POINTS_DIVISOR = 5;
+
+function pointsValue(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function boardPoints(pointsField, legacyField) {
+  if (pointsField !== null && pointsField !== undefined && pointsField !== '') return pointsValue(pointsField);
+  return pointsValue(legacyField) / LEGACY_POINTS_DIVISOR;
+}
+
 const LIFETIME_START_UNIX = Math.floor(Date.UTC(2020, 0, 1) / 1000);
 // 累计窗口要在上游聚合多年数据，单页明显慢于 30 天窗口，共用的 8 秒默认超时会直接打断同步。
 const BOARD_TIMEOUT_MS = 60000;
@@ -99,7 +114,7 @@ async function loadAllAccounts(config) {
   for (let page = 1; page <= MAX_ACCOUNT_PAGES; page += 1) {
     const result = await loadCurrentCustomers({
       ...config,
-      request: { page, pageSize: ACCOUNT_PAGE_SIZE, sortType: 1 },
+      request: { page, pageSize: REFRESH_PAGE_SIZE, sortType: 1 },
     });
     if (!result) throw new Error('当前客户接口未配置。');
     rows.push(...result.rows);
@@ -120,7 +135,7 @@ async function loadAllBoardRows({ baseUrl, token, customerBoardPath, fetchImpl }
       fetchImpl,
       timeoutMs: BOARD_TIMEOUT_MS,
     });
-    const parsed = boardPayloadRows(payload, `算力看板第 ${page} 页`);
+    const parsed = boardPayloadRows(payload, `积分看板第 ${page} 页`);
     rows.push(...parsed.rows);
     if (parsed.rows.length < BOARD_PAGE_SIZE) return { rows, total: parsed.total };
     if (rows.length >= parsed.total) return { rows, total: parsed.total };
@@ -129,7 +144,7 @@ async function loadAllBoardRows({ baseUrl, token, customerBoardPath, fetchImpl }
 
 /**
  * get-list 单独能提供的那部分字段。
- * 增量刷新只允许写这些列：算力看板的窗口用量、累计用量和回复率必须留给全量同步，
+ * 增量刷新只允许写这些列：积分看板的窗口用量、累计用量和回复率必须留给全量同步，
  * 否则一次没有看板数据的刷新会把它们清成 0。
  */
 export function platformAccountListFields(account) {
@@ -143,21 +158,20 @@ export function platformAccountListFields(account) {
     level: intValue(account.accountLevel),
     salesManager: account.salesOwner ?? '',
     customerManager: account.successOwner ?? '',
-    shopCount: intValue(account.shopCount),
     status: intValue(account.status),
     openedAt: timestampOrNull(account.openedAt),
     expiresAt: dateOrNull(account.expiresAt),
-    balancePoints: intValue(account.balance),
-    usageYesterdayPoints: intValue(account.yesterdayUsage),
-    usagePrevDayPoints: intValue(account.previousDayUsage),
-    usage7dPoints: intValue(account.last7DaysUsage),
+    balancePoints: pointsValue(account.balance),
+    usageYesterdayPoints: pointsValue(account.yesterdayUsage),
+    dayChangePct: account.dayChangePct ?? null,
+    usage7dPoints: pointsValue(account.last7DaysUsage),
     remark: account.remark ?? '',
     assignedAccounts: Array.isArray(account.assignedAccounts) ? account.assignedAccounts : [],
   };
 }
 
 /**
- * 按上游主键 id 把账号档案和窗口内算力指标合并。
+ * 按上游主键 id 把账号档案和窗口内积分指标合并。
  * 余额只取 get-list 的 balance_power：两个接口分别请求，中间用量会继续变化，
  * 同时存两份余额会在同一行里产生互相矛盾的数字。
  */
@@ -174,11 +188,14 @@ export function mergePlatformAccountRows(accounts, boardRows, window, lifetimeRo
     if (board) matched += 1;
     return {
       ...listFields,
-      usageWindowPoints: intValue(board?.deduct),
-      videoWindowPoints: intValue(board?.video_deduct),
-      vocWindowPoints: intValue(board?.voc_deduct),
+      usageWindowPoints: boardPoints(board?.deduct_points, board?.deduct),
+      videoWindowPoints: boardPoints(board?.video_deduct_points, board?.video_deduct),
+      vocWindowPoints: boardPoints(board?.voc_deduct_points, board?.voc_deduct),
       avgAiReplyRate: board ? percentValue(board.avg_ai_reply_rate) : 0,
-      usageTotalPoints: intValue(lifetimeById.get(listFields.accountId)?.deduct),
+      usageTotalPoints: boardPoints(
+        lifetimeById.get(listFields.accountId)?.deduct_points,
+        lifetimeById.get(listFields.accountId)?.deduct,
+      ),
       usageWindowStart: windowStart,
       usageWindowEnd: windowEnd,
     };
@@ -200,11 +217,11 @@ export async function loadPlatformAccountSnapshot({
   now = new Date(),
   fetchImpl = globalThis.fetch,
 } = {}) {
-  if (!baseUrl || !token) throw new Error('外部算力接口未配置。');
+  if (!baseUrl || !token) throw new Error('外部积分接口未配置。');
   if (typeof fetchImpl !== 'function') throw new Error('当前 Node 环境不支持 fetch，无法读取外部接口。');
 
   // 口径统一为「本月 1 日至 D-1」（MTD），与 fact_compute_customer_snapshot 一致，
-  // 这样算力页换成读本表时不会有任何指标发生位移。
+  // 这样积分页换成读本表时不会有任何指标发生位移。
   // 回复率不能由 fact_platform_account_daily 的日均值反推：期间平均需要按对话量加权，
   // 而上游从不返回分母，所以当期指标必须直接向上游要一次 MTD 窗口。
   const window = buildComputeSyncWindow(now);
@@ -227,8 +244,8 @@ export async function loadPlatformAccountSnapshot({
 
 const INSERT_COLUMNS = [
   'account_id', 'user_id', 'nick_name', 'phone', 'company_name', 'industry_category', 'level',
-  'sales_manager', 'customer_manager', 'shop_count', 'status', 'opened_at', 'expires_at',
-  'balance_points', 'usage_yesterday_points', 'usage_prev_day_points', 'usage_7d_points',
+  'sales_manager', 'customer_manager', 'status', 'opened_at', 'expires_at',
+  'balance_points', 'usage_yesterday_points', 'day_change_pct', 'usage_7d_points',
   'usage_window_points', 'video_window_points', 'voc_window_points', 'avg_ai_reply_rate',
   'usage_total_points', 'usage_window_start', 'usage_window_end', 'remark', 'assigned_accounts',
 ];
@@ -236,8 +253,8 @@ const INSERT_COLUMNS = [
 function rowValues(row) {
   return [
     row.accountId, row.userId, row.nickName, row.phone, row.companyName, row.industryCategory,
-    row.level, row.salesManager, row.customerManager, row.shopCount, row.status, row.openedAt,
-    row.expiresAt, row.balancePoints, row.usageYesterdayPoints, row.usagePrevDayPoints,
+    row.level, row.salesManager, row.customerManager, row.status, row.openedAt,
+    row.expiresAt, row.balancePoints, row.usageYesterdayPoints, row.dayChangePct,
     row.usage7dPoints, row.usageWindowPoints, row.videoWindowPoints, row.vocWindowPoints,
     row.avgAiReplyRate, row.usageTotalPoints, row.usageWindowStart, row.usageWindowEnd,
     row.remark, JSON.stringify(row.assignedAccounts),
@@ -279,7 +296,7 @@ export async function writeAccountLevelDaily(connection, statDate, rows) {
 }
 
 export async function persistPlatformAccounts(connection, snapshot) {
-  // 整表重建：一旦上游返回空列表就会把维表清空，当前客户页和算力页会一起变成空白，
+  // 整表重建：一旦上游返回空列表就会把维表清空，当前客户页和积分页会一起变成空白，
   // 等级历史也会缺一天，成交识别会把所有试用号误判成流失。宁可整批不落库。
   if (!snapshot.rows?.length) {
     throw new Error('平台账号列表返回 0 条记录，本次不落库以免清空维表与等级历史。');
@@ -327,7 +344,7 @@ export async function loadPlatformAccountDaily({
   statDate,
   fetchImpl = globalThis.fetch,
 } = {}) {
-  if (!baseUrl || !token) throw new Error('外部算力接口未配置。');
+  if (!baseUrl || !token) throw new Error('外部积分接口未配置。');
   const board = await loadAllBoardRows(
     { baseUrl, token, customerBoardPath, fetchImpl },
     beijingDayWindow(statDate),
@@ -335,9 +352,9 @@ export async function loadPlatformAccountDaily({
   const rows = board.rows.map((row) => ({
     statDate,
     accountId: intValue(row.id),
-    deductPoints: intValue(row.deduct),
-    videoDeductPoints: intValue(row.video_deduct),
-    vocDeductPoints: intValue(row.voc_deduct),
+    deductPoints: boardPoints(row.deduct_points, row.deduct),
+    videoDeductPoints: boardPoints(row.video_deduct_points, row.video_deduct),
+    vocDeductPoints: boardPoints(row.voc_deduct_points, row.voc_deduct),
     avgAiReplyRate: percentValue(row.avg_ai_reply_rate),
   }));
 
@@ -391,22 +408,25 @@ export async function persistPlatformAccountDaily(connection, daily) {
 // 第 1 页就是最新开户的 100 个账号，一次请求（约 1.1 秒）即可覆盖日常增量。
 // ---------------------------------------------------------------------------
 
-// 每天新开户约 17 个，一页 100 行足够；上限只是给「很久没跑全量」兜底，
-// 不让一次点击把上游翻穿。真正的补齐由每日全量同步负责。
+// 增量刷新单独用较小的分页：它只为补进新开户账号，抓回来的行会全部 upsert，
+// 沿用全量同步的 2000 会为了找出十几个新账号而重写两千行。
+// 每天新开户约 17 个，500 行可覆盖约一个月的新增，正常情况下第一页就能越过水位线；
+// 上限只是给「很久没跑全量」兜底，不让一次点击把上游翻穿。
+export const REFRESH_PAGE_SIZE = 500;
 const INCREMENTAL_MAX_PAGES = 5;
 
 const LIST_INSERT_COLUMNS = [
   'account_id', 'user_id', 'nick_name', 'phone', 'company_name', 'industry_category', 'level',
-  'sales_manager', 'customer_manager', 'shop_count', 'status', 'opened_at', 'expires_at',
-  'balance_points', 'usage_yesterday_points', 'usage_prev_day_points', 'usage_7d_points',
+  'sales_manager', 'customer_manager', 'status', 'opened_at', 'expires_at',
+  'balance_points', 'usage_yesterday_points', 'day_change_pct', 'usage_7d_points',
   'remark', 'assigned_accounts',
 ];
 
 function listRowValues(row) {
   return [
     row.accountId, row.userId, row.nickName, row.phone, row.companyName, row.industryCategory,
-    row.level, row.salesManager, row.customerManager, row.shopCount, row.status, row.openedAt,
-    row.expiresAt, row.balancePoints, row.usageYesterdayPoints, row.usagePrevDayPoints,
+    row.level, row.salesManager, row.customerManager, row.status, row.openedAt,
+    row.expiresAt, row.balancePoints, row.usageYesterdayPoints, row.dayChangePct,
     row.usage7dPoints, row.remark, JSON.stringify(row.assignedAccounts),
   ];
 }
@@ -440,13 +460,15 @@ export async function loadPlatformAccountListPages({
       token,
       listPath,
       fetchImpl,
-      request: { page, pageSize: ACCOUNT_PAGE_SIZE, sortType: 1 },
+      request: { page, pageSize: REFRESH_PAGE_SIZE, sortType: 1 },
     });
     if (!result) throw new Error('当前客户接口未配置。');
     rows.push(...result.rows);
     pages = page;
 
-    if (result.rows.length < ACCOUNT_PAGE_SIZE) break;
+    // 判断「是否还有下一页」必须用本次实际请求的分页大小，
+    // 拿全量同步的 ACCOUNT_PAGE_SIZE 来比会把满页误判成末页，第 2 页永远不会被请求。
+    if (result.rows.length < REFRESH_PAGE_SIZE) break;
     if (!watermark) break;
     // 本页最后一行都不比水位线新，说明新开户的账号已经全部取到了。
     const oldestOnPage = result.rows[result.rows.length - 1]?.openedAt ?? '';
@@ -456,45 +478,43 @@ export async function loadPlatformAccountListPages({
   return { rows: rows.map(platformAccountListFields), pages };
 }
 
+// 已存在的账号在刷新时不更新这些积分列。
+// 上游能给的最新用量口径只到 D-1，和昨夜全量同步完全相同，刷新不会让它们更新鲜；
+// 余额虽然是实时的，但单独刷新余额会让同一行里余额是「刚才」、用量是「昨天」，
+// 两个时点混在一起反而更难解释。因此积分列统一以全量同步为准。
+// 新账号仍然写入这些列——它们本来就没有值，写入不会造成时点不一致。
 /**
- * 只写 get-list 字段的 upsert。
- * synced_at 恒为 NULL：它表示「上一次全量同步写入本行」，增量插入的新账号从未被全量覆盖过，
- * 冲突时也不进 SET，已有行的全量时间戳因此不会被这次刷新改写。
+ * 只插入新账号，已存在的行完全不碰。
+ * 刷新按钮的职责就是「把新开户的账号补进来」：
+ * 用量口径上游最新只到 D-1，与昨夜全量同步相同；余额虽实时，但只刷余额会让同一行
+ * 余额是「刚才」、用量是「昨天」。档案与状态同理，统一由每日全量同步写入，
+ * 这样表里任意一行的所有字段都属于同一个时点。
+ * synced_at 恒为 NULL：它表示「上一次全量同步写入本行」，新插入的账号还没被全量覆盖过。
  */
 export async function upsertPlatformAccountListRows(connection, rows) {
-  if (!rows.length) return { inserted: 0, updated: 0 };
+  if (!rows.length) return { inserted: 0, skipped: 0 };
 
   const placeholders = `(${LIST_INSERT_COLUMNS.map(() => '?').join(', ')}, NULL, CURRENT_TIMESTAMP)`;
-  const updates = LIST_INSERT_COLUMNS
-    .filter((column) => column !== 'account_id')
-    .map((column) => `${column} = EXCLUDED.${column}`)
-    .join(', ');
-
   let inserted = 0;
-  let updated = 0;
 
   for (let start = 0; start < rows.length; start += INSERT_CHUNK_SIZE) {
     const chunk = rows.slice(start, start + INSERT_CHUNK_SIZE);
-    // xmax = 0 只在本条语句刚插入的行上成立，用它区分新增与更新，
-    // 避免「先查后写」在两步之间被并发同步插队。
+    // DO NOTHING 时冲突行不会出现在 RETURNING 里，返回的行数即真正新增的账号数。
     const [result] = await connection.execute(
       `INSERT INTO dim_platform_account (${LIST_INSERT_COLUMNS.join(', ')}, synced_at, refreshed_at)
        VALUES ${chunk.map(() => placeholders).join(', ')}
-       ON CONFLICT (account_id) DO UPDATE SET ${updates}, refreshed_at = EXCLUDED.refreshed_at
-       RETURNING (xmax = 0) AS inserted`,
+       ON CONFLICT (account_id) DO NOTHING
+       RETURNING account_id`,
       chunk.flatMap(listRowValues),
     );
-    for (const row of result) {
-      if (row.inserted) inserted += 1;
-      else updated += 1;
-    }
+    inserted += result.length;
   }
 
-  return { inserted, updated };
+  return { inserted, skipped: rows.length - inserted };
 }
 
 export async function refreshPlatformAccounts(connection, config, { fetchImpl = globalThis.fetch } = {}) {
-  if (!config.baseUrl || !config.token) throw new Error('外部算力接口未配置。');
+  if (!config.baseUrl || !config.token) throw new Error('外部积分接口未配置。');
 
   const watermark = await newestOpenedAt(connection);
   const { rows, pages } = await loadPlatformAccountListPages({ ...config, watermark, fetchImpl });

@@ -1,6 +1,6 @@
 /*
  * 更新时间: 2026-07-17 19:20:00 CST
- * 更新内容: AI 快照显式携带经营月份，并标注算力为外部接口最新同步口径。
+ * 更新内容: AI 快照显式携带经营月份，并标注积分为外部接口最新同步口径。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
@@ -42,7 +42,7 @@ const INITIAL_MESSAGE = {
   content: '我会基于当前页面的经营数据做分析。你可以直接问目标差距、销售维度问题、费比、续费或下一步动作。',
 };
 
-const DAILY_BRIEF_PROMPT = '请生成当前经营月份简报。结论必须基于所选经营月份累计数据；若同时引用算力，请注明算力来自外部接口最新同步口径，不做同期判断。';
+const DAILY_BRIEF_PROMPT = '请生成当前经营月份简报。结论必须基于所选经营月份累计数据；若同时引用积分，请注明积分来自外部接口最新同步口径，不做同期判断。';
 const AI_KEY_MISSING_MESSAGE = 'AI 深度分析未启用，请在服务端配置 DASHSCOPE_API_KEY。基础经营简报可先使用当前页面数据生成。';
 
 const QUICK_PROMPTS = [
@@ -54,7 +54,7 @@ const QUICK_PROMPTS = [
   {
     id: 'monthly-report',
     label: '经营报告',
-    prompt: '请生成当前所选经营月份报告，按业绩、渠道、版本、算力、续费观察和下一步动作分段，并严格区分事实、可能原因、数据缺口和下一步动作。',
+    prompt: '请生成当前所选经营月份报告，按业绩、渠道、版本、积分、续费观察和下一步动作分段，并严格区分事实、可能原因、数据缺口和下一步动作。',
   },
   {
     id: 'channel-version',
@@ -63,8 +63,8 @@ const QUICK_PROMPTS = [
   },
   {
     id: 'revenue-compute',
-    label: '业绩与算力',
-    prompt: '经营数据以所选分析月为准，算力为外部接口最新同步口径；请分别描述两边事实，不做同期性判断，原因必须标注为可能原因。',
+    label: '业绩与积分',
+    prompt: '经营数据以所选分析月为准，积分为外部接口最新同步口径；请分别描述两边事实，不做同期性判断，原因必须标注为可能原因。',
   },
 ];
 const INSIGHT_ACTIONS = [
@@ -72,7 +72,7 @@ const INSIGHT_ACTIONS = [
   { target: 'channels', label: '渠道', icon: 'channel' },
   { target: 'trend', label: '趋势', icon: 'calendar' },
   { target: 'versions', label: '版本', icon: 'overview' },
-  { target: 'compute', label: '算力', icon: 'compute' },
+  { target: 'compute', label: '积分', icon: 'compute' },
 ];
 const HOVER_CUE_DELAY = 900;
 const HOVER_CUE_DURATION = 4200;
@@ -125,7 +125,7 @@ function buildDashboardSnapshot(activeMenu, dim, channelKey, computeDataState, b
       : {
         status: computeDataState?.status || 'idle',
         scope: 'latest-external-sync',
-        dataGap: computeDataState?.error || '外部算力数据尚未就绪',
+        dataGap: computeDataState?.error || '外部积分数据尚未就绪',
       },
   };
 }
@@ -135,7 +135,7 @@ function isDailyBriefPrompt(question) {
 }
 
 function buildLocalDailyBriefReply(businessBrief) {
-  return `以下基于当前所选经营月份累计数据；算力如有引用，为外部接口最新同步口径：${businessBrief.text}`;
+  return `以下基于当前所选经营月份累计数据；积分如有引用，为外部接口最新同步口径：${businessBrief.text}`;
 }
 
 function readAiErrorMessage(text, status) {

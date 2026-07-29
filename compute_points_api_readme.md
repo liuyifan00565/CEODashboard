@@ -4,7 +4,7 @@
 更新内容: 实时读取和定时落库统一截止到北京时间 D-1 完整日，月初同步上月完整月。
 
 更新时间: 2026-07-09 19:52:00 CST
-更新内容: 记录外部 token/算力接口的请求参数、返回字段和建议落库拆表方向，供 SQL 建表使用。
+更新内容: 记录外部 积分接口的请求参数、返回字段和建议落库拆表方向，供 SQL 建表使用。
 
 更新时间: 2026-07-16 11:03:00 CST
 更新内容: 新增 `npm run sync:compute` 定时落库入口与客户快照 dedup key：`snapshot_date + phone + nick_name + level`。
@@ -14,7 +14,7 @@
 
 ## 接口概览
 
-外部 token/算力数据来自两个接口：
+外部 积分数据来自两个接口：
 
 ```text
 GET /api/v1/customer-management/getPlatformBoard
@@ -101,9 +101,9 @@ end_time=<unix_seconds>
 字段说明：
 
 ```text
-total: 当前总算力池/总余额
-incr: 周期内新增算力
-deduct: 周期内总消耗算力
+total: 当前总积分池/总余额
+incr: 周期内新增积分
+deduct: 周期内总消耗积分
 reply_intercept_deduct: 周期内回复拦截消耗
 dialogue_test_deduct: 周期内对话测试消耗
 last_30_day_details[].date: 日维度日期，常见格式 YYYYMMDD
@@ -176,8 +176,8 @@ last_30_day_pool[].pool: 当日容量池/余额
   "range_customer_details": {
     "total": 105,
     "details": [
-      { "range": "算力用量=0", "num": 75 },
-      { "range": "算力用量>10000", "num": 10 }
+      { "range": "积分用量=0", "num": 75 },
+      { "range": "积分用量>10000", "num": 10 }
     ]
   }
 }

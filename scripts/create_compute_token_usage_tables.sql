@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS `dim_compute_level` (
   `level_name` varchar(50) NOT NULL COMMENT '版本等级名称',
   `sort_order` int NOT NULL DEFAULT 0 COMMENT '排序',
   PRIMARY KEY (`level`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力版本等级枚举维表';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='积分版本等级枚举维表';
 
 INSERT INTO `dim_compute_level` (`level`, `level_name`, `sort_order`) VALUES
   (1, '个人版', 10),
@@ -25,21 +25,21 @@ ON DUPLICATE KEY UPDATE
 CREATE TABLE IF NOT EXISTS `fact_compute_platform_period` (
   `start_time` bigint unsigned NOT NULL COMMENT '统计开始时间；Unix 秒级时间戳',
   `end_time` bigint unsigned NOT NULL COMMENT '统计结束时间；Unix 秒级时间戳',
-  `total_points` bigint NOT NULL DEFAULT 0 COMMENT '当前总算力池/总余额',
-  `incr_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内新增算力',
-  `deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内总消耗算力',
+  `total_points` bigint NOT NULL DEFAULT 0 COMMENT '当前总积分池/总余额',
+  `incr_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内新增积分',
+  `deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内总消耗积分',
   `reply_intercept_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内回复拦截消耗',
   `dialogue_test_deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '周期内对话测试消耗',
   `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间',
   PRIMARY KEY (`start_time`, `end_time`),
   KEY `idx_synced_at` (`synced_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力平台周期汇总表；来自 getPlatformBoard.data';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='积分平台周期汇总表；来自 getPlatformBoard.data';
 
 CREATE TABLE IF NOT EXISTS `fact_compute_usage_daily` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '记录ID',
   `stat_date` date NOT NULL COMMENT '统计日期',
-  `usage_points` bigint NOT NULL DEFAULT 0 COMMENT '页面兼容字段：算力用量；同 deduct_points',
-  `added_points` bigint NOT NULL DEFAULT 0 COMMENT '页面兼容字段：新增算力；同 incr_points',
+  `usage_points` bigint NOT NULL DEFAULT 0 COMMENT '页面兼容字段：积分用量；同 deduct_points',
+  `added_points` bigint NOT NULL DEFAULT 0 COMMENT '页面兼容字段：新增积分；同 incr_points',
   `capacity_points` bigint NOT NULL DEFAULT 0 COMMENT '页面兼容字段：容量；同 pool_points',
   `target_points` bigint NOT NULL DEFAULT 0 COMMENT '页面兼容字段：目标用量',
   `deduct_points` bigint NOT NULL DEFAULT 0 COMMENT '当日总消耗',
@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS `fact_compute_usage_daily` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_stat_date` (`stat_date`),
   KEY `idx_synced_at` (`synced_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力用量日表；来自 getPlatformBoard.last_30_day_details 和 last_30_day_pool';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='积分用量日表；来自 getPlatformBoard.last_30_day_details 和 last_30_day_pool';
 
 CREATE TABLE IF NOT EXISTS `fact_compute_customer_summary_period` (
   `start_time` bigint unsigned NOT NULL COMMENT '统计开始时间；Unix 秒级时间戳',
@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS `fact_compute_customer_summary_period` (
   `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间',
   PRIMARY KEY (`start_time`, `end_time`),
   KEY `idx_synced_at` (`synced_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力客户周期汇总表；来自 getCustomerBoardList.data';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='积分客户周期汇总表；来自 getCustomerBoardList.data';
 
 CREATE TABLE IF NOT EXISTS `fact_compute_customer_snapshot` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '记录ID',
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS `fact_compute_customer_snapshot` (
   KEY `idx_level` (`level`),
   KEY `idx_sales_manager` (`sales_manager`),
   KEY `idx_customer_manager` (`customer_manager`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力客户快照表；来自 getCustomerBoardList.customer_list.list';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='积分客户快照表；来自 getCustomerBoardList.customer_list.list';
 
 CREATE TABLE IF NOT EXISTS `fact_compute_level_deduct_period` (
   `start_time` bigint unsigned NOT NULL COMMENT '统计开始时间；Unix 秒级时间戳',
@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS `fact_compute_level_deduct_period` (
   PRIMARY KEY (`start_time`, `end_time`, `level`),
   KEY `idx_level` (`level`),
   KEY `idx_synced_at` (`synced_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力版本等级周期消耗表；来自 getCustomerBoardList.level_deduct_details.details';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='积分版本等级周期消耗表；来自 getCustomerBoardList.level_deduct_details.details';
 
 CREATE TABLE IF NOT EXISTS `fact_compute_usage_range_period` (
   `start_time` bigint unsigned NOT NULL COMMENT '统计开始时间；Unix 秒级时间戳',
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS `fact_compute_usage_range_period` (
   `synced_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '同步时间',
   PRIMARY KEY (`start_time`, `end_time`, `usage_range`),
   KEY `idx_synced_at` (`synced_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='算力用量区间周期表；来自 getCustomerBoardList.range_customer_details.details';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='积分用量区间周期表；来自 getCustomerBoardList.range_customer_details.details';
 
 DELIMITER //
 

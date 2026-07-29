@@ -49,8 +49,8 @@ test('buildUpdateMonitorSnapshot follows the 12 live-schema business groups', as
     { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据' },
     { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据' },
     { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据' },
-    { key: 'computeTarget', name: '算力目标', structureLabel: '业务表 · 月度数据' },
-    { key: 'computeSync', name: '算力同步数据', structureLabel: '5 张事实表 · 日级数据' },
+    { key: 'computeTarget', name: '积分目标', structureLabel: '业务表 · 月度数据' },
+    { key: 'computeSync', name: '积分同步数据', structureLabel: '5 张事实表 · 日级数据' },
     { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据' },
     { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据' },
   ]);
@@ -113,8 +113,8 @@ const DATA_GROUPS = [
   { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_opening_account_daily', dateColumn: 'stat_date' }] },
   { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_version_sales_daily', dateColumn: 'stat_date' }] },
   { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_renewal_daily', dateColumn: 'stat_date' }] },
-  { key: 'computeTarget', name: '算力目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_compute_target_monthly', dateColumn: 'year_month' }] },
-  { key: 'computeSync', name: '算力同步数据', structureLabel: '5 张事实表 · 日级数据', type: 'daily', sources: [
+  { key: 'computeTarget', name: '积分目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_compute_target_monthly', dateColumn: 'year_month' }] },
+  { key: 'computeSync', name: '积分同步数据', structureLabel: '5 张事实表 · 日级数据', type: 'daily', sources: [
     { table: 'fact_compute_usage_daily', dateColumn: 'stat_date' },
     { table: 'fact_compute_customer_snapshot', dateColumn: 'snapshot_date' },
     { table: 'fact_compute_resource_health_daily', dateColumn: 'stat_date' },
@@ -342,7 +342,7 @@ Expected: HTTP 200。
 
 - 共 12 个数据组。
 - “渠道及人力成本”显示“2 张业务表 · 月度数据”。
-- “算力同步数据”显示“5 张事实表 · 日级数据”。
+- “积分同步数据”显示“5 张事实表 · 日级数据”。
 - 页面没有“数据表”列。
 - 目标、成本、组织和渠道维护入口与保存操作不变。
 

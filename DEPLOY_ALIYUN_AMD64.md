@@ -1,7 +1,7 @@
 # 阿里云 AMD64 Docker 离线部署说明
 
 更新时间: 2026-07-27 CST
-更新内容: 内置算力同步定时器触发时间从北京时间 00:10 调整为 06:00。00:10 时上游平台尚未完成前一日（D-1）聚合，导致 D-1 长期落成空值、次日才被回填；06:00 已在上游收盘之后可拿到 D-1 真实数据。
+更新内容: 内置积分同步定时器触发时间从北京时间 00:10 调整为 06:00。00:10 时上游平台尚未完成前一日（D-1）聚合，导致 D-1 长期落成空值、次日才被回填；06:00 已在上游收盘之后可拿到 D-1 真实数据。
 
 更新时间: 2026-07-22 CST
 更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17（`pgvector/pgvector:pg17`）。离线镜像、空卷种子（`docker/db-init-pg/`）、就绪等待（`pg_isready`）、备份（`pg_dump`）和验收 SQL 全部改为 Postgres 口径；`.env` 增加 `DB_CLIENT=postgres`，端口 5432、账号 postgres；Postgres 关闭 JIT。同时合入 `install.sh`/`update.sh` 迁移循环只执行第一条迁移的修复（清单改用 fd 3 读取）与新增的 `reinstall.sh`（见 2.3），两者的数据库操作已改为 `pg_dump`/`psql`。业务数据回退暂不可用，恢复源仍是 MySQL 备份。
@@ -19,23 +19,23 @@
 更新内容: 补充账号系统迁移、生产自动登录禁用、首个超级管理员初始化和登录态验收要求。
 
 更新时间: 2026-07-17 11:50:00 CST
-更新内容: 外部算力实时查询与 `sync:compute` 定时落库统一截止到北京时间 D-1 完整日；月初自动同步上月完整月。
+更新内容: 外部积分实时查询与 `sync:compute` 定时落库统一截止到北京时间 D-1 完整日；月初自动同步上月完整月。
 
 更新时间: 2026-07-17 11:00:00 CST
-更新内容: 交付包改用共享迁移 manifest，旧卷先建立迁移台账，再按基础表、完整性、运行时、经营维护、算力和售前顺序升级；补齐关键 schema 并统一版本跳过与恢复指引。
+更新内容: 交付包改用共享迁移 manifest，旧卷先建立迁移台账，再按基础表、完整性、运行时、经营维护、积分和售前顺序升级；补齐关键 schema 并统一版本跳过与恢复指引。
 
 更新时间: 2026-07-17 10:32:43 CST
-更新内容: `cockpit` 容器内置算力同步定时器，每天北京时间 00:10 自动执行外部算力 API 落库并回填报告月逐日
+更新内容: `cockpit` 容器内置积分同步定时器，每天北京时间 00:10 自动执行外部积分 API 落库并回填报告月逐日
           开户数，部署后无需宿主机 crontab；手动 `npm run sync:compute` 保留用于首次初始化和跨月补数。
 
 更新时间: 2026-07-16 23:30:00 CST
 更新内容: 交付包新增售前试用生命周期、客户开户、实际购买版本与未知付款空值的幂等迁移，并补充数据库接口验收项。
 
 更新时间: 2026-07-16 11:03:00 CST
-更新内容: 交付包新增算力客户快照版本级 dedup key 迁移；运维可在容器内执行 `npm run sync:compute` 定时同步外部算力 API 到本地库。
+更新内容: 交付包新增积分客户快照版本级 dedup key 迁移；运维可在容器内执行 `npm run sync:compute` 定时同步外部积分 API 到本地库。
 
 更新时间: 2026-07-16 12:06:00 CST
-更新内容: 外部算力同步脚本默认窗口改为本月自然月至当前时间，首页今日开户数使用今日至当前时间。
+更新内容: 外部积分同步脚本默认窗口改为本月自然月至当前时间，首页今日开户数使用今日至当前时间。
 
 更新时间: 2026-07-14 18:55:42 CST
 更新内容: 完整性迁移同步建立年度回款选源、公司月度分摊、统一退款和有效目标视图；保持 MySQL 就绪、停止旧 cockpit、迁移、再启动应用的顺序。
@@ -102,16 +102,16 @@ deploy_artifacts/ceodashboard-aliyun-amd64-deploy-YYYYMMDD-HHMMSS.tar.gz
 - `scripts/rollback-migration-manifest.tsv`：恢复源升级使用的原始迁移清单及校验哈希来源
 - `doc/business-data-rollback.md`：月度差异回退的风险边界与完整运维流程
 - `docker/migrations/manifest.tsv`：唯一迁移执行清单；记录版本、包内文件、依赖阶段和是否属于启动必需版本
-- `docker/migrations/20260709_compute_token_usage_tables.sql`：升级时补齐算力表结构
+- `docker/migrations/20260709_compute_token_usage_tables.sql`：升级时补齐积分表结构
 - `docker/migrations/20260713_cost_components.sql`：升级时拆分渠道月运营成本与人力成本，并修复渠道月份唯一键
 - `docker/migrations/20260714_self_operated_revenue_tables.sql`：升级时补齐自营收入订单级事实表，用于导入真实 Excel 明细
 - `docker/migrations/20260714_revenue_monthly_tables.sql`：升级时补齐公司级月度回款事实表
 - `docker/migrations/20260714_database_integrity.sql`：建立年度回款选源、公司月度金额守恒分摊、统一退款、父组织优先的有效目标、部门月度覆盖、迁移台账、自然唯一键和应用写入表自增主键
 - `docker/migrations/20260715_runtime_schema.sql`：建立登录角色、账号和会话表，并补齐订单导入运行时字段
 - `docker/migrations/20260717_operating_maintenance_health.sql`：补齐经营看板与数据维护共同依赖的成本、退款结构及约束健康修复
-- `docker/migrations/20260717_revenue_reporting_cutoff.sql`：统一实际回款、版本、续费、交付、开户和算力事实的北京时间 D-1 报告截止日
-- `docker/migrations/20260716_compute_usage_daily_upsert_key.sql`：升级时补齐算力日汇总的周期起点唯一键
-- `docker/migrations/20260716_compute_customer_snapshot_level_key.sql`：升级时补齐算力客户快照版本级 dedup key
+- `docker/migrations/20260717_revenue_reporting_cutoff.sql`：统一实际回款、版本、续费、交付、开户和积分事实的北京时间 D-1 报告截止日
+- `docker/migrations/20260716_compute_usage_daily_upsert_key.sql`：升级时补齐积分日汇总的周期起点唯一键
+- `docker/migrations/20260716_compute_customer_snapshot_level_key.sql`：升级时补齐积分客户快照版本级 dedup key
 - `docker/migrations/20260716_presale_trial_tables.sql`：空库或旧版本升级时建立售前试用生命周期、行为、人员归属与延期流水表
 - `docker/migrations/20260717_presale_trial_customer_fields.sql`：幂等补充客户开户日期与实际购买版本字段、索引和外键，并把实际付款列改为可空；不用意向版本或预计金额回填未知实际值
 - `docker/migrations/20260717_account_system.sql`：建立固定三级角色、首次改密与账号审计结构，并迁移存量账号角色
@@ -211,7 +211,7 @@ DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 DASHSCOPE_ENABLE_THINKING=false
 ```
 
-外部算力 API 可选，但必须成对配置：
+外部积分 API 可选，但必须成对配置：
 
 ```env
 COMPUTE_API_BASE_URL=https://pre.zhihuige.cc/csrc
@@ -250,7 +250,7 @@ bash update.sh /opt/ceodashboard
 - 只启动 PostgreSQL，并等待 `pg_isready` 就绪。
 - 停止旧 `cockpit` 容器，确保迁移期间没有本项目应用继续写库。
 - 在读取任何历史版本前先执行 `CREATE TABLE IF NOT EXISTS schema_migrations`，兼容没有迁移台账的旧数据卷。
-- 严格按 `docker/migrations/manifest.tsv` 执行“基础表 → 完整性 → runtime → 经营维护 → 算力唯一键 → 售前 → account → customer”依赖顺序；已存在的版本跳过，每个文件成功后才写入台账。
+- 严格按 `docker/migrations/manifest.tsv` 执行“基础表 → 完整性 → runtime → 经营维护 → 积分唯一键 → 售前 → account → customer”依赖顺序；已存在的版本跳过，每个文件成功后才写入台账。
 - `account` 阶段执行 `20260717_account_system.sql`，建立固定三级角色、账号生命周期字段和管理审计表；现有 `admin` 账号提升为超级管理员，所有存量账号首次登录强制改密。
 - `customer` 阶段执行 `20260717_customer_name_matching.sql`，补齐真实客户工作簿导入和全量客户视图依赖的退款流水结构。
 - 数据库迁移成功后再启动或切换到新版 `cockpit` 容器。
@@ -258,7 +258,7 @@ bash update.sh /opt/ceodashboard
 
 PostgreSQL 数据使用 Docker named volume `ceodashboard_db_data`（容器内 `/var/lib/postgresql/data`）持久化；升级不会删除卷。
 
-外部算力 API 定时落库已内置在 `cockpit` 容器中：`server.js` 启动后每天北京时间 06:00 自动同步一次
+外部积分 API 定时落库已内置在 `cockpit` 容器中：`server.js` 启动后每天北京时间 06:00 自动同步一次
 （含本月 1 日至昨日的逐日开户数回填，停机漏跑的日子会在下一次运行时自动补齐），无需配置宿主机 crontab。
 未配置 `COMPUTE_API_BASE_URL`/`COMPUTE_API_TOKEN` 时自动跳过。
 

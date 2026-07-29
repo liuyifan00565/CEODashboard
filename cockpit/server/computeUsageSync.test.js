@@ -1,9 +1,9 @@
 // 更新时间: 2026-07-17 11:30:00 CST
-// 更新内容: 算力接口落库窗口固定为北京时间本月至 D-1，并覆盖月初回落上月的边界与业务写锁。
+// 更新内容: 积分接口落库窗口固定为北京时间本月至 D-1，并覆盖月初回落上月的边界与业务写锁。
 // 更新时间: 2026-07-16 14:24:00 CST
 // 更新内容: 回归覆盖同步脚本默认写入昨日开户数，并支持日级开户行持久化。
 // 更新时间: 2026-07-16 12:06:00 CST
-// 更新内容: 算力接口落库脚本默认窗口统一为本月自然月至当前时间。
+// 更新内容: 积分接口落库脚本默认窗口统一为本月自然月至当前时间。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -15,7 +15,7 @@ import {
   persistComputeTokenUsage,
   persistComputeSync,
   persistOpeningDailyRows,
-} from './computeTokenUsageSync.js';
+} from './computeUsageSync.js';
 
 function makeConnection({ lockAcquired = true } = {}) {
   const events = [];
@@ -115,7 +115,7 @@ test('loadExternalComputeTokenUsageSnapshot reads every customer page once', asy
                 list: customerRowsByPage[page] ?? [],
               },
               level_deduct_details: { details: [{ level: 9, deduct: 30 }] },
-              range_customer_details: { details: [{ range: '算力用量=0', num: 1 }] },
+              range_customer_details: { details: [{ range: '积分用量=0', num: 1 }] },
             },
         }),
       };
@@ -218,14 +218,14 @@ test('daily usage points add the itemized components back onto the base deduct',
     platformBoard: {
       last_30_day_details: [{
         date: '2026-07-03',
-        deduct: 5554665,
-        ocr_deduct: 39958,
-        voc_deduct: 96902,
-        video_deduct: 410,
-        reply_intercept_deduct: 0,
-        dialogue_test_deduct: 0,
+        deduct_points: 1110933,
+        ocr_deduct_points: 7991.6,
+        voc_deduct_points: 19380.4,
+        video_deduct_points: 82,
+        reply_intercept_deduct_points: 0,
+        dialogue_test_deduct_points: 0,
       }],
-      last_30_day_pool: [{ date: '2026-07-03', pool: 2670145599 }],
+      last_30_day_pool: [{ date: '2026-07-03', pool_points: 534029119.8 }],
     },
     customerBoard: {},
     customerRows: [],
@@ -235,6 +235,7 @@ test('daily usage points add the itemized components back onto the base deduct',
   const insert = connection.statements.find((entry) => entry.sql.includes('INSERT INTO fact_compute_usage_daily'));
   assert.ok(insert, 'daily usage row should be written');
   // 参数顺序：stat_date, usage_points, added_points, capacity_points, deduct_points, ...
-  assert.equal(insert.params[1], 5691935, 'usage_points 应为基础值加回全部组件');
-  assert.equal(insert.params[4], 5554665, 'deduct_points 保留上游原始基础值');
+  // 积分口径：5,691,935 / 5 = 1,138,387；基础值 1,110,933 + 组件 27,454。
+  assert.equal(insert.params[1], 1138387, 'usage_points 应为基础值加回全部组件（积分）');
+  assert.equal(insert.params[4], 1110933, 'deduct_points 保留上游原始基础积分');
 });

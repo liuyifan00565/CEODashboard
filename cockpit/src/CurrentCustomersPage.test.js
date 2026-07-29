@@ -52,7 +52,10 @@ test('gives each account version a distinct themed badge without coloring other 
 test('keeps dropdowns, search input, and compact buttons aligned', () => {
   // 显示列的触发器和其它下拉共用同一条规则，保证高度、圆角、边框完全一致。
   assert.match(pageCss, /\.cc-filters select,\s*\.cc-columns > summary,\s*\.cc-search input\s*\{[\s\S]*?height:\s*32px;[\s\S]*?min-height:\s*32px;/);
-  assert.match(pageCss, /\.cc-refresh,[\s\S]*?\.cc-pagination button\s*\{[\s\S]*?height:\s*32px;[\s\S]*?min-height:\s*32px;/);
+  assert.match(pageCss, /\.cc-refresh,[\s\S]*?\.cc-pagination button:not\(\.cc-page-no\)\s*\{[\s\S]*?height:\s*32px;[\s\S]*?min-height:\s*32px;/);
+  // 页码按钮与跳页输入框同为 32px，和翻页按钮落在同一条基线上。
+  assert.match(pageCss, /\.cc-page-no,\s*\.cc-page-gap\s*\{[\s\S]*?width:\s*40px;/);
+  assert.match(pageCss, /\.cc-page-jump input\s*\{[\s\S]*?height:\s*32px;/);
 });
 
 // 选择列面板在 .cc-filters 内部，`.cc-filters label { display: grid }` 和
@@ -67,7 +70,7 @@ test('labels KPI scope so page-only aggregates are not confused with all custome
   assert.match(pageSource, /label="符合条件客户"[\s\S]*?note="上游接口总数"/);
   assert.match(pageSource, /label="本页正常客户"[\s\S]*?note=\{`本页 \$\{state\.rows\.length\} 条`\}/);
   assert.match(pageSource, /label="本页待关注"/);
-  assert.match(pageSource, /label="本页算力余额"/);
+  assert.match(pageSource, /label="本页积分余额"/);
 });
 
 test('keeps the sticky name column opaque while hovered so horizontal scrolling cannot bleed through', () => {
@@ -77,4 +80,37 @@ test('keeps the sticky name column opaque while hovered so horizontal scrolling 
     pageCss,
     /\.cc-table-scroll tbody tr:hover \.cc-sticky\s*\{[\s\S]*?background:[\s\S]*?var\(--glass-cell-hover\)[\s\S]*?var\(--bg\);/,
   );
+});
+
+// 翻页按钮位置不能随页码变化：条目数由 paginationItems 恒定为 7，
+// 宽度则靠固定 width + 等宽数字锁住（1 位数和 3 位数占同样宽度）。
+test('keeps pagination controls from shifting as the page number changes', () => {
+  assert.match(pageCss, /\.cc-page-no,\s*\.cc-page-gap\s*\{[\s\S]*?width:\s*40px;[\s\S]*?font-variant-numeric:\s*tabular-nums;/);
+  assert.match(pageCss, /\.cc-page-step\s*\{[\s\S]*?width:\s*32px;/);
+  // 换行会把整行高度撑开，同样造成位移。
+  assert.match(pageCss, /\.cc-pagination__controls\s*\{[\s\S]*?flex-wrap:\s*nowrap;/);
+});
+
+// 符号本身没有语义，必须留 aria-label / title，否则读屏和悬浮提示都读不出来。
+test('uses symbol pager buttons that still expose their meaning', () => {
+  for (const [symbol, label] of [['«', '首页'], ['‹', '上一页'], ['›', '下一页'], ['»', '末页']]) {
+    assert.ok(pageSource.includes(`aria-label="${label}" title="${label}"`), `${label} 应保留无障碍标签`);
+    assert.ok(pageSource.includes(`>${symbol}<`), `${label} 应渲染为符号 ${symbol}`);
+  }
+  assert.doesNotMatch(pageSource, />首页</);
+  assert.doesNotMatch(pageSource, />上一页</);
+});
+
+// 本地分页查询通常几十毫秒，立刻渲染加载提示只会闪一下；
+// 而且它原本在文档流里，出现/消失还会把表格推上推下。
+test('debounces the loading hint and keeps it out of the layout flow', () => {
+  assert.match(pageSource, /const LOADING_HINT_DELAY_MS = \d+;/);
+  // 渲染条件必须是延迟后的 showLoading，而不是直接看 status
+  assert.match(pageSource, /\{showLoading && <div className="cc-loading">/);
+  assert.doesNotMatch(pageSource, /\{state\.status === 'loading' && <div className="cc-loading">/);
+  // 计时器要在状态变化时清掉，否则请求早已返回还会把提示点亮
+  assert.match(pageSource, /setTimeout\(\(\) => setShowLoading\(true\), LOADING_HINT_DELAY_MS\)/);
+  assert.match(pageSource, /return \(\) => clearTimeout\(timer\);/);
+  // 绝对定位：提示出现不再挤动表格
+  assert.match(pageCss, /\.cc-loading\s*\{[\s\S]*?position:\s*absolute;/);
 });

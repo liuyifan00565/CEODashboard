@@ -1,5 +1,5 @@
 // 更新时间: 2026-07-23
-// 更新内容: 算力客户快照按客户概览的稳定客户身份解析 customer_id；同一客户的多个算力账号共享同一 ID。
+// 更新内容: 积分客户快照按客户概览的稳定客户身份解析 customer_id；同一客户的多个积分账号共享同一 ID。
 import { normalizeCustomerName } from '../src/lib/customerWorkbookSchema.js';
 import { queryRows } from './db.js';
 
@@ -29,7 +29,7 @@ async function stableCustomerIdsByName(connection) {
 }
 
 /**
- * 按客户名把算力快照挂到客户概览的稳定客户身份上。
+ * 按客户名把积分快照挂到客户概览的稳定客户身份上。
  * 只接受唯一精确命中；未命中或归一后指向多个客户的名称保持为空，不按最早/最新记录猜测。
  */
 // 表名只能来自这份白名单：它要拼进 SQL，不能接受调用方传入的任意字符串。

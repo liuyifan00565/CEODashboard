@@ -111,7 +111,7 @@
 .cc-columns__panel button,
 .cc-search button,
 .cc-state button,
-.cc-pagination button {
+.cc-pagination button:not(.cc-page-no) {
   height: 32px;
   min-height: 32px;
   padding: 0 11px;
@@ -129,7 +129,7 @@
 .cc-columns__panel button:hover,
 .cc-search button:hover,
 .cc-state button:hover,
-.cc-pagination button:not(:disabled):hover {
+.cc-pagination button:not(.cc-page-no):not(:disabled):hover {
   background: var(--control-hover);
 }
 
@@ -314,9 +314,17 @@
   position: relative;
 }
 
+/* 浮在表格上方而不占据文档流：加载提示出现和消失都不会把表格推上推下。
+   .cc-table-panel 已经是 position: relative。 */
 .cc-loading {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line-2);
+  background: linear-gradient(rgba(0, 0, 0, .16), rgba(0, 0, 0, .16)), var(--bg);
 }
 
 .cc-table-scroll {
@@ -522,6 +530,81 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.cc-pagination__controls {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+/* 页码与省略号都用固定宽度 + 等宽数字：位数从 1 位变到 3 位时整行宽度不变，
+   翻页按钮才不会左右跳动。paginationItems 已保证条目数恒为 7。 */
+.cc-page-no,
+.cc-page-gap {
+  flex: none;
+  width: 40px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-page-no {
+  padding: 0;
+  color: var(--txt);
+  background: transparent;
+  border: 1px solid var(--line-2);
+  font-weight: 600;
+}
+
+.cc-page-no:hover {
+  border-color: var(--select-border-active);
+}
+
+/* 当前页用品牌紫描边加同色淡底，和状态筛选选中态同一套表达。 */
+.cc-page-no--current {
+  color: var(--brand-purple);
+  border-color: color-mix(in srgb, var(--brand-purple) 42%, transparent);
+  background: color-mix(in srgb, var(--brand-purple) 12%, transparent);
+}
+
+.cc-page-gap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  user-select: none;
+}
+
+/* 符号翻页按钮同样固定宽度，四个键位在任何页码下都停在原处。 */
+.cc-page-step {
+  width: 32px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.cc-page-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cc-page-jump input {
+  width: 64px;
+  height: 32px;
+  padding: 0 8px;
+  color: var(--txt);
+  background: var(--select-trigger-bg);
+  border: 1px solid var(--select-border);
+  border-radius: 8px;
+  outline: none;
+  font: inherit;
+  font-size: 12px;
+}
+
+.cc-page-jump input:focus {
+  border-color: var(--select-border-active);
+  box-shadow: 0 0 0 3px var(--focus-outline);
 }
 
 .cc-pagination > div {

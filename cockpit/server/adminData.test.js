@@ -2013,7 +2013,7 @@ test('permanent clear preview reports its explicit impact, future plans, preserv
   ]);
   assert.equal(result.dailyCorrections.batchCount, 2);
   assert.equal(result.dailyCorrections.changeCount, 9);
-  assert.ok(result.preservedItems.some((item) => /外部算力/.test(item.label)));
+  assert.ok(result.preservedItems.some((item) => /外部积分/.test(item.label)));
   assert.ok(result.preservedItems.some((item) => /账号/.test(item.label)));
   assert.equal(result.preservedTableNames.includes('biz_compute_target_monthly'), false);
   assert.ok(result.preservedTableNames.includes('dim_department'));

@@ -151,13 +151,13 @@ function orderType(versionName, purchaseType, refundAmount, salesAmount) {
   const combined = `${versionName ?? ''} ${purchaseType ?? ''}`;
   if (refundAmount > 0 && salesAmount <= 0) return 'refund';
   if (/续费/.test(combined)) return 'renewal';
-  if (/充值|算力|增购/.test(combined)) return 'recharge';
+  if (/充值|积分|增购/.test(combined)) return 'recharge';
   if (/新签|升级|转正/.test(combined)) return 'new';
   return 'self_operated';
 }
 
 function inferVersion(row) {
-  return row.map((value) => text(value)).find((value) => /创世|至尊|卓越|启航|旗舰|定制|充值|算力/.test(value ?? '')) ?? null;
+  return row.map((value) => text(value)).find((value) => /创世|至尊|卓越|启航|旗舰|定制|充值|积分/.test(value ?? '')) ?? null;
 }
 
 function headerIndexes(header) {
@@ -313,7 +313,7 @@ async function ensureVersion(connection, rawName) {
   const versionKey = `may-${createHash('sha1').update(rawName).digest('hex').slice(0, 12)}`;
   const [result] = await connection.execute(
     'INSERT INTO dim_product_version (version_key, version_name, standard_price_yuan, version_type, sort_order, is_trial, is_enabled) VALUES (?, ?, 0, ?, 999, 0, 1)',
-    [versionKey, rawName, /充值|算力|增购/.test(rawName) ? '增购包' : '主版本'],
+    [versionKey, rawName, /充值|积分|增购/.test(rawName) ? '增购包' : '主版本'],
   );
   return requiredInsertId(result, 'dim_product_version');
 }

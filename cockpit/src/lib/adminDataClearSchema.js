@@ -2,7 +2,7 @@ export const ADMIN_DATA_CLEAR_CONFIRMATION = '清除所选业务数据';
 
 export const ADMIN_DATA_CLEAR_GROUPS = Object.freeze([
   { key: 'revenue', label: '经营回款', grainLabel: '日级 + 月度', monthly: true },
-  { key: 'target', label: '业务目标（不含算力）', grainLabel: '月度', monthly: true },
+  { key: 'target', label: '业务目标（不含积分）', grainLabel: '月度', monthly: true },
   { key: 'cost', label: '渠道/人力成本', grainLabel: '月度', monthly: true },
   { key: 'opening', label: '开户', grainLabel: '日级', monthly: false },
   { key: 'versionSales', label: '版本销售', grainLabel: '日级', monthly: false },

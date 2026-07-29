@@ -1,9 +1,9 @@
 // 更新时间: 2026-07-17 11:00:00 CST
-// 更新内容: 外部算力开户卡按 D-1 完整日及本月至 D-1 窗口取数。
+// 更新内容: 外部积分开户卡按 D-1 完整日及本月至 D-1 窗口取数。
 // 更新时间: 2026-07-16 17:15:00 CST
-// 更新内容: 外部算力开户卡口径改为本月自然月至昨日和昨日完整日。
+// 更新内容: 外部积分开户卡口径改为本月自然月至昨日和昨日完整日。
 // 更新时间: 2026-07-16 12:06:00 CST
-// 更新内容: 外部算力开户卡口径统一为本月自然月至当前时间和今日至当前时间。
+// 更新内容: 外部积分开户卡口径统一为本月自然月至当前时间和今日至当前时间。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -70,8 +70,8 @@ test('maps external compute board payloads into dashboard compute snapshot field
       range_customer_details: {
         total: 105,
         details: [
-          { range: '算力用量=0', num: 75 },
-          { range: '算力用量>10000', num: 10 },
+          { range: '积分用量=0', num: 75 },
+          { range: '积分用量>10000', num: 10 },
         ],
       },
     },
@@ -98,8 +98,8 @@ test('maps external compute board payloads into dashboard compute snapshot field
     { name: '创世版', value: 28 },
   ]);
   assert.deepEqual(snapshot.computeUsageDistribution, [
-    { name: '算力用量=0', value: 75 },
-    { name: '算力用量>10000', value: 10 },
+    { name: '积分用量=0', value: 75 },
+    { name: '积分用量>10000', value: 10 },
   ]);
   assert.deepEqual(snapshot.computeCustomerRows, [
     {

@@ -13,8 +13,7 @@
 
 The dashboard navigation includes a separate `当前客户` page. It is intentionally distinct from:
 
-- `客户概览`, which merges customer, trial, payment, and refund facts from the local PostgreSQL database.
-- `算力用量分析`, which reads the latest completed synchronized compute snapshot from PostgreSQL.
+- `积分用量分析`, which reads the latest completed synchronized compute snapshot from PostgreSQL.
 
 `当前客户` lists platform accounts — the customer-management system's own records — rather than the contract customer master.
 
@@ -28,7 +27,7 @@ The page reads `dim_platform_account` from the local PostgreSQL database, refres
 
 The header button is 刷新新客户 and posts to `POST /api/current-customers/refresh`. It previously read 刷新数据 but only re-ran the local query, so it could never return anything the nightly sync had not already stored.
 
-It now runs an incremental upstream sync in **~1.5s**: it pulls the newest `get-list` page (开通时间降序), inserts accounts opened since `MAX(opened_at)`, and refreshes profile plus 算力余额 / 昨日用量 / 近 7 日用量 for that newest batch. It is deliberately **not** a full sync — a full run costs ~10.5 minutes, dominated by the lifetime-usage board pass.
+It now runs an incremental upstream sync in **~1.5s**: it pulls the newest `get-list` page (开通时间降序), inserts accounts opened since `MAX(opened_at)`, and refreshes profile plus 积分余额 / 昨日用量 / 近 7 日用量 for that newest batch. It is deliberately **not** a full sync — a full run costs ~10.5 minutes, dominated by the lifetime-usage board pass.
 
 It therefore does not refresh 近 30 日用量, 累计用量 or 平均回复率 for anyone, nor balances for accounts outside the newest page. Those still move only on the nightly 06:00 job. See `platform-account-table.md` for the column split and the watermark paging rule.
 
@@ -79,7 +78,7 @@ The two freshness facts stay separate so a partial refresh cannot pass for a who
 
 `synced_at` / `refreshed_at` are stored as bare UTC timestamps (`TZ`/`PGTZ` are pinned to UTC in both `docker-compose.yml` and `docker-compose.aliyun.yml`). They were serialized without an offset, so the browser's `new Date()` read them as local time and 数据截至 under-reported freshness by 8 hours — a 15:03 Beijing sync displayed as 07:03. The API now emits an explicit `Z` suffix and the browser localizes it.
 
-The table gained a `累计用量` column: consumption since the account opened, from `dim_platform_account.usage_total_points`. It is not the same as the 算力用量 on the 算力用量分析 page, which is calendar month-to-date.
+The table gained a `累计用量` column: consumption since the account opened, from `dim_platform_account.usage_total_points`. It is not the same as the 积分用量 on the 积分用量分析 page, which is calendar month-to-date.
 
 The 店铺名称 (`search_shop_name`) search option was removed: upstream matches real shop names, but `get-list` returns only `shop_count` and never the shop names, so the filter cannot be served locally. See `platform-account-table.md`.
 
@@ -148,7 +147,7 @@ The table mirrors the current customer-management list:
 
 - 负责人、企业、行业类目、账号类型
 - 销售负责人、客成负责人、关联账号
-- 算力余额、昨日算力用量、近 7 日算力用量、较前日变化
+- 积分余额、昨日积分用量、近 7 日积分用量、较前日变化
 - 开通时间、手机号、状态、备注、服务到期日期
 
 Remarks are reduced to plain text before being returned to the browser. Images are represented as `[图片]`.
@@ -161,7 +160,7 @@ The remaining KPIs are explicitly page-scoped:
 
 - 本页正常客户
 - 本页待关注
-- 本页算力余额
+- 本页积分余额
 - 本页近 7 日用量
 
 They must not be described as whole-population totals because the upstream result is paginated.
@@ -240,3 +239,52 @@ The two halves therefore update on different cadences by design.
 
 Before the first level snapshot exists, `available` is false and both charts keep the original
 manually imported behaviour.
+
+## 刷新按钮的职责边界（2026-07-29）
+
+刷新按钮只做一件事：**把新开户的账号补进来**。已存在的行一列都不改写
+（`ON CONFLICT (account_id) DO NOTHING`），档案、状态与积分列全部由每日全量同步写入。
+这样表里任意一行的所有字段都属于同一个时点，不会出现「余额是刚才、用量是昨天」这种混合口径。
+
+原因有两层：
+
+1. **用量拿不到更新的**。上游删除了 `total_usage_today`，且今日单日窗口返回 `deduct_points = 0`，
+   能给到的最新用量口径只到 D-1，与昨夜全量同步完全相同。
+2. **余额虽然是实时的，但单独刷新它会制造时点混乱**。实测在一次全量同步后约一小时，
+   1,704 个账号中有 788 个余额已下降（合计 70,794 积分），说明上游是实时扣减钱包、
+   日用量聚合滞后。若刷新只更新余额，同一行里余额是「刚才」、用量是「昨天」，
+   两个时点混在一起更难解释。
+
+也不要用余额变化反推今日用量：`Δ余额 = 充值 − 消耗`，
+一旦当天有充值就会低估这些客户的消耗，而「积分充值」本身就是在售商品。
+
+实测校验：刷新后 5,745 个账号的四个积分列变化数均为 0，同时一个真实的版本升级被正常带入。
+
+## 分页（2026-07-29）
+
+5,745 个账号按每页 50 条分成 115 页，原本只有上一页/下一页，翻到末页要点一百多次。
+底部改为：首页 / 上一页 / 页码 / 下一页 / 末页 + 跳页输入框。
+
+页码用 `paginationItems(page, pageCount)` 折叠，**条目数恒为 7**：首页和末页固定占两端，
+中间 5 个位置随当前页滑动，靠边时滑窗顶到边而不是缩短。7 页以内全部铺开。
+
+```text
+第   1 页  1 2 3 4 5 … 115
+第  57 页  1 … 56 57 58 … 115
+第 115 页  1 … 111 112 113 114 115
+```
+
+固定条目数是**按钮不跳动的前提**：条目数一旦随页码变化，整行宽度就会变，
+上一页/下一页会左右位移。宽度侧再用固定 `width` + `tabular-nums` 锁住，
+让 1 位数和 3 位数占同样宽度，并禁用换行。
+
+翻页键用符号 `«` `‹` `›` `»`，语义由 `aria-label` / `title` 提供。
+
+### 加载提示
+
+翻页时的「正在读取当前客户…」有两个问题：本地分页查询实测只要 8–15 毫秒，
+提示一闪而过；而且它原本在文档流里，出现和消失会把整张表推上推下。
+
+现在改为：加载超过 `LOADING_HINT_DELAY_MS`（400 毫秒）才显示，正常翻页完全看不到；
+显示时用绝对定位浮在表格上方，不再挤动内容。状态变化时清除计时器，
+避免请求早已返回还把提示点亮。

@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-29 CST | Update content: 上游口径由 token 改为积分（points = 旧值/5），列类型改 numeric，阈值同步缩小，术语统一为积分。 -->
 <!-- Update time: 2026-07-28 CST | Update content: Reconciled the parallel current-customer snapshot model into fact_account_level_daily; deal table re-keyed to account_id. -->
 <!-- Update time: 2026-07-28 CST | Update content: Request contract moved from sortType to sortField/sortDir/statuses for click-to-sort headers and the status filter. -->
 <!-- Update time: 2026-07-28 CST | Update content: Added the incremental refresh endpoint (watermark paging, get-list-only columns) and the synced_at / refreshed_at split. -->
@@ -14,7 +15,7 @@
 One row per platform account, merging the two upstream sources that were previously read separately:
 
 - `get-list` (当前客户 page) — account profile, balance, and short-window usage.
-- `getCustomerBoardList` (算力用量分析) — window-scoped consumption and AI reply rate.
+- `getCustomerBoardList` (积分用量分析) — window-scoped consumption and AI reply rate.
 
 Pages that need platform accounts read this table with filters instead of paging the upstream API.
 
@@ -61,7 +62,7 @@ column sums to the same 967,145,565 the API reports, and 4,188 accounts have lif
 
 The sync requests **month-to-date** (本月 1 日 00:00:00 → D-1 23:59:59 Beijing) via `buildComputeSyncWindow`, the
 same window `fact_compute_customer_snapshot` uses. This was changed from a trailing-30-day window on 2026-07-28 so
-that 当前客户 and 算力用量分析 share one definition of "usage" and the compute page could be repointed onto this
+that 当前客户 and 积分用量分析 share one definition of "usage" and the compute page could be repointed onto this
 table without any metric shifting.
 
 The short windows (`usage_yesterday_points`, `usage_prev_day_points`, `usage_7d_points`) come from `get-list` and are
@@ -105,7 +106,7 @@ keeps moving, so storing both `pool` and `balance_power` puts two contradictory 
 ## Displayed columns
 
 The 当前客户 table renders all 19 stored fields, including `本月用量` (`usage_window_points`, MTD — same definition
-as the 算力用量分析 page), `累计用量` (`usage_total_points`, since the account opened) and `平均回复率`
+as the 积分用量分析 page), `累计用量` (`usage_total_points`, since the account opened) and `平均回复率`
 (`avg_ai_reply_rate`).
 
 Which columns are shown is a per-browser user choice, made from the 显示列 control in the filter bar and persisted in
@@ -139,7 +140,7 @@ dialogue_test_deduct    platform-only at 30-day range
 
 Per account, only `video_window_points` and `voc_window_points` break consumption down by component — together
 2.79M of 174M points, about 1.6%. The remaining ~98% is an undifferentiated `usage_window_points` total. Any
-component-level breakdown on the 算力 page must stay platform-scoped.
+component-level breakdown on the 积分 page must stay platform-scoped.
 
 `reply_intercept_*` and `dialogue_test_*` are available per account from `get-list`, but only for today / yesterday /
 day-before / 7-day windows. They are not stored today; add columns if a page needs them.
@@ -235,7 +236,7 @@ the account list (~58 requests), the 30-day board (~29), and the lifetime board 
 with the lifetime pass dominating.
 
 `runScheduledComputeSync` (daily 06:00 Beijing) runs this immediately after the compute fact tables, so the
-当前客户 page and the 算力 page refresh from the same nightly job. A platform-account failure is caught and returned
+当前客户 page and the 积分 page refresh from the same nightly job. A platform-account failure is caught and returned
 as `platformAccountError` instead of rolling back the compute load that already succeeded.
 
 ### Incremental refresh
@@ -282,7 +283,7 @@ populated on 8 of 5,738 rows, and `dim_customer` holds no phone number. Name mat
 customers, and the loose portion of that is unsafe. The two tables are deliberately kept separate; binding them
 requires either manual alias mapping or a CRM sync that supplies contact phone numbers.
 
-## 算力用量分析 page migration (2026-07-28)
+## 积分用量分析 page migration (2026-07-28)
 
 `computeDb.js` now reads `dim_platform_account` for customer rows, 版本消耗, 用量区间分布, and the customer
 KPIs (客户数 / 用量 / 余额 / 客户总数). `fact_compute_level_deduct_period` and `fact_compute_usage_range_period` are
@@ -345,9 +346,9 @@ grain.
 The original plan was to merge these two into a single platform-daily table. **Measurement showed that is not
 possible**:
 
-- `fact_compute_usage_daily.incr_points` is **zero on all 37 rows**. Added capacity (新增算力, 425,680,487 for the
+- `fact_compute_usage_daily.incr_points` is **zero on all 37 rows**. Added capacity (新增积分, 425,680,487 for the
   current window) exists only at period grain, so a merge would silently zero it.
-Deriving the period table from the daily table would therefore lose 新增算力 entirely. Both tables stay.
+Deriving the period table from the daily table would therefore lose 新增积分 entirely. Both tables stay.
 `ocr_deduct` / `reply_intercept_deduct` / `dialogue_test_deduct` remain platform-only regardless.
 
 ### The period/daily "gap" is not an inconsistency (corrected 2026-07-28)
@@ -419,3 +420,71 @@ the same failure would have emptied the dimension and blanked both pages. Both g
 
 Their `snapshotAccountKey` fix was also kept: `normalizeCurrentCustomerRow.id` falls back to a `customer-{index}`
 display placeholder, which must never reach storage. `snapshotAccountKey` omits that fallback.
+
+## 上游口径由 token 改为积分（2026-07-29）
+
+上游把算力口径换成积分，并在两个接口上新增 `*_points` 字段与旧字段并存。实测换算关系恒定：
+
+```text
+积分 = 旧值 / 5
+```
+
+2026-07 逐日 28 天与 1,200 条客户行逐一核对，比值全部为 5，无一例外；积分最多一位小数
+（整数 ÷ 5 = 2n/10）。因此列类型由 `bigint` 改为 `numeric(20,1)`，可精确表示且乘回 5 能无损还原，
+194,331 行全部验证通过。
+
+### 取数优先级
+
+一律优先取上游 `*_points`；只有该字段缺失时才按 `旧值 / 5` 兜底，避免同一列混进两种量纲。
+`getPlatformBoard` 顶层至今没有 `deduct_points` / `total_points` / `incr_points`，这三项只能换算。
+
+有两条独立的取数路径都必须走积分字段：账号维表（`mergePlatformAccountRows`）与逐日事实表
+（`loadPlatformAccountDaily`）。只改其中一条会让当天的逐日行比其它天大 5 倍，且与 MTD 对不上——
+这个错误实际发生过，已由 `daily rows read upstream point fields` 用例锁住。
+
+### 阈值同步缩小 5 倍
+
+高用量 400,000 → 80,000，低用量 10,000 → 2,000，低余额 1,000,000 → 200,000，
+用量区间 100/1,000/5,000/10,000 → 20/200/1,000/2,000。
+不改阈值会让同一批客户在换算后悄悄变严 5 倍，落进完全不同的档位。
+
+### 上游同时删改了字段
+
+| 变化 | 影响 |
+| --- | --- |
+| 删除 `total_usage_before_yesterday` | 「较前日」无法再本地计算 |
+| 新增 `day_change` | 实测即环比百分比（10 个账号逐一核对），直接替代本地计算 |
+| 删除 `shop_count` | 全系统只写不读，随之下线 |
+
+`shop_count` 虽然从 `get-list` 响应里消失，但上游仍支持按店铺量排序（`sort_type=3/4` 返回顺序不同，
+且与本地存量值一致），说明服务端仍有该数据，只是不再返回。若上游恢复该字段可再接回。
+
+### 术语
+
+界面与文档统一使用「积分」，不再出现「算力」或「token」。
+例外：Excel 工作表名 `14_算力用量日报`、`15_算力开户回补` 必须与用户工作簿一致，不能改；
+种子库里的商品名（如「算力充值」「启航版+算力包」）是业务数据，同样保持原样。
+
+## 分页大小（2026-07-29）
+
+上游两个接口的耗时几乎只取决于**请求次数**和**窗口宽度**，与每页行数无关。实测单页耗时：
+
+| 请求 | 耗时 |
+| --- | --- |
+| `get-list` 100 行 | 1,232 ms |
+| `get-list` 2000 行 | 1,441 ms |
+| board 单日窗口 200 行 | 565 ms |
+| board 单日窗口 2000 行 | 401 ms |
+| board 当月窗口 200 行 | 3,177 ms |
+| board 累计窗口 200 行 | **14,794 ms** |
+
+累计窗口单页比单日窗口慢约 25 倍——上游每次请求都要把整个窗口重新聚合一遍，因此这一轮
+（累计用量）曾占整次同步约 7 分钟、七成时间。
+
+分页由 100/200 提高到 2000 后，5,745 个账号从 29 页降到 3 页：
+
+- 全量同步：约 10 分钟 → **1 分 00 秒**
+- 逐日回填：约 13 秒/天 → **1.57 秒/天**（208 天从 45 分钟降到约 5.5 分钟）
+
+提高分页不会加剧翻页漂移：页数变少意味着偏移边界更少。改后重跑全量同步仍为
+5,745 / 5,745 全命中、unmatched 0，逐日合计与维表 MTD 同为 32,872,483.4。

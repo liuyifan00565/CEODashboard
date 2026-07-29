@@ -466,7 +466,7 @@ test('persists matched payment, trial profile, assignment, and independent refun
   assert.ok(refundInsert.params.includes(2000));
   assert.ok(connection.calls.some((call) => call.sql.includes('DELETE FROM fact_customer_refund') && call.params.includes('6月.xlsx')));
   assert.ok(connection.calls.some((call) => call.sql.includes('DELETE FROM fact_presale_trial')));
-  // 导入新增的客户主档必须立刻反映到算力快照，两边客户 ID 才会一致。
+  // 导入新增的客户主档必须立刻反映到积分快照，两边客户 ID 才会一致。
   assert.ok(connection.calls.some((call) => (
     call.sql.includes('UPDATE dim_platform_account SET customer_id = NULL')
   )));

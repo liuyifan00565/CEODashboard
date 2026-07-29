@@ -160,7 +160,7 @@ export async function getJson({ baseUrl, token, path, params, fetchImpl, timeout
     });
   } catch (err) {
     if (err.name === 'AbortError') {
-      throw new Error(`外部算力接口请求超时（${timeoutMs}ms）：${path}`);
+      throw new Error(`外部积分接口请求超时（${timeoutMs}ms）：${path}`);
     }
     throw err;
   } finally {
@@ -175,7 +175,7 @@ export async function getJson({ baseUrl, token, path, params, fetchImpl, timeout
   }
 
   if (!response.ok) {
-    throw new Error(`外部算力接口请求失败：HTTP ${response.status} (${path})`);
+    throw new Error(`外部积分接口请求失败：HTTP ${response.status} (${path})`);
   }
 
   return payload;
@@ -304,7 +304,7 @@ export async function loadExternalComputeSnapshot({
 } = {}) {
   if (!baseUrl || !token) return null;
   if (typeof fetchImpl !== 'function') {
-    throw new Error('当前 Node 环境不支持 fetch，无法读取外部算力接口。');
+    throw new Error('当前 Node 环境不支持 fetch，无法读取外部积分接口。');
   }
 
   const window = buildExternalComputeRequestWindow(now);
@@ -327,8 +327,8 @@ export async function loadExternalComputeSnapshot({
   const completedDayOpeningBoard = normalizeApiPayload(completedDayOpeningPayload, '昨日开户数');
   const monthOpeningBoard = normalizeApiPayload(monthOpeningPayload, '本月开户数');
   const snapshot = mapExternalComputeBoards({
-    platformBoard: normalizeApiPayload(platformPayload, '平台算力概览'),
-    customerBoard: normalizeApiPayload(customerPayload, '客户算力列表'),
+    platformBoard: normalizeApiPayload(platformPayload, '平台积分概览'),
+    customerBoard: normalizeApiPayload(customerPayload, '客户积分列表'),
   });
   snapshot.computeOverview.yesterdayOpeningCustomers = round0(completedDayOpeningBoard.new_customer_num);
   // 保留旧字段一个发布周期，避免旧前端在滚动升级时丢失开户数。
@@ -348,14 +348,14 @@ export async function loadExternalComputeCustomerPage({
 } = {}) {
   if (!baseUrl || !token) return null;
   if (typeof fetchImpl !== 'function') {
-    throw new Error('当前 Node 环境不支持 fetch，无法读取外部算力接口。');
+    throw new Error('当前 Node 环境不支持 fetch，无法读取外部积分接口。');
   }
 
   const window = buildExternalComputeRequestWindow(now);
   const customerBody = buildCustomerBoardParams(window, { page, pageSize });
 
   const customerPayload = await getJson({ baseUrl, token, path: customerBoardPath, params: customerBody, fetchImpl });
-  const customerBoard = normalizeApiPayload(customerPayload, '客户算力列表');
+  const customerBoard = normalizeApiPayload(customerPayload, '客户积分列表');
   const customerList = customerBoard.customer_list?.list ?? customerBoard.customer_list ?? [];
   const total = customerBoard.customer_list?.total ?? customerList.length;
 
@@ -407,7 +407,7 @@ export async function handleComputeCustomersRequest(req, res) {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',
       });
-      res.end(JSON.stringify({ error: '外部算力接口未配置。' }));
+      res.end(JSON.stringify({ error: '外部积分接口未配置。' }));
       return;
     }
 
@@ -421,7 +421,7 @@ export async function handleComputeCustomersRequest(req, res) {
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
     }
     res.end(JSON.stringify({
-      error: `外部算力客户分页接口异常：${err.message}`,
+      error: `外部积分客户分页接口异常：${err.message}`,
     }));
   }
 }
@@ -434,7 +434,7 @@ export async function handleComputeDataRequest(_req, res) {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',
       });
-      res.end(JSON.stringify({ error: '外部算力接口未配置。' }));
+      res.end(JSON.stringify({ error: '外部积分接口未配置。' }));
       return;
     }
 
@@ -448,7 +448,7 @@ export async function handleComputeDataRequest(_req, res) {
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
     }
     res.end(JSON.stringify({
-      error: `外部算力数据接口异常：${err.message}`,
+      error: `外部积分数据接口异常：${err.message}`,
     }));
   }
 }

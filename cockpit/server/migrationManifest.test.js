@@ -92,6 +92,8 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260728_drop_superseded_compute_tables',
     '20260728_usage_daily_include_components',
     '20260728_reconcile_account_level_history',
+    '20260729_compute_points_unit',
+    '20260729_retire_upstream_dropped_fields',
   ]);
 });
 

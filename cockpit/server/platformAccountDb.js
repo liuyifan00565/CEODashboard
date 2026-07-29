@@ -54,10 +54,9 @@ const SORT_COLUMNS = Object.freeze({
   usage30Days: 'usage_window_points',
   usageTotal: 'usage_total_points',
   averageReplyRate: 'avg_ai_reply_rate',
-  // 较前日是环比百分比，表里没有这一列，按同样的口径在 SQL 里算：
-  // 前一日为 0 时前端显示「—」，排序也让它走 NULLS LAST 沉到最后。
-  usageChange: `CASE WHEN usage_prev_day_points = 0 THEN NULL
-                     ELSE (usage_yesterday_points - usage_prev_day_points)::numeric / usage_prev_day_points END`,
+  // 较前日改用上游直接给出的 day_change（环比百分比）。
+  // 上游已停供 total_usage_before_yesterday，本地无法再自行计算；无值时 NULLS LAST 沉到最后。
+  usageChange: 'day_change_pct',
   openedAt: 'opened_at',
   phone: textSort('phone'),
   status: 'status',
@@ -154,7 +153,9 @@ export function mapPlatformAccountRow(row) {
     assignedAccounts: Array.isArray(row.assigned_accounts) ? row.assigned_accounts : [],
     balance: numberValue(row.balance_points),
     yesterdayUsage: numberValue(row.usage_yesterday_points),
-    previousDayUsage: numberValue(row.usage_prev_day_points),
+    dayChangePct: row.day_change_pct === null || row.day_change_pct === undefined
+      ? null
+      : numberValue(row.day_change_pct),
     last7DaysUsage: numberValue(row.usage_7d_points),
     usage30Days: numberValue(row.usage_window_points),
     usageTotal: numberValue(row.usage_total_points),
@@ -181,7 +182,7 @@ export async function loadPlatformAccountPage(connection, request = {}) {
     connection,
     `SELECT account_id, nick_name, company_name, industry_category, level, sales_manager,
             customer_manager, assigned_accounts, balance_points, usage_yesterday_points,
-            usage_prev_day_points, usage_7d_points, usage_window_points, usage_total_points,
+            day_change_pct, usage_7d_points, usage_window_points, usage_total_points,
             avg_ai_reply_rate,
             phone, status, remark,
             to_char(opened_at, 'YYYY-MM-DD HH24:MI:SS') AS opened_at_text,

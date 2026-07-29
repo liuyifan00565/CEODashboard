@@ -119,14 +119,14 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
   async function handleSyncCompute() {
     if (syncStatus === 'loading') return;
     setSyncStatus('loading');
-    setSyncMessage('正在从算力平台同步最新数据…');
+    setSyncMessage('正在从积分平台同步最新数据…');
     try {
       const response = await authAwareFetch('/api/compute-sync', { method: 'POST' });
       const body = await responseJson(response);
       if (!response.ok) throw new Error(body?.error || `同步失败（${response.status}）`);
       await onComputeSyncComplete?.();
       setSyncStatus('success');
-      setSyncMessage('同步完成，token 用量数据已刷新。');
+      setSyncMessage('同步完成，积分数据已刷新。');
     } catch (error) {
       setSyncStatus('error');
       setSyncMessage(error.message || '同步失败');
@@ -373,7 +373,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
       setClearAllStatus('success');
       setClearAllPassword('');
       setClearAllPhrase('');
-      setClearAllMessage(`已永久清空 ${Number(body?.totalRows ?? 0).toLocaleString('zh-CN')} 行经营事实、业务目标与成本；外部同步算力事实、基础资料、账号与审计记录已保留。`);
+      setClearAllMessage(`已永久清空 ${Number(body?.totalRows ?? 0).toLocaleString('zh-CN')} 行经营事实、业务目标与成本；外部同步积分事实、基础资料、账号与审计记录已保留。`);
       onDataChanged?.();
     } catch (error) {
       setClearAllStatus('error');
@@ -400,11 +400,11 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
         <section className="adm-surface" aria-labelledby="admin-compute-sync-title">
           <div className="adm-section-head">
             <div>
-              <h3 id="admin-compute-sync-title">算力 token 用量同步</h3>
-              <p>手动触发一次与每日定时任务相同的算力平台数据拉取，落库后立即刷新算力用量分析页。</p>
+              <h3 id="admin-compute-sync-title">积分同步</h3>
+              <p>手动触发一次与每日定时任务相同的积分平台数据拉取，落库后立即刷新积分用量分析页。</p>
             </div>
             <div className="adm-section-actions">
-              <button className="adm-btn" type="button" onClick={handleSyncCompute} disabled={syncStatus === 'loading'}>{syncStatus === 'loading' ? '同步中…' : '手动同步 token 用量'}</button>
+              <button className="adm-btn" type="button" onClick={handleSyncCompute} disabled={syncStatus === 'loading'}>{syncStatus === 'loading' ? '同步中…' : '手动同步积分'}</button>
             </div>
           </div>
           {syncMessage && <p className={`adm-message adm-message--${syncStatus}`} role={syncStatus === 'error' ? 'alert' : 'status'}>{syncMessage}</p>}
@@ -492,7 +492,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
                 <div className="adm-section-head">
                   <div>
                     <h3 id="admin-clear-all-title">永久清空经营事实、业务目标与成本</h3>
-                    <p>删除经营、售前和交付事实，组织与交付目标，以及渠道与人力成本；外部同步算力事实、账号、基础资料和审计记录保留。</p>
+                    <p>删除经营、售前和交付事实，组织与交付目标，以及渠道与人力成本；外部同步积分事实、账号、基础资料和审计记录保留。</p>
                   </div>
                   <button className="adm-btn adm-btn--danger" type="button" onClick={openClearAllDialog}>预览影响并永久清空</button>
                 </div>

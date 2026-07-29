@@ -46,7 +46,7 @@ export async function loadCurrentCustomers({
 
 /**
  * 只补新开户账号并刷新最新一批账号的档案与余额，不触发全量同步。
- * 近 30 日用量、累计用量、平均回复率来自算力看板，仍然只有每日全量同步会更新。
+ * 近 30 日用量、累计用量、平均回复率来自积分看板，仍然只有每日全量同步会更新。
  */
 export async function refreshCurrentCustomers({ signal, fetchImpl = fetch } = {}) {
   const response = await fetchImpl('/api/current-customers/refresh', {

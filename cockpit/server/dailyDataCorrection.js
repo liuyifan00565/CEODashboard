@@ -317,7 +317,7 @@ export function normalizeDailyDataValues(datasetKey, rawValues, { now = Date.now
     throw new DailyDataCorrectionError('不能写入北京时间今天之后的数据', 'DAILY_DATA_FUTURE_DATE');
   }
   if (datasetKey === 'opening_daily' && isProtectedToken(normalized.opening_metric_type, EXTERNAL_COMPUTE_OPENING)) {
-    throw new DailyDataCorrectionError('外部算力开户数据由同步任务维护，不能人工修改', 'DAILY_DATA_PROTECTED_SOURCE', 409);
+    throw new DailyDataCorrectionError('外部积分开户数据由同步任务维护，不能人工修改', 'DAILY_DATA_PROTECTED_SOURCE', 409);
   }
   if (datasetKey === 'revenue_daily' && isProtectedToken(normalized.order_type, MANUAL_DEPARTMENT_REVENUE)) {
     throw new DailyDataCorrectionError('部门手工覆盖行只能由月度权威来源维护', 'DAILY_DATA_PROTECTED_SOURCE', 409);

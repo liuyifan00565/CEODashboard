@@ -1,6 +1,6 @@
 /*
  * 更新时间: 2026-07-17 CST
- * 更新内容: 覆盖后端业务月份切换、历史月边界、参数校验与算力真实 D-1 边界。
+ * 更新内容: 覆盖后端业务月份切换、历史月边界、参数校验与积分真实 D-1 边界。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -166,12 +166,12 @@ test('normalizes imported paid version keys for main page version rows and drill
     latestMonth: '2026-06',
     versionSales: [
       { version_key: 'may-ddb573c119c6', version_name: '启航版', standard_price_yuan: 16800, units: 44, recovered_wan: 73.92, channel_key: 'online' },
-      { version_key: 'june-fff32c676cd4', version_name: '启航版+算力充值', standard_price_yuan: 26800, units: 1, recovered_wan: 2.68, channel_key: 'online' },
+      { version_key: 'june-fff32c676cd4', version_name: '启航版+积分充值', standard_price_yuan: 26800, units: 1, recovered_wan: 2.68, channel_key: 'online' },
       { version_key: 'may-83f1ad46ffe2', version_name: '创世版', standard_price_yuan: 119800, units: 1, recovered_wan: 11.98, channel_key: 'east' },
     ],
     versionDetailRows: [
       { date: '2026-06-10', yearMonth: '2026-06', year: '2026', channelKey: 'online', versionKey: 'may-ddb573c119c6', versionName: '启航版', price: 16800, units: 2, recovered: 3.36 },
-      { date: '2026-06-10', yearMonth: '2026-06', year: '2026', channelKey: 'online', versionKey: 'june-fff32c676cd4', versionName: '启航版+算力充值', price: 26800, units: 1, recovered: 2.68 },
+      { date: '2026-06-10', yearMonth: '2026-06', year: '2026', channelKey: 'online', versionKey: 'june-fff32c676cd4', versionName: '启航版+积分充值', price: 26800, units: 1, recovered: 2.68 },
       { date: '2026-06-11', yearMonth: '2026-06', year: '2026', channelKey: 'east', versionKey: 'may-83f1ad46ffe2', versionName: '创世版', price: 119800, units: 1, recovered: 11.98 },
     ],
   });
@@ -197,7 +197,7 @@ test('computes order-backed version MoM after normalizing main versions', () => 
     latestMonth: '2026-07',
     versionSales: [
       { comparison_period: 'current', version_key: 'july-qihang', version_name: '启航版', channel_key: 'online', units: 6, recovered_wan: 60 },
-      { comparison_period: 'previous', version_key: 'june-qihang', version_name: '启航版+算力充值', channel_key: 'online', units: 4, recovered_wan: 40 },
+      { comparison_period: 'previous', version_key: 'june-qihang', version_name: '启航版+积分充值', channel_key: 'online', units: 4, recovered_wan: 40 },
       { comparison_period: 'current', version_key: 'july-custom', version_name: '创世版', channel_key: 'east', units: 1, recovered_wan: 20 },
       { comparison_period: 'previous', version_key: 'june-custom', version_name: '定制版', channel_key: 'east', units: 2, recovered_wan: 40 },
       { comparison_period: 'current', version_key: 'july-zhuoyue', version_name: '卓越版', channel_key: 'south', units: 1, recovered_wan: 15 },

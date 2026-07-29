@@ -1,9 +1,9 @@
 // 更新时间: 2026-07-20 16:56:00 CST
 // 更新内容: 经营总览侧栏隐藏全量用户管理入口，保留页面与数据能力。
 // 更新时间: 2026-07-20 09:55:00 CST
-// 更新内容: 解耦经营与算力快照，并保护历史月开户数不被迟到的最新算力响应覆盖。
+// 更新内容: 解耦经营与积分快照，并保护历史月开户数不被迟到的最新积分响应覆盖。
 // 更新时间: 2026-07-17 11:48:00 CST
-// 更新内容: 首页与算力 mock 的报告月、默认累计范围统一截止北京时间 D-1，并兼容旧 todayOpeningCustomers 字段。
+// 更新内容: 首页与积分 mock 的报告月、默认累计范围统一截止北京时间 D-1，并兼容旧 todayOpeningCustomers 字段。
 // 更新时间: 2026-07-16 17:15:00 CST
 // 更新内容: 首页开户卡把今日开户改为昨日开户，匹配每日 0 点同步完整日数据的口径。
 // 更新时间: 2026-07-16 10:28:55 CST
@@ -486,7 +486,7 @@ let LIVE_REVENUE_ORDER_ROWS = [];
 let LIVE_OPENING_DETAIL_ROWS = [];
 let LIVE_VERSION_DETAIL_ROWS = [];
 
-// ===== 算力用量分析（参考原算力看板，算力单位为点，趋势单位为万点）=====
+// ===== 积分用量分析（参考原积分看板，积分单位为点，趋势单位为万点）=====
 export const COMPUTE_OVERVIEW = {
   totalCapacity: 2650773741,
   addedCapacity: 449249887,
@@ -533,12 +533,12 @@ export const COMPUTE_VERSION_CONSUMPTION = [
 ];
 
 export const COMPUTE_USAGE_DISTRIBUTION = [
-  { name: '算力用量=0', value: 75, color: '#94A3B8' },
-  { name: '0<算力用量<=100', value: 3, color: '#C9822E' },
-  { name: '100<算力用量<=1000', value: 5, color: '#3B82F6' },
-  { name: '1000<算力用量<=5000', value: 7, color: '#C93FA5' },
-  { name: '5000<算力用量<=10000', value: 5, color: '#2E9BDE' },
-  { name: '算力用量>10000', value: 10, color: '#8A63F5' },
+  { name: '积分用量=0', value: 75, color: '#94A3B8' },
+  { name: '0<积分用量<=100', value: 3, color: '#C9822E' },
+  { name: '100<积分用量<=1000', value: 5, color: '#3B82F6' },
+  { name: '1000<积分用量<=5000', value: 7, color: '#C93FA5' },
+  { name: '5000<积分用量<=10000', value: 5, color: '#2E9BDE' },
+  { name: '积分用量>10000', value: 10, color: '#8A63F5' },
 ];
 
 export const COMPUTE_CUSTOMER_ROWS = [
@@ -1141,9 +1141,8 @@ export function getDeliveryCollaborationSummary() {
 // 侧边菜单
 export const MENU = [
   { key: 'overview', name: '经营总览', channelKey: 'all' },
-  { key: 'compute', name: '算力用量分析', channelKey: 'all' },
+  { key: 'compute', name: '积分用量分析', channelKey: 'all' },
   { key: 'delivery', name: '售前与试用', channelKey: 'all', icon: 'delivery' },
-  { key: 'customers', name: '客户概览', channelKey: 'all', icon: 'accounts' },
   { key: 'current-customers', name: '当前客户', channelKey: 'all', icon: 'accounts' },
 ];
 

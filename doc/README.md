@@ -18,7 +18,7 @@ Documents directly under this directory describe the current application, data c
 - `super-admin-two-factor-auth.md`: super-administrator TOTP two-factor authentication — enrollment, login challenge, recovery codes, and lockout.
 - `daily-data-correction.md`: precise daily-fact correction, undo, and Excel authority rules.
 - `cost-maintenance-channel-cost-schema.md`: cost maintenance storage and calculations.
-- `compute-token-usage-schema.md`: compute usage data model.
+- `compute-points-schema.md`: compute points data model.
 - `compute-api-integration.md`: external compute API integration.
 - `current-customer-dashboard.md`: current-customer page data source, filters, fields, dashboard behavior, and the trial-to-paid deal pipeline.
 - `platform-account-table.md`: `dim_platform_account` + `fact_platform_account_daily` + `fact_account_level_daily`, join key, usage window semantics, backfill, and sync.

@@ -1,7 +1,7 @@
 // 更新时间: 2026-07-16 14:24:00 CST
 // 更新内容: 支持一次性回填逐日开户数，并在常规同步中写入昨日开户数。
 // 更新时间: 2026-07-16 11:03:00 CST
-// 更新内容: 新增定时任务可调用的外部算力 API 落库脚本入口。
+// 更新内容: 新增定时任务可调用的外部积分 API 落库脚本入口。
 import path from 'node:path';
 
 import { createDbConnection } from './db.js';
@@ -12,7 +12,7 @@ import {
   loadExternalComputeTokenUsageSnapshot,
   loadExternalOpeningDailyRows,
   persistComputeSync,
-} from './computeTokenUsageSync.js';
+} from './computeUsageSync.js';
 
 function parsePositiveIntArg(name, fallback) {
   const prefix = `--${name}=`;
@@ -60,6 +60,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`外部算力数据同步失败：${err.message}`);
+  console.error(`外部积分数据同步失败：${err.message}`);
   process.exitCode = 1;
 });

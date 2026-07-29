@@ -1,5 +1,5 @@
 // 更新时间: 2026-07-17 19:20:00 CST
-// 更新内容: 覆盖 AI 经营月份上下文、月份级缓存，以及算力最新外部同步口径。
+// 更新内容: 覆盖 AI 经营月份上下文、月份级缓存，以及积分最新外部同步口径。
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -88,7 +88,7 @@ test('includes CEO quick analysis prompts and deterministic dashboard data in th
   assert.match(componentSource, /label: '经营简报'/);
   assert.match(componentSource, /label: '经营报告'/);
   assert.match(componentSource, /label: '渠道与版本'/);
-  assert.match(componentSource, /label: '业绩与算力'/);
+  assert.match(componentSource, /label: '业绩与积分'/);
   assert.match(componentSource, /当前所选经营月份/);
   assert.match(componentSource, /事实、可能原因、数据缺口和下一步动作/);
   assert.match(componentSource, /续费观察/);
@@ -108,7 +108,7 @@ test('only exposes compute values to Qwen after external compute data is ready',
   assert.match(componentSource, /const computeReady = computeDataState\?\.status === 'ready';/);
   assert.match(componentSource, /compute: computeReady\s*\?\s*\{\s*status: 'ready',\s*scope: 'latest-external-sync',\s*overview: COMPUTE_OVERVIEW,\s*usageTrend: COMPUTE_USAGE_TREND,\s*\}\s*:\s*\{/s);
   assert.match(componentSource, /status: computeDataState\?\.status \|\| 'idle'/);
-  assert.match(componentSource, /dataGap: computeDataState\?\.error \|\| '外部算力数据尚未就绪'/);
+  assert.match(componentSource, /dataGap: computeDataState\?\.error \|\| '外部积分数据尚未就绪'/);
   assert.match(componentSource, /buildDashboardSnapshot\(activeMenu, dim, channelKey, computeDataState, businessMonth\)/);
   assert.match(componentSource, /meta: \{ \.\.\.META, businessMonth: resolvedBusinessMonth \}/);
   assert.match(componentSource, /businessScope: META\.isHistorical \? 'historical' : 'latest'/);
@@ -239,7 +239,7 @@ test('keeps the AI dialog content and behavior intact', () => {
   assert.match(componentSource, /经营简报/);
   assert.match(componentSource, /经营报告/);
   assert.match(componentSource, /渠道与版本/);
-  assert.match(componentSource, /业绩与算力/);
+  assert.match(componentSource, /业绩与积分/);
   assert.match(componentSource, /placeholder="问一下当前经营数据\.\.\."/);
   assert.match(componentSource, /authAwareFetch\('\/api\/ai\/analyze'/);
 });

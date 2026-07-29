@@ -16,7 +16,7 @@ test('target maintenance is revenue-focused: actual is readonly text, only the t
 });
 
 test('target maintenance no longer renders opening or order rows', () => {
-  // 开户数直接走算力接口、订单暂不使用：目标页不再渲染开户/订单的目标或实际。
+  // 开户数直接走积分接口、订单暂不使用：目标页不再渲染开户/订单的目标或实际。
   assert.doesNotMatch(source, /TargetCountPair/);
   assert.doesNotMatch(source, /'targetOpenings', value/);
   assert.doesNotMatch(source, /'actualOpenings', value/);

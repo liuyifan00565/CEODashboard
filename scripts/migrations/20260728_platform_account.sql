@@ -1,5 +1,5 @@
 -- 更新时间: 2026-07-28 CST
--- 更新内容: 新增 dim_platform_account 平台账号主表，把「当前客户」列表与算力看板的账号级指标合并成一行。
+-- 更新内容: 新增 dim_platform_account 平台账号主表，把「当前客户」列表与积分看板的账号级指标合并成一行。
 --          账号唯一键使用上游主键 account_id（= get-list / getCustomerBoardList 的 id），
 --          两个接口的 id 与 user_id 一一对应，因此不再依赖脱敏手机号 + 昵称的模糊匹配。
 --          用量口径由 usage_window_start / usage_window_end 自描述：窗口内消耗写入 usage_window_points，
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS dim_platform_account (
   usage_window_end date NULL,
   remark text NOT NULL DEFAULT '',
   assigned_accounts jsonb NOT NULL DEFAULT '[]'::jsonb,
-  -- 与算力快照同源的稳定客户身份；整表重建后由 resolveComputeCustomerIds 重新解析。
+  -- 与积分快照同源的稳定客户身份；整表重建后由 resolveComputeCustomerIds 重新解析。
   customer_id bigint NULL REFERENCES dim_customer(customer_id) ON UPDATE CASCADE ON DELETE SET NULL,
   synced_at timestamp(0) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT dim_platform_account_pkey PRIMARY KEY (account_id)

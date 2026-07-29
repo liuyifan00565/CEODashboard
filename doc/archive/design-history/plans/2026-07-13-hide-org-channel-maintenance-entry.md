@@ -70,7 +70,7 @@ test('defines only target and cost entries in the data maintenance sidebar', () 
   );
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析']
+    ['经营总览', '积分用量分析']
   );
 });
 ```

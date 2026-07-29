@@ -59,7 +59,6 @@ import {
   handleAdminDataRollbackStatusRequest,
 } from './server/adminDataRollback.js'
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
-import { handleCustomerManagementRequest } from './server/customerManagement.js'
 import { handleCurrentCustomersRefreshRequest, handleCurrentCustomersRequest } from './server/platformAccountDb.js'
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js'
 import {
@@ -147,19 +146,6 @@ export default defineConfig({
             res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }))
           })
         })
-        server.middlewares.use('/api/customer-management', (req, res) => {
-          if (req.method !== 'GET') {
-            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
-            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
-            return
-          }
-          requireAuth(handleCustomerManagementRequest)(req, res).catch((err) => {
-            if (!res.headersSent) {
-              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
-            }
-            res.end(JSON.stringify({ error: `全量用户数据接口异常：${err.message}` }))
-          })
-        })
         // 必须排在 /api/current-customers 之前：connect 按前缀顺序匹配，
         // 否则刷新请求会先落进上面那条只收 GET 的路由并被 405 挡掉。
         server.middlewares.use('/api/current-customers/refresh', (req, res) => {
@@ -193,7 +179,7 @@ export default defineConfig({
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
-            res.end(JSON.stringify({ error: `算力数据接口异常：${err.message}` }))
+            res.end(JSON.stringify({ error: `积分数据接口异常：${err.message}` }))
           })
         })
         server.middlewares.use('/api/compute-customers', (req, res) => {
@@ -201,7 +187,7 @@ export default defineConfig({
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
-            res.end(JSON.stringify({ error: `算力客户接口异常：${err.message}` }))
+            res.end(JSON.stringify({ error: `积分客户接口异常：${err.message}` }))
           })
         })
         server.middlewares.use('/api/compute-sync', (req, res) => {
@@ -214,10 +200,10 @@ export default defineConfig({
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
-            res.end(JSON.stringify({ error: `算力手动同步接口异常：${err.message}` }))
+            res.end(JSON.stringify({ error: `积分手动同步接口异常：${err.message}` }))
           })
         })
-        // 定时器与算力同步一致：开发环境（vite）不启动，只保留手动入口，避免本地反复打上游接口。
+        // 定时器与积分同步一致：开发环境（vite）不启动，只保留手动入口，避免本地反复打上游接口。
         server.middlewares.use('/api/current-customer-sync', (req, res) => {
           if (req.method !== 'POST') {
             res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })

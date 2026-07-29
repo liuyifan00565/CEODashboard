@@ -54,7 +54,7 @@ test('publishes only the eight business-owned groups and confirmation phrase', (
     'revenue', 'target', 'cost', 'opening', 'versionSales',
     'renewal', 'delivery', 'presaleTrial',
   ]);
-  assert.equal(ADMIN_DATA_CLEAR_GROUPS.find((group) => group.key === 'target')?.label, '业务目标（不含算力）');
+  assert.equal(ADMIN_DATA_CLEAR_GROUPS.find((group) => group.key === 'target')?.label, '业务目标（不含积分）');
   assert.equal(ADMIN_DATA_CLEAR_GROUPS.some((group) => group.key === 'compute'), false);
 });
 

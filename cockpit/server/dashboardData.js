@@ -1,6 +1,6 @@
 /*
  * 更新时间: 2026-07-17 CST
- * 更新内容: 增加后端业务月份切换、严格 month 参数校验与选月截止边界，算力继续使用真实 D-1。
+ * 更新内容: 增加后端业务月份切换、严格 month 参数校验与选月截止边界，积分继续使用真实 D-1。
  */
 import { createDbConnection } from './db.js';
 import { buildResourceHealth, percentValue } from './computeApi.js';
@@ -1650,19 +1650,19 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       SELECT bucket AS name, COUNT(*) AS value, sort_key
       FROM (
         SELECT CASE
-                 WHEN usage_window_points = 0 THEN '算力用量=0'
-                 WHEN usage_window_points <= 100 THEN '0<算力用量<=100'
-                 WHEN usage_window_points <= 1000 THEN '100<算力用量<=1000'
-                 WHEN usage_window_points <= 5000 THEN '1000<算力用量<=5000'
-                 WHEN usage_window_points <= 10000 THEN '5000<算力用量<=10000'
-                 ELSE '算力用量>10000'
+                 WHEN usage_window_points = 0 THEN '积分=0'
+                 WHEN usage_window_points <= 20 THEN '0<积分<=20'
+                 WHEN usage_window_points <= 200 THEN '20<积分<=200'
+                 WHEN usage_window_points <= 1000 THEN '200<积分<=1000'
+                 WHEN usage_window_points <= 2000 THEN '1000<积分<=2000'
+                 ELSE '积分>2000'
                END AS bucket,
                CASE
                  WHEN usage_window_points = 0 THEN 0
-                 WHEN usage_window_points <= 100 THEN 1
-                 WHEN usage_window_points <= 1000 THEN 2
-                 WHEN usage_window_points <= 5000 THEN 3
-                 WHEN usage_window_points <= 10000 THEN 4
+                 WHEN usage_window_points <= 20 THEN 1
+                 WHEN usage_window_points <= 200 THEN 2
+                 WHEN usage_window_points <= 1000 THEN 3
+                 WHEN usage_window_points <= 2000 THEN 4
                  ELSE 5
                END AS sort_key
         FROM dim_platform_account

@@ -174,7 +174,7 @@ export default function CustomerWorkbookImportSection({ onDataChanged }) {
       <div className="adm-section-head">
         <div>
           <h3 id="customer-workbook-import-title">客户数据导入</h3>
-          <p>读取销售回款、试用转正式和退款明细，映射稳定客户身份；选择文件后先只读预览新增主数据与替换行数，确认影响后才写入。汇总表与算力数据不参与导入。</p>
+          <p>读取销售回款、试用转正式和退款明细，映射稳定客户身份；选择文件后先只读预览新增主数据与替换行数，确认影响后才写入。汇总表与积分数据不参与导入。</p>
         </div>
         <div className="adm-section-actions">
           <input ref={inputRef} className="adm-file-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={selectFile} tabIndex={-1} aria-hidden="true" />

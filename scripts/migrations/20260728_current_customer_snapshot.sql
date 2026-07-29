@@ -33,7 +33,7 @@ COMMENT ON COLUMN fact_current_customer_snapshot.level IS
   '账号版本等级枚举；2=试用版，6=卓越版，9=启航版等，0 表示上游未返回';
 
 COMMENT ON COLUMN fact_current_customer_snapshot.customer_id IS
-  '客户主数据ID；沿用算力快照的稳定客户身份，无法唯一匹配时保持为空';
+  '客户主数据ID；沿用积分快照的稳定客户身份，无法唯一匹配时保持为空';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_current_customer_snapshot_day_account
   ON fact_current_customer_snapshot (snapshot_date, account_key);

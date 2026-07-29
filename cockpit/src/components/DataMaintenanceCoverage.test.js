@@ -24,7 +24,7 @@ test('maintenance navigation stays flat without one-item micro sections', () => 
   assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'org-maintenance'));
   assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'customer-workbook-maintenance'));
   assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'delivery-maintenance'));
-  // 客户概览已移到主看板导航（MENU 的 customers），维护台不再有该页。
+  // 客户概览页已于 2026-07-29 下线，维护台与主看板都不再有该页。
   assert.ok(!MAINTENANCE_MENU.some((item) => item.key === 'customer-management'));
   assert.match(appSource, /activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage/);
   assert.match(sidebarCss, /data-transition-key="maintenance"[\s\S]*?-webkit-line-clamp: 3/);

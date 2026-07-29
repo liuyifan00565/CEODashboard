@@ -37,7 +37,7 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
     { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据' },
     { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据' },
     { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据' },
-    { key: 'computeSync', name: '算力同步数据', structureLabel: '2 张事实表 · 日级数据' },
+    { key: 'computeSync', name: '积分同步数据', structureLabel: '2 张事实表 · 日级数据' },
     { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据' },
     { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据' },
     { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · 生命周期数据' },

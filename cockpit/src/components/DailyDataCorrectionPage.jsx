@@ -93,7 +93,7 @@ const FALLBACK_DATASETS = [
     label: '开户日报',
     dateField: 'stat_date',
     naturalKey: ['stat_date', 'channel_key', 'staff_code', 'opening_metric_type'],
-    authorityMessage: '这里只维护业务开户；外部算力同步产生的开户数据不在本页显示，也不会被修改。',
+    authorityMessage: '这里只维护业务开户；外部积分同步产生的开户数据不在本页显示，也不会被修改。',
     fields: [
       { key: 'stat_date', label: '统计日期', type: 'date', required: true },
       { key: 'channel_key', label: '渠道', type: 'dimension', optionsSource: 'channels' },

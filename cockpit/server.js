@@ -57,7 +57,6 @@ import {
   handleAdminDataRollbackStatusRequest,
 } from './server/adminDataRollback.js';
 import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
-import { handleCustomerManagementRequest } from './server/customerManagement.js';
 import { handleCurrentCustomersRefreshRequest, handleCurrentCustomersRequest } from './server/platformAccountDb.js';
 import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js';
 import {
@@ -175,15 +174,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (url.pathname === '/api/customer-management' && req.method === 'GET') {
-    requireAuth(handleCustomerManagementRequest)(req, res).catch((err) => {
-      if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      }
-      res.end(JSON.stringify({ error: `全量用户数据接口异常：${err.message}` }));
-    });
-    return;
-  }
 
   if (url.pathname === '/api/current-customers' && req.method === 'GET') {
     requireAuth(handleCurrentCustomersRequest)(req, res).catch((err) => {
@@ -210,7 +200,7 @@ const server = http.createServer((req, res) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
-      res.end(JSON.stringify({ error: `算力数据接口异常：${err.message}` }));
+      res.end(JSON.stringify({ error: `积分数据接口异常：${err.message}` }));
     });
     return;
   }
@@ -220,7 +210,7 @@ const server = http.createServer((req, res) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
-      res.end(JSON.stringify({ error: `算力客户接口异常：${err.message}` }));
+      res.end(JSON.stringify({ error: `积分客户接口异常：${err.message}` }));
     });
     return;
   }
@@ -230,7 +220,7 @@ const server = http.createServer((req, res) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
-      res.end(JSON.stringify({ error: `算力手动同步接口异常：${err.message}` }));
+      res.end(JSON.stringify({ error: `积分手动同步接口异常：${err.message}` }));
     });
     return;
   }
@@ -544,7 +534,7 @@ export async function startServer() {
   await verifyDatabaseSchema();
   server.listen(port, '0.0.0.0', () => {
     console.log(`CEO cockpit server listening on http://127.0.0.1:${port}`);
-    // 生产容器内置算力同步定时器：每天北京时间 00:10 自动落库，部署后无需宿主机 crontab。
+    // 生产容器内置积分同步定时器：每天北京时间 00:10 自动落库，部署后无需宿主机 crontab。
     startComputeSyncScheduler();
     // 当前客户快照定时器：每天北京时间 06:00 全量落一份账号版本，供成交版本占比比对使用。
     // 日数据行级前后值每日清理；定时器不阻止进程退出，也不会创建业务快照。

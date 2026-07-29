@@ -3,7 +3,7 @@
 <!-- Update time: 2026-07-28 CST | Update content: ROI 全面下线：不再计算，也不再由任何接口返回（移除 channelRoi 数组、kpiDerived.roi/channelRoi、channelExpenseRatio[].roi、成本维护 periods[].roi）。告警改按费比判定：>53% 标红，>0 且 ≤35.3% 标优。成本维护页 ROI 展示替换为费比。各渠道费比卡主数字固定一位小数，卡内不再展示产出比。 -->
 <!-- Update time: 2026-07-28 CST | Update content: Presale deal version share now reads paid accounts from the latest current-customer snapshot by opened_at; exact roster names determine channels and unconfirmed temporary aliases remain unassigned. -->
 <!-- Update time: 2026-07-27 CST | Update content: 费比分母统一改为不含税回款（回款 ÷ 1.06）；首页总成本 ROI 卡替换为试用转化率卡，卡内展示近 6 个月月度转化率 sparkline。 -->
-<!-- Update time: 2026-07-27 CST | Update content: 内置算力定时同步触发时间由北京时间 00:10 改为 06:00，避开上游平台尚未完成 D-1 日聚合的窗口，消除 D-1 长期落成空值、次日才回填的滞后。 -->
+<!-- Update time: 2026-07-27 CST | Update content: 内置积分定时同步触发时间由北京时间 00:10 改为 06:00，避开上游平台尚未完成 D-1 日聚合的窗口，消除 D-1 长期落成空值、次日才回填的滞后。 -->
 <!-- Update time: 2026-07-23 CST | Update content: Clarified date-range snapshot invariance, order-backed version MoM, and startup compute-sync catch-up behavior. -->
 <!-- Update time: 2026-07-22 CST | Update content: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17，看板快照改为读取本地 Postgres 库 `ceo_dashboard`。 -->
 <!-- Update time: 2026-07-20 CST | Update content: Clarify that future targets are explicit business plans and are never inferred from operational stock-data imports. -->
@@ -17,26 +17,26 @@
 <!-- Update time: 2026-07-20 16:35 CST | Update content: 新增 6 月订单级导入边界：Book3 作为代理订单源，6 月提成工作簿只导入线上/华南/华东订单，试用版行单独进试用链路。 -->
 <!-- Update time: 2026-07-20 15:24 CST | Update content: 部门月度实际覆盖首次部分写入时，从事务内权威日报聚合补齐未提交指标；无可靠基线则拒绝，禁止默认 0 清空同月口径。 -->
 <!-- Update time: 2026-07-20 13:50 CST | Update content: 5-6 月费用工作簿的“费用”按渠道作为 all-inclusive 费比分母导入，前端费比展示合并为单一费用口径。 -->
-<!-- Update time: 2026-07-20 10:45 CST | Update content: 算力独立快照增加完整性、窗口一致性和 D-2 新鲜度底线；异常返回 503，算力页停止渲染示例指标。 -->
-<!-- Update time: 2026-07-20 09:55 CST | Update content: 新增经营月份历史回看接口与侧边栏最新月/上月切换；业务事实严格截止所选月，迟到的算力响应也不得覆盖历史月开户数。 -->
-<!-- Update time: 2026-07-17 18:30 CST | Update content: 数据库快照的回款、版本、续费、交付、开户详情和算力事实统一截到北京时间 D-1，业务月与覆盖参数不得越过报告月。 -->
+<!-- Update time: 2026-07-20 10:45 CST | Update content: 积分独立快照增加完整性、窗口一致性和 D-2 新鲜度底线；异常返回 503，积分页停止渲染示例指标。 -->
+<!-- Update time: 2026-07-20 09:55 CST | Update content: 新增经营月份历史回看接口与侧边栏最新月/上月切换；业务事实严格截止所选月，迟到的积分响应也不得覆盖历史月开户数。 -->
+<!-- Update time: 2026-07-17 18:30 CST | Update content: 数据库快照的回款、版本、续费、交付、开户详情和积分事实统一截到北京时间 D-1，业务月与覆盖参数不得越过报告月。 -->
 <!-- Update time: 2026-07-17 16:40 CST | Update content: 人力成本仅在当月全部启用渠道配置完成后切换，退款 NULL/0 明确区分，ROI 统一为净回款/总成本。 -->
 <!-- Update time: 2026-07-17 11:48 CST | Update content: 日级看板、前端默认日期范围与 mock 统一采用北京时间 D-1，月初和年初回落到 D-1 所属月。 -->
-<!-- Update time: 2026-07-16 20:42 CST | Update content: 算力页高用量、低用量、零用量、低余额和低回复经营判断排除免费版、个人版和试用版，账号类型筛选仍展示全部版本。 -->
-<!-- Update time: 2026-07-21 | Update content: 迁移 20260721_drop_legacy_compute_tables 删除旧版算力日表体系；/api/dashboard-data 算力段仅读周期/快照家族与共享表 fact_compute_usage_daily。 -->
+<!-- Update time: 2026-07-16 20:42 CST | Update content: 积分页高用量、低用量、零用量、低余额和低回复经营判断排除免费版、个人版和试用版，账号类型筛选仍展示全部版本。 -->
+<!-- Update time: 2026-07-21 | Update content: 迁移 20260721_drop_legacy_compute_tables 删除旧版积分日表体系；/api/dashboard-data 积分段仅读周期/快照家族与共享表 fact_compute_usage_daily。 -->
 <!-- Update time: 2026-07-16 20:21 CST | Update content: 本地库回退路径改读同步脚本落库表：客户排行/负责人来自 fact_compute_customer_snapshot（销售/客成负责人不再写死空串），版本消耗来自 fact_compute_level_deduct_period，用量分布来自 fact_compute_usage_range_period，overview 客户汇总来自 fact_compute_customer_summary_period，容量三数来自 fact_compute_platform_period，资源健康由 fact_compute_usage_daily 分项消耗按实时路径同款 buildResourceHealth 推导；不再读取 fact_compute_customer_daily、fact_compute_version_consumption_daily、fact_compute_usage_distribution_daily、fact_compute_resource_health_daily 演示种子表；同步脚本停写无数据源的 target_points。 -->
-<!-- Update time: 2026-07-16 18:50 CST | Update content: 算力页高用量、低用量、低余额用户均改为按全部版本统计。 -->
-<!-- Update time: 2026-07-16 17:15 CST | Update content: 首页开户卡把今日开户数改为昨日开户数；外部算力覆盖字段为 yesterdayOpeningCustomers，窗口为昨日完整日。 -->
+<!-- Update time: 2026-07-16 18:50 CST | Update content: 积分页高用量、低用量、低余额用户均改为按全部版本统计。 -->
+<!-- Update time: 2026-07-16 17:15 CST | Update content: 首页开户卡把今日开户数改为昨日开户数；外部积分覆盖字段为 yesterdayOpeningCustomers，窗口为昨日完整日。 -->
 <!-- Update time: 2026-07-16 14:24 CST | Update content: 开户二级趋势由同步脚本逐日写入 fact_opening_account_daily，常规同步补昨日，一次性回填补当前月历史。 -->
 <!-- Update time: 2026-07-16 13:04 CST | Update content: 经营总览日视图禁止使用公司月度汇总伪装日级数据，优先订单日粒度，没有真实日粒度时返回空。 -->
-<!-- Update time: 2026-07-16 16:58 CST | Update content: 算力页低余额/低用量统计判断限定启航版、卓越版、定制版、创世版四类客户。 -->
-<!-- Update time: 2026-07-16 16:55 CST | Update content: 算力页账号类型筛选恢复展示接口返回的全部版本，低余额/低用量统计口径仍限定四类客户。 -->
-<!-- Update time: 2026-07-16 16:52 CST | Update content: 算力页经营判断区六个小卡改为三列两行排列。 -->
-<!-- Update time: 2026-07-16 16:50 CST | Update content: 算力页经营判断区保留低用量与零用量小卡，并新增高用量和可点击低余额小卡。 -->
-<!-- Update time: 2026-07-16 16:45 CST | Update content: 算力页顶部移除低余额客户卡片，经营判断区展示高用量和可点击低余额小卡。 -->
-<!-- Update time: 2026-07-16 14:40 CST | Update content: 算力页顶部移除低用量客户卡片，保留低用量经营判断与低余额卡片筛选。 -->
-<!-- Update time: 2026-07-16 14:25 CST | Update content: 算力页账号类型筛选与低余额/低用量卡片统一限定为定制、启航、至尊、卓越四类客户。 -->
-<!-- Update time: 2026-07-16 13:05 CST | Update content: 算力页高风险卡调整为低用量客户（排除试用版），新增低余额卡片联动客户明细筛选，并补充客户表去重数与接口总客户数差异说明。 -->
+<!-- Update time: 2026-07-16 16:58 CST | Update content: 积分页低余额/低用量统计判断限定启航版、卓越版、定制版、创世版四类客户。 -->
+<!-- Update time: 2026-07-16 16:55 CST | Update content: 积分页账号类型筛选恢复展示接口返回的全部版本，低余额/低用量统计口径仍限定四类客户。 -->
+<!-- Update time: 2026-07-16 16:52 CST | Update content: 积分页经营判断区六个小卡改为三列两行排列。 -->
+<!-- Update time: 2026-07-16 16:50 CST | Update content: 积分页经营判断区保留低用量与零用量小卡，并新增高用量和可点击低余额小卡。 -->
+<!-- Update time: 2026-07-16 16:45 CST | Update content: 积分页顶部移除低余额客户卡片，经营判断区展示高用量和可点击低余额小卡。 -->
+<!-- Update time: 2026-07-16 14:40 CST | Update content: 积分页顶部移除低用量客户卡片，保留低用量经营判断与低余额卡片筛选。 -->
+<!-- Update time: 2026-07-16 14:25 CST | Update content: 积分页账号类型筛选与低余额/低用量卡片统一限定为定制、启航、至尊、卓越四类客户。 -->
+<!-- Update time: 2026-07-16 13:05 CST | Update content: 积分页高风险卡调整为低用量客户（排除试用版），新增低余额卡片联动客户明细筛选，并补充客户表去重数与接口总客户数差异说明。 -->
 <!-- Update time: 2026-07-16 12:06 CST | Update content: 首页本月/今日开户数统一使用本月自然月至当前时间与今日至当前时间 getCustomerBoardList.new_customer_num；同步脚本默认窗口同步调整。 -->
 <!-- Update time: 2026-07-15 17:24 CST | Update content: Moved the authoritative aggregation reference into the single /doc tree and removed embedded change-log history. -->
 
@@ -55,19 +55,19 @@
 
 `/api/dashboard-data.deliveryRows` 返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的正式交付订单 / 工程师目标聚合。独立的“售前与试用”看板通过 `/api/presale-trials` 读取售前生命周期，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户，两类事实也分别在数据维护中维护。
 
-`/api/dashboard-data` 不实时调用外部算力接口，避免首页等待 token 服务。dashboard 经营快照就绪后，`App` 会在后台调用 `/api/compute-data`，并通过独立的 `applyComputeDashboardSnapshot` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。`/api/compute-data` 只接受平台汇总、客户汇总、日趋势（有客户时还包括客户快照）齐全、最新窗口一致且不早于北京时间 D-2 的终态快照；否则返回 503，算力页显示同步错误并停止渲染内置示例指标。前端经营驾驶舱始终加载最新业务月，不重置算力同步状态、不重复拉取算力接口，也不会用 dashboard 中的兼容算力字段覆盖已经同步的外部算力数据。接口层的历史快照仍与算力最新同步口径隔离；算力响应中的开户数只允许覆盖最新经营月。
+`/api/dashboard-data` 不实时调用外部积分接口，避免首页等待 token 服务。dashboard 经营快照就绪后，`App` 会在后台调用 `/api/compute-data`，并通过独立的 `applyComputeDashboardSnapshot` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。`/api/compute-data` 只接受平台汇总、客户汇总、日趋势（有客户时还包括客户快照）齐全、最新窗口一致且不早于北京时间 D-2 的终态快照；否则返回 503，积分页显示同步错误并停止渲染内置示例指标。前端经营驾驶舱始终加载最新业务月，不重置积分同步状态、不重复拉取积分接口，也不会用 dashboard 中的兼容积分字段覆盖已经同步的外部积分数据。接口层的历史快照仍与积分最新同步口径隔离；积分响应中的开户数只允许覆盖最新经营月。
 
 业务月份 `latestMonth` 默认取 `v_revenue_gross_canonical` 中 `stat_date < 北京今日` 的最新事实月份，并只接受不晚于 D-1 所在报告月的月度退款事实；无有效事实时回退到 D-1 所在月，因此每月 1 日自然回退到上月。废弃的 `fact_sales_member_monthly` 已从数据库、运行时查询和清除链路删除。显式历史回看只接受 HTTP `month` 参数，不再依赖运行时月份覆盖变量，也不会把非法未来月份静默钳制成当前月。
 
-数据库快照中的业务实际事实统一采用半开区间：所选月上界为 `min(所选月自然期末, 北京今日)`，年度累计上界与所选月上界一致。选择历史月份时，回款及订单人员、版本销售、续费、开户、详情和兼容交付全部收口到该月月末；历史月“昨日”类指标表示该月截止日，前日比较表示截止日前一日。目标和计划仍保留所选自然年的全年值，年度实际只累计到所选月。只有 `year_month`、没有业务日字段的公司月度事实和退款事实只能限制到所选月，导入侧必须保证月度汇总只含已闭合数据。算力不属于经营回退范围，始终保留外部接口最新同步 / 真实 D-1 窗口。
+数据库快照中的业务实际事实统一采用半开区间：所选月上界为 `min(所选月自然期末, 北京今日)`，年度累计上界与所选月上界一致。选择历史月份时，回款及订单人员、版本销售、续费、开户、详情和兼容交付全部收口到该月月末；历史月“昨日”类指标表示该月截止日，前日比较表示截止日前一日。目标和计划仍保留所选自然年的全年值，年度实际只累计到所选月。只有 `year_month`、没有业务日字段的公司月度事实和退款事实只能限制到所选月，导入侧必须保证月度汇总只含已闭合数据。积分不属于经营回退范围，始终保留外部接口最新同步 / 真实 D-1 窗口。
 
-前端 KPI 默认日期范围为北京时间 D-1 所属月的第一天至 D-1；每月 1 日回落到上月完整月，每年 1 月 1 日回落到上一年 12 月完整月。mock 的报告月份和算力默认范围使用同一函数，避免空窗或提前包含 D0。前端任意日期范围仅描述报告范围，不会二次缩放数据库快照中的事实、目标、成本或续费；手动查看历史完整月份时仍按 100% 口径计算，不会因月份天数差异缩放 KPI。
+前端 KPI 默认日期范围为北京时间 D-1 所属月的第一天至 D-1；每月 1 日回落到上月完整月，每年 1 月 1 日回落到上一年 12 月完整月。mock 的报告月份和积分默认范围使用同一函数，避免空窗或提前包含 D0。前端任意日期范围仅描述报告范围，不会二次缩放数据库快照中的事实、目标、成本或续费；手动查看历史完整月份时仍按 100% 口径计算，不会因月份天数差异缩放 KPI。
 
 ## 经营目标与回款
 
 - 自营收入真实明细：`scripts/create_self_operated_revenue_tables.sql` 创建 `fact_revenue_order`。`server/importSelfOperatedRevenue.js` 读取月表中的日期、销售、客户、企微群、福客系统负责人、版本、订单号、销售实际业绩、价格、退款、备注和其他说明，并以 `1-4月` 汇总表的同序行补齐线索来源。图片备注公式无法转成可搜索文本，保留来源工作表和行号供回查。
 - 5 月 Book1/Book2 订单明细：`server/importMayOrderDetails.js` 只导入 `2026-05` 非 `试用/试用版` 行，保留来源工作簿、工作表和行号；Book1 归入 `代理`，Book2 默认归入 `线上`/`华南线下`，但行内明确标记 `代理` 的记录归入 `代理`。该脚本固定为“增量”模式，不按月份或文件删除、替换现有订单；同订单号只允许更新此前由 `may-order-details` 批次写入的 Book1/Book2 行，客户工作簿、网页修正、自营月表和无法确认来源的行均拒绝覆盖。空工作簿、重复或缺失订单号会在写入前整批拒绝。成功写入与 `revenue_order` 对应记录、旧手工删除记录及受影响年度 `revenue_daily` 的预览失效/撤销失效在同一事务完成。该明细用于人员下钻和人员排行，不填补公司月度权威总额与明细之间的缺口。
-- 6 月订单明细：`server/importJuneBusinessDetails.js` 导入 `Book3.xlsx` 中去重后的代理订单，并用 `6月提成核算-回款明细（最终定版）.xlsx` 的 `销售回款表明细` 导入线上、华南线下和华东线下订单；其中 `渠道/南棠` 行已在 Book3 中覆盖，不重复导入。`购买类型=试用` 或零金额 `试用版` 行不写入收入；`试用转正式` 且有 `需计算回款` 的行属于正式回款，继续写入订单。两个正式订单来源必须分别非空，提成工作簿的回款、试用转正式、退款 Sheet 也必须通过必需表头校验；空试用/退款结果不会隐式清旧数据。旧库若未具备非空订单号、稳定 UID、导入批次列和全局订单号唯一索引，也会在锁和事务之前拒绝。缺号使用来源行稳定键，空号重复行先按原始业务键去重；批内重复、其他来源占号和并发唯一键冲突均整批回滚。旧数据只按 `june-business-details` 批次和固定来源白名单替换，网页修正同号行显式接管，客户工作簿和未知来源不得覆盖；完成后同事务使涉及订单及修改前后年份的日数据撤销失效，所有 BIGINT 关系键以十进制字符串传递。该明细仍只服务人员/订单下钻，不补齐公司月度权威总额与明细之间的缺口，也不写任何算力表。
+- 6 月订单明细：`server/importJuneBusinessDetails.js` 导入 `Book3.xlsx` 中去重后的代理订单，并用 `6月提成核算-回款明细（最终定版）.xlsx` 的 `销售回款表明细` 导入线上、华南线下和华东线下订单；其中 `渠道/南棠` 行已在 Book3 中覆盖，不重复导入。`购买类型=试用` 或零金额 `试用版` 行不写入收入；`试用转正式` 且有 `需计算回款` 的行属于正式回款，继续写入订单。两个正式订单来源必须分别非空，提成工作簿的回款、试用转正式、退款 Sheet 也必须通过必需表头校验；空试用/退款结果不会隐式清旧数据。旧库若未具备非空订单号、稳定 UID、导入批次列和全局订单号唯一索引，也会在锁和事务之前拒绝。缺号使用来源行稳定键，空号重复行先按原始业务键去重；批内重复、其他来源占号和并发唯一键冲突均整批回滚。旧数据只按 `june-business-details` 批次和固定来源白名单替换，网页修正同号行显式接管，客户工作簿和未知来源不得覆盖；完成后同事务使涉及订单及修改前后年份的日数据撤销失效，所有 BIGINT 关系键以十进制字符串传递。该明细仍只服务人员/订单下钻，不补齐公司月度权威总额与明细之间的缺口，也不写任何积分表。
 - 公司级月度业绩：`scripts/create_revenue_monthly_tables.sql` 创建 `fact_revenue_channel_monthly`。同一业务年份存在可分配的公司月度记录时，`total` 是公司毛回款权威值；`v_revenue_company_monthly_allocated` 不再把 total 按渠道占比放大摊回，各 `channel` 行只保留自己的收入和退款，`total` 与渠道行之和的差额进入 `channel_id IS NULL` 的「未归属」行。不与订单或日报再次相加。
 - 未归属行承接结构行金额（玺承、特殊渠道）和没有渠道归属的退款（玺承退款）。它只进入公司月度/年度合计与退款合计，不出现在任何经营渠道、渠道费比、渠道 ROI 或人员下钻中；因此各渠道回款之和不再等于月度合计，这是预期结果。恒等式为：渠道行金额 + 未归属行金额 = `total` 行金额。
 - 本月回款、年度累计回款、月趋势实际值：统一先读取 `v_revenue_gross_canonical` 的毛回款，再减 `v_revenue_refund_canonical`。来源按自然年依次选择公司月度、真实订单、日报/维护覆盖；公司月度启用时只统计具备完整渠道拆分的月份，不用只有线上范围的订单补齐公司总额。
@@ -105,25 +105,25 @@
 - 费比统一按不含税回款计算：`费比 = 费用 ÷ (净回款 ÷ 1.06) × 100%`（增值税率 6%），分母为 0 时记为 0。总投入费比、各渠道费比卡、KPI 费用卡副标题、成本维护 `periods[].costRatio` 以及 `/api/dashboard-data` 的 `kpiDerived.costRatio`、`channelExpenseRatio[].costRatio` 都走这一口径。`/api/dashboard-data` 不再返回 `channelRoi` 数组。
 - 首页试用转化率卡：口径与交付看板 `kpis.conversionRate` 一致，为当月成交客户数 ÷ 当月试用池客户数（按客户去重）。卡片读取 `/api/presale-trials` 的全量试用事实，在前端按月重算近 6 个月转化率作为 sparkline；历史月截止当月月末，所选业务月截止接口返回的 `asOfDate`（北京时间 D-1）。
 - 开户数：首页“本月开户数”和“昨日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
-  的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部算力数据后，
+  的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部积分数据后，
   服务端读取 `getCustomerBoardList.new_customer_num`：北京时间 D-1 所在月首日至 D-1 23:59:59 窗口作为
   `computeOverview.monthOpeningCustomers`，D-1 00:00:00 至 23:59:59 作为 `computeOverview.yesterdayOpeningCustomers`，
   前端只在收到这两个明确字段时覆盖首页开户卡。
   不再用客户总数、客户记录数或“客户记录数 - 零用量客户数”推导开户数。本地月卡同样使用 D-1 所在报告月，月初不会展示新月空窗；日卡严格查询 D-1，
   `previous` 严格查询 D-2，不再用表中最新日期冒充“昨日”；旧字段 `todayOpeningCustomers` 仅保留一个滚动升级兼容周期。
 - 开户二级趋势：`/api/dashboard-data.detailRows.openings` 来自 `fact_opening_account_daily`，前端只按真实日级行聚合年/月/日，不再使用固定前端开户趋势数组或写死开户目标。`npm run sync:compute` 常规同步会把 D-1 的 `getCustomerBoardList.new_customer_num` 写入该表；容器内调度器每天回填报告月逐日开户数，跨月历史仍可用 `--backfill-openings --opening-start/--opening-end` 补齐。
-- 算力趋势、客户排行、资源健康：页面只读取 `npm run sync:compute` 落库的终态表——趋势来自 `fact_compute_usage_daily`；客户排行（含销售/客成负责人、视频/VOC 消耗）来自 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日，并 LEFT JOIN `dim_compute_level` 得到账号类型；版本消耗来自 `fact_compute_level_deduct_period` 的最新完整窗口；用量分布来自 `fact_compute_usage_range_period` 的最新完整窗口；资源健康由 D-1 及以前的 `fact_compute_usage_daily` 近 30 日分项消耗配合平台与客户周期汇总，通过 `buildResourceHealth` 推导。旧演示种子表 `fact_compute_customer_daily`、`fact_compute_version_consumption_daily`、`fact_compute_usage_distribution_daily`、`fact_compute_resource_health_daily`（连同 `dim_compute_usage_bucket`、`dim_compute_resource`）已由迁移 `20260721_drop_legacy_compute_tables` 删除，`/api/dashboard-data` 中对它们的回退查询也已移除。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，容器内调度器或手动 `npm run sync:compute -- --page-size=500` 从外部平台同步北京时间报告月首日至 D-1 的完整窗口；每月 1 日自动回落到上月完整月，重复执行依赖各表唯一键 upsert 去重。服务在每日 06:00 后启动时，以 `buildComputeSyncWindow` 的精确 `start_time`/`end_time` 查询 `fact_compute_platform_period` 完成标记：标记缺失即补跑，存在则等待次日；失败仍只保留一次 30 分钟重试。`/api/compute-data` 和 `/api/compute-customers` 只查询本地终态表，不在页面请求中实时调用外部平台。
-- 算力年/月/日序列：前端只对已加载的 `computeUsageTrend` 日级真实行做聚合；外部接口或数据库缺少的日期不再由前端生成补点。
-- 算力 overview：总容量/新增/已耗来自 `fact_compute_platform_period` 中截止 D-1 的最新周期汇总；客户数、客户用量、客户余额、接口总客户数、新开客户数、店铺数、平均回复率来自 `fact_compute_customer_summary_period` 中截止 D-1 的最新周期汇总。平均回复率与客户排行回复率均按 0-1 小数自动换算为百分比，与同步映射函数 `percentValue` 一致。
-- 算力页前端派生指标：算力利用率 = `consumedCapacity / totalCapacity`；供需关系图把趋势中的用量、按当前总容量缩放后的容量和二者利用率同屏展示；账号类型筛选展示接口返回的全部版本。高用量、低用量、零用量、低余额和低回复经营判断排除免费版、个人版和试用版：高用量客户按可纳入账号中“算力用量不低于 40 万点”派生；低用量客户按可纳入账号中“算力用量不高于 1 万点”派生，仅用于经营判断和表格标签，不再展示为顶部 KPI 卡片；低余额客户按可纳入账号中“有实际用量，且余额不高于 100 万点或余额/用量不高于 3”派生。顶部 KPI 不再展示低余额客户；经营判断区保留供需差、日峰值、低用量客户、零用量分布，并新增高用量客户与低余额客户小卡，点击低余额小卡会滚动到客户明细表并只保留低余额客户。经营判断的健康/偏紧状态使用低用量客户数量和占比判断，不再用高风险客户数量。表格内仍保留低余额、高消耗、低回复、零用量等标签用于行动建议；建议动作由标签映射为销售提醒充值、客成激活、客成排查配置、余额预警或高价值场景复盘；版本效率洞察按版本消耗占比计算头部版本和前两版本集中度。在用账户数按可纳入账号数扣减零用量客户计算。
-- 算力页客户表数量与总客户数可能不一致：顶部总客户数来自外部 `getCustomerBoardList.customer_num`/接口汇总，客户表来自 `/api/compute-customers` 分页明细并按手机号增量合并去重。外部接口按实时算力用量排序做偏移分页时，同一客户可能跨页重复，也可能因为排序漂移漏出部分客户；表格因此展示“已同步去重 N 条 · 接口总客户 M”，以区分可查看明细数和接口汇总总数。
+- 积分趋势、客户排行、资源健康：页面只读取 `npm run sync:compute` 落库的终态表——趋势来自 `fact_compute_usage_daily`；客户排行（含销售/客成负责人、视频/VOC 消耗）来自 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日，并 LEFT JOIN `dim_compute_level` 得到账号类型；版本消耗来自 `fact_compute_level_deduct_period` 的最新完整窗口；用量分布来自 `fact_compute_usage_range_period` 的最新完整窗口；资源健康由 D-1 及以前的 `fact_compute_usage_daily` 近 30 日分项消耗配合平台与客户周期汇总，通过 `buildResourceHealth` 推导。旧演示种子表 `fact_compute_customer_daily`、`fact_compute_version_consumption_daily`、`fact_compute_usage_distribution_daily`、`fact_compute_resource_health_daily`（连同 `dim_compute_usage_bucket`、`dim_compute_resource`）已由迁移 `20260721_drop_legacy_compute_tables` 删除，`/api/dashboard-data` 中对它们的回退查询也已移除。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，容器内调度器或手动 `npm run sync:compute -- --page-size=500` 从外部平台同步北京时间报告月首日至 D-1 的完整窗口；每月 1 日自动回落到上月完整月，重复执行依赖各表唯一键 upsert 去重。服务在每日 06:00 后启动时，以 `buildComputeSyncWindow` 的精确 `start_time`/`end_time` 查询 `fact_compute_platform_period` 完成标记：标记缺失即补跑，存在则等待次日；失败仍只保留一次 30 分钟重试。`/api/compute-data` 和 `/api/compute-customers` 只查询本地终态表，不在页面请求中实时调用外部平台。
+- 积分年/月/日序列：前端只对已加载的 `computeUsageTrend` 日级真实行做聚合；外部接口或数据库缺少的日期不再由前端生成补点。
+- 积分 overview：总容量/新增/已耗来自 `fact_compute_platform_period` 中截止 D-1 的最新周期汇总；客户数、客户用量、客户余额、接口总客户数、新开客户数、店铺数、平均回复率来自 `fact_compute_customer_summary_period` 中截止 D-1 的最新周期汇总。平均回复率与客户排行回复率均按 0-1 小数自动换算为百分比，与同步映射函数 `percentValue` 一致。
+- 积分页前端派生指标：积分利用率 = `consumedCapacity / totalCapacity`；供需关系图把趋势中的用量、按当前总容量缩放后的容量和二者利用率同屏展示；账号类型筛选展示接口返回的全部版本。高用量、低用量、零用量、低余额和低回复经营判断排除免费版、个人版和试用版：高用量客户按可纳入账号中“积分用量不低于 40 万点”派生；低用量客户按可纳入账号中“积分用量不高于 1 万点”派生，仅用于经营判断和表格标签，不再展示为顶部 KPI 卡片；低余额客户按可纳入账号中“有实际用量，且余额不高于 100 万点或余额/用量不高于 3”派生。顶部 KPI 不再展示低余额客户；经营判断区保留供需差、日峰值、低用量客户、零用量分布，并新增高用量客户与低余额客户小卡，点击低余额小卡会滚动到客户明细表并只保留低余额客户。经营判断的健康/偏紧状态使用低用量客户数量和占比判断，不再用高风险客户数量。表格内仍保留低余额、高消耗、低回复、零用量等标签用于行动建议；建议动作由标签映射为销售提醒充值、客成激活、客成排查配置、余额预警或高价值场景复盘；版本效率洞察按版本消耗占比计算头部版本和前两版本集中度。在用账户数按可纳入账号数扣减零用量客户计算。
+- 积分页客户表数量与总客户数可能不一致：顶部总客户数来自外部 `getCustomerBoardList.customer_num`/接口汇总，客户表来自 `/api/compute-customers` 分页明细并按手机号增量合并去重。外部接口按实时积分用量排序做偏移分页时，同一客户可能跨页重复，也可能因为排序漂移漏出部分客户；表格因此展示“已同步去重 N 条 · 接口总客户 M”，以区分可查看明细数和接口汇总总数。
 - 续费：`fact_renewal_daily` 按渠道×版本先聚合当月到期/已续/续费金额，再 LEFT JOIN 上一月同口径聚合得到 `prev_due_count`/`prev_renewed_count`；当上一月无数据时回退 0。
 - 经营节奏：月时间进度与数据口径一致，只计算北京时间 D-1 及之前已完整结束的自然日（已过完整月=100%、未到月=0%、当月完整天数/30）；年度时间进度仍按 `latestMonth` 月序 / 12。
 - 正式交付聚合：`fact_delivery_order` 聚合交付单数和金额，`biz_delivery_target_monthly` 提供实施工程师月目标；结果保留在 `deliveryRows`。售前与试用看板不展示正式交付客户均价、目标完成率或“目标未配置”。
 
 ## 售前与试用看板
 
-- 最新经营月份由 `App` 统一驱动经营总览、AI 和售前与试用看板；侧边栏和售前页均不提供月份切换，避免与页面内环比、趋势重复。接口调用方显式加载其他月份时，售前页受控月份变化仍会重置渠道、人员弹窗和延期筛选等局部状态，但不影响算力页。
+- 最新经营月份由 `App` 统一驱动经营总览、AI 和售前与试用看板；侧边栏和售前页均不提供月份切换，避免与页面内环比、趋势重复。接口调用方显式加载其他月份时，售前页受控月份变化仍会重置渠道、人员弹窗和延期筛选等局部状态，但不影响积分页。
 - 同一月份快照同时驱动核心指标、渠道环图、阶段风险、月度比较、渠道 / 团队转化与人员负载；月切换不得出现不同模块使用不同时间范围。
 - 「当前试用用户分布」的渠道数量与「成交版本占比」由平台账号同步产出：`/api/presale-trials` 返回 `currentCustomer` 块，试用数量取最新 `fact_account_level_daily` 中 `level = 2` 且 `dim_platform_account.expires_at` 不早于统计日的未过期账号；成交读取 `dim_platform_account`，筛选正式等级 `3,4,6,7,8,9,10,11`，再按上游 `opened_at`（页面「开通时间」）归入所选月份。`fact_current_customer_deal` 仅作兼容保留，当前看板不再读取。数据由每天北京时间 06:00 的定时同步落库，口径与失败重试见 [`current-customer-dashboard.md`](current-customer-dashboard.md)。环图的「按金额」仍取售前手工导入的意向版本 × 标准价——当前客户接口没有意向版本，两半更新节奏不同是刻意保留的。尚未产生任何等级快照时 `available` 为 false，两张图继续沿用手工导入口径。渠道只接受人员表或 2026-07-28 花名册中的精确姓名；备注以「渠道未确认，暂归代理」开头的旧代称不参与解析，统一归入「待归属」，不摊进任何真实渠道。
 - 核心试用转化率使用同一批进入试用并到达观察点的客户，2026-07 为 `12 / 26 = 46.2%`。渠道 / 团队表使用上期启动且已完成观察窗的成熟队列，2026-07 合计为 `15 / 36 = 41.7%`；表内当前试用数和环图总数不是该转化率分母。

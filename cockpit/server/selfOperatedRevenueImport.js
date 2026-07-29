@@ -82,7 +82,7 @@ const VERSION_RULES = [
   { test: /卓越/, name: '卓越版', key: 'zhuoyue', price: 39800, type: '主版本', trial: 0 },
   { test: /启航/, name: '启航版', key: 'qihang', price: 16800, type: '主版本', trial: 0 },
   { test: /旗舰/, name: '旗舰版', key: 'qijian', price: 0, type: '主版本', trial: 0 },
-  { test: /充值|算力/, name: '增购包', key: 'addon', price: 0, type: '增购包', trial: 0 },
+  { test: /充值|积分/, name: '增购包', key: 'addon', price: 0, type: '增购包', trial: 0 },
   { test: /定制/, name: '定制版', key: 'custom', price: 0, type: '主版本', trial: 0 },
 ];
 
@@ -135,7 +135,7 @@ function usableNote(value) {
 function orderType(versionName, salesAmount, refundAmount) {
   if (refundAmount > 0 && salesAmount <= 0) return 'refund';
   if (/试用/.test(versionName ?? '')) return 'trial';
-  if (/充值|算力/.test(versionName ?? '')) return 'recharge';
+  if (/充值|积分/.test(versionName ?? '')) return 'recharge';
   return 'self_operated';
 }
 

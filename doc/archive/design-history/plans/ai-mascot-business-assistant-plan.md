@@ -6,7 +6,7 @@
 
 **Goal:** 让福小客基于当前真实看板快照提供一次事实简报、上下文原因分析、日/月经营报告和页面定位。
 
-**Architecture:** 新增纯函数生成事实简报，`AIAnalysisWidget` 负责一次性展示与快捷命令，`App` 负责定位真实看板区域；现有 `/api/ai/analyze` 继续调用 Qwen，但接收更完整的经营与算力快照。
+**Architecture:** 新增纯函数生成事实简报，`AIAnalysisWidget` 负责一次性展示与快捷命令，`App` 负责定位真实看板区域；现有 `/api/ai/analyze` 继续调用 Qwen，但接收更完整的经营与积分快照。
 
 **Tech Stack:** React 19、Vite 8、Node.js test runner、GSAP、现有通义 DashScope 接口。
 
@@ -57,7 +57,7 @@ Expected: PASS。
 
 **Interfaces:**
 - Consumes: `buildBusinessBrief(snapshot)` 与 `onNavigateInsight(target)`。
-- Produces: 会话内一次事实气泡、日度简报/月度报告/渠道版本/业绩算力快捷问题、页面定位按钮。
+- Produces: 会话内一次事实气泡、日度简报/月度报告/渠道版本/业绩积分快捷问题、页面定位按钮。
 
 - [ ] **Step 1: 写失败集成测试**
 
@@ -86,7 +86,7 @@ Expected: PASS。
 
 **Interfaces:**
 - Consumes: `onNavigateInsight(target)` 的 `performance|channels|trend|versions|compute`。
-- Produces: 平滑滚动、短暂焦点样式和算力页面切换。
+- Produces: 平滑滚动、短暂焦点样式和积分页面切换。
 
 - [ ] **Step 1: 写失败布局测试**
 
@@ -99,7 +99,7 @@ Expected: FAIL，缺少 AI 定位回调。
 
 - [ ] **Step 3: 写最小定位实现**
 
-为现有区域补充稳定 `data-ai-insight-target` 标记；定位时添加并移除 `ai-insight-focus` 类；算力目标调用现有菜单切换。
+为现有区域补充稳定 `data-ai-insight-target` 标记；定位时添加并移除 `ai-insight-focus` 类；积分目标调用现有菜单切换。
 
 - [ ] **Step 4: 验证布局测试通过**
 
@@ -157,7 +157,7 @@ Expected: PASS。
 
 - [ ] **Step 2: 浏览器验证**
 
-检查一次性简报、快捷报告、定位滚动、算力跳转，以及桌面/移动端无重叠。
+检查一次性简报、快捷报告、定位滚动、积分跳转，以及桌面/移动端无重叠。
 
 - [ ] **Step 3: Git 提交与双远端同步**
 

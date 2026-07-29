@@ -1,9 +1,9 @@
 // 更新时间: 2026-07-20 09:55:00 CST
-// 更新内容: 覆盖指定经营月份请求，并锁定历史月份与迟到算力响应的双向隔离。
+// 更新内容: 覆盖指定经营月份请求，并锁定历史月份与迟到积分响应的双向隔离。
 // 更新时间: 2026-07-16 17:15:00 CST
-// 更新内容: 首页开户数统一使用算力接口本月自然月至昨日和昨日完整日的明确开户字段。
+// 更新内容: 首页开户数统一使用积分接口本月自然月至昨日和昨日完整日的明确开户字段。
 // 更新时间: 2026-07-16 12:06:00 CST
-// 更新内容: 首页开户数统一使用算力接口本月自然月至当前时间和今日至当前时间的明确开户字段。
+// 更新内容: 首页开户数统一使用积分接口本月自然月至当前时间和今日至当前时间的明确开户字段。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -198,7 +198,7 @@ test('uses explicit compute opening counts for homepage opening cards when compu
             yesterdayOpeningCustomers: 1,
           },
         computeUsageDistribution: [
-          { name: '算力用量=0', value: 4 },
+          { name: '积分用量=0', value: 4 },
         ],
       }),
     }),
@@ -220,7 +220,7 @@ test('keeps dashboard opening metrics when compute overview lacks explicit openi
       customerCount: 8,
     },
     computeUsageDistribution: [
-      { name: '算力用量=0', value: 4 },
+      { name: '积分用量=0', value: 4 },
     ],
   });
 

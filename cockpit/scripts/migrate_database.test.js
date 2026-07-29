@@ -38,6 +38,7 @@ test('includes compute token usage tables and level-aware snapshot dedup migrati
       '20260721_drop_legacy_compute_tables',
       '20260722_drop_compute_target_table',
       '20260728_drop_superseded_compute_tables',
+      '20260729_compute_points_unit',
     ],
   );
 });
@@ -87,6 +88,8 @@ test('uses the shared dependency order and includes account and customer-name mi
       'cleanup:20260728_drop_superseded_compute_tables',
       'cleanup:20260728_usage_daily_include_components',
       'cleanup:20260728_reconcile_account_level_history',
+      'cleanup:20260729_compute_points_unit',
+      'cleanup:20260729_retire_upstream_dropped_fields',
     ],
   );
 });

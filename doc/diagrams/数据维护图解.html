@@ -379,7 +379,7 @@
   </div>
   <div class="dash-side">
     <div class="on">经营总览</div>
-    <div>算力用量分析</div>
+    <div>积分用量分析</div>
     <div>数据维护</div>
     <div>目标 / 成本 / 组织 / 渠道</div>
   </div>
@@ -405,8 +405,8 @@
       开户实际、版本销量、版本续费到期与已续。
     </div>
     <div class="dash-tile">
-      <b>交付 / 算力</b>
-      交付订单、工程师目标；算力消耗、余额、版本消耗和资源健康。
+      <b>交付 / 积分</b>
+      交付订单、工程师目标；积分消耗、余额、版本消耗和资源健康。
     </div>
   </div>
 </div>
@@ -422,7 +422,7 @@
   </div>
   <div class="snap-card">
     <strong>3. 覆盖运行时数据</strong>
-    <span class="mono">applyDashboardDataSnapshot()</span> 把 KPI、渠道、趋势、版本、算力等数组替换为数据库结果。
+    <span class="mono">applyDashboardDataSnapshot()</span> 把 KPI、渠道、趋势、版本、积分等数组替换为数据库结果。
   </div>
   <div class="snap-card">
     <strong>4. 主界面渲染</strong>
@@ -491,9 +491,9 @@
   <td>如果后续要让交付目标可维护，应单独加交付目标维护入口或导入配置。</td>
 </tr>
 <tr>
-  <td class="pg">算力用量分析</td>
+  <td class="pg">积分用量分析</td>
   <td><span class="pill tbl">fact_compute_usage_daily</span><span class="pill tbl">fact_compute_customer_daily</span><span class="pill tbl">fact_compute_version_consumption_daily</span><span class="pill tbl">fact_compute_resource_health_daily</span><span class="pill tbl">dim_compute_*</span></td>
-  <td>算力消耗、充值、容量、客户余额、版本消耗分布和资源健康来自算力事实表。</td>
+  <td>积分消耗、充值、容量、客户余额、版本消耗分布和资源健康来自积分事实表。</td>
   <td><span class="pill no">不受四个维护页影响</span></td>
   <td>这块由同步/采集链路维护，不走目标、成本、组织、渠道四页。</td>
 </tr>

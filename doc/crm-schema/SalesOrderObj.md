@@ -13,7 +13,7 @@
 | `confirmed_receive_date` | 收货时间 | date_time |  |  |
 | `created_by` | 创建人 | employee |  |  |
 | `create_time` | 创建时间 | date_time |  |  |
-| `current_level` | 已审批节点数量 | number |  |  |
+| `current_level` | 已审批节积分量 | number |  |  |
 | `data_own_department` | 归属部门 | department |  |  |
 | `delivered_amount_sum` | 已发货金额 | currency |  |  |
 | `delivery_comment` | 发货备注 | text |  |  |

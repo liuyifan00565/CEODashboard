@@ -1,5 +1,5 @@
 // 更新时间: 2026-07-23
-// 更新内容: 覆盖算力快照按客户概览稳定身份解析 customer_id 的唯一命中、多账号共享、歧义与重算清空。
+// 更新内容: 覆盖积分快照按客户概览稳定身份解析 customer_id 的唯一命中、多账号共享、歧义与重算清空。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

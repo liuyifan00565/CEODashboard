@@ -1,13 +1,13 @@
 // 更新时间: 2026-07-23
 // 更新内容: 客户快照落库后按客户概览的稳定客户身份解析 customer_id。
 // 更新时间: 2026-07-17 11:30:00 CST
-// 更新内容: 外部算力 API 落库窗口固定截止到北京时间 D-1 完整日，月初自动回落到上月完整月。
+// 更新内容: 外部积分 API 落库窗口固定截止到北京时间 D-1 完整日，月初自动回落到上月完整月。
 // 更新时间: 2026-07-16 20:21:37 CST
 // 更新内容: 移除日表 target_points 的写死 0 写入——该字段无外部数据源且页面不消费，交由表默认值 0 处理。
 // 更新时间: 2026-07-16 14:24:00 CST
 // 更新内容: 同步脚本新增真实日级开户数拉取，默认写入昨日开户，并支持本月逐日回填。
 // 更新时间: 2026-07-16 12:06:00 CST
-// 更新内容: 外部算力 API 落库窗口统一为本月自然月至当前时间。
+// 更新内容: 外部积分 API 落库窗口统一为本月自然月至当前时间。
 import { withBusinessWriteLock } from './businessWriteLock.js';
 const PLATFORM_BOARD_PATH = '/api/v1/customer-management/getPlatformBoard';
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
@@ -17,6 +17,24 @@ const EXTERNAL_API_TIMEOUT_MS = 8000;
 function num(value, fallback = 0) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+// 上游积分字段 = 旧口径 / 5。平台接口顶层至今只给旧字段（无 *_points），
+// 因此这里统一走换算；日明细与客户看板已有积分字段时优先取积分字段。
+const LEGACY_POINTS_DIVISOR = 5;
+
+function pointsValue(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function toPoints(legacyValue) {
+  return pointsValue(legacyValue) / LEGACY_POINTS_DIVISOR;
+}
+
+function preferPoints(pointsField, legacyField) {
+  if (pointsField !== null && pointsField !== undefined && pointsField !== '') return pointsValue(pointsField);
+  return toPoints(legacyField);
 }
 
 function intValue(value) {
@@ -138,12 +156,12 @@ async function getJson({ baseUrl, token, path, params, fetchImpl, timeoutMs = EX
     });
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new Error(`外部算力接口请求失败：HTTP ${response.status} (${path})`);
+      throw new Error(`外部积分接口请求失败：HTTP ${response.status} (${path})`);
     }
     return payload;
   } catch (err) {
     if (err.name === 'AbortError') {
-      throw new Error(`外部算力接口请求超时（${timeoutMs}ms）：${path}`);
+      throw new Error(`外部积分接口请求超时（${timeoutMs}ms）：${path}`);
     }
     throw err;
   } finally {
@@ -230,8 +248,8 @@ export async function loadExternalOpeningDailyRows({
   now = new Date(),
   fetchImpl = globalThis.fetch,
 } = {}) {
-  if (!baseUrl || !token) throw new Error('外部算力接口未配置。');
-  if (typeof fetchImpl !== 'function') throw new Error('当前 Node 环境不支持 fetch，无法读取外部算力接口。');
+  if (!baseUrl || !token) throw new Error('外部积分接口未配置。');
+  if (typeof fetchImpl !== 'function') throw new Error('当前 Node 环境不支持 fetch，无法读取外部积分接口。');
 
   const fallbackRange = buildOpeningBackfillRange(now);
   const dates = enumerateDays(startDate || fallbackRange.startDate, endDate || fallbackRange.endDate);
@@ -251,8 +269,8 @@ export async function loadExternalComputeTokenUsageSnapshot({
   now = new Date(),
   fetchImpl = globalThis.fetch,
 } = {}) {
-  if (!baseUrl || !token) throw new Error('外部算力接口未配置。');
-  if (typeof fetchImpl !== 'function') throw new Error('当前 Node 环境不支持 fetch，无法读取外部算力接口。');
+  if (!baseUrl || !token) throw new Error('外部积分接口未配置。');
+  if (typeof fetchImpl !== 'function') throw new Error('当前 Node 环境不支持 fetch，无法读取外部积分接口。');
 
   const window = buildComputeSyncWindow(now);
   const openingDate = buildYesterdayOpeningDate(now);
@@ -260,8 +278,8 @@ export async function loadExternalComputeTokenUsageSnapshot({
     getJson({ baseUrl, token, path: platformBoardPath, params: window, fetchImpl }),
     getJson({ baseUrl, token, path: customerBoardPath, params: customerBoardParams(window, { page: 1, pageSize: customerPageSize }), fetchImpl }),
   ]);
-  const platformBoard = normalizeApiPayload(platformPayload, '平台算力概览');
-  const customerBoard = normalizeApiPayload(firstCustomerPayload, '客户算力列表');
+  const platformBoard = normalizeApiPayload(platformPayload, '平台积分概览');
+  const customerBoard = normalizeApiPayload(firstCustomerPayload, '客户积分列表');
   const customerRows = [...customerListFromBoard(customerBoard)];
   const total = customerTotalFromBoard(customerBoard);
   const maxPages = Math.max(1, Math.ceil(total / customerPageSize));
@@ -274,7 +292,7 @@ export async function loadExternalComputeTokenUsageSnapshot({
       params: customerBoardParams(window, { page, pageSize: customerPageSize }),
       fetchImpl,
     });
-    customerRows.push(...customerListFromBoard(normalizeApiPayload(payload, `客户算力列表第 ${page} 页`)));
+    customerRows.push(...customerListFromBoard(normalizeApiPayload(payload, `客户积分列表第 ${page} 页`)));
   }
 
   const openingDailyRows = await loadExternalOpeningDailyRows({
@@ -305,11 +323,11 @@ async function upsertPlatformPeriod(connection, window, platformBoard) {
   `, [
     window.start_time,
     window.end_time,
-    intValue(platformBoard.total),
-    intValue(platformBoard.incr),
-    intValue(platformBoard.deduct),
-    intValue(platformBoard.reply_intercept_deduct),
-    intValue(platformBoard.dialogue_test_deduct),
+    toPoints(platformBoard.total),
+    toPoints(platformBoard.incr),
+    toPoints(platformBoard.deduct),
+    toPoints(platformBoard.reply_intercept_deduct),
+    toPoints(platformBoard.dialogue_test_deduct),
   ]);
   return 1;
 }
@@ -326,9 +344,11 @@ async function upsertUsageDaily(connection, platformBoard) {
     //   窗口 deduct = 基础 deduct + ocr + voc + video + 回复拦截 + 对话测试
     // usage_points 驱动日趋势曲线，必须与顶部总量同口径，所以在这里补回组件；
     // deduct_points 保留上游原始基础值，便于回溯核对。
-    const componentPoints = intValue(row.ocr_deduct) + intValue(row.voc_deduct)
-      + intValue(row.video_deduct) + intValue(row.reply_intercept_deduct)
-      + intValue(row.dialogue_test_deduct);
+    const componentPoints = preferPoints(row.ocr_deduct_points, row.ocr_deduct)
+      + preferPoints(row.voc_deduct_points, row.voc_deduct)
+      + preferPoints(row.video_deduct_points, row.video_deduct)
+      + preferPoints(row.reply_intercept_deduct_points, row.reply_intercept_deduct)
+      + preferPoints(row.dialogue_test_deduct_points, row.dialogue_test_deduct);
     await connection.execute(`
       INSERT INTO fact_compute_usage_daily
         (stat_date, usage_points, added_points, capacity_points, deduct_points, incr_points, pool_points,
@@ -349,17 +369,17 @@ async function upsertUsageDaily(connection, platformBoard) {
         synced_at = CURRENT_TIMESTAMP
     `, [
       statDate,
-      intValue(row.deduct) + componentPoints,
-      intValue(row.incr),
-      intValue(pool?.pool ?? row.pool),
-      intValue(row.deduct),
-      intValue(row.incr),
-      intValue(pool?.pool ?? row.pool),
-      intValue(row.ocr_deduct),
-      intValue(row.voc_deduct),
-      intValue(row.video_deduct),
-      intValue(row.reply_intercept_deduct),
-      intValue(row.dialogue_test_deduct),
+      preferPoints(row.deduct_points, row.deduct) + componentPoints,
+      toPoints(row.incr),
+      preferPoints(pool?.pool_points, pool?.pool ?? row.pool),
+      preferPoints(row.deduct_points, row.deduct),
+      toPoints(row.incr),
+      preferPoints(pool?.pool_points, pool?.pool ?? row.pool),
+      preferPoints(row.ocr_deduct_points, row.ocr_deduct),
+      preferPoints(row.voc_deduct_points, row.voc_deduct),
+      preferPoints(row.video_deduct_points, row.video_deduct),
+      preferPoints(row.reply_intercept_deduct_points, row.reply_intercept_deduct),
+      preferPoints(row.dialogue_test_deduct_points, row.dialogue_test_deduct),
     ]);
     written += 1;
   }
@@ -388,13 +408,13 @@ async function upsertCustomerSummary(connection, window, customerBoard) {
     window.end_time,
     intValue(customerBoard.customer_num),
     customerTotalFromBoard(customerBoard),
-    intValue(customerBoard.deduct),
-    intValue(customerBoard.pool),
+    preferPoints(customerBoard.deduct_points, customerBoard.deduct),
+    preferPoints(customerBoard.pool_points, customerBoard.pool),
     num(customerBoard.avg_ai_reply_rate ?? customerBoard.average_ai_reply_rate),
     intValue(customerBoard.new_customer_num),
     intValue(customerBoard.new_shop_num),
-    intValue(customerBoard.video_deduct),
-    intValue(customerBoard.voc_deduct),
+    preferPoints(customerBoard.video_deduct_points, customerBoard.video_deduct),
+    preferPoints(customerBoard.voc_deduct_points, customerBoard.voc_deduct),
   ]);
   return 1;
 }
@@ -430,17 +450,9 @@ async function pruneSameDayPeriodSnapshots(connection, window) {
     `DELETE FROM fact_compute_customer_summary_period WHERE ${rangeCondition}`,
     rangeParams
   );
-  await connection.execute(
-    `DELETE FROM fact_compute_level_deduct_period WHERE ${rangeCondition}`,
-    rangeParams
-  );
-  await connection.execute(
-    `DELETE FROM fact_compute_usage_range_period WHERE ${rangeCondition}`,
-    rangeParams
-  );
 }
 
-async function writeComputeTokenUsage(connection, snapshot) {
+async function writeComputeUsage(connection, snapshot) {
   // 客户快照、版本消耗、用量区间三张表已于 2026-07-28 下线：
   // 客户明细改由 dim_platform_account 提供，版本消耗与用量区间改为对该表现场聚合，
   // 因此这里不再写入，客户身份也改由平台账号同步负责解析。
@@ -473,7 +485,7 @@ async function inTransaction(connection, work) {
 export async function persistComputeTokenUsage(connection, snapshot) {
   return withBusinessWriteLock(connection, () => inTransaction(
     connection,
-    () => writeComputeTokenUsage(connection, snapshot),
+    () => writeComputeUsage(connection, snapshot),
   ));
 }
 
@@ -485,7 +497,7 @@ export async function persistOpeningDailyRows(connection, rows = []) {
 
 export async function persistComputeSync(connection, snapshot, openingRows = null) {
   return withBusinessWriteLock(connection, () => inTransaction(connection, async () => {
-    const result = await writeComputeTokenUsage(connection, snapshot);
+    const result = await writeComputeUsage(connection, snapshot);
     const openingBackfill = openingRows == null
       ? null
       : { openingDays: await upsertOpeningDailyRows(connection, openingRows) };

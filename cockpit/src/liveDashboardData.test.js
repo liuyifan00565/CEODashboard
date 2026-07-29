@@ -1,5 +1,5 @@
 // 更新时间: 2026-07-20 17:03:00 CST
-// 更新内容: 锁定前端默认最新经营月、截止日期展示，以及算力独立同步的副作用边界。
+// 更新内容: 锁定前端默认最新经营月、截止日期展示，以及积分独立同步的副作用边界。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -98,5 +98,5 @@ test('gates compute page content on real compute data while loading', () => {
 test('shows the compute api error instead of rendering bundled example metrics', () => {
   assert.match(computePageSource, /if \(computeDataState\.status === 'error'\) \{/);
   assert.match(computePageSource, /className="cpu-sync cpu-sync--error" role="alert"/);
-  assert.match(computePageSource, /\{computeDataState\.error \|\| '请稍后重试，或联系管理员检查算力同步任务。'\}/);
+  assert.match(computePageSource, /\{computeDataState\.error \|\| '请稍后重试，或联系管理员检查积分同步任务。'\}/);
 });

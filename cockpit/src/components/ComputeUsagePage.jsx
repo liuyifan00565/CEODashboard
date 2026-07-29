@@ -1,13 +1,13 @@
 // 更新时间: 2026-07-20 10:40:00 CST
-// 更新内容: 算力同步失败时显示真实接口错误并停止渲染示例指标。
+// 更新内容: 积分同步失败时显示真实接口错误并停止渲染示例指标。
 // 更新时间: 2026-07-16 23:48:00 CST
 // 更新内容: 经营判断小卡使用图标和选中态表达可筛选，不再显示点击提示文案。
 // 更新时间: 2026-07-16 20:58:00 CST
-// 更新内容: 修复经营判断零用量计数引用已移除的 distribution 参数导致算力页崩溃。
+// 更新内容: 修复经营判断零用量计数引用已移除的 distribution 参数导致积分页崩溃。
 // 更新时间: 2026-07-16 20:42:00 CST
-// 更新内容: 算力页高低用量、零用量和低余额经营判断排除免费版、个人版和试用版。
+// 更新内容: 积分页高低用量、零用量和低余额经营判断排除免费版、个人版和试用版。
 // 更新时间: 2026-07-16 18:55:00 CST
-// 更新内容: 算力页高低用量和低余额按全部版本统计，两个趋势滑动条固定15天窗口仅支持左右查看。
+// 更新内容: 积分页高低用量和低余额按全部版本统计，两个趋势滑动条固定15天窗口仅支持左右查看。
 import { useMemo, useRef, useState } from 'react';
 
 import AppIcon from './AppIcon';
@@ -24,7 +24,7 @@ import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
 
 const SEARCH_KEYWORDS = {
-  overview: ['算力', '总容量', '新增', '消耗', '客户', '回复率', '余额', '利用率', '低用量', '低余额', '经营判断'],
+  overview: ['积分', '总容量', '新增', '消耗', '客户', '回复率', '余额', '利用率', '低用量', '低余额', '经营判断'],
   trend: ['趋势', '年', '月', '日', '日期', '自动回复', '商品同步', '容量', '供需', '利用率', '峰值'],
   version: ['版本', '试用版', '企业版', '旗舰版', '卓越版', '创世版', '启航版', '版本效率'],
   distribution: ['分布', '用量', '客户占比', '高消耗', '零用量', '激活'],
@@ -39,8 +39,8 @@ const DIM_TREND_LABELS = {
 };
 const DEFAULT_VISIBLE_TREND_DAYS = 15;
 const CUSTOMER_SORT_FIELDS = [
-  { key: 'usage', label: '算力用量', getValue: (row) => row.usage },
-  { key: 'balance', label: '算力余额', getValue: (row) => row.balance },
+  { key: 'usage', label: '积分用量', getValue: (row) => row.usage },
+  { key: 'balance', label: '积分余额', getValue: (row) => row.balance },
   { key: 'reply', label: '平均回复率', getValue: (row) => row.averageReplyRate },
 ];
 const CUSTOMER_SORT_DIRECTIONS = { asc: '升序', desc: '降序' };
@@ -70,24 +70,26 @@ const COMPUTE_PIE_LABEL_SLOTS = {
   '旗舰版': { side: 'right', y: -2, align: 'left' },
   '免费版': { side: 'right', y: 38, align: 'left' },
   '卓越版': { side: 'right', y: 86, align: 'left' },
-  /* 算力用量分布 — 6 个切片全部定义 slot，避免小扇区引导线与标签脱节 */
-  '算力用量=0':           { y: -88, align: 'left' },
-  '算力用量>10000':       { y: -96, align: 'left' },
-  '0<算力用量<=100':      { y: -60, align: 'left' },
-  '100<算力用量<=1000':   { y: -24, align: 'left' },
-  '1000<算力用量<=5000':  { y: 12,  align: 'left' },
-  '5000<算力用量<=10000': { y: 48,  align: 'left' },
+  /* 积分用量分布 — 6 个切片全部定义 slot，避免小扇区引导线与标签脱节 */
+  '积分=0':          { y: -88, align: 'left' },
+  '积分>2000':       { y: -96, align: 'left' },
+  '0<积分<=20':      { y: -60, align: 'left' },
+  '20<积分<=200':    { y: -24, align: 'left' },
+  '200<积分<=1000':  { y: 12,  align: 'left' },
+  '1000<积分<=2000': { y: 48,  align: 'left' },
 };
 const COMPUTE_STACKED_PIE_LABELS = new Set([
   '卓越版',
-  '100<算力用量<=1000',
-  '1000<算力用量<=5000',
-  '5000<算力用量<=10000',
+  '20<积分<=200',
+  '200<积分<=1000',
+  '1000<积分<=2000',
 ]);
 const LOW_REPLY_RATE = 60;
-const LOW_BALANCE_POINTS = 1000000;
-const LOW_USAGE_POINTS = 10000;
-const HIGH_USAGE_POINTS = 400000;
+// 2026-07-29 上游口径由 token 改为积分，points = 旧值 / 5。
+// 三个阈值同步除以 5，保证同一批客户仍落在同一档，而不是因为换算悄悄变严 5 倍。
+const LOW_BALANCE_POINTS = 200000;
+const LOW_USAGE_POINTS = 2000;
+const HIGH_USAGE_POINTS = 80000;
 const BALANCE_COVERAGE_RISK = 3;
 const CUSTOMER_SEGMENT_FILTER_ALL = 'all';
 const CUSTOMER_SEGMENT_FILTERS = {
@@ -132,10 +134,10 @@ function percentOf(numerator, denominator) {
 
 function formatPieLabelName(name) {
   const text = String(name || '');
-  const rangeMatch = text.match(/^(\d+)<算力用量<=([\d]+)$/);
+  const rangeMatch = text.match(/^(\d+)<积分<=([\d]+)$/);
   if (rangeMatch) return `${rangeMatch[1]}-${rangeMatch[2]}`;
-  if (text.startsWith('算力用量>')) return text.replace('算力用量', '');
-  if (text.startsWith('算力用量=')) return text.replace('算力用量', '');
+  if (text.startsWith('积分>')) return text.replace('积分', '');
+  if (text.startsWith('积分=')) return text.replace('积分', '');
   return text;
 }
 
@@ -328,7 +330,7 @@ function buildResourceHealthInsight(resourceHealth) {
   const sorted = [...resourceHealth].sort((a, b) => b.usage - a.usage);
   const top = sorted[0];
   const activeCount = sorted.filter((row) => Number(row.value || row.usage) > 0).length;
-  return `${top.name}占组件消耗最高，为 ${formatPct(top.usage)}；当前有 ${formatInt(activeCount)} 个组件产生 token 消耗。`;
+  return `${top.name}占组件消耗最高，为 ${formatPct(top.usage)}；当前有 ${formatInt(activeCount)} 个组件产生积分消耗。`;
 }
 
 function buildExecutiveSnapshot({ overview, trend, customerRows }) {
@@ -352,13 +354,13 @@ function buildExecutiveSnapshot({ overview, trend, customerRows }) {
   let status = '健康';
   let tone = 'healthy';
   let cause = `容量消耗率 ${formatPct(utilizationRate)}，当前容量池仍有余量。`;
-  let action = '继续观察新增算力与消耗峰值是否同步抬升。';
+  let action = '继续观察新增积分与消耗峰值是否同步抬升。';
 
   if (utilizationRate >= 75 || lowUsageRate >= 15 || lowUsageCount >= 50) {
     status = '偏紧';
     tone = 'risk';
     cause = `低用量客户 ${formatInt(lowUsageCount)} 个，低余额 ${formatInt(lowBalanceCount)} 个，消耗质量需要前置管控。`;
-    action = '先激活低用量客户，再处理低余额账户补充算力。';
+    action = '先激活低用量客户，再处理低余额账户补充积分。';
   } else if (lowUsageCount >= 10 || lowReplyCount >= 10) {
     status = '低效待激活';
     tone = 'warn';
@@ -557,7 +559,7 @@ function buildTrendOption({ trend, tokens }) {
         textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.55)',
         textShadowBlur: usePlainChartText ? 0 : 8,
       },
-      data: ['算力用量'],
+      data: ['积分用量'],
     },
     grid: { top: 42, left: 10, right: 12, bottom: showSlider ? 44 : 8, containLabel: true },
     dataZoom: showSlider ? [
@@ -616,8 +618,8 @@ function buildTrendOption({ trend, tokens }) {
       formatter: (params) => {
         const bucket = buckets[params[0]?.dataIndex] ?? null;
         return [
-          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 算力用量`),
-          tooltipRow({ color: usageColor, label: '算力用量', value: formatWan(params.find((item) => item.seriesName === '算力用量')?.value || 0) }),
+          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 积分用量`),
+          tooltipRow({ color: usageColor, label: '积分用量', value: formatWan(params.find((item) => item.seriesName === '积分用量')?.value || 0) }),
         ].join('');
       },
     },
@@ -638,7 +640,7 @@ function buildTrendOption({ trend, tokens }) {
     },
     series: [
       {
-        name: '算力用量',
+        name: '积分用量',
         type: 'bar',
         barWidth: 22,
         barCategoryGap: '42%',
@@ -650,7 +652,7 @@ function buildTrendOption({ trend, tokens }) {
         data: usage,
       },
       {
-        name: '算力用量',
+        name: '积分用量',
         type: 'line',
         smooth: true,
         symbol: 'circle',
@@ -736,7 +738,7 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
         textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.55)',
         textShadowBlur: usePlainChartText ? 0 : 8,
       },
-      data: ['算力总容量', '算力用量', '利用率'],
+      data: ['积分总容量', '积分用量', '利用率'],
     },
     grid: { top: 42, left: 10, right: 12, bottom: showSlider ? 44 : 8, containLabel: true },
     dataZoom: showSlider ? [
@@ -794,13 +796,13 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
       textStyle: { color: txt, fontSize: 13 },
       formatter: (params) => {
         const bucket = buckets[params[0]?.dataIndex] ?? null;
-        const capacityValue = params.find((item) => item.seriesName === '算力总容量')?.value || 0;
-        const usageValue = params.find((item) => item.seriesName === '算力用量')?.value || 0;
+        const capacityValue = params.find((item) => item.seriesName === '积分总容量')?.value || 0;
+        const usageValue = params.find((item) => item.seriesName === '积分用量')?.value || 0;
         const utilizationValue = params.find((item) => item.seriesName === '利用率')?.value || 0;
         return [
-          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 算力供需`),
-          tooltipRow({ color: capacityColor, label: '算力总容量', value: formatWan(capacityValue) }),
-          tooltipRow({ color: usageColor, label: '算力用量', value: formatWan(usageValue) }),
+          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 积分供需`),
+          tooltipRow({ color: capacityColor, label: '积分总容量', value: formatWan(capacityValue) }),
+          tooltipRow({ color: usageColor, label: '积分用量', value: formatWan(usageValue) }),
           tooltipRow({ color: utilizationColor, label: '利用率', value: formatPct(utilizationValue) }),
         ].join('');
       },
@@ -836,7 +838,7 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
     ],
     series: [
       {
-        name: '算力总容量',
+        name: '积分总容量',
         type: 'line',
         smooth: true,
         symbol: 'circle',
@@ -861,7 +863,7 @@ function buildCapacityTrendOption({ trend, tokens, totalCapacity }) {
         data: capacity,
       },
       {
-        name: '算力用量',
+        name: '积分用量',
         type: 'bar',
         barWidth: 18,
         itemStyle: {
@@ -1202,28 +1204,28 @@ export default function ComputeUsagePage({
 
   const kpis = [
     {
-      label: '可用算力池',
+      label: '可用积分池',
       value: formatInt(overview.totalCapacity),
       sub: '当前可调度总容量',
       meta: `净增 ${formatSignedInt(executive.netCapacity)}`,
       tone: 'capacity',
-      keywords: ['可用算力池', '算力总容量', '容量', '余额'],
+      keywords: ['可用积分池', '积分总容量', '容量', '余额'],
     },
     {
-      label: '本期消耗算力',
+      label: '本期消耗积分',
       value: formatInt(overview.consumedCapacity),
       sub: '近30天累计消耗',
       meta: `峰值 ${formatWan(executive.peakUsage)} · ${executive.usageDeltaLabel}`,
       tone: 'burn',
-      keywords: ['本期消耗算力', '消耗算力', '用量', '趋势'],
+      keywords: ['本期消耗积分', '消耗积分', '用量', '趋势'],
     },
     {
-      label: '算力利用率',
+      label: '积分利用率',
       value: formatPct(executive.utilizationRate),
       sub: '消耗 / 总容量',
       meta: `客户均用 ${formatInt(executive.averageCustomerUsage)} 点`,
       tone: 'reply',
-      keywords: ['算力利用率', '利用率', '供需', '效率'],
+      keywords: ['积分利用率', '利用率', '供需', '效率'],
     },
     {
       label: '在用账户数',
@@ -1352,7 +1354,7 @@ export default function ComputeUsagePage({
     return (
       <div className="cpu-page" data-ai-insight-target="compute">
         <div className="cpu-sync cpu-sync--loading" role="status">
-          <span>正在同步 token 用量数据</span>
+          <span>正在同步积分数据</span>
           <b>加载完成后自动显示，不使用本地示例数据。</b>
         </div>
         <div className="cpu-skeleton-grid" aria-hidden="true">
@@ -1371,8 +1373,8 @@ export default function ComputeUsagePage({
     return (
       <div className="cpu-page" data-ai-insight-target="compute">
         <div className="cpu-sync cpu-sync--error" role="alert">
-          <span>算力数据暂不可用</span>
-          <b>{computeDataState.error || '请稍后重试，或联系管理员检查算力同步任务。'}</b>
+          <span>积分数据暂不可用</span>
+          <b>{computeDataState.error || '请稍后重试，或联系管理员检查积分同步任务。'}</b>
         </div>
       </div>
     );
@@ -1407,7 +1409,7 @@ export default function ComputeUsagePage({
           <span className="cpu-command__text">{executive.cause}</span>
           <span className="cpu-command__action">{executive.action}</span>
         </div>
-        <div className="cpu-command__metrics" aria-label="算力经营判断指标">
+        <div className="cpu-command__metrics" aria-label="积分经营判断指标">
           {executive.metrics.map((metric) => (
             metric.segmentFilter ? (
               <button
@@ -1439,8 +1441,8 @@ export default function ComputeUsagePage({
       <div className="cpu-grid">
         <Panel
           className="cpu-panel--trend"
-          title={`${periodLabel}算力用量趋势`}
-          sub="算力用量"
+          title={`${periodLabel}积分用量趋势`}
+          sub="积分用量"
           active={matchesTerm(SEARCH_KEYWORDS.trend, searchTerm)}
         >
           <div className="cpu-trend-chart">
@@ -1450,7 +1452,7 @@ export default function ComputeUsagePage({
 
         <Panel
           className="cpu-panel--capacity-trend"
-          title={`${periodLabel}算力供需关系`}
+          title={`${periodLabel}积分供需关系`}
           sub="容量池 · 消耗 · 利用率"
           active={matchesTerm(SEARCH_KEYWORDS.trend, searchTerm)}
         >
@@ -1461,11 +1463,11 @@ export default function ComputeUsagePage({
 
         <Panel
           className="cpu-panel--health"
-          title="算力消耗构成"
+          title="积分消耗构成"
           sub="OCR · VOC · 视频 · 回复拦截 · 对话测试"
           active={matchesTerm(SEARCH_KEYWORDS.health, searchTerm)}
         >
-          <div className="cpu-health" aria-label="算力消耗构成">
+          <div className="cpu-health" aria-label="积分消耗构成">
             {resourceHealth.map((row) => (
               <div className="cpu-health-row" key={row.key}>
                 <span className="cpu-health-row__name">{row.name}</span>
@@ -1482,7 +1484,7 @@ export default function ComputeUsagePage({
 
         <Panel
           className="cpu-panel--pie cpu-panel--version-pie"
-          title="各版本算力消耗"
+          title="各版本积分消耗"
           animate={false}
           active={matchesTerm(SEARCH_KEYWORDS.version, searchTerm)}
         >
@@ -1494,7 +1496,7 @@ export default function ComputeUsagePage({
 
         <Panel
           className="cpu-panel--pie cpu-panel--usage-pie"
-          title="算力用量分布"
+          title="积分用量分布"
           animate={false}
           active={matchesTerm(SEARCH_KEYWORDS.distribution, searchTerm)}
         >
@@ -1507,7 +1509,7 @@ export default function ComputeUsagePage({
 
       <Panel
         className="cpu-panel--customers"
-        title="客户算力明细排行"
+        title="客户积分明细排行"
         sub={`${formatInt(customerTotal)} 条客户记录 · ${selectedSortLabel} · ${tableTotalNote}`}
         active={matchesTerm(SEARCH_KEYWORDS.customer, searchTerm)}
         panelRef={customerPanelRef}
@@ -1564,14 +1566,14 @@ export default function ComputeUsagePage({
                   onChange={updateCustomerColumnFilter}
                 />
                 <CustomerSortableHeader
-                  label="算力用量"
+                  label="积分用量"
                   sortFieldKey="usage"
                   activeSortField={activeSortField}
                   activeSortDirection={activeSortDirection}
                   onSortChange={updateCustomerSort}
                 />
                 <CustomerSortableHeader
-                  label="算力余额"
+                  label="积分余额"
                   sortFieldKey="balance"
                   activeSortField={activeSortField}
                   activeSortDirection={activeSortDirection}

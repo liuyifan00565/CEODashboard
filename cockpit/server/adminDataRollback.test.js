@@ -38,7 +38,7 @@ test('rollback whitelist contains only business facts and targets', () => {
   assert.equal(BUSINESS_ROLLBACK_TABLES.some((table) => table.startsWith('fact_compute_')), false);
   assert.equal(BUSINESS_ROLLBACK_TABLES.some((table) => table.startsWith('dim_')), false);
   assert.equal(BUSINESS_ROLLBACK_TABLES.includes('fact_ai_interaction'), false);
-  assert.ok(BUSINESS_ROLLBACK_PRESERVED.includes('外部算力事实数据'));
+  assert.ok(BUSINESS_ROLLBACK_PRESERVED.includes('外部积分事实数据'));
   assert.ok(BUSINESS_ROLLBACK_PRESERVED.some((label) => label.includes('基础资料')));
 });
 

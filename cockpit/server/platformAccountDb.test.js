@@ -67,7 +67,7 @@ test('a header sort maps to its whitelisted column in both directions', () => {
 
 test('sorting by 较前日 compares the ratio and sinks rows without a previous day', () => {
   const { orderBy } = buildPlatformAccountQuery({ sortField: 'usageChange' });
-  assert.match(orderBy, /CASE WHEN usage_prev_day_points = 0 THEN NULL/);
+  assert.match(orderBy, /^day_change_pct DESC NULLS LAST$/);
   assert.match(orderBy, /DESC NULLS LAST$/);
 });
 

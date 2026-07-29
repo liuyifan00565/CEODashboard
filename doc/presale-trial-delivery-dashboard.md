@@ -6,7 +6,7 @@
 <!-- 更新时间: 2026-07-21 CST；更新内容: 将页面明确命名为“售前与试用”，与正式交付订单/目标分离；售前客户写入稳定 customer_id，更新监控分别检查两条链路。 -->
 <!-- 更新时间: 2026-07-20 22:00:00 CST；更新内容: 风险及超期统计限定为有效到期日在所选月的试用，历史超期仅保留在到期明细。 -->
 <!-- 更新时间: 2026-07-20 18:40:00 CST；更新内容: 5 月试用专项导入在空解析结果时前置终止，避免无意义事务和空 IN 查询。 -->
-<!-- 更新时间: 2026-07-20 17:25:00 CST；更新内容: 6 月试用转正式购买版本归并到核心版本，启航/启航版+算力归启航版，卓越版+算力归卓越版，空购买版本按付款金额兜底。 -->
+<!-- 更新时间: 2026-07-20 17:25:00 CST；更新内容: 6 月试用转正式购买版本归并到核心版本，启航/启航版+积分归启航版，卓越版+积分归卓越版，空购买版本按付款金额兜底。 -->
 <!-- 更新时间: 2026-07-20 17:05:00 CST；更新内容: 成交版本占比按所选月成交时间统计所有试用转正式客户，不再要求试用开始于当月或单独标记试用完成。 -->
 <!-- 更新时间: 2026-07-20 16:35:00 CST；更新内容: 新增 6 月 Book3 与 6 月提成工作簿试用数据导入，试用版行进入售前试用链路且不进入收入。 -->
 <!-- 更新时间: 2026-07-20 15:10:00 CST；更新内容: 新增 Book1/Book2 试用版行导入售前试用生命周期，试用版行进入试用池和 trial_usage 行为，不进入收入。 -->
@@ -38,7 +38,7 @@
 - `fact_presale_trial_assignment`：配置人员接手与结束时间，支持按统计日还原人员归属和转交历史。
 - `fact_presale_trial_extension`：每次延期的天数、前后到期日、原因、操作人、批准时间和幂等键。
 
-空库建表脚本为 `scripts/create_presale_trial_tables.sql`（迁移到 Postgres 之前的 MySQL 脚本；Postgres 库的现行结构以 `scripts/postgres/baseline.sql` 为准）。存量库通过 `scripts/migrate_presale_trial_customer_fields.sql` 幂等补充 `account_opened_date` 与 `purchased_version_id`，并将 `actual_deal_amount_yuan` 调整为可空；禁止用意向版本或预计金额自动回填实际购买信息。两项脚本均已纳入 `npm run db:migrate`、schema 启动门禁和阿里云共享 manifest，固定在 runtime 与算力唯一键之后执行。已完成版本由 `schema_migrations` 跳过。本地验收数据脚本为 `scripts/seed_presale_trial_local.sql`，只重建 `data_origin = local_seed` 的子流水，不改真实业务记录；阿里云交付包不会自动写入本地种子数据。
+空库建表脚本为 `scripts/create_presale_trial_tables.sql`（迁移到 Postgres 之前的 MySQL 脚本；Postgres 库的现行结构以 `scripts/postgres/baseline.sql` 为准）。存量库通过 `scripts/migrate_presale_trial_customer_fields.sql` 幂等补充 `account_opened_date` 与 `purchased_version_id`，并将 `actual_deal_amount_yuan` 调整为可空；禁止用意向版本或预计金额自动回填实际购买信息。两项脚本均已纳入 `npm run db:migrate`、schema 启动门禁和阿里云共享 manifest，固定在 runtime 与积分唯一键之后执行。已完成版本由 `schema_migrations` 跳过。本地验收数据脚本为 `scripts/seed_presale_trial_local.sql`，只重建 `data_origin = local_seed` 的子流水，不改真实业务记录；阿里云交付包不会自动写入本地种子数据。
 
 ## 统计日与历史回放
 
@@ -208,7 +208,7 @@ D0 当天新开始、行为、成交、延期和人员接手均不得进入 D-1 
 
 6 月 `server/importJuneBusinessDetails.js` 将 `Book3.xlsx` 中零金额试用行、`6月提成核算-回款明细（最终定版）.xlsx` 的 `销售回款表明细` 试用行，以及 `试用转正式表` 的客户档案合并进入 `fact_presale_trial`。已有客户档案匹配到试用订单行时，订单行只补一条 `trial_usage` 行为，避免同一客户在试用看板重复成多个生命周期；未匹配客户按来源行生成稳定 `trial_code`。`试用转正式表` 的购买版本、付款金额、升级/付款日期会写入成交字段；但收入仍以正式订单明细为准，试用版行不写 `fact_revenue_order`。
 
-`试用转正式表` 的成交购买版本按核心产品归并展示：`启航`、`启航版+算力` 归入 `启航版`，`卓越版+算力` 归入 `卓越版`，`定制尊享` 保持为 `定制尊享版`；购买版本为空但付款金额可识别时按金额兜底到核心版本。该归并只影响试用成交版本口径，不改写订单实收金额。
+`试用转正式表` 的成交购买版本按核心产品归并展示：`启航`、`启航版+积分` 归入 `启航版`，`卓越版+积分` 归入 `卓越版`，`定制尊享` 保持为 `定制尊享版`；购买版本为空但付款金额可识别时按金额兜底到核心版本。该归并只影响试用成交版本口径，不改写订单实收金额。
 
 - 主表以 `trial_code` 幂等更新，行为以 `(trial_id, behavior_type, behavior_at)` 幂等更新，人员归属以 `(trial_id, staff_id, assigned_at)` 幂等更新。
 - 渠道、配置人员和产品版本必须使用维表中的稳定业务编码；不存在、已停用或角色不符时逐行拒绝，不按展示名称猜测外键。客户优先使用稳定客户编码，只有归一名称唯一时才映射/建立 `customer_id`；同名歧义不得猜测。

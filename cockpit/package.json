@@ -11,7 +11,7 @@
     "verify": "npm run lint && npm test && npm run build",
     "db:migrate": "node scripts/migrate_database.mjs",
     "db:check": "node scripts/check_database_schema.mjs",
-    "sync:compute": "node server/syncComputeTokenUsage.js",
+    "sync:compute": "node server/syncComputeUsage.js",
     "sync:platform-accounts": "node server/syncPlatformAccounts.js",
     "sync:current-customers": "node server/syncCurrentCustomers.js",
     "sync:crm": "node server/syncFxiaokeCrm.js",

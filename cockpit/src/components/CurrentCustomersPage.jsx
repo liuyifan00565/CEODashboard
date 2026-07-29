@@ -56,11 +56,10 @@ function statusMeta(status) {
 // 筛选按钮和表格里的状态徽章共用 statusMeta，颜色与文案不会各说各的。
 const STATUS_FILTERS = [1, 0, 3].map((value) => ({ value, ...statusMeta(value) }));
 
+// 环比百分比由上游直接给出（day_change）。上游已停供「前日用量」，本地无法再自行计算。
 function usageChange(row) {
-  const current = Number(row.yesterdayUsage) || 0;
-  const previous = Number(row.previousDayUsage) || 0;
-  if (!previous) return null;
-  return ((current - previous) / previous) * 100;
+  const value = row.dayChangePct;
+  return value === null || value === undefined ? null : Number(value);
 }
 
 function replyRate(value) {
@@ -98,6 +97,28 @@ function formatFetchedAt(value) {
   }).format(date);
 }
 
+
+/**
+ * 生成固定 7 个位置的页码序列：首页、末页固定占两端，中间 5 个位置按当前页滑动，
+ * 不足处用省略号补位。**长度恒为 7** 是关键——一旦条目数随页码变化，
+ * 整行宽度就会跟着变，翻页时上一页/下一页按钮会左右跳动。
+ * 总页数不超过 7 时直接全部铺开。
+ */
+export function paginationItems(page, pageCount, slots = 7) {
+  if (pageCount <= slots) return Array.from({ length: pageCount }, (unused, i) => i + 1);
+  const run = slots - 2;
+  if (page <= run - 1) {
+    return [...Array.from({ length: run }, (unused, i) => i + 1), 'gap-right', pageCount];
+  }
+  if (page >= pageCount - run + 2) {
+    return [1, 'gap-left', ...Array.from({ length: run }, (unused, i) => pageCount - run + 1 + i)];
+  }
+  return [1, 'gap-left', page - 1, page, page + 1, 'gap-right', pageCount];
+}
+
+// 加载提示的显示门槛：低于这个时长的加载不提示，避免翻页时一闪而过。
+const LOADING_HINT_DELAY_MS = 400;
+
 const COLUMN_STORAGE_KEY = 'ceo-cockpit.currentCustomers.columns.v1';
 
 const COLUMNS = [
@@ -126,20 +147,20 @@ const COLUMNS = [
       </span>
     ),
   },
-  { key: 'balance', label: '算力余额', className: 'cc-number', render: (row) => number(row.balance) },
+  { key: 'balance', label: '积分余额', className: 'cc-number', render: (row) => number(row.balance) },
   { key: 'yesterdayUsage', label: '昨日用量', className: 'cc-number', render: (row) => number(row.yesterdayUsage) },
   { key: 'last7DaysUsage', label: '近 7 日用量', className: 'cc-number', render: (row) => number(row.last7DaysUsage) },
   {
     key: 'usage30Days',
     label: '本月用量',
-    title: '本月 1 日至昨日的累计消耗，与算力用量分析页口径一致',
+    title: '本月 1 日至昨日的累计消耗，与积分用量分析页口径一致',
     className: 'cc-number',
     render: (row) => number(row.usage30Days),
   },
   {
     key: 'usageTotal',
     label: '累计用量',
-    title: '开户至今累计消耗算力',
+    title: '开户至今累计消耗积分',
     className: 'cc-number',
     render: (row) => number(row.usageTotal),
   },
@@ -259,6 +280,10 @@ export default function CurrentCustomersPage() {
   });
   const [draftQuery, setDraftQuery] = useState('');
   const [page, setPage] = useState(1);
+  const [pageInput, setPageInput] = useState('');
+  // 本地查询通常几十毫秒就返回，立刻渲染加载提示只会闪一下。
+  // 超过这个时长才显示，翻页时用户完全看不到它。
+  const [showLoading, setShowLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [columnPreferences, setColumnPreferences] = useState(() => (
     typeof window === 'undefined' ? {} : readColumnPreferences(window.localStorage, COLUMN_STORAGE_KEY)
@@ -319,6 +344,15 @@ export default function CurrentCustomersPage() {
         setRefreshState({ status: 'error', message: error.message || '新客户刷新失败' });
       });
   }, []);
+
+  useEffect(() => {
+    if (state.status !== 'loading') {
+      setShowLoading(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setShowLoading(true), LOADING_HINT_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [state.status]);
 
   const pageCount = Math.max(1, Math.ceil(state.total / CURRENT_CUSTOMER_PAGE_SIZE));
   const pageMetrics = useMemo(() => {
@@ -389,7 +423,7 @@ export default function CurrentCustomersPage() {
         <SummaryCard label="符合条件客户" value={number(state.total)} note="上游接口总数" />
         <SummaryCard label="本页正常客户" value={number(pageMetrics.active)} note={`本页 ${state.rows.length} 条`} />
         <SummaryCard label="本页待关注" value={number(pageMetrics.attention)} note="已停用、已过期或未知" />
-        <SummaryCard label="本页算力余额" value={number(pageMetrics.balance)} note={`近 7 日用量 ${number(pageMetrics.usage)}`} />
+        <SummaryCard label="本页积分余额" value={number(pageMetrics.balance)} note={`近 7 日用量 ${number(pageMetrics.usage)}`} />
       </div>
 
       <form className="cc-filters" onSubmit={applySearch}>
@@ -484,7 +518,7 @@ export default function CurrentCustomersPage() {
         </div>
       ) : (
         <div className="cc-table-panel" aria-busy={state.status === 'loading'}>
-          {state.status === 'loading' && <div className="cc-loading">正在读取当前客户…</div>}
+          {showLoading && <div className="cc-loading">正在读取当前客户…</div>}
           <div className="cc-table-scroll">
             <table>
               <thead>
@@ -539,9 +573,41 @@ export default function CurrentCustomersPage() {
           </div>
           <div className="cc-pagination">
             <span>第 {page} / {pageCount} 页 · 共 {number(state.total)} 条</span>
-            <div>
-              <button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>上一页</button>
-              <button type="button" disabled={page >= pageCount} onClick={() => setPage((value) => value + 1)}>下一页</button>
+            <div className="cc-pagination__controls">
+              <button type="button" className="cc-page-step" aria-label="首页" title="首页" disabled={page <= 1} onClick={() => setPage(1)}>«</button>
+              <button type="button" className="cc-page-step" aria-label="上一页" title="上一页" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>‹</button>
+              {paginationItems(page, pageCount).map((item) => (
+                typeof item === 'number' ? (
+                  <button
+                    key={item}
+                    type="button"
+                    className={item === page ? 'cc-page-no cc-page-no--current' : 'cc-page-no'}
+                    aria-current={item === page ? 'page' : undefined}
+                    onClick={() => setPage(item)}
+                  >
+                    {item}
+                  </button>
+                ) : <span key={item} className="cc-page-gap">…</span>
+              ))}
+              <button type="button" className="cc-page-step" aria-label="下一页" title="下一页" disabled={page >= pageCount} onClick={() => setPage((value) => value + 1)}>›</button>
+              <button type="button" className="cc-page-step" aria-label="末页" title="末页" disabled={page >= pageCount} onClick={() => setPage(pageCount)}>»</button>
+              <label className="cc-page-jump">
+                跳至
+                <input
+                  type="number"
+                  min="1"
+                  max={pageCount}
+                  value={pageInput}
+                  onChange={(event) => setPageInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter') return;
+                    event.preventDefault();
+                    const target = Number.parseInt(pageInput, 10);
+                    if (Number.isFinite(target)) setPage(Math.min(pageCount, Math.max(1, target)));
+                  }}
+                />
+                页
+              </label>
             </div>
           </div>
         </div>

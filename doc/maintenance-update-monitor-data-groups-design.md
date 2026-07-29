@@ -37,7 +37,7 @@
 | 开户数 | 事实表 · 日级数据 | `fact_opening_account_daily.stat_date` |
 | 版本销售 | 事实表 · 日级数据 | `fact_version_sales_daily.stat_date` |
 | 续费数据 | 事实表 · 日级数据 | `fact_renewal_daily.stat_date` |
-| 算力同步数据 | 2 张事实表 · 日级数据 | `fact_compute_usage_daily.stat_date`、`fact_compute_customer_snapshot.snapshot_date` |
+| 积分同步数据 | 2 张事实表 · 日级数据 | `fact_compute_usage_daily.stat_date`、`fact_compute_customer_snapshot.snapshot_date` |
 | 交付订单 | 事实表 · 日级数据 | `fact_delivery_order.delivery_date` |
 | 交付目标 | 业务表 · 月度数据 | `biz_delivery_target_monthly.year_month` |
 | 售前试用主记录 | 事实表 · 生命周期数据 | `fact_presale_trial.updated_at` |

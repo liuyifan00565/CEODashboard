@@ -780,19 +780,18 @@ CREATE TABLE public.dim_platform_account (
     level smallint DEFAULT 0 NOT NULL,
     sales_manager character varying(80) DEFAULT ''::character varying NOT NULL,
     customer_manager character varying(80) DEFAULT ''::character varying NOT NULL,
-    shop_count integer DEFAULT 0 NOT NULL,
     status smallint DEFAULT 0 NOT NULL,
     opened_at timestamp(0) without time zone,
     expires_at date,
-    balance_points bigint DEFAULT 0 NOT NULL,
-    usage_yesterday_points bigint DEFAULT 0 NOT NULL,
-    usage_prev_day_points bigint DEFAULT 0 NOT NULL,
-    usage_7d_points bigint DEFAULT 0 NOT NULL,
-    usage_window_points bigint DEFAULT 0 NOT NULL,
-    video_window_points bigint DEFAULT 0 NOT NULL,
-    voc_window_points bigint DEFAULT 0 NOT NULL,
+    balance_points numeric(20,1) DEFAULT 0 NOT NULL,
+    usage_yesterday_points numeric(20,1) DEFAULT 0 NOT NULL,
+    day_change_pct numeric(12,2),
+    usage_7d_points numeric(20,1) DEFAULT 0 NOT NULL,
+    usage_window_points numeric(20,1) DEFAULT 0 NOT NULL,
+    video_window_points numeric(20,1) DEFAULT 0 NOT NULL,
+    voc_window_points numeric(20,1) DEFAULT 0 NOT NULL,
     avg_ai_reply_rate numeric(5,2) DEFAULT 0 NOT NULL,
-    usage_total_points bigint DEFAULT 0 NOT NULL,
+    usage_total_points numeric(20,1) DEFAULT 0 NOT NULL,
     usage_window_start date,
     usage_window_end date,
     remark text DEFAULT ''::text NOT NULL,
@@ -953,13 +952,13 @@ CREATE TABLE public.fact_compute_customer_summary_period (
     end_time bigint NOT NULL,
     customer_num integer DEFAULT 0 NOT NULL,
     customer_total integer DEFAULT 0 NOT NULL,
-    deduct_points bigint DEFAULT 0 NOT NULL,
-    pool_points bigint DEFAULT 0 NOT NULL,
+    deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    pool_points numeric(20,1) DEFAULT 0 NOT NULL,
     avg_ai_reply_rate numeric(9,4) DEFAULT 0.0000 NOT NULL,
     new_customer_num integer DEFAULT 0 NOT NULL,
     new_shop_num integer DEFAULT 0 NOT NULL,
-    video_deduct_points bigint DEFAULT 0 NOT NULL,
-    voc_deduct_points bigint DEFAULT 0 NOT NULL,
+    video_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    voc_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
     synced_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
@@ -971,11 +970,11 @@ CREATE TABLE public.fact_compute_customer_summary_period (
 CREATE TABLE public.fact_compute_platform_period (
     start_time bigint NOT NULL,
     end_time bigint NOT NULL,
-    total_points bigint DEFAULT 0 NOT NULL,
-    incr_points bigint DEFAULT 0 NOT NULL,
-    deduct_points bigint DEFAULT 0 NOT NULL,
-    reply_intercept_deduct_points bigint DEFAULT 0 NOT NULL,
-    dialogue_test_deduct_points bigint DEFAULT 0 NOT NULL,
+    total_points numeric(20,1) DEFAULT 0 NOT NULL,
+    incr_points numeric(20,1) DEFAULT 0 NOT NULL,
+    deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    reply_intercept_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    dialogue_test_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
     synced_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
@@ -987,18 +986,18 @@ CREATE TABLE public.fact_compute_platform_period (
 CREATE TABLE public.fact_compute_usage_daily (
     id bigint NOT NULL,
     stat_date date NOT NULL,
-    usage_points bigint DEFAULT 0 NOT NULL,
-    added_points bigint DEFAULT 0 NOT NULL,
-    capacity_points bigint DEFAULT 0 NOT NULL,
-    target_points bigint DEFAULT 0 NOT NULL,
-    deduct_points bigint DEFAULT 0 NOT NULL,
-    incr_points bigint DEFAULT 0 NOT NULL,
-    pool_points bigint DEFAULT 0 NOT NULL,
-    ocr_deduct_points bigint DEFAULT 0 NOT NULL,
-    voc_deduct_points bigint DEFAULT 0 NOT NULL,
-    video_deduct_points bigint DEFAULT 0 NOT NULL,
-    reply_intercept_deduct_points bigint DEFAULT 0 NOT NULL,
-    dialogue_test_deduct_points bigint DEFAULT 0 NOT NULL,
+    usage_points numeric(20,1) DEFAULT 0 NOT NULL,
+    added_points numeric(20,1) DEFAULT 0 NOT NULL,
+    capacity_points numeric(20,1) DEFAULT 0 NOT NULL,
+    target_points numeric(20,1) DEFAULT 0 NOT NULL,
+    deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    incr_points numeric(20,1) DEFAULT 0 NOT NULL,
+    pool_points numeric(20,1) DEFAULT 0 NOT NULL,
+    ocr_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    voc_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    video_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    reply_intercept_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    dialogue_test_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
     synced_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
@@ -1142,9 +1141,9 @@ ALTER TABLE public.fact_delivery_order ALTER COLUMN delivery_order_id ADD GENERA
 CREATE TABLE public.fact_platform_account_daily (
     stat_date date NOT NULL,
     account_id bigint NOT NULL,
-    deduct_points bigint DEFAULT 0 NOT NULL,
-    video_deduct_points bigint DEFAULT 0 NOT NULL,
-    voc_deduct_points bigint DEFAULT 0 NOT NULL,
+    deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    video_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
+    voc_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
     avg_ai_reply_rate numeric(5,2) DEFAULT 0 NOT NULL,
     synced_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
@@ -2272,6 +2271,8 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260728_drop_superseded_compute_tables	20260728_drop_superseded_compute_tables.sql	2026-07-28 11:00:00
 20260728_usage_daily_include_components	20260728_usage_daily_include_components.sql	2026-07-28 12:00:00
 20260728_reconcile_account_level_history	20260728_reconcile_account_level_history.sql	2026-07-28 13:00:00
+20260729_compute_points_unit	20260729_compute_points_unit.sql	2026-07-29 09:00:00
+20260729_retire_upstream_dropped_fields	20260729_retire_upstream_dropped_fields.sql	2026-07-29 09:30:00
 20260728_sales_roster_channels	20260728_sales_roster_channels.sql	2026-07-28 18:00:00
 20260729_revenue_structure_unallocated	20260729_revenue_structure_unallocated.sql	2026-07-29 10:00:00
 \.

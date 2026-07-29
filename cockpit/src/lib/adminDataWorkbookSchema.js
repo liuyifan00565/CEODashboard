@@ -132,8 +132,8 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
     naturalKey: ['stat_date'],
     columns: [
       column('stat_date', '统计日期', 'date', { required: true }),
-      column('usage_points', '算力用量', 'integer', { min: 0, max: POINT_MAX }),
-      column('added_points', '新增算力', 'integer', { min: 0, max: POINT_MAX }),
+      column('usage_points', '积分用量', 'integer', { min: 0, max: POINT_MAX }),
+      column('added_points', '新增积分', 'integer', { min: 0, max: POINT_MAX }),
       column('capacity_points', '容量池', 'integer', { min: 0, max: POINT_MAX }),
       column('deduct_points', '总消耗', 'integer', { min: 0, max: POINT_MAX }),
       column('incr_points', '新增', 'integer', { min: 0, max: POINT_MAX }),
@@ -804,7 +804,7 @@ function addBusinessRuleErrors(sheets, errors, reportingDate) {
   }
   for (const row of sheets['23_开户日报'] || []) {
     if (isProtectedToken(row.opening_metric_type, EXTERNAL_COMPUTE_OPENING)) {
-      errors.push(issue('23_开户日报', row.__rowNumber, 'opening_metric_type', 'RESERVED_VALUE', '外部算力开户数据由同步任务维护，不能通过工作簿导入'));
+      errors.push(issue('23_开户日报', row.__rowNumber, 'opening_metric_type', 'RESERVED_VALUE', '外部积分开户数据由同步任务维护，不能通过工作簿导入'));
     }
   }
   for (const row of sheets['30_售前试用'] || []) {

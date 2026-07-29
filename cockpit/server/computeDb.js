@@ -1,12 +1,12 @@
 /*
  更新时间: 2026-07-20 10:40:00 CST
- 更新内容: 算力本地快照增加完整性、窗口一致性与时效性校验，异常快照返回 503，避免旧趋势与
+ 更新内容: 积分本地快照增加完整性、窗口一致性与时效性校验，异常快照返回 503，避免旧趋势与
           缺失汇总拼成全零经营指标。
  更新时间: 2026-07-16 22:04:08 CST
- 更新内容: 新增本地库直读版 /api/compute-data 与 /api/compute-customers——算力页数据每日由
-          npm run sync:compute 落库，页面加载不再实时请求外部算力平台（此前每次加载发 4 个外部请求、
+ 更新内容: 新增本地库直读版 /api/compute-data 与 /api/compute-customers——积分页数据每日由
+          npm run sync:compute 落库，页面加载不再实时请求外部积分平台（此前每次加载发 4 个外部请求、
           单个超时 8s，客户列表还要继续分页拉取），改为直接查询同步落库表，秒开且口径与
-          /api/dashboard-data 的本地库回退路径一致（SQL 与 dashboardData.js 算力段互为镜像，
+          /api/dashboard-data 的本地库回退路径一致（SQL 与 dashboardData.js 积分段互为镜像，
           资源健康/回复率归一化复用 computeApi.js 的 buildResourceHealth/percentValue）。
           外部接口请求逻辑保留在 computeApi.js，仅供同步脚本使用。
 */
@@ -52,7 +52,7 @@ export function assessComputeDbReadiness({ sourceState = {}, overview = null } =
     return {
       status: 'incomplete',
       latestDate: dates.usage,
-      message: `算力同步数据不完整（缺少${missingSources.join('、')}），请运行 npm run sync:compute。`,
+      message: `积分同步数据不完整（缺少${missingSources.join('、')}），请运行 npm run sync:compute。`,
     };
   }
 
@@ -62,7 +62,7 @@ export function assessComputeDbReadiness({ sourceState = {}, overview = null } =
     return {
       status: 'inconsistent',
       latestDate: dates.usage,
-      message: `算力同步数据窗口不一致（${requiredDates.join(' / ')}），请重新运行 npm run sync:compute。`,
+      message: `积分同步数据窗口不一致（${requiredDates.join(' / ')}），请重新运行 npm run sync:compute。`,
     };
   }
 
@@ -71,7 +71,7 @@ export function assessComputeDbReadiness({ sourceState = {}, overview = null } =
     return {
       status: 'stale',
       latestDate: dates.usage,
-      message: `算力同步数据已过期（最新 ${dates.usage}，至少应更新到 ${minimumFreshDate}），请运行 npm run sync:compute。`,
+      message: `积分同步数据已过期（最新 ${dates.usage}，至少应更新到 ${minimumFreshDate}），请运行 npm run sync:compute。`,
     };
   }
 
@@ -159,19 +159,19 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
         SELECT bucket AS name, COUNT(*) AS value, sort_key
         FROM (
           SELECT CASE
-                   WHEN usage_window_points = 0 THEN '算力用量=0'
-                   WHEN usage_window_points <= 100 THEN '0<算力用量<=100'
-                   WHEN usage_window_points <= 1000 THEN '100<算力用量<=1000'
-                   WHEN usage_window_points <= 5000 THEN '1000<算力用量<=5000'
-                   WHEN usage_window_points <= 10000 THEN '5000<算力用量<=10000'
-                   ELSE '算力用量>10000'
+                   WHEN usage_window_points = 0 THEN '积分=0'
+                   WHEN usage_window_points <= 20 THEN '0<积分<=20'
+                   WHEN usage_window_points <= 200 THEN '20<积分<=200'
+                   WHEN usage_window_points <= 1000 THEN '200<积分<=1000'
+                   WHEN usage_window_points <= 2000 THEN '1000<积分<=2000'
+                   ELSE '积分>2000'
                  END AS bucket,
                  CASE
                    WHEN usage_window_points = 0 THEN 0
-                   WHEN usage_window_points <= 100 THEN 1
-                   WHEN usage_window_points <= 1000 THEN 2
-                   WHEN usage_window_points <= 5000 THEN 3
-                   WHEN usage_window_points <= 10000 THEN 4
+                   WHEN usage_window_points <= 20 THEN 1
+                   WHEN usage_window_points <= 200 THEN 2
+                   WHEN usage_window_points <= 1000 THEN 3
+                   WHEN usage_window_points <= 2000 THEN 4
                    ELSE 5
                  END AS sort_key
           FROM dim_platform_account
@@ -303,12 +303,12 @@ export async function handleComputeDataRequest(_req, res, { loadSnapshot = loadC
   try {
     const snapshot = await loadSnapshot();
     if (!snapshot) {
-      sendJson(res, 503, { error: '本地库暂无算力数据，请先运行 npm run sync:compute 同步落库。' });
+      sendJson(res, 503, { error: '本地库暂无积分数据，请先运行 npm run sync:compute 同步落库。' });
       return;
     }
     if (snapshot.computeSyncStatus?.status !== 'ready') {
       sendJson(res, 503, {
-        error: snapshot.computeSyncStatus?.message || '算力同步数据不可用，请运行 npm run sync:compute。',
+        error: snapshot.computeSyncStatus?.message || '积分同步数据不可用，请运行 npm run sync:compute。',
         syncStatus: snapshot.computeSyncStatus,
       });
       return;
@@ -318,7 +318,7 @@ export async function handleComputeDataRequest(_req, res, { loadSnapshot = loadC
     if (!res.headersSent) {
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
     }
-    res.end(JSON.stringify({ error: `算力本地库数据接口异常：${err.message}` }));
+    res.end(JSON.stringify({ error: `积分本地库数据接口异常：${err.message}` }));
   }
 }
 
@@ -334,6 +334,6 @@ export async function handleComputeCustomersRequest(req, res) {
     if (!res.headersSent) {
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
     }
-    res.end(JSON.stringify({ error: `算力本地库客户分页接口异常：${err.message}` }));
+    res.end(JSON.stringify({ error: `积分本地库客户分页接口异常：${err.message}` }));
   }
 }

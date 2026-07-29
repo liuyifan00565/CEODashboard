@@ -1,5 +1,5 @@
 // 更新时间: 2026-07-20 10:30:00 CST
-// 更新内容: 回归覆盖算力本地快照的完整性、窗口一致性与时效性校验。
+// 更新内容: 回归覆盖积分本地快照的完整性、窗口一致性与时效性校验。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -98,7 +98,7 @@ test('compute data endpoint returns 503 without leaking partial metrics', async 
       computeSyncStatus: {
         status: 'incomplete',
         latestDate: '2026-06-30',
-        message: '算力同步数据不完整，请运行 npm run sync:compute。',
+        message: '积分同步数据不完整，请运行 npm run sync:compute。',
       },
       computeOverview: { totalCapacity: 0 },
       computeUsageTrend: [{ range: '2026-06-30', usage: 522 }],
@@ -107,11 +107,11 @@ test('compute data endpoint returns 503 without leaking partial metrics', async 
 
   assert.equal(statusCode, 503);
   assert.deepEqual(JSON.parse(chunks[0]), {
-    error: '算力同步数据不完整，请运行 npm run sync:compute。',
+    error: '积分同步数据不完整，请运行 npm run sync:compute。',
     syncStatus: {
       status: 'incomplete',
       latestDate: '2026-06-30',
-      message: '算力同步数据不完整，请运行 npm run sync:compute。',
+      message: '积分同步数据不完整，请运行 npm run sync:compute。',
     },
   });
 });

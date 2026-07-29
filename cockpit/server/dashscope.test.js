@@ -21,7 +21,7 @@ test('separates snapshot facts, possible causes, data gaps, and actions', () => 
 test('discloses cumulative scope for daily briefs and fixes monthly report sections', () => {
   assert.match(source, /没有独立日销售额/);
   assert.match(source, /截至当前页面的本月累计数据/);
-  assert.match(source, /经营结论、目标完成、渠道结构、版本结构、算力关联、续费观察、下一步动作/);
+  assert.match(source, /经营结论、目标完成、渠道结构、版本结构、积分关联、续费观察、下一步动作/);
 });
 
 test('rejects embedded instructions and invented risk thresholds', () => {

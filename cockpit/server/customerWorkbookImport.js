@@ -103,7 +103,7 @@ function stringifyProfilePayload(raw) {
 function orderType(value, trialConversion) {
   const text = `${value || ''} ${trialConversion || ''}`;
   if (/续费/.test(text)) return 'renewal';
-  if (/增购|充值|算力/.test(text)) return 'recharge';
+  if (/增购|充值|积分/.test(text)) return 'recharge';
   if (/试用(?!转正式)/.test(text)) return 'trial';
   if (/新签|转正|试用转正式/.test(text)) return 'new';
   return 'self_operated';
@@ -831,7 +831,7 @@ export async function persistCustomerWorkbook(connection, parsed, { fileName }) 
   await insertRefunds(connection, parsed.refunds, refs, fileName);
   // 新写入的回款行归属未标注（ownership_level NULL），统一按事实渠道/人员部门冻结归属。
   await backfillRevenueOrderOwnership(connection);
-  // 本次导入可能新增或改名客户主档，重算算力快照的客户身份，保持两处客户 ID 一致。
+  // 本次导入可能新增或改名客户主档，重算积分快照的客户身份，保持两处客户 ID 一致。
   await resolveComputeCustomerIds(connection);
 }
 

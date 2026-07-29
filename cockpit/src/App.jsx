@@ -4,7 +4,7 @@
  */
 /*
  * 更新时间: 2026-07-17 19:20:00 CST
- * 更新内容: 新增最新月/上月经营回看，统一总览、交付与 AI 月份，同时保持算力外部接口独立刷新。
+ * 更新内容: 新增最新月/上月经营回看，统一总览、交付与 AI 月份，同时保持积分外部接口独立刷新。
  */
 /*
  * 更新时间: 2026-07-16 23:32:00 CST
@@ -12,7 +12,7 @@
  */
 /*
  * 更新时间: 2026-07-16 23:02:48 CST
- * 更新内容: 首屏数据就绪后后台预取三个懒加载页面 chunk（算力/交付/数据维护），保持代码分割带来的首屏体积收益不变。
+ * 更新内容: 首屏数据就绪后后台预取三个懒加载页面 chunk（积分/交付/数据维护），保持代码分割带来的首屏体积收益不变。
  */
 /*
  * 更新时间: 2026-07-16 14:56:43 CST
@@ -69,7 +69,6 @@ const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // 页面 chunk 的 import 工厂与 lazy 共用，预取后模块进入缓存，lazy 首次挂载即时完成。
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
-const loadCustomerManagementPageChunk = () => import('./components/CustomerManagementPage');
 const loadCurrentCustomersPageChunk = () => import('./components/CurrentCustomersPage');
 const loadCustomerWorkbookMaintenancePageChunk = () => import('./components/CustomerWorkbookMaintenancePage');
 const loadDailyDataCorrectionPageChunk = () => import('./components/DailyDataCorrectionPage');
@@ -79,7 +78,6 @@ const loadAdminDataPageChunk = () => import('./components/AdminDataPage');
 const loadAdminAccountsPageChunk = () => import('./components/AdminAccountsPage');
 const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
-const CustomerManagementPage = lazy(loadCustomerManagementPageChunk);
 const CurrentCustomersPage = lazy(loadCurrentCustomersPageChunk);
 const CustomerWorkbookMaintenancePage = lazy(loadCustomerWorkbookMaintenancePageChunk);
 const DailyDataCorrectionPage = lazy(loadDailyDataCorrectionPageChunk);
@@ -135,7 +133,6 @@ export default function App() {
   const dashboardReadyRef = useRef(false);
   const isMaintenancePage = maintenanceMode;
   const isComputePage = activeMenu === 'compute';
-  const isCustomerPage = activeMenu === 'customers';
   const isCurrentCustomersPage = activeMenu === 'current-customers';
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
@@ -257,7 +254,6 @@ export default function App() {
   useEffect(() => {
     if (dashboardDataState.status !== 'ready') return;
     loadComputeUsagePageChunk();
-    loadCustomerManagementPageChunk();
     loadCurrentCustomersPageChunk();
     loadCustomerWorkbookMaintenancePageChunk();
     loadDailyDataCorrectionPageChunk();
@@ -279,7 +275,7 @@ export default function App() {
       })
       .catch((err) => {
         if (cancelled) return;
-        setComputeDataState({ status: 'error', error: err.message || '算力数据加载失败' });
+        setComputeDataState({ status: 'error', error: err.message || '积分数据加载失败' });
       });
 
     return () => {
@@ -338,7 +334,7 @@ export default function App() {
       await loadComputeData();
       setComputeDataState({ status: 'ready', error: '' });
     } catch (err) {
-      setComputeDataState({ status: 'error', error: err.message || '算力数据加载失败' });
+      setComputeDataState({ status: 'error', error: err.message || '积分数据加载失败' });
     }
   }
 
@@ -693,8 +689,6 @@ export default function App() {
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
                   />
                 )
-              ) : isCustomerPage ? (
-                <CustomerManagementPage />
               ) : isCurrentCustomersPage ? (
                 <CurrentCustomersPage />
               ) : isComputePage ? (

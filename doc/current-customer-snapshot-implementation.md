@@ -19,7 +19,7 @@
 
 「售前与试用」看板上有两张饼图：**当前试用用户分布**、**成交版本占比**。它们目前的数据来自 `fact_presale_trial`（售前试用生命周期表），靠人工导入维护，不会自动更新。
 
-需求是让这两张图**像算力看板一样每天自动更新**。
+需求是让这两张图**像积分看板一样每天自动更新**。
 
 ### 为什么不能直接接现有接口
 
@@ -48,7 +48,7 @@
 | 1 | 成交定义 | `dim_platform_account` 中的正式版账号计入成交；成交日 = `opened_at`；正式等级 = `3,4,6,7,8,9,10,11` |
 | 2 | 正式版之间升级 | 启航版 → 卓越版**不计**成交 |
 | 3 | 无试用直购 | 业务确认不存在，无需处理该分支 |
-| 4 | 更新时间 | 每天**北京时间 06:00**，统计截至前一天的完整数据（与算力同步一致） |
+| 4 | 更新时间 | 每天**北京时间 06:00**，统计截至前一天的完整数据（与积分同步一致） |
 | 5 | 渠道归属 | 按「销售负责人」关联人员渠道；姓名对不上查代称表；代称**可以只绑渠道**不绑人；两处都解析不到归「待归属」，**绝不模糊匹配** |
 | 6 | 未确认渠道的花名 | 只接受销售花名册精确姓名；备注以「渠道未确认，暂归代理」开头的旧代称不参与解析，统一归「待归属」 |
 | 7 | 复合写法 | `犀牛-代理（雪姐讲）` 这类算**前面那个主体**，括号里只是"谁讲的产品" |
@@ -245,7 +245,7 @@ return { source: 'mysql', currentCustomer, ... };
 
 ## 5. 定时任务与手动入口
 
-`currentCustomerSyncScheduler.js` 复用 `computeSyncScheduler.js` 的 `msUntilNextBeijingTime` / `msUntilBeijingTimeToday`，行为与算力同步完全一致：
+`currentCustomerSyncScheduler.js` 复用 `computeSyncScheduler.js` 的 `msUntilNextBeijingTime` / `msUntilBeijingTimeToday`，行为与积分同步完全一致：
 
 - 每天北京时间 **06:00** 触发
 - 触发时先查当日快照是否已存在，存在则跳过（手动补跑过不重复抓）
@@ -261,7 +261,7 @@ return { source: 'mysql', currentCustomer, ... };
 | CLI | `npm run sync:current-customers`（可加 `--page-size=`） | 首次建基线、补漏跑 |
 | HTTP | `POST /api/current-customer-sync`，需业务数据写权限 | |
 
-> **重要：开发环境（vite）不启动定时器。** 本地容器跑的是 `vite --host`，不执行 `server.js`，API 由 `cockpit/vite.config.js` 的中间件逐条注册。因此 HTTP 手动入口**必须同时注册到 `vite.config.js`**（与 `/api/compute-sync` 同款写法），否则本地调不通。定时器按算力同款保持开发环境不启动，避免本地反复打上游接口。
+> **重要：开发环境（vite）不启动定时器。** 本地容器跑的是 `vite --host`，不执行 `server.js`，API 由 `cockpit/vite.config.js` 的中间件逐条注册。因此 HTTP 手动入口**必须同时注册到 `vite.config.js`**（与 `/api/compute-sync` 同款写法），否则本地调不通。定时器按积分同款保持开发环境不启动，避免本地反复打上游接口。
 
 ---
 

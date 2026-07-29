@@ -1,6 +1,6 @@
 ## Project & How to Run
 
-- CEO 经营驾驶舱 — an operating dashboard for the CEO: revenue/KPI overview (经营), compute usage (算力), presale delivery (交付), plus data-maintenance and account-admin modules. Data enters via Excel imports and a nightly external compute-API sync into PostgreSQL.
+- CEO 经营驾驶舱 — an operating dashboard for the CEO: revenue/KPI overview (经营), compute usage (积分), presale delivery (交付), plus data-maintenance and account-admin modules. Data enters via Excel imports and a nightly external compute-API sync into PostgreSQL.
 - Stack: React 19 + Vite + ECharts frontend (`cockpit/src/`), Express API (`cockpit/server/`), PostgreSQL 17 (image `pgvector/pgvector:pg17`; pgvector is preinstalled for a future RAG layer but unused today). Two Docker services: `ceodashboard-cockpit`, `ceodashboard-db`. `DB_CLIENT=postgres` selects the driver in `cockpit/server/db.js`.
 - Run: `docker compose up -d --build`, then open http://127.0.0.1:5174. A fresh DB volume auto-seeds from `docker/db-init-pg/ceo_dashboard_full.sql`. Schema is baselined at `scripts/postgres/baseline.sql` with `schema_migrations` carried over from MySQL, so `docker compose exec cockpit npm run db:migrate` no-ops on a migrated database. DB shell: `docker compose exec db psql -U postgres -d ceo_dashboard`. Full setup: `ONBOARDING.md`.
 - Frontend edits hot-reload via Vite; backend (`cockpit/server/`) edits need `docker compose restart cockpit` (for a worktree preview server: restart its `npm run dev` process).

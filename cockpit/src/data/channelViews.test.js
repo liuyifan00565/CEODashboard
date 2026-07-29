@@ -65,17 +65,17 @@ test('combines version rows using aggregated recovery baselines', () => {
   );
 });
 
-test('defines overview, compute, delivery, customer overview and current customers on the main nav', () => {
+test('defines overview, compute, delivery and current customers on the main nav', () => {
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '售前与试用', '客户概览', '当前客户']
+    ['经营总览', '积分用量分析', '售前与试用', '当前客户']
   );
   assert.deepEqual(
     MENU.map((item) => getDashboardChannelKey(item.key)),
-    ['all', 'all', 'all', 'all', 'all']
+    ['all', 'all', 'all', 'all']
   );
-  // 客户概览升级为主看板页面（customers），不再藏在数据维护里。
-  assert.equal(MENU.some((item) => item.key === 'customers'), true);
+  // 客户概览页已于 2026-07-29 下线，主看板导航不再有该页。
+  assert.equal(MENU.some((item) => item.key === 'customers'), false);
   assert.equal(MENU.some((item) => item.key === 'current-customers'), true);
 });
 
@@ -92,7 +92,7 @@ test('groups the complete data maintenance responsibility map', () => {
   assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '算力用量分析', '售前与试用', '客户概览', '当前客户']
+    ['经营总览', '积分用量分析', '售前与试用', '当前客户']
   );
 });
 
@@ -216,8 +216,8 @@ test('returns compute dashboard metrics, trend, pie slices, and customer rows fr
   assert.deepEqual(trend.at(-1), { day: '06-30', usage: 536, addOn: 18, capacity: 2600 });
   assert.deepEqual(versions.map((item) => item.name), ['试用版', '企业版', '旗舰版', '免费版', '卓越版', '创世版', '至尊版ultra', '启航版']);
   assert.equal(versions.reduce((sum, item) => sum + item.value, 0), 110);
-  assert.equal(distribution[0].name, '算力用量=0');
-  assert.equal(distribution.at(-1).name, '算力用量>10000');
+  assert.equal(distribution[0].name, '积分用量=0');
+  assert.equal(distribution.at(-1).name, '积分用量>10000');
   assert.equal(customers[0].phone, '150****1491');
   assert.equal(customers[0].usage, 2010190);
   assert.ok(customers.every((customer, index, list) => index === 0 || list[index - 1].usage >= customer.usage));

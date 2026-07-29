@@ -129,7 +129,7 @@ function orderType(versionName, purchaseType, trialConversion, refundAmount, sal
   const combined = `${versionName ?? ''} ${purchaseType ?? ''} ${trialConversion ?? ''}`;
   if (refundAmount > 0 && salesAmount <= 0) return 'refund';
   if (/续费/.test(combined)) return 'renewal';
-  if (/充值|算力|增购/.test(combined)) return 'recharge';
+  if (/充值|积分|增购/.test(combined)) return 'recharge';
   if (/新签|升级|转正|试用转正式/.test(combined)) return 'new';
   return 'self_operated';
 }
@@ -631,7 +631,7 @@ async function ensureVersion(connection, rawName, { trial = false } = {}) {
   const versionKey = `june-${createHash('sha1').update(rawName).digest('hex').slice(0, 12)}`;
   const [result] = await connection.execute(
     'INSERT INTO dim_product_version (version_key, version_name, standard_price_yuan, version_type, sort_order, is_trial, is_enabled) VALUES (?, ?, 0, ?, 999, ?, 1)',
-    [versionKey, rawName, trial || /试用/.test(rawName) ? 'trial' : /充值|算力|增购/.test(rawName) ? '增购包' : '主版本', Number(trial || /试用/.test(rawName))],
+    [versionKey, rawName, trial || /试用/.test(rawName) ? 'trial' : /充值|积分|增购/.test(rawName) ? '增购包' : '主版本', Number(trial || /试用/.test(rawName))],
   );
   return requiredInsertId(result, 'dim_product_version');
 }

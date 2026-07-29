@@ -1,6 +1,9 @@
 const CURRENT_CUSTOMER_LIST_PATH = '/api/v1/customer-management/get-list';
 const EXTERNAL_API_TIMEOUT_MS = 8000;
-const MAX_PAGE_SIZE = 100;
+// 上游对 page_size 没有上限：实测 2000 行 1441ms、100 行 1232ms，
+// 耗时几乎全在每次请求的固定开销上，与行数无关。
+// 这里保留一个上限只是防止调用方一次要太多，同步侧按 SYNC_PAGE_SIZE 走大分页。
+const MAX_PAGE_SIZE = 2000;
 
 export const ACCOUNT_LEVEL_NAMES = Object.freeze({
   1: '个人版',
@@ -35,6 +38,16 @@ export function buildCurrentCustomerEndpoint(baseUrl, path) {
 function positiveInt(value, fallback) {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const LEGACY_POINTS_DIVISOR = 5;
+
+/** 优先用上游积分字段；缺失时把旧口径值换算成积分。 */
+function pointsValue(pointsField, legacyField) {
+  if (pointsField !== null && pointsField !== undefined && pointsField !== '') {
+    return finiteNumber(pointsField);
+  }
+  return finiteNumber(legacyField) / LEGACY_POINTS_DIVISOR;
 }
 
 function finiteNumber(value) {
@@ -75,7 +88,6 @@ export function normalizeCurrentCustomerRow(row = {}, index = 0) {
     id: snapshotAccountKey || `customer-${index}`,
     snapshotAccountKey,
     userId: finiteNumber(row.user_id),
-    shopCount: finiteNumber(row.shop_count),
     owner: text(row.nick_name ?? row.owner ?? row.customer_name),
     company: text(row.company_name),
     industry: text(row.industry_category),
@@ -84,10 +96,15 @@ export function normalizeCurrentCustomerRow(row = {}, index = 0) {
     salesOwner: text(row.sales_manager),
     successOwner: text(row.customer_manager),
     assignedAccounts,
-    balance: finiteNumber(row.balance_power ?? row.pool),
-    yesterdayUsage: finiteNumber(row.total_usage_yesterday),
-    previousDayUsage: finiteNumber(row.total_usage_before_yesterday),
-    last7DaysUsage: finiteNumber(row.total_usage_last_7_days),
+    // 一律取上游的积分字段；旧字段（balance_power / total_usage_*）是积分的 5 倍，
+    // 只在上游尚未回填积分时作为兜底除以 5，避免混进两种量纲。
+    balance: pointsValue(row.balance_points, row.balance_power ?? row.pool),
+    yesterdayUsage: pointsValue(row.total_usage_yesterday_points, row.total_usage_yesterday),
+    last7DaysUsage: pointsValue(row.total_usage_last_7_days_points, row.total_usage_last_7_days),
+    // 上游停供 total_usage_before_yesterday，改为直接给出环比百分比。
+    dayChangePct: row.day_change === null || row.day_change === undefined
+      ? null
+      : finiteNumber(row.day_change),
     openedAt: text(row.created_at),
     phone: text(row.phone),
     status: finiteNumber(row.status),

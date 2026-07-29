@@ -77,7 +77,7 @@ AUTH_DEV_AUTO_LOGIN=false
 curl http://127.0.0.1:5174/api/health
 ```
 
-返回 JSON 且健康状态正常即表示服务已启动。`/api/dashboard-data` 等业务接口现在必须登录，请在浏览器登录后验证经营、算力和交付页面。
+返回 JSON 且健康状态正常即表示服务已启动。`/api/dashboard-data` 等业务接口现在必须登录，请在浏览器登录后验证经营、积分和交付页面。
 
 ## 日常开发
 

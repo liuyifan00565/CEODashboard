@@ -12,7 +12,7 @@ import {
 
 const COLUMNS = [
   { key: 'owner', label: '负责人' },
-  { key: 'balance', label: '算力余额' },
+  { key: 'balance', label: '积分余额' },
   { key: 'replyRate', label: '平均回复率', defaultVisible: false },
 ];
 

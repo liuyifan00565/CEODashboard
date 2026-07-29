@@ -3,7 +3,7 @@
  更新内容: 新增默认触发点回归测试——不传 hour/minute 时锁定北京时间 06:00，
           防止 DAILY_HOUR/DAILY_MINUTE 被改动后测试仍然全绿。
  更新时间: 2026-07-17 10:32:43 CST
- 更新内容: 新增算力同步定时器的北京时间触发点计算回归测试。
+ 更新内容: 新增积分同步定时器的北京时间触发点计算回归测试。
 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
