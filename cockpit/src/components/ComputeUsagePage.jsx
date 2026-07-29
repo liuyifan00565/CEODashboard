@@ -1183,15 +1183,18 @@ function HealthScorePanel({
         </div>
 
         <div className="cpu-hs-bands" aria-label="健康分分档分布">
-          {/* 条宽按到期冻结而不是人数：人数最多的档往往不是算力最多的档，
-              按人数画会把「296 个各自冻结几万点」画得比「12 个各自冻结两千万点」更宽。 */}
+          {/* 条宽按**客户数**（业务 2026-07-29 定）。这一条读的是「人怎么分布」，
+              金额分布交给下面的交叉表，两处各说一件事，不重复。
+              曾按到期冻结画宽，结果 442 个「消耗达标」画得比 360 个「几乎没消耗」还窄，
+              条形与紧挨着的人数标签自相矛盾。
+              过滤条件同步改成 count > 0：有人但冻结为 0 的档不能整段消失。 */}
           <div className="cpu-hs-bands__strip">
-            {health.byBand.filter((band) => band.frozen > 0).map((band) => (
+            {health.byBand.filter((band) => band.count > 0).map((band) => (
               <button
                 type="button"
                 key={band.key}
                 className={`cpu-hs-bands__seg${activeBand === band.key ? ' cpu-hs-bands__seg--active' : ''}`}
-                style={{ flexGrow: band.frozen, background: HEALTH_BAND_COLORS[band.key] }}
+                style={{ flexGrow: band.count, background: HEALTH_BAND_COLORS[band.key] }}
                 aria-pressed={activeBand === band.key}
                 aria-label={`筛选${band.label}客户并跳转到明细表`}
                 title={`${band.label} ${formatInt(band.count)} 个 · 到期冻结 ${formatInt(band.frozen)} 点`}
