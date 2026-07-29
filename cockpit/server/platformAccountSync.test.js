@@ -7,6 +7,7 @@ import {
   BOARD_PAGE_SIZE,
   beijingDateRange,
   persistPlatformAccounts,
+  rebuildOpeningDailyFromAccounts,
   writeAccountLevelDaily,
   beijingDayWindow,
   loadPlatformAccountDaily,
@@ -411,6 +412,40 @@ test('refuses to persist an empty account list instead of wiping the dimension',
     () => persistPlatformAccounts(connection, { rows: [] }),
     /0 条记录/,
   );
+});
+
+// 开户日报整段重建，且只写到 D-1：算力页拿 MAX(stat_date) 当「昨日」，
+// 写进当天会让它读到一个还在增长的半天。
+test('opening rebuild replaces the whole external slice and stops at Beijing D-1', async () => {
+  const statements = [];
+  const connection = {
+    execute: async (sql, params = []) => {
+      statements.push({ sql, params });
+      return [{ affectedRows: 3 }];
+    },
+  };
+
+  const rows = await rebuildOpeningDailyFromAccounts(connection, new Date('2026-07-29T10:00:00+08:00'));
+  assert.equal(rows, 3);
+
+  const [remove, insert] = statements;
+  assert.match(remove.sql, /DELETE FROM fact_opening_account_daily/);
+  // 旧的算力看板口径也要一起清掉，否则会和推导出来的行重复计数。
+  assert.deepEqual(remove.params, [
+    'platform_opening_trial',
+    'platform_opening_official',
+    'platform_opening_other',
+    'external_compute_new_customer',
+  ]);
+
+  assert.match(insert.sql, /INSERT INTO fact_opening_account_daily/);
+  assert.match(insert.sql, /FROM dim_platform_account/);
+  assert.match(insert.sql, /opened_at::date <= \?/);
+  assert.deepEqual(insert.params, ['2026-07-28']);
+  // 免费版(5)与个人版(1)落在 other，不能混进试用版或正式版。
+  assert.match(insert.sql, /WHEN level = 2 THEN 'platform_opening_trial'/);
+  assert.match(insert.sql, /WHEN level IN \(3, 4, 6, 7, 8, 9, 10, 11\) THEN 'platform_opening_official'/);
+  assert.match(insert.sql, /ELSE 'platform_opening_other'/);
 });
 
 // 等级历史必须覆盖全部账号（含零用量试用号），且同日重跑是替换而不是叠加。

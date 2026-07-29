@@ -49,6 +49,11 @@
           输出 `yesterdayOpeningCustomers`，窗口为昨日 00:00:00-23:59:59，
           本月开户数窗口同步改为本月 1 日至昨日 23:59:59。
 
+更新时间: 2026-07-29 CST
+更新内容: 开户数不再走本接口。实测 `new_customer_num` 是「当日开通且查询时仍未到期」的衰减存量，
+          口径改由 `dim_platform_account.opened_at` 推导（见 platform-account-table.md），
+          `--backfill-openings` / `--opening-start` / `--opening-end` 参数一并移除。
+
 更新时间: 2026-07-16 14:24:00 CST
 更新内容: `npm run sync:compute` 常规同步会写入昨日真实开户数到 `fact_opening_account_daily`；
           一次性回填可用 `--backfill-openings` 按日拉取当前月每天 `new_customer_num`。
@@ -83,6 +88,7 @@
 更新时间: 2026-07-16 10:28:55 CST
 更新内容: `/api/compute-data` 调用 `getCustomerBoardList`，用本月自然月至当前时间和今日至当前时间
           `new_customer_num` 输出 `monthOpeningCustomers` / `todayOpeningCustomers`，首页开户卡不再由客户总数或零用量客户数推导。
+          （2026-07-29 起首页开户卡改读账号维表口径，此处仅保留算力页自身的字段说明。）
 
 更新时间: 2026-07-10 16:46:00 CST
 更新内容: 本次合并保留当前分支的 dashboard 数据全屏加载态；积分外部数据在 dashboard 快照成功后由 App 后台同步，
@@ -167,14 +173,13 @@ GET /api/v1/customer-management/getCustomerBoardList
 
 `getPlatformBoard` 使用 `{ start_time, end_time }`，提供积分总容量、新增积分、消耗积分、近 30 日用量趋势和容量趋势。
 
-`getCustomerBoardList` 使用客户筛选、分页和排序参数，当前看板默认按积分用量排序，实时只读取 20 条客户明细用于表格排行，并保留接口返回的 `total` 作为接口侧客户总数。该接口提供客户数、客户积分用量/余额、新开客户/店铺、平均回复率、版本消耗、用量区间分布和客户明细排行。`/api/compute-data` 会对该接口发起三类请求：截至北京时间 D-1 的近 30 个完整日窗口用于积分页概览和客户排行；本月首日至 D-1 窗口只取 `new_customer_num` 作为本月开户卡；D-1 单个完整日窗口只取 `new_customer_num` 作为昨日开户卡。后续完整客户历史应由数据库同步任务增量写入，再由看板查询本地库。客户表展示的是分页明细按手机号合并后的去重结果，和接口汇总的 `customer_num`/`total` 不是同一个口径；若接口按实时用量排序时发生分页漂移，去重后明细数会小于接口总客户数。
+`getCustomerBoardList` 使用客户筛选、分页和排序参数，当前看板默认按积分用量排序，实时只读取 20 条客户明细用于表格排行，并保留接口返回的 `total` 作为接口侧客户总数。该接口提供客户数、客户积分用量/余额、新开客户/店铺、平均回复率、版本消耗、用量区间分布和客户明细排行。`/api/compute-data` 会对该接口发起三类请求：截至北京时间 D-1 的近 30 个完整日窗口用于积分页概览和客户排行；开户卡已改用账号维表口径，不再请求 `new_customer_num`。后续完整客户历史应由数据库同步任务增量写入，再由看板查询本地库。客户表展示的是分页明细按手机号合并后的去重结果，和接口汇总的 `customer_num`/`total` 不是同一个口径；若接口按实时用量排序时发生分页漂移，去重后明细数会小于接口总客户数。
 
 ## 定时落库脚本
 
 生产环境（`node server.js`，含阿里云容器）已内置定时器（`server/computeSyncScheduler.js`）：
-服务启动后每天北京时间 06:00 自动执行同步，等价于 `npm run sync:compute --backfill-openings` 的本月范围——
-除常规落库外，还按本月 1 日至昨日逐日回填开户数，停机漏跑的日子会在下一次运行时自动补齐
-（跨月缺口仍需手动 `--opening-start/--opening-end` 补数）。失败后 30 分钟重试一次；
+服务启动后每天北京时间 06:00 自动执行同步。开户日报由随后的平台账号同步整段重建，
+不再逐日拉取，也不存在需要手动补的跨月缺口。失败后 30 分钟重试一次；
 未配置 `COMPUTE_API_BASE_URL`/`COMPUTE_API_TOKEN` 时自动跳过。开发环境（vite）不启动定时器。
 
 手动/初始化同步仍可随时执行：
@@ -183,19 +188,7 @@ GET /api/v1/customer-management/getCustomerBoardList
 npm run sync:compute -- --page-size=500
 ```
 
-脚本默认读取北京时间报告月首日至 D-1 23:59:59 的完整窗口；每月 1 日会把上月作为报告月，避免产生起点晚于终点的空窗口。它分页拉取 `getCustomerBoardList` 客户明细并写入本地 Postgres，还会单独请求 D-1 00:00:00-23:59:59 的 `new_customer_num`，写入 `fact_opening_account_daily`，供开户数二级弹窗按真实日粒度展示。写入使用 upsert/替换同日同来源，重复执行不会重复造数；同一报告日再次执行时，周期汇总表会先清理旧 `end_time` 快照，只保留最终版本。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 Postgres 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
-
-一次性回填当前月逐日开户数：
-
-```bash
-npm run sync:compute -- --page-size=500 --backfill-openings
-```
-
-也可指定回填日期范围：
-
-```bash
-npm run sync:compute -- --page-size=500 --backfill-openings --opening-start=2026-07-01 --opening-end=2026-07-15
-```
+脚本默认读取北京时间报告月首日至 D-1 23:59:59 的完整窗口；每月 1 日会把上月作为报告月，避免产生起点晚于终点的空窗口。它分页拉取 `getCustomerBoardList` 客户明细并写入本地 Postgres。开户数已不由本脚本写入——`fact_opening_account_daily` 的外部切片改由 `npm run sync:platform-accounts` 从账号维表 `opened_at` 整段重建。写入使用 upsert/替换同日同来源，重复执行不会重复造数；同一报告日再次执行时，周期汇总表会先清理旧 `end_time` 快照，只保留最终版本。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 Postgres 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
 
 回复率字段如果以 0-1 小数返回，会在服务端统一换算为 0-100 百分比，避免前端风险判断和展示把 0.69 当作 0.69%。
 

@@ -34,6 +34,7 @@ import {
   parseAdminDataWorkbook,
   readBinaryRequest,
 } from './adminDataWorkbook.js';
+import { EXTERNAL_OPENING_METRIC_TYPES, LEGACY_OPENING_TYPE } from './openingMetricTypes.js';
 
 test('keeps scoped and permanent clear operations as distinct contracts', () => {
   const source = readFileSync(new URL('./adminData.js', import.meta.url), 'utf8');
@@ -772,8 +773,8 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
     assert.equal(connection.calls.some((call) => call.sql === `DELETE FROM ${tableWithoutSheet}`), false);
   }
   const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM fact_opening_account_daily'));
-  assert.match(openingDelete.sql, /opening_metric_type <> \?/);
-  assert.deepEqual(openingDelete.params, ['external_compute_new_customer']);
+  assert.match(openingDelete.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
+  assert.deepEqual(openingDelete.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
   assert.equal(IMPORT_REPLACE_TABLES.includes('fact_customer_refund'), false);
   assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM fact_customer_refund'), false);
   const orderDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM fact_revenue_order'));
@@ -860,7 +861,7 @@ test('compute usage daily and opening backfill sheets are skipped entirely when 
   assert.equal(connection.calls.some((call) => call.sql.includes('fact_compute')), false);
 });
 
-test('compute opening backfill sheet scopes its delete to external_compute_new_customer and the given dates', async () => {
+test('compute opening backfill sheet scopes its delete to the legacy opening type and the given dates', async () => {
   const connection = mockConnection();
   const gateway = mockDailyCorrectionGateway({ supersession: { generation: 1 } });
   const matrices = validMatrices();
@@ -871,12 +872,12 @@ test('compute opening backfill sheet scopes its delete to external_compute_new_c
     dailyCorrectionGateway: gateway,
   });
   assert.equal(result.ok, true);
-  const backfillDelete = connection.calls.find((call) => call.sql.includes("opening_metric_type = 'external_compute_new_customer'") && call.sql.includes('stat_date IN'));
+  const backfillDelete = connection.calls.find((call) => call.sql.includes('opening_metric_type = ?') && call.sql.includes('stat_date IN'));
   assert.ok(backfillDelete);
-  assert.deepEqual(backfillDelete.params, ['2026-06-01']);
+  assert.deepEqual(backfillDelete.params, [LEGACY_OPENING_TYPE, '2026-06-01']);
   const insertCall = connection.calls.find((call) => call.sql.startsWith('INSERT INTO fact_opening_account_daily'));
   assert.ok(insertCall);
-  assert.deepEqual(insertCall.params, ['2026-06-01', 5]);
+  assert.deepEqual(insertCall.params, ['2026-06-01', 5, LEGACY_OPENING_TYPE]);
 });
 
 test('full import only reads protected organization and channel references', async () => {
@@ -1055,8 +1056,8 @@ test('non-plan facts participate in the state-bound full-import replacement conf
   });
   assert.match(staleToken, /^[0-9a-f]{64}$/);
   const openingCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_opening_account_daily'));
-  assert.match(openingCount.sql, /opening_metric_type <> \?/);
-  assert.deepEqual(openingCount.params, ['external_compute_new_customer']);
+  assert.match(openingCount.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
+  assert.deepEqual(openingCount.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
   const orderCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_revenue_order'));
   assert.match(orderCount.sql, /source_sheet IS NULL OR source_sheet <> \?/);
 
@@ -2020,8 +2021,8 @@ test('permanent clear preview reports its explicit impact, future plans, preserv
   assert.ok(result.preservedTableNames.includes('admin_audit_log'));
   assert.match(result.previewToken, /^[0-9a-f]{64}$/);
   const openingCount = connection.calls.find((call) => /COUNT\(\*\).*fact_opening_account_daily/.test(call.sql));
-  assert.match(openingCount.sql, /opening_metric_type <> \?/);
-  assert.deepEqual(openingCount.params, ['external_compute_new_customer']);
+  assert.match(openingCount.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
+  assert.deepEqual(openingCount.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
   assert.deepEqual(dailyCorrectionGateway.calls[0].options.datasets, ADMIN_DATA_IMPORT_DAILY_DATASETS);
 });
 
@@ -2078,8 +2079,8 @@ test('permanent clear deletes only the whitelist and invalidates all daily corre
   assert.equal(deletes.some((call) => call.sql.includes('admin_audit_log')), false);
   assert.equal(deletes.some((call) => call.sql.includes('customer_private_table')), false);
   const openingDelete = deletes.find((call) => call.sql.includes('fact_opening_account_daily'));
-  assert.match(openingDelete.sql, /opening_metric_type <> \?/);
-  assert.deepEqual(openingDelete.params, ['external_compute_new_customer']);
+  assert.match(openingDelete.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
+  assert.deepEqual(openingDelete.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
   assert.equal(JSON.stringify(connection.calls).includes('Secret-123'), false);
   assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
   const successAudit = connection.calls.find((call) => (

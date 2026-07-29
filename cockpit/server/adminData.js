@@ -11,6 +11,11 @@ import {
   countAdminDataWritableRows,
 } from '../src/lib/adminDataWorkbookSchema.js';
 import { CUSTOMER_WORKBOOK_PAYMENT_SHEET } from '../src/lib/businessDataProtection.js';
+import {
+  EXTERNAL_OPENING_METRIC_TYPES,
+  LEGACY_OPENING_TYPE,
+  excludeExternalOpeningsSql,
+} from './openingMetricTypes.js';
 import { SYSTEM_ADMIN_ROLES, verifyPassword } from './auth.js';
 import {
   deleteAdminDataClearScope,
@@ -118,8 +123,8 @@ const IMPORT_REPLACE_LABELS = Object.freeze({
 
 const IMPORT_REPLACE_FILTERS = Object.freeze({
   fact_opening_account_daily: Object.freeze({
-    where: 'opening_metric_type IS NULL OR opening_metric_type <> ?',
-    params: Object.freeze(['external_compute_new_customer']),
+    where: excludeExternalOpeningsSql(),
+    params: EXTERNAL_OPENING_METRIC_TYPES,
   }),
   fact_revenue_order: Object.freeze({
     where: 'source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL',
@@ -1033,20 +1038,22 @@ async function insertComputeUsageDaily(connection, rows) {
 // Backfill-by-date, not a whole-table replace: the daily sync writes this same table for its own
 // covered dates, so an Excel import that omits a date (including everything the sync already
 // covers) must leave it untouched rather than clearing the whole table.
+// 该 Sheet 原本用于补 new_customer_num 同步覆盖不到的历史窗口。开户口径改由
+// dim_platform_account 推导后已不存在这个缺口，写入的行会在下次同步重建时被替换。
 async function insertComputeOpeningBackfill(connection, rows) {
   if (!rows.length) return;
   const dates = rows.map((row) => row.stat_date);
   await connection.execute(
     `DELETE FROM fact_opening_account_daily
-     WHERE opening_metric_type = 'external_compute_new_customer' AND stat_date IN (${dates.map(() => '?').join(', ')})`,
-    dates,
+     WHERE opening_metric_type = ? AND stat_date IN (${dates.map(() => '?').join(', ')})`,
+    [LEGACY_OPENING_TYPE, ...dates],
   );
   for (const row of rows) {
     await connection.execute(
       `INSERT INTO fact_opening_account_daily
          (stat_date, channel_id, staff_id, opening_count, opening_metric_type)
-       VALUES (?, NULL, NULL, ?, 'external_compute_new_customer')`,
-      [row.stat_date, row.opening_count],
+       VALUES (?, NULL, NULL, ?, ?)`,
+      [row.stat_date, row.opening_count, LEGACY_OPENING_TYPE],
     );
   }
 }
@@ -1400,7 +1407,7 @@ async function listClearAllDatabaseTables(connection) {
 
 function clearAllCountFilter(table) {
   return table === 'fact_opening_account_daily'
-    ? { sql: ' WHERE opening_metric_type IS NULL OR opening_metric_type <> ?', params: ['external_compute_new_customer'] }
+    ? { sql: ` WHERE ${excludeExternalOpeningsSql()}`, params: [...EXTERNAL_OPENING_METRIC_TYPES] }
     : { sql: '', params: [] };
 }
 
@@ -1553,9 +1560,9 @@ export async function clearAllAdminData({
     const cleared = [];
     for (const table of tableOrder) {
       const sql = table === 'fact_opening_account_daily'
-        ? `DELETE FROM ${table} WHERE opening_metric_type IS NULL OR opening_metric_type <> ?`
+        ? `DELETE FROM ${table} WHERE ${excludeExternalOpeningsSql()}`
         : `DELETE FROM ${table}`;
-      const params = table === 'fact_opening_account_daily' ? ['external_compute_new_customer'] : [];
+      const params = table === 'fact_opening_account_daily' ? [...EXTERNAL_OPENING_METRIC_TYPES] : [];
       const [result] = await connection.execute(sql, params);
       cleared.push({ table, rows: Number(result?.affectedRows || 0) });
     }

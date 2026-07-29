@@ -1,11 +1,12 @@
+// 更新时间: 2026-07-29 CST
+// 更新内容: 移除逐日开户数拉取——new_customer_num 实测是「当日开通且仍未到期」的衰减值，
+//          开户口径改由 platformAccountSync 从账号维表 opened_at 推导。
 // 更新时间: 2026-07-23
 // 更新内容: 客户快照落库后按客户概览的稳定客户身份解析 customer_id。
 // 更新时间: 2026-07-17 11:30:00 CST
 // 更新内容: 外部积分 API 落库窗口固定截止到北京时间 D-1 完整日，月初自动回落到上月完整月。
 // 更新时间: 2026-07-16 20:21:37 CST
 // 更新内容: 移除日表 target_points 的写死 0 写入——该字段无外部数据源且页面不消费，交由表默认值 0 处理。
-// 更新时间: 2026-07-16 14:24:00 CST
-// 更新内容: 同步脚本新增真实日级开户数拉取，默认写入昨日开户，并支持本月逐日回填。
 // 更新时间: 2026-07-16 12:06:00 CST
 // 更新内容: 外部积分 API 落库窗口统一为本月自然月至当前时间。
 import { withBusinessWriteLock } from './businessWriteLock.js';
@@ -61,47 +62,6 @@ function beijingDateRangeUnix(ymd) {
   const [year, month, day] = String(ymd).split('-').map((part) => Number.parseInt(part, 10));
   const start = Math.floor((Date.UTC(year, month - 1, day) - BEIJING_OFFSET_MS) / 1000);
   return { start, end: start + (24 * 60 * 60) - 1 };
-}
-
-function beijingDateParts(date) {
-  const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
-  return {
-    year: shifted.getUTCFullYear(),
-    month: shifted.getUTCMonth() + 1,
-    day: shifted.getUTCDate(),
-  };
-}
-
-function formatYmd({ year, month, day }) {
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
-function addDaysYmd(ymd, days) {
-  const [year, month, day] = String(ymd).split('-').map((part) => Number.parseInt(part, 10));
-  const utc = Date.UTC(year, month - 1, day + days);
-  return new Date(utc).toISOString().slice(0, 10);
-}
-
-function compareYmd(left, right) {
-  return String(left).localeCompare(String(right));
-}
-
-function yesterdayYmd(now = new Date()) {
-  return addDaysYmd(formatYmd(beijingDateParts(now)), -1);
-}
-
-function monthStartYmd(now = new Date()) {
-  const parts = beijingDateParts(now);
-  return formatYmd({ year: parts.year, month: parts.month, day: 1 });
-}
-
-function enumerateDays(startDate, endDate) {
-  if (!startDate || !endDate || compareYmd(startDate, endDate) > 0) return [];
-  const days = [];
-  for (let current = startDate; compareYmd(current, endDate) <= 0; current = addDaysYmd(current, 1)) {
-    days.push(current);
-  }
-  return days;
 }
 
 function formatExternalDate(value) {
@@ -206,60 +166,6 @@ export function buildComputeSyncWindow(now = new Date()) {
   };
 }
 
-export function buildOpeningBackfillRange(now = new Date()) {
-  return {
-    startDate: monthStartYmd(now),
-    endDate: yesterdayYmd(now),
-  };
-}
-
-export function buildYesterdayOpeningDate(now = new Date()) {
-  return yesterdayYmd(now);
-}
-
-async function loadOpeningDailyRow({
-  baseUrl,
-  token,
-  customerBoardPath,
-  date,
-  fetchImpl,
-}) {
-  const dayRange = beijingDateRangeUnix(date);
-  const payload = await getJson({
-    baseUrl,
-    token,
-    path: customerBoardPath,
-    params: customerBoardParams({ start_time: dayRange.start, end_time: dayRange.end }, { page: 1, pageSize: 1 }),
-    fetchImpl,
-  });
-  const customerBoard = normalizeApiPayload(payload, `${date} 开户数`);
-  return {
-    date,
-    openingCount: intValue(customerBoard.new_customer_num),
-  };
-}
-
-export async function loadExternalOpeningDailyRows({
-  baseUrl,
-  token,
-  customerBoardPath = CUSTOMER_BOARD_PATH,
-  startDate,
-  endDate,
-  now = new Date(),
-  fetchImpl = globalThis.fetch,
-} = {}) {
-  if (!baseUrl || !token) throw new Error('外部积分接口未配置。');
-  if (typeof fetchImpl !== 'function') throw new Error('当前 Node 环境不支持 fetch，无法读取外部积分接口。');
-
-  const fallbackRange = buildOpeningBackfillRange(now);
-  const dates = enumerateDays(startDate || fallbackRange.startDate, endDate || fallbackRange.endDate);
-  const rows = [];
-  for (const date of dates) {
-    rows.push(await loadOpeningDailyRow({ baseUrl, token, customerBoardPath, date, fetchImpl }));
-  }
-  return rows;
-}
-
 export async function loadExternalComputeTokenUsageSnapshot({
   baseUrl,
   token,
@@ -273,7 +179,6 @@ export async function loadExternalComputeTokenUsageSnapshot({
   if (typeof fetchImpl !== 'function') throw new Error('当前 Node 环境不支持 fetch，无法读取外部积分接口。');
 
   const window = buildComputeSyncWindow(now);
-  const openingDate = buildYesterdayOpeningDate(now);
   const [platformPayload, firstCustomerPayload] = await Promise.all([
     getJson({ baseUrl, token, path: platformBoardPath, params: window, fetchImpl }),
     getJson({ baseUrl, token, path: customerBoardPath, params: customerBoardParams(window, { page: 1, pageSize: customerPageSize }), fetchImpl }),
@@ -295,17 +200,7 @@ export async function loadExternalComputeTokenUsageSnapshot({
     customerRows.push(...customerListFromBoard(normalizeApiPayload(payload, `客户积分列表第 ${page} 页`)));
   }
 
-  const openingDailyRows = await loadExternalOpeningDailyRows({
-    baseUrl,
-    token,
-    customerBoardPath,
-    startDate: openingDate,
-    endDate: openingDate,
-    now,
-    fetchImpl,
-  });
-
-  return { window, platformBoard, customerBoard, customerRows, openingDailyRows };
+  return { window, platformBoard, customerBoard, customerRows };
 }
 
 async function upsertPlatformPeriod(connection, window, platformBoard) {
@@ -419,24 +314,6 @@ async function upsertCustomerSummary(connection, window, customerBoard) {
   return 1;
 }
 
-async function upsertOpeningDailyRows(connection, rows = []) {
-  let written = 0;
-  for (const row of rows) {
-    if (!row?.date) continue;
-    await connection.execute(
-      "DELETE FROM fact_opening_account_daily WHERE stat_date = ? AND channel_id IS NULL AND staff_id IS NULL AND opening_metric_type = 'external_compute_new_customer'",
-      [row.date],
-    );
-    await connection.execute(`
-      INSERT INTO fact_opening_account_daily
-        (stat_date, channel_id, staff_id, opening_count, opening_metric_type)
-      VALUES (?, NULL, NULL, ?, 'external_compute_new_customer')
-    `, [row.date, intValue(row.openingCount)]);
-    written += 1;
-  }
-  return written;
-}
-
 async function pruneSameDayPeriodSnapshots(connection, window) {
   const dayRange = beijingDateRangeUnix(window.snapshot_date);
   const rangeCondition = 'start_time = ? AND end_time BETWEEN ? AND ? AND end_time <> ?';
@@ -460,13 +337,11 @@ async function writeComputeUsage(connection, snapshot) {
     platformPeriods: 0,
     usageDays: 0,
     customerSummaries: 0,
-    openingDays: 0,
   };
   await pruneSameDayPeriodSnapshots(connection, snapshot.window);
   result.platformPeriods = await upsertPlatformPeriod(connection, snapshot.window, snapshot.platformBoard ?? {});
   result.usageDays = await upsertUsageDaily(connection, snapshot.platformBoard ?? {});
   result.customerSummaries = await upsertCustomerSummary(connection, snapshot.window, snapshot.customerBoard ?? {});
-  result.openingDays = await upsertOpeningDailyRows(connection, snapshot.openingDailyRows ?? []);
   return result;
 }
 
@@ -489,18 +364,11 @@ export async function persistComputeTokenUsage(connection, snapshot) {
   ));
 }
 
-export async function persistOpeningDailyRows(connection, rows = []) {
-  return withBusinessWriteLock(connection, () => inTransaction(connection, async () => ({
-    openingDays: await upsertOpeningDailyRows(connection, rows),
-  })));
-}
-
-export async function persistComputeSync(connection, snapshot, openingRows = null) {
-  return withBusinessWriteLock(connection, () => inTransaction(connection, async () => {
-    const result = await writeComputeUsage(connection, snapshot);
-    const openingBackfill = openingRows == null
-      ? null
-      : { openingDays: await upsertOpeningDailyRows(connection, openingRows) };
-    return { ...result, openingBackfill };
-  }));
+// 开户日报不再由这条链路写入：口径改为账号维表 opened_at，
+// 重建放在 platformAccountSync.rebuildOpeningDailyFromAccounts，与维表同一个事务。
+export async function persistComputeSync(connection, snapshot) {
+  return withBusinessWriteLock(connection, () => inTransaction(
+    connection,
+    () => writeComputeUsage(connection, snapshot),
+  ));
 }

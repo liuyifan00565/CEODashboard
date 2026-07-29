@@ -22,9 +22,7 @@ import { computeApiConfigFromEnv, hasExternalComputeConfig } from './computeApi.
 import { sendJson } from './auth.js';
 import {
   buildComputeSyncWindow,
-  buildOpeningBackfillRange,
   loadExternalComputeTokenUsageSnapshot,
-  loadExternalOpeningDailyRows,
   persistComputeSync,
 } from './computeUsageSync.js';
 import { detectCurrentCustomerDeals } from './currentCustomerSync.js';
@@ -89,15 +87,14 @@ export async function hasPersistedComputeSyncWindow({
 export async function runScheduledComputeSync({ now = new Date() } = {}) {
   const config = computeApiConfigFromEnv();
   const snapshot = await loadExternalComputeTokenUsageSnapshot({ ...config, customerPageSize: 500, now });
-  const openingRange = buildOpeningBackfillRange(now);
-  const openingRows = await loadExternalOpeningDailyRows({ ...config, ...openingRange, now });
   const connection = await createDbConnection();
   let result;
   try {
-    result = await persistComputeSync(connection, snapshot, openingRows);
+    result = await persistComputeSync(connection, snapshot);
   } finally {
     await connection.end();
   }
+  // 开户日报由账号维表重建，因此必须排在平台账号同步之后。
   return { ...result, ...(await runPlatformAccountSync(now)) };
 }
 

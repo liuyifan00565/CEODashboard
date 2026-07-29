@@ -34,11 +34,18 @@ function versionOptions() {
   ];
 }
 
+function openingVersionName(card) {
+  if (card.metric === 'trialOpenings') return '试用版';
+  if (card.metric === 'officialOpenings') return '正式版';
+  return '';
+}
+
 function metricNoun(card, isRenewal = false) {
   if (isRenewal) return '续费率';
   if (card.metric === 'recovered') return '回款金额';
   if (card.metric === 'cost') return '投入金额';
-  if (card.metric === 'yesterdayOpenings' || card.metric === 'monthOpenings') return '开户数量';
+  const versionName = openingVersionName(card);
+  if (versionName) return `${versionName}新增开户`;
   return card.title ?? '指标';
 }
 
@@ -55,8 +62,10 @@ function metricLabel(card, dim, isRenewal) {
   if (isRenewal) return `${DIM_COPY[dim] ?? '当前'}续费率`;
   if (card.metric === 'recovered') return `${DIM_COPY[dim] ?? '当前'}回款金额`;
   if (card.metric === 'cost') return '当前筛选投入';
-  if (card.metric === 'yesterdayOpenings' || card.metric === 'monthOpenings') {
-    return dim === 'day' ? '当日开户数' : dim === 'year' ? '当年开户总数' : '当月开户总数';
+  const versionName = openingVersionName(card);
+  if (versionName) {
+    const period = dim === 'day' ? '当日' : dim === 'year' ? '当年' : '当月';
+    return `${period}新增${versionName}`;
   }
   return card.title ?? '当前指标';
 }
@@ -139,7 +148,6 @@ function signedMetricWithUnit(value, unit, decimals = 0) {
 
 function targetLabelForCard(card) {
   if (card.key === 'year') return '年度目标';
-  if (card.metric === 'yesterdayOpenings' || card.metric === 'monthOpenings') return '月度目标';
   return '月度目标';
 }
 
@@ -209,8 +217,8 @@ export default function KpiModal({ card, onClose }) {
   const isCost = isCostCard(card);
   const [salesKeys, setSalesKeys] = useState(() => initialSalesKeys(card.channelKey));
   const [version, setVersion] = useState('all');
-  // 昨日开户数是日口径卡片，弹层默认也用日粒度，避免点开后看到的是当月总数。
-  const initialDim = isCost ? 'month' : card.key === 'year' ? 'year' : card.metric === 'yesterdayOpenings' ? 'day' : 'month';
+  // 开户卡本身是昨日口径，二级弹窗默认落在月度，用来看当月累计和月度趋势。
+  const initialDim = isCost ? 'month' : card.key === 'year' ? 'year' : 'month';
   const [dim, setDim] = useState(initialDim);
   const isRenewal = card.metric === 'renewalRate';
   const dimForSeries = isCost ? 'month' : dim;

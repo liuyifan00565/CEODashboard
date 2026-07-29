@@ -94,19 +94,9 @@ export const OPERATING_OVERVIEW_METRICS = {
 
 // ===== 开户数趋势（经营总览，单位：户）=====
 export const OPENING_ACCOUNT_METRICS = [
-  { key: 'month-openings', title: '本月开户数', metric: 'monthOpenings', value: 126, unit: '户', delta: 8.2, compareLabel: '较上月', keywords: ['开户', '本月开户数'] },
-  { key: 'yesterday-openings', title: '昨日开户数', metric: 'yesterdayOpenings', value: 9, unit: '户', delta: 12.5, compareLabel: '较前日', keywords: ['开户', '昨日开户数'] },
+  { key: 'trial-openings', title: '新增试用版', metric: 'trialOpenings', value: 6, unit: '户', delta: 2, compareLabel: '较前日', keywords: ['开户', '试用版', '新增试用版'] },
+  { key: 'official-openings', title: '新增正式版', metric: 'officialOpenings', value: 3, unit: '户', delta: -1, compareLabel: '较前日', keywords: ['开户', '正式版', '新增正式版'] },
 ];
-
-function syncOpeningMetricsFromComputeSnapshot(overview) {
-  const monthValue = overview?.monthOpeningCustomers;
-  const completedDayValue = overview?.yesterdayOpeningCustomers ?? overview?.todayOpeningCustomers;
-  if (monthValue == null && completedDayValue == null) return;
-  OPENING_ACCOUNT_METRICS.forEach((metric) => {
-    if (metric.key === 'month-openings' && monthValue != null) metric.value = round0(monthValue);
-    if (metric.key === 'yesterday-openings' && completedDayValue != null) metric.value = round0(completedDayValue);
-  });
-}
 
 // ===== 销售明细（4 个，单位：万元）=====
 // 线下分华南/华东战区；城市仅作背景。
@@ -510,7 +500,6 @@ const COMPUTE_CAPACITY = [2360, 2380, 2376, 2382, 2392, 2388, 2394, 2401, 2410, 
 const COMPUTE_DEFAULT_RANGE = currentMonthDateRange();
 const COMPUTE_YEAR = String(currentMonthParts().year);
 let COMPUTE_USAGE_TREND_IS_EXTERNAL = false;
-let COMPUTE_SNAPSHOT_IS_EXTERNAL = false;
 let COMPUTE_ACTIVE_DEFAULT_RANGE = [...COMPUTE_DEFAULT_RANGE];
 
 export const COMPUTE_USAGE_TREND = COMPUTE_DAYS.map((day, index) => ({
@@ -832,8 +821,14 @@ function getKpiDetailSeries({ metric, salesKeys, orderType = 'all', dim = 'month
     return getCostSeries({ salesKeys, dim });
   }
 
-  if (metric === 'monthOpenings' || metric === 'yesterdayOpenings') {
-    return aggregateDetailSeries(LIVE_OPENING_DETAIL_ROWS, { salesKeys, dim, valueField: 'value' });
+  if (metric === 'trialOpenings' || metric === 'officialOpenings') {
+    const versionGroup = metric === 'trialOpenings' ? 'trial' : 'official';
+    return aggregateDetailSeries(LIVE_OPENING_DETAIL_ROWS, {
+      salesKeys,
+      dim,
+      valueField: 'value',
+      filter: (row) => row.versionGroup === versionGroup,
+    });
   }
 
   return aggregateDetailSeries(LIVE_REVENUE_DETAIL_ROWS, {
@@ -1578,10 +1573,6 @@ export function applyDashboardDataSnapshot(snapshot) {
     replaceArray(COMPUTE_USAGE_DISTRIBUTION, mergeColors(snapshot.computeUsageDistribution, COMPUTE_USAGE_DISTRIBUTION));
   }
 
-  if (snapshot.computeOverview && META.isHistorical !== true) {
-    syncOpeningMetricsFromComputeSnapshot(COMPUTE_OVERVIEW);
-  }
-
   if (Array.isArray(snapshot.computeCustomerRows)) {
     replaceArray(COMPUTE_CUSTOMER_ROWS, snapshot.computeCustomerRows);
     reindexComputeCustomerRows();
@@ -1609,11 +1600,7 @@ export function applyBusinessDashboardSnapshot(snapshot) {
     'computeResourceHealth',
   ].forEach((key) => delete businessSnapshot[key]);
 
-  const result = applyDashboardDataSnapshot(businessSnapshot);
-  if (COMPUTE_SNAPSHOT_IS_EXTERNAL && META.isHistorical !== true) {
-    syncOpeningMetricsFromComputeSnapshot(COMPUTE_OVERVIEW);
-  }
-  return result;
+  return applyDashboardDataSnapshot(businessSnapshot);
 }
 
 export function applyComputeDashboardSnapshot(snapshot) {
@@ -1627,9 +1614,7 @@ export function applyComputeDashboardSnapshot(snapshot) {
     computeResourceHealth: snapshot?.computeResourceHealth,
   };
 
-  const result = applyDashboardDataSnapshot(computeSnapshot);
-  COMPUTE_SNAPSHOT_IS_EXTERNAL = true;
-  return result;
+  return applyDashboardDataSnapshot(computeSnapshot);
 }
 
 export function appendComputeCustomerRows(rows = []) {

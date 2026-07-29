@@ -118,8 +118,13 @@ test('uses restrained semantic colors for presale trial improvements, risk, amou
   assert.doesNotMatch(deliverySource, /超额交付|交付预警|客户均价|目标未配置/);
 });
 
+// 开户卡展示的是户数增减而不是百分比，但涨跌箭头仍必须走共享实现，
+// 不能在组件里写死方向。
 test('uses shared delta formatting in opening-account cards instead of a hardcoded up arrow', () => {
-  assert.match(openingMetricSource, /import \{ fmtDelta \} from '\.\.\/lib\/format';/);
-  assert.match(openingMetricSource, /\{fmtDelta\(metric\.delta\)\}/);
+  assert.match(openingMetricSource, /import \{ deltaArrow \} from '\.\.\/lib\/format';/);
+  assert.match(openingMetricSource, /\$\{deltaArrow\(count\)\}\$\{Math\.abs\(count\)\}/);
+  assert.match(openingMetricSource, /\{formatDeltaCount\(metric\.delta\)\}/);
   assert.doesNotMatch(openingMetricSource, /▲ \{formatDelta\(metric\.delta\)\}/);
+  // 百分号会把个位数基数的 +1 显示成 +100%，这正是要避免的。
+  assert.doesNotMatch(openingMetricSource, /fmtDelta\(/);
 });

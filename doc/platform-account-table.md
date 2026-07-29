@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-29 CST | Update content: Openings fact table is now derived from opened_at in this dimension, replacing the decaying board new_customer_num. -->
 <!-- Update time: 2026-07-29 CST | Update content: 上游口径由 token 改为积分（points = 旧值/5），列类型改 numeric，阈值同步缩小，术语统一为积分。 -->
 <!-- Update time: 2026-07-28 CST | Update content: Reconciled the parallel current-customer snapshot model into fact_account_level_daily; deal table re-keyed to account_id. -->
 <!-- Update time: 2026-07-28 CST | Update content: Request contract moved from sortType to sortField/sortDir/statuses for click-to-sort headers and the status filter. -->
@@ -199,6 +200,56 @@ each night the column is re-resolved inside the same transaction as the rebuild.
 It currently links **148 of 5,741 accounts**, matching the snapshot table's count. This moves the link to the right
 place; it does not improve match rate, which is still capped around 46% of contract customers by name matching
 alone.
+
+## Openings (`fact_opening_account_daily`)
+
+The dashboard's 开户 cards are derived from this table, not from the compute board.
+`rebuildOpeningDailyFromAccounts` runs inside the same transaction as the dimension rebuild and
+regroups every account by `opened_at::date` and `level` into three `opening_metric_type` values:
+
+```text
+platform_opening_trial      level 2
+platform_opening_official   levels 3, 4, 6, 7, 8, 9, 10, 11
+platform_opening_other      个人版 (1), 免费版 (5), unknown
+```
+
+The whole external slice is deleted and re-inserted each run, so history self-heals and there is no
+window the sync cannot cover. Rows stop at Beijing **D-1**: the fact tables hold completed days only,
+and `computeDb` reads `MAX(stat_date)` as "yesterday", so writing today would hand it a half day that
+is still growing. Verified after the 2026-07-29 backfill: the table sums to **5,743**, exactly the
+number of accounts whose `opened_at` is on or before D-1, and history now reaches back to
+**2024-08-13** instead of 2025-02-01.
+
+### Why the board's `new_customer_num` was abandoned
+
+`getCustomerBoardList.new_customer_num` was probed against 23 historical days and equals, on every
+one of them, **the accounts opened that day whose `expires_at` is still in the future at query
+time** — a stock metric, not a flow metric. Competing explanations fail: `status = 1` mismatches on 3
+of those days, and "consumed something that day" is not close on any of them.
+
+So the same day returns a smaller number the later it is asked:
+
+| day | value when stored | API on 2026-07-29 | accounts actually opened |
+| --- | --- | --- | --- |
+| 2026-07-13 | 12 | **4** | 14 |
+| 2026-07-27 | 13 | 12 | 13 |
+| 2026-06-22 | 16 | 12 | 21 |
+
+Trials last 7–14 days and are ~2/3 of all openings, so a day's count collapses about two weeks
+later. The old sync rewrote only the current month, freezing each month at its month-end decay —
+2026-06 was stored as 129 against 258 accounts genuinely opened. The decay landed hardest on exactly
+the tier the cards now report separately.
+
+`dim_platform_account` holds only accounts that still exist upstream, so a deleted account
+disappears from opening history. That is accepted: no local table ever recorded deleted accounts.
+
+### Legacy rows
+
+`external_compute_new_customer` is no longer written. The `15_算力开户回补` Excel sheet still
+produces rows of that type — it existed to patch the window the old sync could not reach, which no
+longer exists — and the nightly rebuild replaces them. The type stays in
+`EXTERNAL_OPENING_METRIC_TYPES` so clear / rollback / import keep classifying it as external rather
+than as business Excel data.
 
 ## Consumers
 

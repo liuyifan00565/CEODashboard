@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-29 CST
+// 更新内容: 开户口径改由账号维表推导，移除逐日开户接口与开户回填相关回归。
 // 更新时间: 2026-07-17 11:30:00 CST
 // 更新内容: 积分接口落库窗口固定为北京时间本月至 D-1，并覆盖月初回落上月的边界与业务写锁。
 // 更新时间: 2026-07-16 14:24:00 CST
@@ -9,12 +11,9 @@ import test from 'node:test';
 
 import {
   buildComputeSyncWindow,
-  buildOpeningBackfillRange,
   loadExternalComputeTokenUsageSnapshot,
-  loadExternalOpeningDailyRows,
   persistComputeTokenUsage,
   persistComputeSync,
-  persistOpeningDailyRows,
 } from './computeUsageSync.js';
 
 function makeConnection({ lockAcquired = true } = {}) {
@@ -61,13 +60,6 @@ test('buildComputeSyncWindow uses the Beijing reporting month through D-1', () =
     start_time: 1782835200,
     end_time: 1785513599,
     snapshot_date: '2026-07-31',
-  });
-});
-
-test('buildOpeningBackfillRange uses current Beijing month through yesterday', () => {
-  assert.deepEqual(buildOpeningBackfillRange(new Date('2026-07-16T10:00:00+08:00')), {
-    startDate: '2026-07-01',
-    endDate: '2026-07-15',
   });
 });
 
@@ -130,46 +122,12 @@ test('loadExternalComputeTokenUsageSnapshot reads every customer page once', asy
   assert.equal(calls.every((call) => call.options.headers['x-token'] === 'secret-token'), true);
   assert.equal(snapshot.customerRows.length, 3);
   assert.equal(snapshot.customerBoard.new_customer_num, 154);
-  assert.deepEqual(snapshot.openingDailyRows, [{ date: '2026-07-15', openingCount: 154 }]);
   assert.deepEqual(snapshot.window, {
     start_time: 1782835200,
     end_time: 1784131199,
     snapshot_date: '2026-07-15',
   });
 });
-
-test('loadExternalOpeningDailyRows reads one customer summary per day', async () => {
-  const calls = [];
-  const rows = await loadExternalOpeningDailyRows({
-    baseUrl: 'https://pre.zhihuige.cc/csrc/',
-    token: 'secret-token',
-    customerBoardPath: '/csrc/api/v1/customer-management/getCustomerBoardList',
-    startDate: '2026-07-14',
-    endDate: '2026-07-15',
-    fetchImpl: async (url) => {
-      calls.push(url);
-      const startTime = new URL(url).searchParams.get('start_time');
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          status_code: 200,
-          data: {
-            new_customer_num: startTime === '1783958400' ? 8 : 13,
-            customer_list: { total: 0, list: [] },
-          },
-        }),
-      };
-    },
-  });
-
-  assert.deepEqual(rows, [
-    { date: '2026-07-14', openingCount: 8 },
-    { date: '2026-07-15', openingCount: 13 },
-  ]);
-  assert.deepEqual(calls.map((url) => new URL(url).searchParams.get('page_size')), ['1', '1']);
-});
-
 
 test('persistComputeTokenUsage returns 409 without starting a transaction when the business write lock is busy', async () => {
   const connection = makeConnection({ lockAcquired: false });
@@ -181,31 +139,20 @@ test('persistComputeTokenUsage returns 409 without starting a transaction when t
   assert.deepEqual(connection.statements, []);
 });
 
-test('persistOpeningDailyRows holds the business write lock for its whole transaction', async () => {
-  const connection = makeConnection();
-  const result = await persistOpeningDailyRows(connection, [{ date: '2026-07-15', openingCount: 13 }]);
-  assert.deepEqual(result, { openingDays: 1 });
-  assert.deepEqual(connection.events, ['get-lock', 'begin', 'commit', 'release-lock']);
-  assert.equal(connection.statements.some((entry) => entry.sql.startsWith('DELETE FROM fact_opening_account_daily')), true);
-  assert.equal(connection.statements.some((entry) => entry.sql.startsWith('INSERT INTO fact_opening_account_daily')), true);
-});
-
-test('persistComputeSync keeps snapshot and opening backfill in one lock and one transaction', async () => {
+test('persistComputeSync keeps the whole snapshot in one lock and one transaction', async () => {
   const connection = makeConnection();
   const snapshot = {
     window: { start_time: 1, end_time: 2, snapshot_date: '2026-07-15' },
     platformBoard: {},
     customerBoard: {},
     customerRows: [],
-    openingDailyRows: [],
   };
-  const result = await persistComputeSync(connection, snapshot, [
-    { date: '2026-07-14', openingCount: 11 },
-  ]);
+  await persistComputeSync(connection, snapshot);
   assert.deepEqual(connection.events, ['get-lock', 'begin', 'commit', 'release-lock']);
-  assert.deepEqual(result.openingBackfill, { openingDays: 1 });
   assert.equal(connection.events.filter((event) => event === 'get-lock').length, 1);
   assert.equal(connection.events.filter((event) => event === 'begin').length, 1);
+  // 开户行不再走这条链路，由 platformAccountSync 与维表同一个事务重建。
+  assert.equal(connection.statements.some((entry) => entry.sql.includes('fact_opening_account_daily')), false);
 });
 
 // 上游 last_30_day_details.deduct 不含组件消耗，组件在同一行单列列出；

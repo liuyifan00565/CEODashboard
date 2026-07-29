@@ -14,9 +14,12 @@ import { recordAdminAudit } from './adminData.js';
 import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 import { REQUIRED_SCHEMA_VERSIONS } from './migrationManifest.js';
+import { EXTERNAL_OPENING_METRIC_TYPES } from './openingMetricTypes.js';
 
 const SOURCE_MANIFEST_TABLE = 'admin_rollback_source_manifest';
-const EXTERNAL_OPENING_METRIC_TYPE = 'external_compute_new_customer';
+const EXTERNAL_OPENING_TYPE_LIST = EXTERNAL_OPENING_METRIC_TYPES
+  .map((type) => `'${type}'`)
+  .join(', ');
 const PREVIEW_TTL_MS = 30 * 60 * 1000;
 const SOURCE_BATCH_SIZE = 250;
 const SOURCE_INSERT_MAX_BYTES = 2 * 1024 * 1024;
@@ -120,8 +123,8 @@ const TABLES = Object.freeze([
     table: 'fact_opening_account_daily',
     label: '业务开户日报',
     mappings: { channel_id: 'channel', staff_id: 'staff' },
-    businessPredicate: (alias) => `(${alias}.opening_metric_type IS NULL OR ${alias}.opening_metric_type <> '${EXTERNAL_OPENING_METRIC_TYPE}')`,
-    externalPredicate: (alias) => `${alias}.opening_metric_type = '${EXTERNAL_OPENING_METRIC_TYPE}'`,
+    businessPredicate: (alias) => `(${alias}.opening_metric_type IS NULL OR ${alias}.opening_metric_type NOT IN (${EXTERNAL_OPENING_TYPE_LIST}))`,
+    externalPredicate: (alias) => `${alias}.opening_metric_type IN (${EXTERNAL_OPENING_TYPE_LIST})`,
     remapOpeningId: true,
   },
   {

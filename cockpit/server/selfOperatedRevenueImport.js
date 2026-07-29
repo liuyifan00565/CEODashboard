@@ -9,6 +9,10 @@ import {
   CUSTOMER_WORKBOOK_PAYMENT_SHEET,
   isCustomerWorkbookRevenueOrder,
 } from '../src/lib/businessDataProtection.js';
+import {
+  EXTERNAL_OPENING_METRIC_TYPES,
+  excludeExternalOpeningsSql,
+} from './openingMetricTypes.js';
 
 const MONTH_SHEETS = ['1月', '2月', '3月', '4月'];
 const COMBINED_SHEET = '1-4月';
@@ -64,8 +68,8 @@ const DEMO_DATA_RULES = [
   { table: 'fact_renewal_daily', dailyDataset: 'renewal_daily' },
   {
     table: 'fact_opening_account_daily',
-    where: 'opening_metric_type IS NULL OR opening_metric_type <> ?',
-    params: ['external_compute_new_customer'],
+    where: excludeExternalOpeningsSql(),
+    params: [...EXTERNAL_OPENING_METRIC_TYPES],
     dailyDataset: 'opening_daily',
   },
   { table: 'fact_delivery_order', dailyDataset: 'delivery_order' },

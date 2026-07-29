@@ -179,8 +179,8 @@ test('uses database auto-increment IDs for imported dimensions and batches', () 
   assert.doesNotMatch(source, /nextId|COALESCE\(MAX/);
   assert.doesNotMatch(source, /INSERT INTO import_batch \(batch_id/);
   assert.doesNotMatch(source, /table: 'fact_compute_|table: 'biz_compute_target_monthly/);
-  assert.match(source, /opening_metric_type IS NULL OR opening_metric_type <> \?/);
-  assert.match(source, /external_compute_new_customer/);
+  assert.match(source, /where: excludeExternalOpeningsSql\(\)/);
+  assert.match(source, /params: \[\.\.\.EXTERNAL_OPENING_METRIC_TYPES\]/);
   assert.doesNotMatch(source, /ON DUPLICATE KEY UPDATE/);
 });
 

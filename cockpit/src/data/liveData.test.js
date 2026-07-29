@@ -130,8 +130,9 @@ test('applies mysql dashboard snapshot to mutable dashboard data exports', () =>
         },
       ],
       openings: [
-        { date: '2026-06-10', yearMonth: '2026-06', year: '2026', channelKey: 'online', value: 11 },
-        { date: '2026-06-11', yearMonth: '2026-06', year: '2026', channelKey: 'east', value: 9 },
+        { date: '2026-06-10', yearMonth: '2026-06', year: '2026', channelKey: 'online', versionGroup: 'trial', value: 11 },
+        { date: '2026-06-11', yearMonth: '2026-06', year: '2026', channelKey: 'east', versionGroup: 'trial', value: 9 },
+        { date: '2026-06-11', yearMonth: '2026-06', year: '2026', channelKey: 'east', versionGroup: 'official', value: 4 },
       ],
       versions: [
         { date: '2026-06-10', yearMonth: '2026-06', year: '2026', channelKey: 'online', versionKey: 'qihang', units: 2, recovered: 34 },
@@ -153,7 +154,9 @@ test('applies mysql dashboard snapshot to mutable dashboard data exports', () =>
   assert.equal(getKpiSeries('recovered', { salesKeys: ['online'], orderType: 'new', dim: 'month' }).at(-1).value, 244);
   assert.equal(getRevenueOrderRows({ salesKeys: ['online'], dim: 'month', selectedLabel: '6月' })[0].orderNo, 'SO-20260610-001');
   assert.equal(getRevenueOrderRows({ salesKeys: ['east'], dim: 'day', selectedLabel: '2026-06-11' })[0].salesName, '张栩鸿');
-  assert.equal(getKpiSeries('monthOpenings', { salesKeys: ['online', 'east'], dim: 'day' }).at(-1).value, 9);
+  assert.equal(getKpiSeries('trialOpenings', { salesKeys: ['online', 'east'], dim: 'day' }).at(-1).value, 9);
+  // 版本分组隔离：正式版下钻不会把试用版的行加进来。
+  assert.equal(getKpiSeries('officialOpenings', { salesKeys: ['online', 'east'], dim: 'day' }).at(-1).value, 4);
   assert.equal(getVersionDetailSeries({ salesKeys: ['online'], mode: 'amount', dim: 'month', versionKey: 'qihang' }).at(-1).value, 34);
   assert.equal(KPI_CARDS.find((card) => card.key === 'month').value, 520);
   assert.equal(KPI_CARDS.find((card) => card.key === 'year').sub, '年度目标 4874 万');
@@ -185,47 +188,27 @@ test('loads compute-only api through explicit token data sync', async () => {
   assert.equal(COMPUTE_OVERVIEW.totalCapacity, 123456);
 });
 
-test('uses explicit compute opening counts for homepage opening cards when compute data syncs', async () => {
-  const payload = await loadComputeData({
-    fetchImpl: async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        source: 'mysql',
-          computeOverview: {
-            customerCount: 8,
-            monthOpeningCustomers: 93,
-            yesterdayOpeningCustomers: 1,
-          },
-        computeUsageDistribution: [
-          { name: '积分用量=0', value: 4 },
-        ],
-      }),
-    }),
-  });
-
-  assert.equal(payload.computeOverview.customerCount, 8);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 93);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings')?.value, 1);
-});
-
-test('keeps dashboard opening metrics when compute overview lacks explicit opening counts', () => {
+// 开户卡只认 dashboard 接口的口径：积分概览里的 new_customer_num 已被证明是
+// 「当日开通且仍未到期」的衰减值，不再回写这两张卡。
+test('opening cards follow the dashboard payload and ignore compute overview opening counts', () => {
   applyDashboardDataSnapshot({
     source: 'mysql',
     openingAccountMetrics: [
-      { key: 'month-openings', title: '本月开户数', metric: 'monthOpenings', value: 44, unit: '户', delta: 0, compareLabel: '较上月' },
-      { key: 'yesterday-openings', title: '昨日开户数', metric: 'yesterdayOpenings', value: 5, unit: '户', delta: 0, compareLabel: '较前日' },
+      { key: 'trial-openings', title: '新增试用版', metric: 'trialOpenings', value: 44, unit: '户', delta: 0, compareLabel: '较前日' },
+      { key: 'official-openings', title: '新增正式版', metric: 'officialOpenings', value: 5, unit: '户', delta: 0, compareLabel: '较前日' },
     ],
     computeOverview: {
       customerCount: 8,
+      monthOpeningCustomers: 93,
+      yesterdayOpeningCustomers: 1,
     },
     computeUsageDistribution: [
       { name: '积分用量=0', value: 4 },
     ],
   });
 
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 44);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings')?.value, 5);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'trial-openings')?.value, 44);
+  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'official-openings')?.value, 5);
 });
 
 test('requests a specific customer page for background pagination', async () => {
@@ -330,46 +313,6 @@ test('compute sync leaves the selected business drilldown rows intact', async ()
   });
 
   assert.equal(getRevenueOrderRows({ salesKeys: ['online'], dim: 'month', selectedLabel: '6月' })[0]?.orderNo, 'HISTORY-ORDER-1');
-});
-
-test('historical business openings win over a late compute response and latest month restores compute openings', async () => {
-  await loadComputeData({
-    fetchImpl: async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        source: 'mysql',
-        computeOverview: {
-          monthOpeningCustomers: 93,
-          yesterdayOpeningCustomers: 1,
-        },
-      }),
-    }),
-  });
-
-  const loadBusinessOpenings = (meta, monthValue, dayValue) => loadDashboardData({
-    month: meta.businessMonth,
-    fetchImpl: async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        source: 'mysql',
-        meta,
-        openingAccountMetrics: [
-          { key: 'month-openings', value: monthValue },
-          { key: 'yesterday-openings', value: dayValue },
-        ],
-      }),
-    }),
-  });
-
-  await loadBusinessOpenings({ businessMonth: '2026-06', monthLabel: '2026年6月', isHistorical: true }, 44, 5);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 44);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings')?.value, 5);
-
-  await loadBusinessOpenings({ businessMonth: '2026-07', monthLabel: '2026年7月', isHistorical: false }, 55, 6);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'month-openings')?.value, 93);
-  assert.equal(OPENING_ACCOUNT_METRICS.find((metric) => metric.key === 'yesterday-openings')?.value, 1);
 });
 
 test('uses only real external compute rows for customers and trend ranges', () => {

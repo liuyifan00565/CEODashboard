@@ -93,8 +93,8 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
       { channel_key: 'online', channel_name: '线上', version_key: 'qihang', due_count: 20, renewed_count: 18, renewal_wan: 88, prev_due_count: 18, prev_renewed_count: 15 },
     ],
     openingRows: [
-      { metric: 'monthOpenings', value: 325, previous: 200 },
-      { metric: 'yesterdayOpenings', value: 12, previous: 10 },
+      { metric: 'trialOpenings', value: 325, previous: 200 },
+      { metric: 'officialOpenings', value: 12, previous: 10 },
     ],
   });
 
@@ -150,14 +150,14 @@ test('maps mysql dashboard rows into strict live dashboard snapshot', () => {
   assert.deepEqual(snapshot.renewalRows[0].periods.year, { due: 0, renewed: 0, revenue: 0, prevDue: 0, prevRenewed: 0 });
   assert.equal(snapshot.salesMemberRows.find((row) => row.key === 'staff-2004').group, 'east');
   assert.deepEqual(snapshot.openingAccountMetrics[1], {
-    key: 'yesterday-openings',
-    title: '昨日开户数',
-    metric: 'yesterdayOpenings',
+    key: 'official-openings',
+    title: '新增正式版',
+    metric: 'officialOpenings',
     value: 12,
     unit: '户',
-    delta: 20,
+    delta: 2,
     compareLabel: '较前日',
-    keywords: ['开户', '昨日开户数'],
+    keywords: ['开户', '正式版', '新增正式版'],
   });
 });
 
@@ -379,23 +379,15 @@ test('dashboard fact windows exclude Beijing D0 while keeping historical periods
   assert.equal(historicalYear.yearEndExclusive, '2026-01-01');
 });
 
-test('local opening fallback uses the D-1 reporting month and has no month-start gap', () => {
+// 开户数是每晚同步的外部数据，不跟随业务月份回退——业务数据停在 6 月时，
+// 「昨日新增」仍然必须是真实的昨天，否则卡片会一直显示一个月前的数字。
+test('opening window always follows the true Beijing D-1, never the selected business month', () => {
   const beijingAugustFirst = Date.UTC(2026, 7, 1, 0, 30) - 8 * 3600 * 1000;
   assert.deepEqual(chinaOpeningReportingWindow(beijingAugustFirst), {
-    currentMonthStart: '2026-07-01',
-    currentMonthEndExclusive: '2026-08-01',
-    previousMonthStart: '2026-06-01',
-    previousMonthEndExclusive: '2026-07-01',
+    yearStart: '2026-01-01',
+    todayExclusive: '2026-08-01',
     reportingDate: '2026-07-31',
     previousDate: '2026-07-30',
-  });
-  assert.deepEqual(chinaOpeningReportingWindow(beijingAugustFirst, '2026-06'), {
-    currentMonthStart: '2026-06-01',
-    currentMonthEndExclusive: '2026-07-01',
-    previousMonthStart: '2026-05-01',
-    previousMonthEndExclusive: '2026-06-01',
-    reportingDate: '2026-06-30',
-    previousDate: '2026-06-29',
   });
 });
 
@@ -467,11 +459,12 @@ test('historical June snapshot caps every business window at June month-end whil
     '2026-06-30', '2026-06-29',
   ]);
 
-  const opening = calls.find(({ sql }) => sql.includes("SELECT 'monthOpenings' AS metric"));
+  // 两张开户卡都是昨日口径，各自带一个前一日对比，因此只出现 D-1 / D-2 两个日期。
+  // 业务窗口停在 6 月，开户窗口仍然走真实 D-1。
+  const opening = calls.find(({ sql }) => sql.includes("SELECT 'trialOpenings' AS metric"));
   assert.deepEqual(opening?.params, [
-    '2026-05-01', '2026-06-01',
-    '2026-06-01', '2026-07-01',
-    '2026-06-29', '2026-06-30',
+    '2026-07-31', '2026-07-30', 'platform_opening_trial',
+    '2026-07-31', '2026-07-30', 'platform_opening_official',
   ]);
 
   const computeLatestQueries = calls.filter(({ sql }) => sql.includes('fact_compute') && sql.includes('MAX(stat_date)'));

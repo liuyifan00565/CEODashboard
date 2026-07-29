@@ -1,9 +1,12 @@
 /*
+ * 更新时间: 2026-07-29 CST
+ * 更新内容: 开户卡改为「昨日新增试用版 / 昨日新增正式版」，明细行带版本分组供二级弹窗下钻。
  * 更新时间: 2026-07-17 CST
  * 更新内容: 增加后端业务月份切换、严格 month 参数校验与选月截止边界，积分继续使用真实 D-1。
  */
 import { createDbConnection } from './db.js';
 import { buildResourceHealth, percentValue } from './computeApi.js';
+import { OPENING_OFFICIAL_TYPE, OPENING_TRIAL_TYPE } from './openingMetricTypes.js';
 
 const DB_DEFAULTS = {
   host: '127.0.0.1',
@@ -169,17 +172,18 @@ export function chinaReportingDates(now = Date.now()) {
   };
 }
 
-export function chinaOpeningReportingWindow(now = Date.now(), selectedMonth = chinaReportingDates(now).reportingDate.slice(0, 7)) {
-  const factWindow = dashboardFactWindow(selectedMonth, now);
-  const currentMonthStart = factWindow.monthStart;
-  const previousMonthStart = `${previousYearMonthValue(selectedMonth)}-01`;
+/**
+ * 开户数来自账号维表，每晚随平台账号同步刷新，和业务月份（受 Excel 导入进度限制）无关。
+ * 因此这里固定用北京时间真实 D-1，与算力口径一致：业务数据停在 6 月时，
+ * 「昨日新增」仍然是昨天，而不是 6 月 30 日。
+ */
+export function chinaOpeningReportingWindow(now = Date.now()) {
+  const dates = chinaReportingDates(now);
   return {
-    currentMonthStart,
-    currentMonthEndExclusive: factWindow.monthEndExclusive,
-    previousMonthStart,
-    previousMonthEndExclusive: currentMonthStart,
-    reportingDate: factWindow.reportingDate,
-    previousDate: factWindow.previousDate,
+    yearStart: `${dates.today.slice(0, 4)}-01-01`,
+    todayExclusive: dates.today,
+    reportingDate: dates.reportingDate,
+    previousDate: dates.previousDate,
   };
 }
 
@@ -793,28 +797,29 @@ function makeRenewalRows(rows) {
 
 function makeOpeningMetrics(rows) {
   const byMetric = byKey(rows, 'metric');
-  const month = byMetric.get('monthOpenings') ?? {};
-  const yesterday = byMetric.get('yesterdayOpenings') ?? byMetric.get('todayOpenings') ?? {};
+  const trial = byMetric.get('trialOpenings') ?? {};
+  const official = byMetric.get('officialOpenings') ?? {};
+  // delta 是户数增减而不是百分比：日开户常常只有个位数，环比会把 +1 放大成 +100%。
   return [
     {
-      key: 'month-openings',
-      title: '本月开户数',
-      metric: 'monthOpenings',
-      value: round0(month.value),
+      key: 'trial-openings',
+      title: '新增试用版',
+      metric: 'trialOpenings',
+      value: round0(trial.value),
       unit: '户',
-      delta: month.previous ? round1(((num(month.value) - num(month.previous)) / num(month.previous)) * 100) : 0,
-      compareLabel: '较上月',
-      keywords: ['开户', '本月开户数'],
+      delta: round0(num(trial.value) - num(trial.previous)),
+      compareLabel: '较前日',
+      keywords: ['开户', '试用版', '新增试用版'],
     },
     {
-      key: 'yesterday-openings',
-      title: '昨日开户数',
-      metric: 'yesterdayOpenings',
-      value: round0(yesterday.value),
+      key: 'official-openings',
+      title: '新增正式版',
+      metric: 'officialOpenings',
+      value: round0(official.value),
       unit: '户',
-      delta: yesterday.previous ? round1(((num(yesterday.value) - num(yesterday.previous)) / num(yesterday.previous)) * 100) : 0,
+      delta: round0(num(official.value) - num(official.previous)),
       compareLabel: '较前日',
-      keywords: ['开户', '昨日开户数'],
+      keywords: ['开户', '正式版', '新增正式版'],
     },
   ];
 }
@@ -1138,7 +1143,7 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
   const { businessMonth: latestMonth, latestAvailableMonth } = await selectDashboardBusinessMonth(connection, { requestedMonth, now });
   const factWindow = dashboardFactWindow(latestMonth, now);
   const computeDates = chinaReportingDates(now);
-  const openingWindow = chinaOpeningReportingWindow(now, latestMonth);
+  const openingWindow = chinaOpeningReportingWindow(now);
   const previousMonth = previousYearMonthValue(latestMonth);
   const previousAvailableMonth = previousYearMonthValue(latestAvailableMonth);
   const latestYear = String(latestMonth).slice(0, 4);
@@ -1555,26 +1560,27 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       factWindow.reportingDate,
       factWindow.previousDate,
     ]),
+    // 昨日新增试用版 / 正式版账号，各自与前一日对比。免费版与个人版存在
+    // platform_opening_other 里，不进这两张卡。
     queryRows(connection, `
-      SELECT 'monthOpenings' AS metric, SUM(opening_count) AS value,
-             (SELECT COALESCE(SUM(opening_count), 0)
-              FROM fact_opening_account_daily
-              WHERE stat_date >= ? AND stat_date < ?) AS previous
+      SELECT 'trialOpenings' AS metric,
+             COALESCE(SUM(opening_count) FILTER (WHERE stat_date = ?), 0) AS value,
+             COALESCE(SUM(opening_count) FILTER (WHERE stat_date = ?), 0) AS previous
       FROM fact_opening_account_daily
-      WHERE stat_date >= ? AND stat_date < ?
+      WHERE opening_metric_type = ?
       UNION ALL
-      SELECT 'yesterdayOpenings' AS metric, SUM(opening_count) AS value,
-             (SELECT COALESCE(SUM(opening_count), 0) FROM fact_opening_account_daily
-              WHERE stat_date = ?) AS previous
+      SELECT 'officialOpenings' AS metric,
+             COALESCE(SUM(opening_count) FILTER (WHERE stat_date = ?), 0) AS value,
+             COALESCE(SUM(opening_count) FILTER (WHERE stat_date = ?), 0) AS previous
       FROM fact_opening_account_daily
-      WHERE stat_date = ?
+      WHERE opening_metric_type = ?
     `, [
-      openingWindow.previousMonthStart,
-      openingWindow.previousMonthEndExclusive,
-      openingWindow.currentMonthStart,
-      openingWindow.currentMonthEndExclusive,
-      openingWindow.previousDate,
       openingWindow.reportingDate,
+      openingWindow.previousDate,
+      OPENING_TRIAL_TYPE,
+      openingWindow.reportingDate,
+      openingWindow.previousDate,
+      OPENING_OFFICIAL_TYPE,
     ]),
     queryRows(connection, `
       WITH reporting_boundary AS (
@@ -1858,19 +1864,31 @@ export async function buildDashboardSnapshot(connection, { requestedMonth, now =
       FROM allocated_detail
       ORDER BY stat_date, channel_key, order_type
     `, [factWindow.yearStart, factWindow.yearEndExclusive]),
+    // 二级弹窗按版本下钻，因此明细行带上版本分组。Excel 导入行没有版本信息，
+    // 归入 other，不会混进试用版/正式版两张卡的趋势里。
     queryRows(connection, `
       SELECT
         to_char(o.stat_date, 'YYYY-MM-DD') AS date,
         to_char(o.stat_date, 'YYYY-MM') AS "yearMonth",
         to_char(o.stat_date, 'YYYY') AS year,
         COALESCE(c.channel_key, '') AS "channelKey",
+        CASE o.opening_metric_type
+          WHEN ? THEN 'trial'
+          WHEN ? THEN 'official'
+          ELSE 'other'
+        END AS "versionGroup",
         SUM(o.opening_count) AS value
       FROM fact_opening_account_daily o
       LEFT JOIN dim_channel c ON c.channel_id = o.channel_id
       WHERE o.stat_date >= ? AND o.stat_date < ?
-      GROUP BY o.stat_date, c.channel_key
+      GROUP BY o.stat_date, c.channel_key, o.opening_metric_type
       ORDER BY o.stat_date, c.channel_key
-    `, [factWindow.yearStart, factWindow.yearEndExclusive]),
+    `, [
+      OPENING_TRIAL_TYPE,
+      OPENING_OFFICIAL_TYPE,
+      openingWindow.yearStart,
+      openingWindow.todayExclusive,
+    ]),
     useRevenueOrders ? queryRows(connection, `
       SELECT
         to_char(o.stat_date, 'YYYY-MM-DD') AS date,

@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-29 CST | Update content: 首页两张开户卡改为「新增试用版」「新增正式版」；开户口径由积分看板 new_customer_num 换成账号维表 opened_at 逐日汇总，并按版本拆成三组存入 fact_opening_account_daily；卡内改显示户数增减，sparkline 改为补零后的近 15 个自然日。 -->
 <!-- Update time: 2026-07-29 CST | Update content: 公司月度回款停止按渠道占比摊回；渠道行只保留自己的收入与退款，结构行金额和无渠道退款进入「未归属」行，只计入公司合计与退款合计，不影响渠道费比。 -->
 <!-- Update time: 2026-07-28 CST | Update content: 当前试用用户分布只统计最新当前客户快照中到期日不早于快照日的试用版账号，排除已过期试用。 -->
 <!-- Update time: 2026-07-28 CST | Update content: ROI 全面下线：不再计算，也不再由任何接口返回（移除 channelRoi 数组、kpiDerived.roi/channelRoi、channelExpenseRatio[].roi、成本维护 periods[].roi）。告警改按费比判定：>53% 标红，>0 且 ≤35.3% 标优。成本维护页 ROI 展示替换为费比。各渠道费比卡主数字固定一位小数，卡内不再展示产出比。 -->
@@ -104,14 +105,29 @@
 - 各渠道费比卡的状态阈值直接按费比判定：`costRatio > 53` 标红告警，`costRatio > 0 && costRatio <= 35.3` 标优，其余为中性；费比为 0（无回款或无成本）两种情况都不标优。该阈值等价于原先的 `roi < 2` 标红、`roi >= 3` 标优。卡片只展示费比主数字（固定一位小数）与费用、回款明细。
 - 费比统一按不含税回款计算：`费比 = 费用 ÷ (净回款 ÷ 1.06) × 100%`（增值税率 6%），分母为 0 时记为 0。总投入费比、各渠道费比卡、KPI 费用卡副标题、成本维护 `periods[].costRatio` 以及 `/api/dashboard-data` 的 `kpiDerived.costRatio`、`channelExpenseRatio[].costRatio` 都走这一口径。`/api/dashboard-data` 不再返回 `channelRoi` 数组。
 - 首页试用转化率卡：口径与交付看板 `kpis.conversionRate` 一致，为当月成交客户数 ÷ 当月试用池客户数（按客户去重）。卡片读取 `/api/presale-trials` 的全量试用事实，在前端按月重算近 6 个月转化率作为 sparkline；历史月截止当月月末，所选业务月截止接口返回的 `asOfDate`（北京时间 D-1）。
-- 开户数：首页“本月开户数”和“昨日开户数”首屏先使用 `/api/dashboard-data.openingAccountMetrics`
-  的 `fact_opening_account_daily.opening_count` 兜底；`/api/compute-data` 同步到外部积分数据后，
-  服务端读取 `getCustomerBoardList.new_customer_num`：北京时间 D-1 所在月首日至 D-1 23:59:59 窗口作为
-  `computeOverview.monthOpeningCustomers`，D-1 00:00:00 至 23:59:59 作为 `computeOverview.yesterdayOpeningCustomers`，
-  前端只在收到这两个明确字段时覆盖首页开户卡。
-  不再用客户总数、客户记录数或“客户记录数 - 零用量客户数”推导开户数。本地月卡同样使用 D-1 所在报告月，月初不会展示新月空窗；日卡严格查询 D-1，
-  `previous` 严格查询 D-2，不再用表中最新日期冒充“昨日”；旧字段 `todayOpeningCustomers` 仅保留一个滚动升级兼容周期。
-- 开户二级趋势：`/api/dashboard-data.detailRows.openings` 来自 `fact_opening_account_daily`，前端只按真实日级行聚合年/月/日，不再使用固定前端开户趋势数组或写死开户目标。`npm run sync:compute` 常规同步会把 D-1 的 `getCustomerBoardList.new_customer_num` 写入该表；容器内调度器每天回填报告月逐日开户数，跨月历史仍可用 `--backfill-openings --opening-start/--opening-end` 补齐。
+- 开户数：首页两张卡为“新增试用版”和“新增正式版”，都取 `/api/dashboard-data.openingAccountMetrics`
+  的 `trialOpenings` / `officialOpenings`，值为北京时间 D-1 当天的新增账号数，`较前日` 对比 D-2。
+  `delta` 是**户数增减**而不是百分比：日开户常常只有个位数，环比会把 +1 放大成 +100%、把 2→3 说成 +50%。
+  卡内小字沿用共享的 `deltaArrow` 方向箭头，只是去掉百分号。
+  免费版（level 5）和个人版（level 1）不计入任何一张卡，它们单独存在 `platform_opening_other` 里。
+  版本判定与 `currentCustomersApi.ACCOUNT_LEVEL_NAMES` 一致：试用版为 level 2，正式版为 3/4/6/7/8/9/10/11。
+- 开户口径为什么不用 `getCustomerBoardList.new_customer_num`：实测 23 个历史日，该字段恒等于
+  「当日开通且**查询时仍未到期**」的账号数，是存量而非流量，同一天越晚查数字越小——
+  2026-07-13 入库时为 12，半个月后再查只剩 4，而当日实际开通 14 户。原同步每晚只重写当月，
+  每个月因此在月底被冻结在当时的衰减值：2026-06 入库 129，实际开通 258。试用版占开户约三分之二
+  且 7~14 天到期，衰减几乎全部落在试用版这一档上，正是要单独统计的那一档。
+  现口径改为 `dim_platform_account.opened_at` 逐日汇总，历史稳定、不随查询时间变化。
+- 开户窗口不跟随经营月份回退：账号维表每晚随平台账号同步刷新，与 Excel 导入进度无关，
+  因此 `chinaOpeningReportingWindow` 固定用真实北京时间 D-1（与积分一致）。业务数据停在 6 月时，
+  「昨日新增」仍然是昨天，而不是 6 月 30 日；二级弹窗的年内明细同样查到真实今日为止。
+- 开户二级趋势：`/api/dashboard-data.detailRows.openings` 来自 `fact_opening_account_daily`，
+  每行带 `versionGroup`（`trial` / `official` / `other`），前端按卡片所属版本过滤后再聚合年/月/日。
+  卡片本身是昨日口径，点开的二级弹窗默认落在月度维度。Excel 导入的开户行没有版本信息，归入 `other`，
+  不会混进两张卡的趋势。
+- 卡内 sparkline 取**最近 15 个自然日**（截至该指标最后一个有数据的日子）。
+  事实表只存当天有开户的日子，缺行代表 0 户，因此前端必须按自然日补零后再取 15 天；
+  直接取最后 15 行会把空白日整个跳过，“近 15 日”变成“最近有开户的 15 天”，趋势被压缩。
+  实测 2026-07-14~28 窗口里正式版有 5 天为 0，补零与否画出来的曲线完全不同。
 - 积分趋势、客户排行、资源健康：页面只读取 `npm run sync:compute` 落库的终态表——趋势来自 `fact_compute_usage_daily`；客户排行（含销售/客成负责人、视频/VOC 消耗）来自 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日，并 LEFT JOIN `dim_compute_level` 得到账号类型；版本消耗来自 `fact_compute_level_deduct_period` 的最新完整窗口；用量分布来自 `fact_compute_usage_range_period` 的最新完整窗口；资源健康由 D-1 及以前的 `fact_compute_usage_daily` 近 30 日分项消耗配合平台与客户周期汇总，通过 `buildResourceHealth` 推导。旧演示种子表 `fact_compute_customer_daily`、`fact_compute_version_consumption_daily`、`fact_compute_usage_distribution_daily`、`fact_compute_resource_health_daily`（连同 `dim_compute_usage_bucket`、`dim_compute_resource`）已由迁移 `20260721_drop_legacy_compute_tables` 删除，`/api/dashboard-data` 中对它们的回退查询也已移除。配置 `COMPUTE_API_BASE_URL` 和 `COMPUTE_API_TOKEN` 后，容器内调度器或手动 `npm run sync:compute -- --page-size=500` 从外部平台同步北京时间报告月首日至 D-1 的完整窗口；每月 1 日自动回落到上月完整月，重复执行依赖各表唯一键 upsert 去重。服务在每日 06:00 后启动时，以 `buildComputeSyncWindow` 的精确 `start_time`/`end_time` 查询 `fact_compute_platform_period` 完成标记：标记缺失即补跑，存在则等待次日；失败仍只保留一次 30 分钟重试。`/api/compute-data` 和 `/api/compute-customers` 只查询本地终态表，不在页面请求中实时调用外部平台。
 - 积分年/月/日序列：前端只对已加载的 `computeUsageTrend` 日级真实行做聚合；外部接口或数据库缺少的日期不再由前端生成补点。
 - 积分 overview：总容量/新增/已耗来自 `fact_compute_platform_period` 中截止 D-1 的最新周期汇总；客户数、客户用量、客户余额、接口总客户数、新开客户数、店铺数、平均回复率来自 `fact_compute_customer_summary_period` 中截止 D-1 的最新周期汇总。平均回复率与客户排行回复率均按 0-1 小数自动换算为百分比，与同步映射函数 `percentValue` 一致。
