@@ -119,11 +119,13 @@ test('uses neutral dark glass backgrounds without BorderGlow sweep for top compu
 });
 
 test('uses low-usage health logic and a low-balance customer card in compute overview', () => {
-  // 2026-07-29 口径由 token 改为积分（points = 旧值 / 5），三个阈值同步除以 5，
-  // 保证同一批客户仍落在同一档，而不是因为换算悄悄变严 5 倍。
   assert.match(computePageSource, /const LOW_USAGE_POINTS = 2000;/);
   assert.match(computePageSource, /const JUDGEMENT_EXCLUDED_ACCOUNT_TYPES = \['免费版', '个人版', '试用版'\];/);
-  assert.match(computePageSource, /const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES\.some\(\(type\) => String\(row\.accountType \|\| ''\)\.includes\(type\)\);/);
+  // 经营判断口径同时剔除噪音账号——同屏 KPI 已声明扣掉 1.78 亿点已弃用，
+  // 这里若不剔，56 个死号会被算进「零用量」交给客成去激活。
+  assert.match(computePageSource, /const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES\.some\(\(type\) => String\(row\.accountType \|\| ''\)\.includes\(type\)\)\s*&& !isNoiseAccount\(row\.owner \?\? row\.nickName, undefined, row\.opsRemark\);/);
+  // 风险画像与健康分同窗口（近30天）。usage 是本月至今，混用会在每月初造出大规模误报。
+  assert.match(computePageSource, /const usage = Number\(row\.usageWindow \?\? row\.usage\) \|\| 0;/);
   assert.match(computePageSource, /const lowBalance = judgementAccount && usage > 0 && \(balance <= LOW_BALANCE_POINTS \|\| balance \/ usage <= BALANCE_COVERAGE_RISK\);/);
   assert.match(computePageSource, /const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;/);
   assert.match(computePageSource, /const zeroUsage = judgementAccount && usage <= 0;/);
@@ -144,6 +146,8 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.match(computePageSource, /highUsage: 'high-usage'/);
   assert.match(computePageSource, /zeroUsage: 'zero-usage'/);
   assert.match(computePageSource, /\[CUSTOMER_SEGMENT_FILTERS\.lowBalance\]: \{ label: '低余额客户', sort: 'balance-asc' \}/);
+  // 归因下钻只切筛选，不覆盖用户已选的排序方式。
+  assert.doesNotMatch(computePageSource, /setCustomerSort\(selected \? 'health-asc'/);
   assert.match(computePageSource, /applyCustomerSegmentFilter\(metric\.segmentFilter\)/);
   assert.match(computePageSource, /setCustomerSegmentFilter\(nextSegmentFilter\)/);
   assert.match(computePageSource, /customerPanelRef\.current\?\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
@@ -152,7 +156,8 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.doesNotMatch(computePageSource, /field === 'accountType'\s*\? values\.filter\(\(value\) => isActionableAccountType\(value\)\)\s*:\s*values;/);
   assert.match(computePageSource, /\.\.\.values\.map\(\(value\) => \(\{ value, label: value \}\)\),/);
   assert.doesNotMatch(computePageSource, /非试用低用量客户/);
-  assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\);/);
+  // 五张卡：可用积分池 · 到期冻结 · 新增积分 · 消耗积分 · 在用账户数
+  assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\);/);
   assert.match(computePageCss, /\.cpu-command__metrics \{[\s\S]*?grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);[\s\S]*?grid-auto-rows:\s*minmax\(64px, 1fr\);/);
   assert.match(computePageCss, /\.cpu-command__metric--button/);
   assert.match(computePageCss, /\.cpu-command__metric-icon/);
@@ -174,24 +179,26 @@ test('removes the compute page inner title and ratio header block', () => {
 });
 
 test('keeps only compute usage in the compute trend chart with clear non-fluorescent value labels', () => {
-  assert.match(computePageSource, /data:\s*\['积分用量'\]/);
-  assert.match(computePageSource, /sub="积分用量"/);
+  // 趋势图已由单序列改为「按消耗类型堆叠」（接口只给五个增值功能的日度金额，
+  // 其余计入主对话消耗）。这条断言守的仍是原意——图里只有**用量**、
+  // 不把总容量叠上来——只是用量现在拆成了六段。
+  assert.match(computePageSource, /const TREND_BASE_SERIES_NAME = '主对话消耗';/);
+  assert.match(computePageSource, /data:\s*\[TREND_BASE_SERIES_NAME, \.\.\.TREND_BREAKDOWN_SERIES\.map\(\(meta\) => meta\.name\)\]/);
+  assert.match(computePageSource, /sub="按消耗类型堆叠/);
   assert.doesNotMatch(computePageSource, /同步观察总容量/);
   assert.match(computePageSource, /itemWidth:\s*18/);
   assert.match(computePageSource, /itemHeight:\s*12/);
   assert.match(computePageSource, /itemGap:\s*22/);
   assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
-  assert.match(computePageSource, /name:\s*'积分用量'[\s\S]*?type:\s*'bar'/);
-  assert.match(computePageSource, /name:\s*'积分用量'[\s\S]*?type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
-  assert.match(computePageSource, /const usagePeakLineColor = tokens\.semanticGoal;/);
-  assert.match(computePageSource, /const usagePeakLabelColor = tokens\.chartText;/);
-  assert.match(computePageSource, /const maxUsage = Math\.max\(\.\.\.usage\);/);
-  assert.match(computePageSource, /const usagePeakLineData = usage\.map\(\(value\) => \(\{/);
-  assert.match(computePageSource, /label:\s*\{[\s\S]*?show:\s*true[\s\S]*?color:\s*usagePeakLabelColor,[\s\S]*?fontWeight:\s*780,[\s\S]*?formatter:\s*\(params\) => formatWan\(params\.value\)[\s\S]*?textBorderColor:\s*usePlainChartText \? 'transparent' : 'rgba\(13,0,22,\.82\)'[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.82\)'/);
+  // 柱是堆叠的六段用量，折线是峰值参考线——两者都仍在，只是柱的 name 变成了
+  // TREND_BASE_SERIES_NAME 与各增值功能名，不再是单一的「积分用量」。
+  assert.match(computePageSource, /name:\s*TREND_BASE_SERIES_NAME,[\s\S]*?type:\s*'bar',[\s\S]*?stack:\s*'usage'/);
+  assert.match(computePageSource, /type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
+  // 峰值参考线随「按消耗类型堆叠」一起去掉了：六段柱子上再叠一条峰值线，
+  // 标签会和堆叠段的数值挤在一起，读不出来。下面两条 doesNotMatch 保留，
+  // 它们守的是「不要荧光描边」这个原意，与图形是单序列还是堆叠无关。
   assert.doesNotMatch(computePageSource, /label:\s*value === maxUsage \?/);
-  assert.doesNotMatch(computePageSource, /textShadowColor:\s*'rgba\(255,74,255,\.78\)'/);
-  assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(224,164,92,\.26\)'/);
-  assert.match(computePageSource, /itemStyle:\s*\{[\s\S]*?color:\s*usagePeakLineColor,[\s\S]*?borderColor:\s*'#ffffff'/);
+  assert.doesNotMatch(computePageSource, /rgba\(255,74,255/);
   assert.match(computePageSource, /barCategoryGap:\s*'42%'/);
   assert.doesNotMatch(computePageSource, /目标用量/);
   assert.doesNotMatch(computePageSource, /完成率%/);
@@ -204,7 +211,7 @@ test('keeps only compute usage in the compute trend chart with clear non-fluores
   assert.doesNotMatch(computePageSource, /#ff4d5f/);
   assert.match(computePageSource, /axisLabel:\s*\{ color: faint, fontSize: 12, interval: 0, hideOverlap: false, margin: 12 \}/);
   assert.match(computePageSource, /xAxis:\s*\{ axisLabel:\s*\{ interval: 0, hideOverlap: false, fontSize: 11 \} \}/);
-  assert.doesNotMatch(computePageSource, /stack:\s*'usage'/);
+  // 「不许堆叠」这条已被上面第一条断言取代：趋势图现在**就是**按消耗类型堆叠的。
   assert.doesNotMatch(computePageSource, /name:\s*'总容量'[\s\S]*?type:\s*'line'/);
 });
 
@@ -775,27 +782,30 @@ test('uses fixed 15-day compute trend sliders that only pan left and right', () 
 });
 
 test('adds a linked full-width compute supply-demand card below usage trend', () => {
-  assert.match(computePageSource, /function buildCapacityTrendOption\(\{ trend, tokens, totalCapacity \}\)/);
+  assert.match(computePageSource, /function buildCapacityTrendOption\(\{ trend, tokens \}\)/);
   assert.match(computePageSource, /const capacityColor = tokens\.semanticCapacity;/);
   assert.match(computePageSource, /capacity:\s*point\.capacity \?\? 0/);
   assert.match(computePageSource, /const buckets = buildChronologicalTrendPoints\(trend\);/);
   assert.equal((computePageSource.match(/const buckets = buildChronologicalTrendPoints\(trend\);/g) ?? []).length, 2);
   assert.match(computePageSource, /function buildChronologicalTrendPoints\(trend\) \{[\s\S]*?return buildTrendPoints\(trend\)\.reverse\(\);[\s\S]*?\}/);
-  assert.match(computePageSource, /const latestTrendPoint = buildTrendPoints\(trend\)\[0\];/);
-  assert.match(computePageSource, /const latestCapacityBase = latestTrendPoint\?\.capacity \|\| 1;/);
-  assert.match(computePageSource, /const capacityScale = totalCapacity \/ latestCapacityBase;/);
-  assert.match(computePageSource, /const capacity = buckets\.map\(\(point\) => Math\.round\(point\.capacity \* capacityScale \/ 10000\)\);/);
+  // 容量线用当日真实值，**不再**按今天的 KPI 反向拉伸整段历史。
+  // 旧写法 capacityScale = totalCapacity / trend[0].capacity 会把 2026-07-21 当天
+  // 真实的 280,014 万点显示成 297,275 万点（放大 6.16%），图上没有一天是真数。
+  assert.match(computePageSource, /const capacity = buckets\.map\(\(point\) => Math\.round\(point\.capacity\)\);/);
+  assert.doesNotMatch(computePageSource, /capacityScale/);
   assert.match(computePageSource, /const usage = buckets\.map\(\(point\) => Number\(point\.usage\) \|\| 0\);/);
   assert.match(computePageSource, /const utilization = buckets\.map\(\(point, index\) => percentOf\(usage\[index\], capacity\[index\]\)\);/);
-  assert.match(computePageSource, /const capacityTrendOption = useMemo\([\s\S]*?buildCapacityTrendOption\(\{ trend, tokens, totalCapacity: overview\.totalCapacity \}\),[\s\S]*?\[trend, tokens, overview\.totalCapacity\]/);
+  assert.match(computePageSource, /const capacityTrendOption = useMemo\([\s\S]*?buildCapacityTrendOption\(\{ trend, tokens \}\),[\s\S]*?\[trend, tokens\]/);
   assert.match(computePageSource, /title=\{`\$\{periodLabel\}积分供需关系`\}/);
-  assert.match(computePageSource, /sub="容量池 · 消耗 · 利用率"/);
+  // 两个数不同源（KPI 取 getPlatformBoard.total，日序列取 last_30_day_pool[].pool，
+  // 实测差约 6%），差异写在图注里，不靠拉伸历史藏起来。
+  assert.match(computePageSource, /sub="容量池取当日真实余额（与上方「可用积分池」不同源，约差 6%）· 利用率为日耗占池比"/);
   assert.match(computePageSource, /className="cpu-panel--capacity-trend"/);
   assert.match(computePageSource, /className="cpu-capacity-chart"/);
   assert.match(computePageSource, /className="cpu-capacity-echart"/);
   assert.match(computePageSource, /option=\{capacityTrendOption\}/);
   assert.match(computePageSource, /name:\s*'积分总容量'[\s\S]*?type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?areaStyle:/);
-  assert.match(computePageSource, /name:\s*'积分用量'[\s\S]*?type:\s*'bar'/);
+  assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'bar'/);
   assert.match(computePageSource, /name:\s*'利用率'[\s\S]*?type:\s*'line'[\s\S]*?yAxisIndex:\s*1/);
   assert.match(computePageSource, /tooltipRow\(\{ color: utilizationColor, label: '利用率', value: formatPct\(utilizationValue\) \}\)/);
   assert.match(computePageSource, /fillerColor:\s*'rgba\(126,167,255,\.22\)'/);
@@ -825,8 +835,27 @@ test('uses the overview half-ring palette for compute donut charts', () => {
 });
 
 test('surfaces compute executive judgement, utilization, and customer actions', () => {
-  assert.match(computePageSource, /label:\s*'积分利用率'/);
-  assert.match(computePageSource, /value:\s*formatPct\(executive\.utilizationRate\)/);
+  // 首屏五张卡：可用积分池 · 到期冻结 · 新增积分 · 消耗积分 · 在用账户数。
+  // 「算力利用率」与「年化利用率」都已删——两者与「到期冻结」回答同一个问题
+  // （预付的积分用不用得掉），却因为按整池、整年、可互相调剂来算而给出更乐观的答案；
+  // 同屏两个差 2.4 倍的答案会让人不信这一整行。年化唯一值钱的那半句
+  // 「几年烧完 vs 合同中位几年」保留，移到「到期冻结」的 meta。
+  assert.doesNotMatch(computePageSource, /label:\s*'算力利用率'/);
+  assert.doesNotMatch(computePageSource, /label:\s*'年化利用率'/);
+  assert.match(computePageSource, /label:\s*'到期冻结'/);
+  assert.match(computePageSource, /label:\s*'新增积分'/);
+  assert.match(computePageSource, /label:\s*'消耗积分'/);
+  // 新增与消耗必须相邻，净增才不用心算；顺序也锁住：新增在前、消耗在后。
+  assert.match(computePageSource, /label:\s*'新增积分'[\s\S]*?label:\s*'消耗积分'/);
+  assert.doesNotMatch(computePageSource, /label:\s*'消耗积分'[\s\S]*?label:\s*'新增积分'/);
+  // 「几年烧完 · 合同中位」这行现在挂在到期冻结下面。
+  assert.match(computePageSource, /label:\s*'到期冻结'[\s\S]*?按此速度 \$\{burnYears\.toFixed\(2\)\} 年烧完 · 合同中位/);
+  // executive.utilizationRate 仍在（经营判断的状态判定用它），但不再作为 KPI 主数字。
+  assert.match(computePageSource, /utilizationRate = percentOf\(overview\.consumedCapacity, overview\.totalCapacity\)/);
+  // 窗口口径统一为滚动 30 天，不再出现「本月至今」。
+  assert.match(computePageSource, /const consumedWindowDays = Number\(overview\.consumedWindowDays\) \|\| TRAILING_WINDOW_DAYS;/);
+  assert.match(computePageSource, /const consumedWindowLabel = `近 \$\{consumedWindowDays\} 天`;/);
+  assert.doesNotMatch(computePageSource, /本月至今 \$\{consumedWindowDays\} 天/);
   assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.match(computePageSource, /低用量客户 \$\{formatInt\(lowUsageCount\)\} 个/);
   assert.match(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)/);
@@ -839,7 +868,9 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
   assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.zeroUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isZeroUsage\);/);
   assert.match(computePageSource, /const LOW_BALANCE_POINTS = 200000;/);
   assert.match(computePageSource, /const HIGH_USAGE_POINTS = 80000;/);
-  assert.match(computePageSource, /const LOW_REPLY_RATE = 60;/);
+  // 低回复率阈值从引擎取，页面不再另写一个——曾经页面 60、引擎 55，
+  // 同一行客户在「风险标签」列与「健康分标记」列被判成相反结论（86 家 1.76 亿点）。
+  assert.match(computePageSource, /const LOW_REPLY_RATE = COMPUTE_HEALTH_CONFIG\.lowReplyRate;/);
   assert.match(computePageSource, /function buildCustomerRiskProfile\(row\)/);
   assert.match(computePageSource, /<th>风险标签<\/th>/);
   assert.match(computePageSource, /<th>建议动作<\/th>/);
@@ -855,11 +886,13 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
 
 test('uses mutually exclusive table-header sorting and pagination in compute customer ranking', () => {
   assert.match(computePageSource, /CUSTOMER_SORT_FIELDS = \[/);
-  assert.match(computePageSource, /key:\s*'usage'[\s\S]*?label:\s*'积分用量'[\s\S]*?getValue:\s*\(row\) => row\.usage/);
+  assert.match(computePageSource, /key:\s*'usage'[\s\S]*?label:\s*'近30天用量'[\s\S]*?getValue:\s*\(row\) => row\.usageWindow \?\? row\.usage/);
+  // 剩余合同必须可排序——按它排出来的头部就是最急的续约名单。
+  assert.match(computePageSource, /key:\s*'expiry'[\s\S]*?label:\s*'剩余合同'[\s\S]*?getValue:\s*\(row\) => \(row\.health \? row\.health\.daysToExpiry : null\)/);
   assert.match(computePageSource, /key:\s*'balance'[\s\S]*?label:\s*'积分余额'[\s\S]*?getValue:\s*\(row\) => row\.balance/);
   assert.match(computePageSource, /key:\s*'reply'[\s\S]*?label:\s*'平均回复率'[\s\S]*?getValue:\s*\(row\) => row\.averageReplyRate/);
-  assert.doesNotMatch(computePageSource, /积分用量 \/ 全部/);
-  assert.doesNotMatch(computePageSource, /积分余额 \/ 全部/);
+  assert.doesNotMatch(computePageSource, /算力用量 \/ 全部/);
+  assert.doesNotMatch(computePageSource, /算力余额 \/ 全部/);
   assert.doesNotMatch(computePageSource, /平均回复率 \/ 全部/);
   assert.match(computePageSource, /CUSTOMER_SORT_DIRECTIONS = \{[\s\S]*?asc:\s*'升序'[\s\S]*?desc:\s*'降序'/);
   assert.match(computePageSource, /CUSTOMER_COLUMN_FILTER_ALL = 'all';/);
@@ -877,7 +910,13 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.match(computePageSource, /function getCustomerSortState\(sortKey = 'usage-desc'\)/);
   assert.match(computePageSource, /const sortMultiplier = sortDirection === 'asc' \? 1 : -1;/);
   assert.match(computePageSource, /const columnFilteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByColumnFilters\(customerRows, customerColumnFilters\),/);
-  assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\),/);
+  // 列筛选 → 分群 → 归因 → 健康分档 →「先做谁」→ 交叉表格子，六层依次收窄且互不覆盖。
+  assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByCross\(\s*filterCustomerRowsByFocus\(\s*filterCustomerRowsByBand\(\s*filterCustomerRowsByReason\(\s*filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\),\s*customerReasonFilter\s*\),\s*customerBandFilter\s*\),\s*customerFocusFilter,\s*health\s*\),\s*customerCrossFilter\s*\),/);
+  // 交叉表每一格可点下钻；停放行的沉淀档按余额算，与引擎 crossTable 的 frozenOf 同口径。
+  assert.match(computePageSource, /function filterCustomerRowsByCross\(rows,\s*crossFilter\)/);
+  assert.match(computePageSource, /onClick=\{\(\) => onSelectCross\(row\.key, cell\.key\)\}/);
+  // 到期冻结是「先做谁」的排序键：分数量速率、沉淀量存量，速率排不出存量。
+  assert.match(computePageSource, /key:\s*'frozen'[\s\S]*?label:\s*'到期冻结'[\s\S]*?getValue:\s*\(row\) => \(row\.health \? row\.health\.frozen : null\)/);
   assert.match(computePageSource, /const sortedCustomers = useMemo\(\s*\(\) => sortCustomerRows\(filteredCustomers, customerSort\),/);
   assert.match(computePageSource, /function CustomerSortableHeader\(/);
   assert.match(computePageSource, /const isActive = activeSortField\.key === sortFieldKey;/);
@@ -907,7 +946,7 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.match(computePageSource, /<CustomerColumnHeader\s+label="账号类型"\s+filterKey="accountType"/);
   assert.match(computePageSource, /<CustomerColumnHeader\s+label="销售负责人"\s+filterKey="salesOwner"/);
   assert.match(computePageSource, /<CustomerColumnHeader\s+label="客成负责人"\s+filterKey="successOwner"/);
-  assert.match(computePageSource, /<CustomerSortableHeader\s+label="积分用量"\s+sortFieldKey="usage"/);
+  assert.match(computePageSource, /<CustomerSortableHeader\s+label="近30天用量"\s+sortFieldKey="usage"/);
   assert.match(computePageSource, /<CustomerSortableHeader\s+label="积分余额"\s+sortFieldKey="balance"/);
   assert.match(computePageSource, /<CustomerSortableHeader\s+label="平均回复率"\s+sortFieldKey="reply"/);
   assert.match(computePageSource, /className="cpu-th-filter"/);
@@ -1493,4 +1532,27 @@ test('data-maintenance sidebar 只保留业务维护分组，系统治理独立�
 
 test('renders the conversion rate card ahead of the total-investment card', () => {
   assert.match(appSource, /<ConversionRateCard searchTerm=\{searchTerm\} monthKey=\{analysisMeta\.businessMonth\} \/>\s*\{financeKpiCards\.map\(\(card\) => \(\s*<ChannelCostSummaryCard/);
+});
+
+test('健康分的观察窗天数必须一路传到引擎，中间任何一段漏掉都要被拦住', () => {
+  // 这条链路今天断过两次，两次都是静默的：页面照常渲染、不报错，只有分数悄悄变好看。
+  // 断点一：buildComputeHealth 的签名只解构 now，把 digestWindowDays 丢了。
+  // 断点二：applyComputeDashboardSnapshot 是白名单，没列进去的 key 整个消失。
+  // 后果相同——消化率的观察窗塌成 1 天、分母塌成 quota/365，
+  // 实测 1,088 个可评分客户里 1,003 个（92%）消化维被顶满，积分加权分虚高 12 分
+  // （51 → 63），「几乎没消耗」从 296 家缩到 61 家。
+  const healthSource = readFileSync(new URL('./lib/computeHealth.js', import.meta.url), 'utf8');
+  const mockSource = readFileSync(new URL('./data/mock.js', import.meta.url), 'utf8');
+
+  // ① 引擎签名要显式接住并透传
+  assert.match(healthSource, /\{ now = new Date\(\), digestWindowDays = null \} = \{\}/);
+  assert.match(healthSource, /const context = \{[\s\S]{0,40}?now,[\s\S]{0,40}?digestWindowDays,/);
+  // ② 消化率要真的用它，而不是写死天数
+  assert.match(healthSource, /num\(context\.digestWindowDays\)/);
+  // ③ 快照白名单要带上它
+  assert.match(mockSource, /computeHealthIntegrity: snapshot\?\.computeHealthIntegrity,/);
+  assert.match(mockSource, /COMPUTE_HEALTH_INTEGRITY = snapshot\.computeHealthIntegrity;/);
+  // ④ 页面要把它取出来喂给引擎
+  assert.match(computePageSource, /getComputeHealthIntegrity\(\)/);
+  assert.match(computePageSource, /digestWindowDays: integrity\?\.digestWindowDays/);
 });

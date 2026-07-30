@@ -1,11 +1,11 @@
 /* 更新时间: 2026-07-20 10:40:00 CST
-   更新内容: 积分同步异常使用共享玻璃面板呈现，避免继续展示示例指标。 */
+   更新内容: 算力同步异常使用共享玻璃面板呈现，避免继续展示示例指标。 */
 /* 更新时间: 2026-07-16 23:59:00 CST
-   更新内容: 积分页只让可点击 KPI 上移，普通面板和经营判断悬浮仅保留描边和阴影反馈。 */
+   更新内容: 算力页只让可点击 KPI 上移，普通面板和经营判断悬浮仅保留描边和阴影反馈。 */
 /* 更新时间: 2026-07-16 23:48:00 CST
    更新内容: 经营判断小卡用角标图标和选中态表达可筛选，移除点击提示文字占位。 */
 /* 更新时间: 2026-07-16 16:52:00 CST
-   更新内容: 积分页经营判断区六个小卡改为三列两行，并保持低余额小卡可筛选。 */
+   更新内容: 算力页经营判断区六个小卡改为三列两行，并保持低余额小卡可筛选。 */
 .cpu-page {
   display: flex;
   flex-direction: column;
@@ -15,10 +15,17 @@
   color: var(--txt);
 }
 
+/* 五张卡：可用算力池 · 本期消耗 · 利用率 · 年化利用率 · 在用账户数 */
 .cpu-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
+}
+
+@media (max-width: 1680px) {
+  .cpu-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .cpu-sync {
@@ -28,17 +35,17 @@
   gap: 16px;
   min-height: 42px;
   padding: 10px 14px;
-  border: 1px solid rgba(255,255,255,.16);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(12,14,20,.54);
-  color: rgba(255,255,255,.74);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+  background: var(--glass-cell);
+  color: var(--muted);
+  box-shadow: inset 0 1px 0 var(--line-2);
 }
 
 .cpu-sync span {
   font-size: 13px;
   font-weight: 700;
-  color: rgba(255,255,255,.9);
+  color: var(--txt);
 }
 
 .cpu-sync b {
@@ -46,7 +53,7 @@
   font-size: 12px;
   font-weight: 500;
   text-align: right;
-  color: rgba(255,255,255,.62);
+  color: var(--muted);
 }
 
 .cpu-sync--error {
@@ -76,7 +83,7 @@
 
 .cpu-skeleton-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -146,8 +153,8 @@
 
 .cpu-kpi--match,
 .cpu-panel--match {
-  border-color: rgba(255,255,255,.44);
-  box-shadow: 0 22px 66px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.24);
+  border-color: var(--faint);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--line-2);
 }
 
 .cpu-kpi-slot[data-search-current="true"] .cpu-kpi,
@@ -187,6 +194,15 @@
   color: var(--faint);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+/* KPI 卡的第二行小字（上期参照）。比 meta 更弱一档，别和主结论抢。 */
+.cpu-kpi__extra {
+  color: var(--faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .cpu-command {
@@ -1261,3 +1277,714 @@
     width: 100%;
   }
 }
+
+/* ---------- 客户健康分 ---------- */
+
+.cpu-hs {
+  display: grid;
+  grid-template-columns: minmax(200px, .5fr) minmax(0, 1.5fr);
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+}
+
+.cpu-hs__hero {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--glass-cell);
+}
+
+.cpu-hs__hero strong {
+  color: var(--txt);
+  font-size: 40px;
+  font-weight: 860;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs__hero span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.cpu-hs__hero em {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.cpu-hs-bands {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 分段之间留 2px 表面缝隙，段与段不会糊成一条 */
+.cpu-hs-bands__strip {
+  display: flex;
+  gap: 2px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.cpu-hs-bands__seg {
+  min-width: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: filter .18s ease, box-shadow .18s ease;
+}
+
+.cpu-hs-bands__seg:hover,
+.cpu-hs-bands__seg:focus-visible {
+  outline: none;
+  filter: brightness(1.12);
+}
+
+.cpu-hs-bands__seg--active {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .85);
+}
+
+.cpu-hs-bands__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cpu-hs-bands__legend li {
+  min-width: 0;
+}
+
+.cpu-hs-bands__chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  transition: border-color .18s ease, background .18s ease;
+}
+
+.cpu-hs-bands__chip:hover,
+.cpu-hs-bands__chip:focus-visible {
+  outline: none;
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-bands__chip--active {
+  border-color: var(--line-2);
+  background: var(--glass-cell);
+}
+
+.cpu-hs-bands__chip i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.cpu-hs-bands__chip span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cpu-hs-bands__chip b {
+  color: var(--txt);
+  font-size: 15px;
+  font-weight: 820;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-bands__chip em {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 剥离出健康分口径的两类客户——不进分母，但要留在视野里且能下钻 */
+.cpu-hs-parked {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.cpu-hs-parked__item {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background .18s ease, border-color .18s ease;
+}
+
+.cpu-hs-parked__item:hover,
+.cpu-hs-parked__item:focus-visible,
+.cpu-hs-parked__item--active {
+  border-color: var(--line-2);
+  border-style: solid;
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-parked__label {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 760;
+  white-space: nowrap;
+}
+
+.cpu-hs-parked__item b {
+  color: var(--txt);
+  font-size: 19px;
+  font-weight: 840;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-parked__note,
+.cpu-hs-parked__detail,
+.cpu-hs-parked__owner {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cpu-hs-parked__note {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.cpu-hs-parked__detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cpu-hs-parked__owner {
+  white-space: nowrap;
+}
+
+/* 试用版转化进度——3000 个客户占全体 59%，整群排除等于看不见大半个盘子 */
+.cpu-hs-trial {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--glass-cell);
+}
+
+.cpu-hs-trial__title {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cpu-hs-trial__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.cpu-hs-trial__item {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cpu-hs-trial__item b {
+  color: var(--txt);
+  font-size: 19px;
+  font-weight: 840;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-trial__item span {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cpu-hs-trial__item em {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+/* 先做谁：整条可点，主数字是人数，右侧压金额——两个数缺一个都下不了决定。 */
+.cpu-hs-focus {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: 10px;
+  /* 曾用 var(--surface-2)/var(--surface-3)——这两个变量全仓库零定义，
+     var() 无 fallback 时 background 落回 transparent，
+     健康分面板里唯一的行动号召看不出是按钮，hover 也没反馈。 */
+  background: var(--glass-cell);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+
+.cpu-hs-focus:hover,
+.cpu-hs-focus:focus-visible {
+  border-color: var(--warn);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-focus__title {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cpu-hs-focus b {
+  color: var(--txt);
+  font-size: 21px;
+  font-weight: 840;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-focus__note {
+  color: var(--muted);
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cpu-hs-focus__money {
+  margin-left: auto;
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 交叉表：宽内容自己横向滚，页面本体绝不横向滚。 */
+.cpu-hs-cross {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.cpu-hs-cross table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-cross caption {
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left;
+  padding-bottom: 8px;
+}
+
+/* 分隔线一律画在单元格底部（行与行之间），不要让线从行的中间穿过去。
+   此前 tbody th 用了 display:flex——flex 会让 <th> 不再作为表格单元格参与布局，
+   border-bottom 就画在 flex 盒自己的高度上，于是那条线横穿过档名，很容易看错行。 */
+.cpu-hs-cross th,
+.cpu-hs-cross td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* 表头与表体之间用重线分开，让表格结构立得住。 */
+.cpu-hs-cross thead th {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 700;
+  border-bottom: 2px solid var(--line-2);
+}
+
+/* 行首档名靠左，色点与文字同一基线内联——不用 flex，保住表格单元格语义。 */
+.cpu-hs-cross tbody th {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.cpu-hs-cross tbody th i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 3px;
+  vertical-align: baseline;
+}
+
+/* 整行悬停高亮：横向扫过去时不会串行。 */
+.cpu-hs-cross tbody tr:hover th,
+.cpu-hs-cross tbody tr:hover td {
+  background: var(--glass-cell);
+}
+
+/* 最后一行不画底线，避免和面板边缘叠成双线。 */
+.cpu-hs-cross tbody tr:last-child th,
+.cpu-hs-cross tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cpu-hs-cross__cell {
+  display: block;
+  width: 100%;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  cursor: pointer;
+  text-align: right;
+  font: inherit;
+}
+
+.cpu-hs-cross__cell:hover,
+.cpu-hs-cross__cell:focus-visible {
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-cross__cell--active {
+  border-color: var(--faint);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-cross td b {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.cpu-hs-cross td em {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.cpu-hs-cross__empty {
+  color: var(--faint);
+}
+
+/* 小计列与数据列之间加一条竖线分开，它不是同一类数字。 */
+.cpu-hs-cross th:last-child,
+.cpu-hs-cross td:last-child {
+  border-left: 1px solid var(--line-2);
+}
+
+.cpu-table__markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 3px;
+}
+
+.cpu-table__markers i {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+/* 续费触发器是机会不是风险，用正向色和其他标记区分开。 */
+.cpu-table__marker--renewal {
+  border-color: var(--good);
+  color: var(--good);
+}
+
+.cpu-table__sink {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 口径说明折叠：hero 原本一行摊开 6 个数字讲「谁进谁不进分母」，
+   那是给审计看的，不是给 CEO 看的。 */
+.cpu-hs__scope {
+  margin-top: 4px;
+}
+
+.cpu-hs__scope summary {
+  display: inline-block;
+  color: var(--faint);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cpu-hs__scope[open] summary {
+  color: var(--muted);
+}
+
+/* 分档图例里的金额与人数同字重——条宽按人数，字重不能也偏向人数。 */
+.cpu-hs-bands__money {
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 700;
+  font-style: normal;
+}
+
+/* 停放段压成一行 chips：主数字仍给算力不给家数。 */
+.cpu-hs-parkedline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cpu-hs-parkedline__lead {
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cpu-hs-parkedline__chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--glass-cell);
+  cursor: pointer;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.cpu-hs-parkedline__chip:hover,
+.cpu-hs-parkedline__chip:focus-visible {
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-parkedline__chip--active {
+  border-color: var(--faint);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-parkedline__chip span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cpu-hs-parkedline__chip b {
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-parkedline__chip em {
+  color: var(--faint);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 归因改成小表：三条数据用表比用条诚实（横条的 max(2,pct) 会把 0.8% 与 0.7% 夹平）。 */
+.cpu-hs-reasons {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.cpu-hs-reasons table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-hs-reasons caption {
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left;
+  padding-bottom: 8px;
+}
+
+.cpu-hs-reasons th,
+.cpu-hs-reasons td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.cpu-hs-reasons thead th {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 700;
+  border-bottom: 2px solid var(--line-2);
+}
+
+.cpu-hs-reasons tbody th,
+.cpu-hs-reasons__action {
+  text-align: left;
+}
+
+.cpu-hs-reasons tbody tr:last-child th,
+.cpu-hs-reasons tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cpu-hs-reasons tbody tr:hover th,
+.cpu-hs-reasons tbody tr:hover td,
+.cpu-hs-reasons__row--active th,
+.cpu-hs-reasons__row--active td {
+  background: var(--glass-cell);
+}
+
+.cpu-hs-reasons__name {
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--txt);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.cpu-hs-reasons__name:hover,
+.cpu-hs-reasons__name:focus-visible {
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-reasons__action {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: normal;
+}
+
+.cpu-hs-reason {
+  display: grid;
+  grid-template-columns: 108px minmax(80px, .7fr) minmax(0, 1.3fr) 52px 124px 78px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background .18s ease, border-color .18s ease;
+}
+
+.cpu-hs-reason:hover,
+.cpu-hs-reason:focus-visible {
+  border-color: var(--line-2);
+  background: var(--glass-cell-hover);
+}
+
+.cpu-hs-reason--active {
+  border-color: var(--line-2);
+  background: var(--glass-cell);
+}
+
+.cpu-score-chip {
+  display: inline-block;
+  min-width: 38px;
+  padding: 2px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--txt);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.cpu-table__reason {
+  min-width: 200px;
+  white-space: nowrap;
+}
+
+.cpu-table__reason-head {
+  display: block;
+}
+
+.cpu-table__reason b {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* 运营在异常预警页手写的跟进记录——人写的实况，比算法推断准 */
+.cpu-table__remark {
+  display: block;
+  max-width: 240px;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cpu-table__reason em {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 1.4;
+}
+
+@media (max-width: 1180px) {
+  .cpu-hs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cpu-hs-parked {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cpu-hs-reason {
+    grid-template-columns: 92px minmax(60px, .6fr) minmax(0, 1.4fr) 46px 74px;
+  }

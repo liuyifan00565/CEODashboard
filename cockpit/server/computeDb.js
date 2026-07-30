@@ -12,6 +12,7 @@
 */
 import { createDbConnection, queryRows } from './db.js';
 import { buildResourceHealth, percentValue } from './computeApi.js';
+import { loadComputeHealthPage } from './computeHealthDb.js';
 
 function num(value, fallback = 0) {
   const parsed = Number(value);
@@ -88,7 +89,7 @@ function beijingYearMonth(now = new Date()) {
 // 它的 usage_window_points 与快照表同为 MTD 口径，指标不会位移，
 // 而且账号总体完整（快照表按 sort_type=1 分页时会漏掉零用量账号）。
 const CUSTOMER_ROW_SELECT = `
-  SELECT p.phone AS phone, p.nick_name AS owner,
+  SELECT p.account_id AS "accountId", p.phone AS phone, p.nick_name AS owner,
          COALESCE(l.level_name, '') AS "accountType",
          p.usage_window_points AS usage, p.balance_points AS balance,
          p.avg_ai_reply_rate AS "averageReplyRate",
@@ -123,6 +124,11 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
       `),
       queryRows(connection, `
         SELECT
+          -- 统计窗口的真实天数，由落库的 start_time/end_time 反算。
+          -- 副标此前硬编码「近30天累计消耗」，而同步窗口是本月至今——
+          -- 实测当前是 28 天，每月 1 号还会缩到 1 天，那句话今天就是假的。
+          (SELECT ROUND((p.end_time - p.start_time + 1) / 86400.0)
+             FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS consumed_window_days,
           (SELECT p.total_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS total_capacity,
           (SELECT p.incr_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS added_capacity,
           (SELECT p.deduct_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS consumed_capacity,
@@ -140,7 +146,9 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
         LIMIT 1
       `),
       queryRows(connection, `
-        SELECT stat_date, usage_points, added_points, capacity_points
+        SELECT stat_date, usage_points, added_points, capacity_points,
+               ocr_deduct_points, voc_deduct_points, video_deduct_points,
+               reply_intercept_deduct_points, dialogue_test_deduct_points
         FROM fact_compute_usage_daily
         ORDER BY stat_date
       `),
@@ -179,7 +187,7 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
         GROUP BY bucket, sort_key
         ORDER BY sort_key
       `),
-      queryRows(connection, `${CUSTOMER_ROW_SELECT} LIMIT 20`),
+      loadComputeHealthPage({ page: 1, pageSize: 20 }),
       queryRows(connection, `
         SELECT
           (SELECT p.deduct_points FROM fact_compute_platform_period p ORDER BY p.end_time DESC LIMIT 1) AS platform_deduct,
@@ -218,6 +226,8 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
     return {
       computeSyncStatus,
       computeOverview: {
+        // 页面用它拼「近 N 天累计消耗」并做年化，前端只留 30 天兜底。
+        consumedWindowDays: round0(overview?.consumed_window_days),
         totalCapacity: round0(overview?.total_capacity),
         addedCapacity: round0(overview?.added_capacity),
         consumedCapacity: round0(overview?.consumed_capacity),
@@ -237,10 +247,24 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
         usage: round0(num(row.usage_points) / 10000),
         addOn: round0(num(row.added_points) / 10000),
         capacity: round0(num(row.capacity_points) / 10000),
+        // 堆叠趋势图要的是**原始点数**，不能用上面那个已折万又取整的 usage：
+        // 五个增值功能的日度金额只有几百到一万多点，折万取整后全变成 0，
+        // 图上只剩一根「主对话消耗」，等于白堆。
+        usagePoints: num(row.usage_points),
+        breakdown: {
+          ocr: num(row.ocr_deduct_points),
+          voc: num(row.voc_deduct_points),
+          video: num(row.video_deduct_points),
+          replyIntercept: num(row.reply_intercept_deduct_points),
+          dialogueTest: num(row.dialogue_test_deduct_points),
+        },
       })),
       computeVersionConsumption: versionRows.map((row) => ({ name: row.name, value: round0(row.value) })),
       computeUsageDistribution: distributionRows.map((row) => ({ name: row.name, value: round0(row.value) })),
-      computeCustomerRows: customerRows.map(mapCustomerRow),
+      // 与分页接口同源：首屏这 20 行也必须带健康分字段，
+      // 否则点分档下钻时前 20 名客户会被静默漏掉。
+      computeCustomerRows: customerRows.rows,
+      computeHealthIntegrity: customerRows.integrity,
       computeResourceHealth: agg
         ? buildResourceHealth({
           deduct: num(agg.platform_deduct),
@@ -265,24 +289,16 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
   }
 }
 
+/**
+ * 客户明细分页。改走 computeHealthDb 的同一条 SELECT——
+ * 它同时给出展示字段（usage/videoUsage/vocUsage）与打分字段
+ * （近7/30/180日窗口、下降率、均值标准分、开通日、到期日、最后使用日）。
+ *
+ * 曾经明细表和健康分各查各的：面板上点分档、归因、交叉表全都筛不动表格，
+ * 因为两边的行对象根本不是同一批数据。一条查询是这个问题的根治办法。
+ */
 export async function loadComputeDbCustomerPage({ page = 1, pageSize = 200 } = {}) {
-  const connection = await createDbConnection();
-  try {
-    const offset = (page - 1) * pageSize;
-    const [rows, totalRows] = await Promise.all([
-      queryRows(connection, `${CUSTOMER_ROW_SELECT} LIMIT ${pageSize} OFFSET ${offset}`),
-      queryRows(connection, 'SELECT COUNT(*) AS total FROM dim_platform_account'),
-    ]);
-
-    return {
-      rows: rows.map(mapCustomerRow),
-      total: round0(totalRows[0]?.total),
-      page,
-      pageSize,
-    };
-  } finally {
-    await connection.end();
-  }
+  return loadComputeHealthPage({ page, pageSize });
 }
 
 function parsePositiveInt(value, fallback) {

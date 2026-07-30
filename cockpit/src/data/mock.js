@@ -1573,6 +1573,9 @@ export function applyDashboardDataSnapshot(snapshot) {
     replaceArray(COMPUTE_USAGE_DISTRIBUTION, mergeColors(snapshot.computeUsageDistribution, COMPUTE_USAGE_DISTRIBUTION));
   }
 
+  if (snapshot.computeHealthIntegrity) {
+    COMPUTE_HEALTH_INTEGRITY = snapshot.computeHealthIntegrity;
+  }
   if (Array.isArray(snapshot.computeCustomerRows)) {
     replaceArray(COMPUTE_CUSTOMER_ROWS, snapshot.computeCustomerRows);
     reindexComputeCustomerRows();
@@ -1598,6 +1601,7 @@ export function applyBusinessDashboardSnapshot(snapshot) {
     'computeUsageDistribution',
     'computeCustomerRows',
     'computeResourceHealth',
+    'computeHealthIntegrity',
   ].forEach((key) => delete businessSnapshot[key]);
 
   return applyDashboardDataSnapshot(businessSnapshot);
@@ -1612,9 +1616,21 @@ export function applyComputeDashboardSnapshot(snapshot) {
     computeUsageDistribution: snapshot?.computeUsageDistribution,
     computeCustomerRows: snapshot?.computeCustomerRows,
     computeResourceHealth: snapshot?.computeResourceHealth,
+    // 这是个**白名单**：没列进来的 key 会被整个丢掉，且不报任何错。
+    // computeHealthIntegrity 漏了一次，后果是健康分拿不到观察窗天数、
+    // 消化率分母塌成 quota/365、92% 的客户消化维被顶满、加权分虚高 12 分。
+    computeHealthIntegrity: snapshot?.computeHealthIntegrity,
   };
 
   return applyDashboardDataSnapshot(computeSnapshot);
+}
+
+// 日表窗口的完整性与观察窗天数。健康分要用它决定「今天」是哪天、
+// 以及消化率的分母按几天折算——写死会在生产库回填不足时静默算错。
+let COMPUTE_HEALTH_INTEGRITY = null;
+
+export function getComputeHealthIntegrity() {
+  return COMPUTE_HEALTH_INTEGRITY;
 }
 
 export function appendComputeCustomerRows(rows = []) {
