@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   UNASSIGNED_CHANNEL_KEY,
   readCurrentTrialChannelCounts,
+  readCurrentTrialOpenedByMonth,
   readMonthlyCurrentCustomerDeals,
 } from './currentCustomerStats.js';
 
@@ -124,4 +125,37 @@ test('同一账号在自动识别和售前表都有成交时只算一次，且�
   );
   assert.match(observedSql, /DISTINCT ON \(account_id\)/, '一个账号只保留最早一次成交');
   assert.match(observedSql, /data_origin, ''\) <> 'local_seed'/, '本地验收种子不进成交口径');
+});
+
+test('在试账号按开通月份分组：谓词与试用分布一致，旧月份在前', async () => {
+  let observedSql = '';
+  let observedParams = [];
+  const connection = stubConnection({
+    'to_char(p.opened_at': (params, sql) => {
+      observedSql = sql;
+      observedParams = params;
+      return [
+        { opened_month: '2025-08', trial_count: 85 },
+        { opened_month: '2026-07', trial_count: 74 },
+      ];
+    },
+  });
+
+  const months = await readCurrentTrialOpenedByMonth(connection, { snapshotDate: '2026-07-28' });
+
+  assert.deepEqual(months, [
+    { monthKey: '2025-08', count: 85 },
+    { monthKey: '2026-07', count: 74 },
+  ]);
+  // 与 readCurrentTrialChannelCounts 完全同一组谓词，否则各月之和不等于在试总数
+  assert.match(observedSql, /l\.level = \?/);
+  assert.match(observedSql, /p\.expires_at >= \?/);
+  assert.match(observedSql, /p\.status = 1/);
+  assert.match(observedSql, /ORDER BY to_char\(p\.opened_at, 'YYYY-MM'\)/, '旧月份在前，前端据此把最近月份画在最右');
+  assert.deepEqual(observedParams, ['2026-07-28', 2, '2026-07-28']);
+});
+
+test('没有快照日时按月分组返回空数组，不查库', async () => {
+  const connection = stubConnection({});
+  assert.deepEqual(await readCurrentTrialOpenedByMonth(connection, { snapshotDate: '' }), []);
 });

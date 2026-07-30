@@ -46,6 +46,31 @@ export async function readCurrentTrialChannelCounts(connection, { snapshotDate, 
 }
 
 /**
+ * 上面那批仍在试用的账号，按开通月份汇总，旧月份在前。
+ * 谓词必须与 readCurrentTrialChannelCounts 完全一致，否则各月之和不等于在试总数。
+ * 本地库全部在试账号的 opened_at 都非空；真为空也只会少一行，不会把总数算大。
+ */
+export async function readCurrentTrialOpenedByMonth(connection, { snapshotDate }) {
+  if (!snapshotDate) return [];
+  const rows = await queryRows(connection, `
+    SELECT to_char(p.opened_at, 'YYYY-MM') AS opened_month, COUNT(*) AS trial_count
+    FROM fact_account_level_daily l
+    JOIN dim_platform_account p ON p.account_id = l.account_id
+    WHERE l.stat_date = ?
+      AND l.level = ?
+      AND p.expires_at >= ?
+      AND p.status = 1
+      AND p.opened_at IS NOT NULL
+    GROUP BY to_char(p.opened_at, 'YYYY-MM')
+    ORDER BY to_char(p.opened_at, 'YYYY-MM')
+  `, [snapshotDate, TRIAL_LEVEL, snapshotDate]);
+  return rows.map((row) => ({
+    monthKey: String(row.opened_month),
+    count: Number(row.trial_count || 0),
+  }));
+}
+
+/**
  * 所选月的成交明细，成交日期取「试用版 → 正式版」的跃迁日。
  * 实现搬到 conversionEvents.js，这里保留同名导出，调用方契约不变。
  */
@@ -55,18 +80,20 @@ export async function readMonthlyCurrentCustomerDeals(connection, options) {
 
 /**
  * 售前看板需要的当前客户口径数据。
+ * 试用侧只统计此刻仍在试的账号（到期停用的一个都不计），成交侧走 conversionEvents 的跃迁日。
  * 尚未产生任何快照时返回 available=false，前端据此继续显示原有的手工导入口径，
  * 不会因为功能刚上线就把两张图清空。
  */
 export async function readCurrentCustomerDelivery(connection, { monthStart, asOfDate }) {
   const snapshotDate = await readLatestSnapshotDate(connection);
   if (!snapshotDate) {
-    return { available: false, snapshotDate: '', trialChannelCounts: [], deals: [] };
+    return { available: false, snapshotDate: '', trialChannelCounts: [], trialOpenedByMonth: [], deals: [] };
   }
 
   const resolver = await loadSalesChannelResolver(connection);
-  const [trialChannelCounts, deals] = await Promise.all([
+  const [trialChannelCounts, trialOpenedByMonth, deals] = await Promise.all([
     readCurrentTrialChannelCounts(connection, { snapshotDate, resolver }),
+    readCurrentTrialOpenedByMonth(connection, { snapshotDate }),
     readMonthlyCurrentCustomerDeals(connection, {
       monthStart,
       asOfDate,
@@ -74,5 +101,5 @@ export async function readCurrentCustomerDelivery(connection, { monthStart, asOf
     }),
   ]);
 
-  return { available: true, snapshotDate, trialChannelCounts, deals };
+  return { available: true, snapshotDate, trialChannelCounts, trialOpenedByMonth, deals };
 }

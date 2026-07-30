@@ -638,10 +638,25 @@ export function buildPresaleTrialSnapshot({
   const currentMonthActiveTrials = currentTrials.filter((trial) => monthKeyOf(trial.trialStartDate) === monthKey);
   const historicalCarryover = currentTrials.length - currentMonthActiveTrials.length;
   const newTrials = uniqueByCustomer(preparedTrials.filter((trial) => monthKeyOf(trial.trialStartDate) === monthKey)).length;
+
+  // 「当前试用」这一族改用平台账号快照；尚未产生快照（功能刚上线）才沿用手工导入口径。
+  // 售前 Excel 明细只覆盖导入过的月份，某个月没上传 KPI 就掉成 0，而库里其实还有几百个在试账号：
+  // 本地库 7 月按明细算是 0，账号维表同一天有 554 个未过期试用账号。
+  // 账号口径不随月份选择器变化，取的是「此刻还活着的试用账号」，与下方分布环图同源。
+  const usesCurrentCustomerSnapshot = Boolean(currentCustomer?.available);
+  const snapshotTrialTotal = usesCurrentCustomerSnapshot
+    ? (currentCustomer.trialChannelCounts || []).reduce((sum, row) => sum + Number(row.count || 0), 0)
+    : 0;
+  const snapshotTrialOpenedInMonth = usesCurrentCustomerSnapshot
+    ? Number((currentCustomer.trialOpenedByMonth || []).find((row) => row.monthKey === monthKey)?.count || 0)
+    : 0;
+
   const kpis = {
-    currentTrials: currentTrials.length,
-    currentMonthActiveTrials: currentMonthActiveTrials.length,
-    historicalCarryover,
+    currentTrials: usesCurrentCustomerSnapshot ? snapshotTrialTotal : currentTrials.length,
+    currentMonthActiveTrials: usesCurrentCustomerSnapshot ? snapshotTrialOpenedInMonth : currentMonthActiveTrials.length,
+    historicalCarryover: usesCurrentCustomerSnapshot
+      ? snapshotTrialTotal - snapshotTrialOpenedInMonth
+      : historicalCarryover,
     newTrials,
     convertedCustomers: wonThisMonth.length,
     // 试用转化率改为「本月开始的试用队列 / 开始后 30 天内成交」，历史池口径降为对照。
@@ -704,7 +719,6 @@ export function buildPresaleTrialSnapshot({
   });
 
   // 每日快照可用时，两张饼图改用自动同步口径；尚未产生快照（功能刚上线）则继续沿用手工导入口径。
-  const usesCurrentCustomerSnapshot = Boolean(currentCustomer?.available);
   const distribution = usesCurrentCustomerSnapshot
     ? applyCurrentTrialCounts(baseDistribution, currentCustomer.trialChannelCounts)
     : baseDistribution;

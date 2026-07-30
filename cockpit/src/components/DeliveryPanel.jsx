@@ -869,7 +869,9 @@ export default function DeliveryPanel({
               label="当前试用用户"
               value={formatInt(snapshot.kpis.currentTrials)}
               unit="个"
-              helper={`历史延续${formatInt(snapshot.kpis.historicalCarryover)} · 本月在试${formatInt(snapshot.kpis.currentMonthActiveTrials)}`}
+              helper={snapshot.usesCurrentCustomerSnapshot
+                ? `快照 ${snapshot.currentCustomerSnapshotDate} · 仅计未到期`
+                : `历史延续${formatInt(snapshot.kpis.historicalCarryover)} · 本月在试${formatInt(snapshot.kpis.currentMonthActiveTrials)}`}
             />
             <KpiCard
               label="试用转化率"
@@ -982,7 +984,7 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--stage"
               title="试用阶段与风险"
-              subtitle={`在办总数 ${formatInt(snapshot.kpis.operationalTrials)}个 · 临期与超期统一覆盖阶段状态`}
+              subtitle={`售前明细在办 ${formatInt(snapshot.kpis.operationalTrials)}个 · 临期与超期统一覆盖阶段状态`}
             >
               {snapshot.stages.length ? (
                 <>

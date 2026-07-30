@@ -143,3 +143,54 @@ test('还没有任何快照时继续沿用手工导入口径', () => {
   assert.equal(snapshot.currentCustomerSnapshotDate, '');
   assert.equal(snapshot.currentCustomerDealCount, 0);
 });
+
+test('当前试用 KPI 走账号快照：总数等于各渠道之和，当月开通按 monthKey 查表', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      trialChannelCounts: [{ channelKey: 'online', count: 480 }, { channelKey: 'south', count: 74 }],
+      trialOpenedByMonth: [
+        { monthKey: '2025-08', count: 85 },
+        { monthKey: '2026-07', count: 74 },
+      ],
+      deals: [],
+    },
+  });
+
+  assert.equal(snapshot.kpis.currentTrials, 554, 'KPI 与分布环图同源，必须等于各渠道之和');
+  assert.equal(snapshot.kpis.currentMonthActiveTrials, 74, '所选月开通数从按月明细里查，不再单独查库');
+  assert.equal(snapshot.kpis.historicalCarryover, 480);
+});
+
+test('售前明细为空但快照有账号时，当前试用不再掉成 0', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      trialChannelCounts: [{ channelKey: 'online', count: 554 }],
+      trialOpenedByMonth: [{ monthKey: '2026-07', count: 74 }],
+      deals: [],
+    },
+  });
+
+  assert.equal(snapshot.kpis.currentTrials, 554);
+});
+
+test('所选月在按月明细里缺席时当月开通计 0，不报错也不回落总数', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      trialChannelCounts: [{ channelKey: 'online', count: 554 }],
+      trialOpenedByMonth: [{ monthKey: '2025-08', count: 554 }],
+      deals: [],
+    },
+  });
+
+  assert.equal(snapshot.kpis.currentMonthActiveTrials, 0);
+  assert.equal(snapshot.kpis.historicalCarryover, 554);
+});
