@@ -1,3 +1,7 @@
+/*
+ * 更新时间: 2026-07-30 10:00:00 CST
+ * 更新内容: 账号「关联人员」列改为「可见页面」：弹窗按分组勾选；页面与角色预设不一致时权限显示为自定义。
+ */
 import { useEffect, useState } from 'react';
 import {
   createAccount,
@@ -6,9 +10,11 @@ import {
   resetAccountPassword,
   updateAccount,
 } from '../lib/auth';
-import { getRoleLabel } from '../lib/permissions';
+import { getRoleLabel, SYSTEM_ADMIN_ROLES } from '../lib/permissions';
+import { isRolePreset, PAGES, ROLE_PAGE_PRESETS } from '../lib/pageAccess';
 import AccessibleDialog from './AccessibleDialog';
 import GlassSelect from './GlassSelect';
+import PageAccessDialog from './PageAccessDialog';
 import TotpEnrollment from './TotpEnrollment';
 import './AdminSystem.css';
 
@@ -18,6 +24,22 @@ const ROLE_OPTIONS = [
   { value: 'ceo', label: 'CEO' },
   { value: 'employee', label: '员工' },
 ];
+
+// 「自定义」不是可以选的角色，而是页面清单偏离角色预设时的显示态；
+// 重新选一个角色即把页面恢复成该角色的预设。
+const CUSTOM_ROLE_OPTION = { value: 'custom', label: '自定义' };
+
+function rolePreset(role) {
+  return [...(ROLE_PAGE_PRESETS[role] ?? [])];
+}
+
+function roleCapabilityOf(roles, role) {
+  const capability = roles.find((item) => item.key === role);
+  return {
+    canAccessMaintenance: capability?.canAccessMaintenance === true,
+    isSystemAdmin: SYSTEM_ADMIN_ROLES.includes(role),
+  };
+}
 
 function formatDateTime(value) {
   if (!value) return '尚未修改';
@@ -35,12 +57,15 @@ function formatDateTime(value) {
 
 export default function AdminAccountsPage({ currentUser, onCurrentUserChanged }) {
   const [accounts, setAccounts] = useState([]);
-  const [staff, setStaff] = useState([]);
+  const [roles, setRoles] = useState([]);
   const [status, setStatus] = useState('loading');
   const [message, setMessage] = useState('');
   const [busyId, setBusyId] = useState('');
+  const [pagesDialogAccountId, setPagesDialogAccountId] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
-  const [createDraft, setCreateDraft] = useState({ username: '', displayName: '', staffId: '', role: 'employee' });
+  const [createDraft, setCreateDraft] = useState({
+    username: '', displayName: '', role: 'employee', visiblePages: rolePreset('employee'),
+  });
   const [deleteAccountTarget, setDeleteAccountTarget] = useState(null);
   const [resetAccount, setResetAccount] = useState(null);
   const [temporarySecret, setTemporarySecret] = useState(null);
@@ -52,7 +77,7 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
     try {
       const result = await fetchAccountManagement();
       setAccounts(result.accounts);
-      setStaff(result.staff);
+      setRoles(result.roles);
       if (!quiet) setStatus('ready');
     } catch (error) {
       setStatus('error');
@@ -70,26 +95,18 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
     )));
   }
 
-  function staffOptions(accountId = null) {
-    return [
-      { value: '', label: '不关联人员' },
-      ...staff
-        .filter((person) => person.isEnabled && (person.linkedAccountId == null || String(person.linkedAccountId) === String(accountId ?? '')))
-        .map((person) => ({
-          value: String(person.id),
-          label: `${person.name}（${person.code}）`,
-        })),
-    ];
-  }
-
   async function handleSave(account) {
+    const isCurrent = String(account.id) === String(currentUser?.id);
     setBusyId(String(account.id));
     setMessage('');
     try {
       await updateAccount(account.id, {
         displayName: account.displayName,
-        staffId: account.staffId || null,
         role: account.role,
+        // 与角色预设一致时存 null，账号继续跟随预设；自己的可见页面服务端不允许改，不带这个字段。
+        ...(isCurrent
+          ? {}
+          : { visiblePages: isRolePreset(account.role, account.visiblePages) ? null : account.visiblePages }),
         isEnabled: account.isEnabled === true,
       });
       setStatus('success');
@@ -113,11 +130,13 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
       const result = await createAccount({
         username: createDraft.username.trim(),
         displayName: createDraft.displayName.trim(),
-        staffId: createDraft.staffId || null,
         role: createDraft.role,
+        visiblePages: isRolePreset(createDraft.role, createDraft.visiblePages) ? null : createDraft.visiblePages,
       });
       setCreateOpen(false);
-      setCreateDraft({ username: '', displayName: '', staffId: '', role: 'employee' });
+      setCreateDraft({
+        username: '', displayName: '', role: 'employee', visiblePages: rolePreset('employee'),
+      });
       setTemporarySecret({ username: result.account?.username || createDraft.username.trim(), password: result.temporaryPassword });
       setCopyStatus('idle');
       await loadAccounts({ quiet: true });
@@ -175,12 +194,14 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
     }
   }
 
+  const pagesDialogAccount = accounts.find((account) => String(account.id) === pagesDialogAccountId) ?? null;
+
   return (
     <div className="adm-page">
       <header className="adm-toolbar">
         <div>
           <h2>账户管理</h2>
-          <span>管理账号与人员主档关联、角色、启用状态和密码</span>
+          <span>管理账号的可见页面、角色、启用状态和密码</span>
         </div>
         <div className="adm-section-actions">
           <button className="adm-btn" type="button" onClick={() => loadAccounts()} disabled={status === 'loading'}>刷新</button>
@@ -199,12 +220,14 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
           <div className="adm-table-shell">
             <table className="adm-table adm-table--accounts">
               <thead>
-                <tr><th>账号</th><th>显示名称</th><th>关联人员</th><th>权限</th><th>状态</th><th>密码</th><th>操作</th></tr>
+                <tr><th>账号</th><th>显示名称</th><th>可见页面</th><th>权限</th><th>状态</th><th>密码</th><th>操作</th></tr>
               </thead>
               <tbody>
                 {accounts.map((account) => {
                   const isCurrent = String(account.id) === String(currentUser?.id);
                   const busy = busyId && (busyId === String(account.id) || busyId.endsWith(`:${account.id}`));
+                  const visiblePages = account.visiblePages ?? [];
+                  const isCustom = !isRolePreset(account.role, visiblePages);
                   return (
                     <tr key={account.id}>
                       <td data-label="账号">
@@ -212,25 +235,34 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
                         {isCurrent && <span className="adm-inline-note">当前账号</span>}
                       </td>
                       <td data-label="显示名称"><input className="adm-input adm-input--table" value={account.displayName ?? ''} onChange={(event) => updateDraft(account.id, { displayName: event.target.value })} disabled={busy} maxLength={64} aria-label={`${account.username}显示名称`} /></td>
-                      <td data-label="关联人员">
-                        <GlassSelect
-                          className="adm-select"
-                          value={account.staffId || ''}
-                          onChange={(staffId) => updateDraft(account.id, { staffId })}
-                          options={staffOptions(account.id)}
-                          disabled={Boolean(busy)}
-                          aria-label={`${account.username}关联人员`}
-                        />
+                      <td data-label="可见页面">
+                        <button
+                          className="adm-btn adm-btn--small"
+                          type="button"
+                          onClick={() => { setMessage(''); setPagesDialogAccountId(String(account.id)); }}
+                          disabled={busy || isCurrent}
+                          title={isCurrent ? '不能修改自己的可见页面' : `${visiblePages.length} / ${PAGES.length} 个页面`}
+                          aria-label={`${account.username}可见页面`}
+                        >
+                          {visiblePages.length} / {PAGES.length} 页
+                        </button>
                       </td>
                       <td data-label="权限">
                         <GlassSelect
                           className="adm-select"
-                          value={account.role}
-                          onChange={(role) => updateDraft(account.id, { role })}
-                          options={ROLE_OPTIONS}
+                          value={isCustom ? CUSTOM_ROLE_OPTION.value : account.role}
+                          onChange={(role) => {
+                            if (role === CUSTOM_ROLE_OPTION.value) return;
+                            updateDraft(account.id, { role, visiblePages: rolePreset(role) });
+                          }}
+                          options={isCustom ? [CUSTOM_ROLE_OPTION, ...ROLE_OPTIONS] : ROLE_OPTIONS}
                           disabled={busy || isCurrent}
                           aria-label={`${account.username}权限`}
-                          title={isCurrent ? '不能修改当前超管的权限' : getRoleLabel(account.role)}
+                          title={isCurrent
+                            ? '不能修改当前超管的权限'
+                            : isCustom
+                              ? `${getRoleLabel(account.role)}（页面已自定义，重新选择角色会恢复该角色的预设页面）`
+                              : getRoleLabel(account.role)}
                         />
                       </td>
                       <td data-label="状态">
@@ -263,30 +295,32 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
         <TotpEnrollment currentUser={currentUser} onChanged={onCurrentUserChanged} />
       )}
 
+      <PageAccessDialog
+        open={Boolean(pagesDialogAccount)}
+        accountLabel={pagesDialogAccount?.username}
+        selected={pagesDialogAccount?.visiblePages ?? []}
+        roleCapability={roleCapabilityOf(roles, pagesDialogAccount?.role)}
+        onChange={(visiblePages) => updateDraft(pagesDialogAccount.id, { visiblePages })}
+        onClose={() => setPagesDialogAccountId('')}
+      />
+
       <AccessibleDialog open={createOpen} title="新增账户" description="系统将生成仅显示一次的临时密码。" onClose={() => setCreateOpen(false)} lockClose={busyId === 'create'} className="adm-dialog__panel--narrow">
         <form className="adm-form" onSubmit={handleCreate}>
           <label className="adm-field"><span>账号</span><input data-autofocus className="adm-input" value={createDraft.username} onChange={(event) => setCreateDraft((current) => ({ ...current, username: event.target.value }))} autoComplete="off" maxLength={64} required /></label>
           <label className="adm-field"><span>显示名称</span><input className="adm-input" value={createDraft.displayName} onChange={(event) => setCreateDraft((current) => ({ ...current, displayName: event.target.value }))} maxLength={64} required /></label>
           <label className="adm-field">
-            <span>关联人员（可选）</span>
-            <GlassSelect
-              className="adm-select"
-              value={createDraft.staffId}
-              onChange={(staffId) => setCreateDraft((current) => ({ ...current, staffId }))}
-              options={staffOptions()}
-              aria-label="关联人员"
-            />
-          </label>
-          <label className="adm-field">
             <span>权限</span>
             <GlassSelect
               className="adm-select"
               value={createDraft.role}
-              onChange={(role) => setCreateDraft((current) => ({ ...current, role }))}
+              onChange={(role) => setCreateDraft((current) => ({ ...current, role, visiblePages: rolePreset(role) }))}
               options={ROLE_OPTIONS}
               aria-label="权限"
             />
           </label>
+          <p className="adm-inline-note">
+            将按该角色的预设开放 {createDraft.visiblePages.length} 个页面，创建后可在列表里逐页调整。
+          </p>
           {message && status === 'error' && <p className="adm-message adm-message--error" role="alert">{message}</p>}
           <footer className="adm-dialog__actions">
             <button className="adm-btn" type="button" onClick={() => setCreateOpen(false)} disabled={busyId === 'create'}>取消</button>

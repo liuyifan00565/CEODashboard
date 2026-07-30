@@ -127,7 +127,7 @@ export async function fetchAccountManagement() {
   });
   return {
     accounts: Array.isArray(body.accounts) ? body.accounts : [],
-    staff: Array.isArray(body.staff) ? body.staff : [],
+    roles: Array.isArray(body.roles) ? body.roles : [],
   };
 }
 

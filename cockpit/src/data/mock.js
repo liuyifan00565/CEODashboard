@@ -1149,7 +1149,6 @@ export const MAINTENANCE_MENU = [
   { key: 'channel-maintenance', name: '渠道维护', icon: 'target' },
   { key: 'target-maintenance', name: '目标与预期', icon: 'target' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
-  { key: 'customer-workbook-maintenance', name: '客户数据导入', icon: 'accounts' },
   { key: 'presale-trial-maintenance', name: '试用数据导入', icon: 'delivery' },
   // 正式交付维护：按改造计划暂时隐藏入口（页面实现、路由与存盘全部保留），
   // 等正式交付看板建设时去掉 hidden 即可恢复显示。
@@ -1361,13 +1360,11 @@ export const CHANNEL_MAINTENANCE_SOURCES = [
 
 export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
   const meta = {
-    'daily-data-correction': { title: '日数据修正', scope: '六类日级经营数据', saveText: '预览并保存' },
     'update-monitor-maintenance': { title: '数据更新看板', scope: '每日到数状态', saveText: '只读' },
     'target-maintenance': { title: '目标与预期', scope: '所有部门 / 未来月份', saveText: '保存目标与预期' },
     'cost-maintenance': { title: '成本维护', scope: '渠道投入 / 人力 / 收入调整', saveText: '保存成本' },
     'org-maintenance': { title: '组织与人员', scope: '部门 / 人员编码 / 业务角色', saveText: '保存组织' },
     'channel-maintenance': { title: '渠道维护', scope: '卫瓴线索来源字典', saveText: '保存渠道' },
-    'customer-workbook-maintenance': { title: '客户数据导入', scope: '按客户名导入回款 / 试用转正 / 退款', saveText: 'Excel 导入' },
     'presale-trial-maintenance': { title: '试用数据导入', scope: '按客户名称导入试用 / 行为 / 人员归属', saveText: 'Excel 导入' },
     'delivery-maintenance': { title: '正式交付维护', scope: '交付订单 / 工程师月目标', saveText: '保存交付数据' },
   };

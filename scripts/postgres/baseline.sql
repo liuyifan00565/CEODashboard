@@ -273,16 +273,16 @@ CREATE TABLE dim_user (
   username varchar(64) NOT NULL,
   password_hash varchar(255) NOT NULL,
   display_name varchar(64) NOT NULL,
-  staff_id bigint DEFAULT NULL,
   role varchar(32) NOT NULL DEFAULT 'employee',
+  -- 逗号分隔的可见页面键；NULL = 按角色预设展开（见 cockpit/src/lib/pageAccess.js）
+  visible_pages text DEFAULT NULL,
   is_enabled smallint NOT NULL DEFAULT 1,
   must_change_password smallint NOT NULL DEFAULT 1,
   password_changed_at timestamp(0) DEFAULT NULL,
   created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id),
-  CONSTRAINT dim_user_uq_user_username UNIQUE (username),
-  CONSTRAINT dim_user_uq_dim_user_staff_id UNIQUE (staff_id)
+  CONSTRAINT dim_user_uq_user_username UNIQUE (username)
 );
 
 CREATE TABLE fact_compute_customer_snapshot (
@@ -829,7 +829,6 @@ ALTER TABLE dim_department ADD CONSTRAINT fk_dim_department_parent_id FOREIGN KE
 ALTER TABLE dim_staff ADD CONSTRAINT fk_dim_staff_department_id FOREIGN KEY (department_id) REFERENCES dim_department (department_id) ON DELETE SET NULL ON UPDATE CASCADE;
 
 ALTER TABLE dim_user ADD CONSTRAINT fk_dim_user_role FOREIGN KEY (role) REFERENCES dim_role (role_key) ON DELETE RESTRICT ON UPDATE RESTRICT;
-ALTER TABLE dim_user ADD CONSTRAINT fk_dim_user_staff FOREIGN KEY (staff_id) REFERENCES dim_staff (staff_id) ON DELETE SET NULL ON UPDATE CASCADE;
 
 ALTER TABLE fact_customer_refund ADD CONSTRAINT fk_customer_refund_sales_staff FOREIGN KEY (sales_staff_id) REFERENCES dim_staff (staff_id) ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE fact_customer_refund ADD CONSTRAINT fk_fact_customer_refund_customer FOREIGN KEY (customer_id) REFERENCES dim_customer (customer_id) ON DELETE SET NULL ON UPDATE CASCADE;

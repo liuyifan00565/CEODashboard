@@ -7,6 +7,7 @@ import {
   upsertDepartmentMonthlyActual,
 } from './maintenanceImport.js';
 import { buildDepartmentChannelKeyMap } from './departmentChannel.js';
+import { canSeePage } from './auth.js';
 import { withBusinessWriteLock } from './businessWriteLock.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
 import { chinaReportingMonth, chinaToday, isActualMonthDue } from './reportingCutoff.js';
@@ -1168,6 +1169,11 @@ export async function handleMaintenanceSaveRequest(req, res) {
   }
   if (!SAVERS[pageKey]) {
     sendJson(res, 400, { error: `未配置的保存页：${pageKey}` });
+    return;
+  }
+  // 页面门禁：账号在账户管理里没有勾选该维护页时，写接口同样拒绝。
+  if (!canSeePage(req.user, pageKey)) {
+    sendJson(res, 403, { error: '当前账号无该维护页的访问权限' });
     return;
   }
 

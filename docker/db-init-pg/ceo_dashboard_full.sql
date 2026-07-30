@@ -50,7 +50,6 @@ ALTER TABLE IF EXISTS ONLY public.fact_opening_account_daily DROP CONSTRAINT IF 
 ALTER TABLE IF EXISTS ONLY public.fact_opening_account_daily DROP CONSTRAINT IF EXISTS fk_fact_opening_account_daily_channel_id;
 ALTER TABLE IF EXISTS ONLY public.fact_delivery_order DROP CONSTRAINT IF EXISTS fk_fact_delivery_order_engineer_id;
 ALTER TABLE IF EXISTS ONLY public.fact_customer_refund DROP CONSTRAINT IF EXISTS fk_fact_customer_refund_customer;
-ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS fk_dim_user_staff;
 ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS fk_dim_user_role;
 ALTER TABLE IF EXISTS ONLY public.dim_staff DROP CONSTRAINT IF EXISTS fk_dim_staff_department_id;
 ALTER TABLE IF EXISTS ONLY public.dim_department DROP CONSTRAINT IF EXISTS fk_dim_department_parent_id;
@@ -218,7 +217,6 @@ ALTER TABLE IF EXISTS ONLY public.fact_compute_usage_daily DROP CONSTRAINT IF EX
 ALTER TABLE IF EXISTS ONLY public.fact_compute_platform_period DROP CONSTRAINT IF EXISTS fact_compute_platform_period_pkey;
 ALTER TABLE IF EXISTS ONLY public.fact_compute_customer_summary_period DROP CONSTRAINT IF EXISTS fact_compute_customer_summary_period_pkey;
 ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS dim_user_uq_user_username;
-ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS dim_user_uq_dim_user_staff_id;
 ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS dim_user_pkey;
 ALTER TABLE IF EXISTS ONLY public.dim_staff DROP CONSTRAINT IF EXISTS dim_staff_uq_dim_staff_code;
 ALTER TABLE IF EXISTS ONLY public.dim_staff DROP CONSTRAINT IF EXISTS dim_staff_pkey;
@@ -919,8 +917,8 @@ CREATE TABLE public.dim_user (
     username character varying(64) NOT NULL,
     password_hash character varying(255) NOT NULL,
     display_name character varying(64) NOT NULL,
-    staff_id bigint,
     role character varying(32) DEFAULT 'employee'::character varying NOT NULL,
+    visible_pages text,
     is_enabled smallint DEFAULT 1 NOT NULL,
     must_change_password smallint DEFAULT 1 NOT NULL,
     password_changed_at timestamp(0) without time zone DEFAULT NULL::timestamp without time zone,
@@ -2119,7 +2117,7 @@ COPY public.dim_staff (staff_id, staff_code, staff_name, department_id, channel_
 -- Data for Name: dim_user; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.dim_user (user_id, username, password_hash, display_name, staff_id, role, is_enabled, must_change_password, password_changed_at, created_at, updated_at) FROM stdin;
+COPY public.dim_user (user_id, username, password_hash, display_name, role, visible_pages, is_enabled, must_change_password, password_changed_at, created_at, updated_at) FROM stdin;
 \.
 
 
@@ -2275,6 +2273,7 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260729_retire_upstream_dropped_fields	20260729_retire_upstream_dropped_fields.sql	2026-07-29 09:30:00
 20260728_sales_roster_channels	20260728_sales_roster_channels.sql	2026-07-28 18:00:00
 20260729_revenue_structure_unallocated	20260729_revenue_structure_unallocated.sql	2026-07-29 10:00:00
+20260730_account_page_access	20260730_account_page_access.sql	2026-07-30 10:00:00
 \.
 
 
@@ -2790,14 +2789,6 @@ ALTER TABLE ONLY public.dim_staff
 
 ALTER TABLE ONLY public.dim_user
     ADD CONSTRAINT dim_user_pkey PRIMARY KEY (user_id);
-
-
---
--- Name: dim_user dim_user_uq_dim_user_staff_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dim_user
-    ADD CONSTRAINT dim_user_uq_dim_user_staff_id UNIQUE (staff_id);
 
 
 --
@@ -4075,14 +4066,6 @@ ALTER TABLE ONLY public.dim_staff
 
 ALTER TABLE ONLY public.dim_user
     ADD CONSTRAINT fk_dim_user_role FOREIGN KEY (role) REFERENCES public.dim_role(role_key) ON UPDATE RESTRICT ON DELETE RESTRICT;
-
-
---
--- Name: dim_user fk_dim_user_staff; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dim_user
-    ADD CONSTRAINT fk_dim_user_staff FOREIGN KEY (staff_id) REFERENCES public.dim_staff(staff_id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --

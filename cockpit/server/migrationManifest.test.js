@@ -94,6 +94,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260728_reconcile_account_level_history',
     '20260729_compute_points_unit',
     '20260729_retire_upstream_dropped_fields',
+    '20260730_account_page_access',
   ]);
 });
 
@@ -147,8 +148,9 @@ test('local empty-volume initialization records every required schema phase', ()
   for (const table of ['fact_revenue_order', 'fact_customer_refund', 'fact_presale_trial']) {
     assert.match(fullInitSource, new RegExp(`CREATE TABLE public\\.${table}[\\s\\S]*?customer_id bigint`));
   }
-  // 账号与人员绑定
-  assert.match(fullInitSource, /uq_dim_user_staff_id/);
+  // 账号可见页面（替代已下线的账号-人员绑定）
+  assert.match(fullInitSource, /CREATE TABLE public\.dim_user[\s\S]*?visible_pages text/);
+  assert.doesNotMatch(fullInitSource, /uq_dim_user_staff_id/);
   // 日级事实业务键唯一索引（Postgres 下为表名前缀的表达式唯一索引）
   assert.match(fullInitSource, /fact_revenue_daily_uq_fact_revenue_daily_business_key/);
   assert.match(fullInitSource, /fact_opening_account_daily_uq_fact_opening_daily_business_key/);

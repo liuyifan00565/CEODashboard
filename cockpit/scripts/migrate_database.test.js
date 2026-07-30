@@ -91,6 +91,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'cleanup:20260729_compute_points_unit',
       'cleanup:20260729_retire_upstream_dropped_fields',
       'cleanup:20260729_openings_from_account_list',
+      'cleanup:20260730_account_page_access',
     ],
   );
 });

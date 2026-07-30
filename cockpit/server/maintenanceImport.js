@@ -1,5 +1,6 @@
 import { getImportConfig } from '../src/lib/maintenanceImportConfig.js';
 import { mapAndValidate } from '../src/lib/excelImport.js';
+import { canSeePage } from './auth.js';
 import { createDbConnection, queryRows } from './db.js';
 import { resolveDepartmentChannelKey } from './departmentChannel.js';
 import { withBusinessWriteLock } from './businessWriteLock.js';
@@ -695,6 +696,15 @@ export async function handleMaintenanceImportRequest(req, res) {
   }
 
   const { pageKey } = body || {};
+  // 页面门禁：批量导入的每一项也各自带 pageKey，逐个校验，避免夹带未授权页面。
+  const requestedPages = Array.isArray(body?.imports)
+    ? body.imports.map((item) => item?.pageKey).filter(Boolean)
+    : [pageKey].filter(Boolean);
+  const forbiddenPage = requestedPages.find((key) => !canSeePage(req.user, key));
+  if (forbiddenPage) {
+    sendJson(res, 403, { error: `当前账号无该维护页的访问权限：${forbiddenPage}` });
+    return;
+  }
   const options = {
     ...(body?.options || {}),
     actor: resolveMaintenanceActor(req.user),

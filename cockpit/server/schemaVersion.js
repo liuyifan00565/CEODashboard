@@ -7,7 +7,7 @@ const RECOVERY_GUIDANCE = '源码/开发环境执行 npm run db:migrate；阿里
 
 export const REQUIRED_COLUMNS = Object.freeze({
   dim_role: ['role_key', 'can_write_business_data', 'can_access_maintenance', 'can_manage_accounts', 'can_bulk_import', 'can_clear_data'],
-  dim_user: ['user_id', 'username', 'password_hash', 'display_name', 'staff_id', 'role', 'is_enabled', 'must_change_password', 'password_changed_at', 'created_at', 'updated_at'],
+  dim_user: ['user_id', 'username', 'password_hash', 'display_name', 'visible_pages', 'role', 'is_enabled', 'must_change_password', 'password_changed_at', 'created_at', 'updated_at'],
   admin_audit_log: ['audit_id', 'actor_user_id', 'target_user_id', 'action_type', 'status', 'target_type', 'target_id', 'metadata_json', 'error_summary', 'created_at'],
   dim_customer: ['customer_id', 'customer_code', 'canonical_name', 'normalized_name', 'is_enabled', 'created_at', 'updated_at'],
   dim_customer_alias: ['alias_id', 'customer_id', 'alias_name', 'normalized_name', 'created_at'],
@@ -77,12 +77,6 @@ export const REQUIRED_COLUMNS = Object.freeze({
 });
 
 export const REQUIRED_INDEXES = Object.freeze({
-  dim_user: Object.freeze({
-    uq_dim_user_staff_id: Object.freeze({
-      unique: true,
-      parts: Object.freeze(['column:staff_id']),
-    }),
-  }),
   dim_customer: Object.freeze({
     uq_dim_customer_code: Object.freeze({
       unique: true,
@@ -182,7 +176,6 @@ export const REQUIRED_INDEXES = Object.freeze({
 
 export const REQUIRED_FOREIGN_KEYS = Object.freeze([
   ['dim_user', 'role', 'dim_role', 'role_key'],
-  ['dim_user', 'staff_id', 'dim_staff', 'staff_id'],
   ['admin_audit_log', 'actor_user_id', 'dim_user', 'user_id'],
   ['admin_audit_log', 'target_user_id', 'dim_user', 'user_id'],
   ['dim_customer_alias', 'customer_id', 'dim_customer', 'customer_id'],

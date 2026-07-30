@@ -1947,13 +1947,22 @@ test('scoped clear rolls back and audits normalized scope when deletion fails', 
 test('registers scoped clear preview behind the clear-data guard in production and Vite', () => {
   const serverSource = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   const viteSource = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
+  // requireAdminDataClearPage = requirePageAccess('admin-data', requireClearDataAccess)
   assert.match(
     serverSource,
-    /\/api\/admin\/data\/clear\/preview'[\s\S]*?requireClearDataAccess\(handleAdminDataClearPreviewRequest\)/,
+    /requireAdminDataClearPage = requirePageAccess\('admin-data', requireClearDataAccess\)/,
+  );
+  assert.match(
+    serverSource,
+    /\/api\/admin\/data\/clear\/preview'[\s\S]*?requireAdminDataClearPage\(handleAdminDataClearPreviewRequest\)/,
   );
   assert.match(
     viteSource,
-    /\/api\/admin\/data\/clear\/preview'[\s\S]*?handler = handleAdminDataClearPreviewRequest[\s\S]*?guard = requireClearDataAccess/,
+    /requireAdminDataClearPage = requirePageAccess\('admin-data', requireClearDataAccess\)/,
+  );
+  assert.match(
+    viteSource,
+    /\/api\/admin\/data\/clear\/preview'[\s\S]*?handler = handleAdminDataClearPreviewRequest[\s\S]*?guard = requireAdminDataClearPage/,
   );
 });
 

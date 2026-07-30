@@ -319,9 +319,10 @@ test('separates the FuKe brand from a compact account action row', () => {
 
 test('restores login gate and hides data maintenance for roles without maintenance access', () => {
   assert.match(permissionsSource, /return user\.permissions\?\.\[permission\] === true;/);
-  assert.match(appSource, /const canUseMaintenance = hasPermission\(authState\.user, PERMISSIONS\.ACCESS_MAINTENANCE\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
-  assert.match(appSource, /if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?if \(!canUseMaintenance\) return;[\s\S]*?setMaintenanceMode\(true\);/);
+  // 数据维护入口只看该账号有没有可打开的维护页，不再只看角色权限位。
+  assert.match(permissionsSource, /export function canUseMaintenance\(user, maintenanceItems\) \{[\s\S]*?!item\.hidden && canOpenMaintenancePage\(user, item\.key\)/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, MAINTENANCE_MENU, authState\.user\);/);
+  assert.match(appSource, /if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?if \(!nextMaintenancePage\) return;[\s\S]*?setMaintenanceMode\(true\);/);
   assert.match(appSource, /if \(authState\.status === 'unauthenticated'\) \{[\s\S]*?<LoginPage onLoggedIn=\{\(user\) => \{ setAuthError\(''\); setAuthState\(\{ status: 'authenticated', user \}\); \}\} \/>/);
   assert.match(appSource, /if \(authState\.status === 'error'\) \{[\s\S]*?role="alert"[\s\S]*?\{authError\}[\s\S]*?onClick=\{refreshIdentity\}>重新尝试<\/button>/);
   assert.match(appSource, /async function handleLogout\(\) \{[\s\S]*?await logout\(\);[\s\S]*?setAuthState\(\{ status: 'unauthenticated', user: null \}\);/);
@@ -335,11 +336,11 @@ test('adds a dashboard maintenance entry and a compact sidebar return item that 
   assert.match(permissionsSource, /items\.push\(\.\.\.menuItems[\s\S]*?\.filter\(\(item\) => !item\.requiredPermission \|\| hasPermission\(user, item\.requiredPermission\)\)[\s\S]*?\.map\(\(item\) => \(\{ \.\.\.item, section: item\.section \?\? '数据维护' \}\)\)\);/);
   assert.match(appSource, /const \[maintenanceMode,\s*setMaintenanceMode\] = useState\(false\);/);
   assert.match(appSource, /const \[activeMaintenanceMenu,\s*setActiveMaintenanceMenu\] = useState\(DEFAULT_MAINTENANCE_MENU\);/);
-  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, authState\.user\);/);
+  assert.match(appSource, /const sidebarItems = maintenanceMode\s*\? \(isSystemPage\(activeMaintenanceMenu\)\s*\? buildSystemMenu\(authState\.user\)\s*: buildMaintenanceMenu\(MAINTENANCE_MENU, authState\.user\)\)\s*:\s*buildDashboardMenu\(MENU, MAINTENANCE_MENU, authState\.user\);/);
   assert.match(appSource, /const sidebarActive = maintenanceMode \? activeMaintenanceMenu : activeMenu;/);
   assert.match(appSource, /const sidebarTransitionKey = maintenanceMode \? 'maintenance' : 'dashboard';/);
   assert.doesNotMatch(appSource, /`数据维护 · \$\{activeMaintenanceLabel\}`/);
-  assert.match(appSource, /function handleSidebarChange\(nextMenu\) \{[\s\S]*?if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?setMaintenanceMode\(true\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?if \(nextMenu === 'dashboard-home'\) \{[\s\S]*?handleMaintenanceBack\(\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?if \(maintenanceMode\) \{[\s\S]*?setActiveMaintenanceMenu\(nextMenu\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?handleMenuChange\(nextMenu\);[\s\S]*?\}/);
+  assert.match(appSource, /function handleSidebarChange\(nextMenu\) \{[\s\S]*?if \(nextMenu === 'data-maintenance'\) \{[\s\S]*?setMaintenanceMode\(true\);[\s\S]*?setActiveMaintenanceMenu\(nextMaintenancePage\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?if \(nextMenu === 'dashboard-home'\) \{[\s\S]*?handleMaintenanceBack\(\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?if \(maintenanceMode\) \{[\s\S]*?setActiveMaintenanceMenu\(nextMenu\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?handleMenuChange\(nextMenu\);[\s\S]*?\}/);
   assert.match(appSource, /if \(nextMenu === 'system-management'\) \{[\s\S]*?const nextSystemPage = buildSystemMenu\(authState\.user\)[\s\S]*?\.find\(\(item\) => item\.key !== 'dashboard-home'\)\?\.key;[\s\S]*?if \(!nextSystemPage\) return;[\s\S]*?setActiveMaintenanceMenu\(nextSystemPage\);/);
   assert.doesNotMatch(appSource, /function handleMaintenanceModeToggle\(\)/);
   assert.match(appSource, sidebarInvocationPattern);
@@ -430,18 +431,17 @@ test('smooths the sidebar swap between dashboard and data maintenance modes', ()
 });
 
 test('renders data maintenance as independent pages instead of the dashboard grid', () => {
-  assert.match(appSource, /const loadDailyDataCorrectionPageChunk = \(\) => import\('\.\/components\/DailyDataCorrectionPage'\);/);
-  assert.match(appSource, /const DailyDataCorrectionPage = lazy\(loadDailyDataCorrectionPageChunk\);/);
   assert.match(appSource, /const loadMaintenancePageChunk = \(\) => import\('\.\/components\/MaintenancePage'\);/);
   assert.match(appSource, /const MaintenancePage = lazy\(loadMaintenancePageChunk\);/);
   assert.match(appSource, /const isMaintenancePage = maintenanceMode;/);
-  assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\('overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
+  assert.match(appSource, /function handleMaintenanceBack\(\) \{[\s\S]*?setMaintenanceMode\(false\);[\s\S]*?setActiveMenu\(firstVisibleDashboardPage\(authState\.user\) \|\| 'overview'\);[\s\S]*?setActiveMaintenanceMenu\(DEFAULT_MAINTENANCE_MENU\);[\s\S]*?\}/);
   assert.match(appSource, /const \[dashboardDataVersion, setDashboardDataVersion\] = useState\(0\);/);
   assert.match(appSource, /authState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
   assert.doesNotMatch(appSource, /analysisMonthRequest|analysisRequestVersion|analysisSwitchState/);
   assert.doesNotMatch(appSource, /loadComputeData\(\)[\s\S]*?dashboardDataState\.status,[\s\S]*?dashboardDataVersion,[\s\S]*?\]\);/);
-  // 客户概览页已于 2026-07-29 下线；客户主数据仍由维护台的客户业务工作簿导入页维护。
-  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'daily-data-correction'[\s\S]*?<DailyDataCorrectionPage[\s\S]*?activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage[\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : isCurrentCustomersPage \? \(/);
+  // 客户概览页已于 2026-07-29 下线，日数据修正与客户数据导入已于 2026-07-30 下线。
+  assert.match(appSource, /isMaintenancePage \? \([\s\S]*?activeMaintenanceMenu === 'admin-data'[\s\S]*?<AdminDataPage[\s\S]*?activeMaintenanceMenu === 'admin-accounts'[\s\S]*?<AdminAccountsPage[\s\S]*?<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?onBack=\{handleMaintenanceBack\}[\s\S]*?\)\s*\) : !hasVisibleDashboardPage \? \(/);
+  assert.doesNotMatch(appSource, /DailyDataCorrectionPage|CustomerWorkbookMaintenancePage/);
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{[\s\S]*?activePage = 'target-maintenance',[\s\S]*?user,[\s\S]*?onDataChanged,[\s\S]*?\}\)/);
   assert.match(maintenancePageSource, /function handleImported\(\) \{[\s\S]*?onDataChanged\?\.\(\);/);
   assert.match(maintenancePageSource, /setDataVersion\(\(v\) => v \+ 1\);[\s\S]*?markSaved\(\);[\s\S]*?onDataChanged\?\.\(\);/);
@@ -1531,7 +1531,7 @@ test('data-maintenance sidebar 只保留业务维护分组，系统治理独立�
   // buildMaintenanceMenu 不再把系统治理页面拼进数据维护工作台
   assert.doesNotMatch(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?section: '系统治理'[\s\S]*?return items;/);
   // 系统治理页面改由独立的 buildSystemMenu 输出，归到“系统管理”分组
-  assert.match(permissionsSource, /function buildSystemMenu\(user\) \{[\s\S]*?name: '全量数据管理'[\s\S]*?section: '系统管理'[\s\S]*?name: '日数据修正'[\s\S]*?name: '账户管理'[\s\S]*?return items;/);
+  assert.match(permissionsSource, /function buildSystemMenu\(user\) \{[\s\S]*?name: '全量数据管理'[\s\S]*?section: '系统管理'[\s\S]*?name: '账户管理'[\s\S]*?return items;/);
 });
 
 test('renders the conversion rate card ahead of the total-investment card', () => {

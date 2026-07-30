@@ -393,7 +393,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
 
       <div className="adm-responsibility-note adm-responsibility-note--super" role="note">
         <strong>系统级恢复边界</strong>
-        <span>完整工作簿会覆盖模板承载的数据，也会恢复“10_组织目标”中明确填写的未来目标，但不会从回款、客户或订单事实推导目标。零散日级事实错误请用“日数据修正”；未来计划由业务管理员在“目标与预期”维护。</span>
+        <span>完整工作簿会覆盖模板承载的数据，也会恢复“10_组织目标”中明确填写的未来目标，但不会从回款、客户或订单事实推导目标。未来计划由业务管理员在“目标与预期”维护。</span>
       </div>
 
       {canSyncCompute && (
@@ -485,7 +485,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
             </summary>
             <div className="adm-danger-operations__body">
               <p className="adm-danger-operations__warning">
-                日常原始事实错误请使用“日数据修正”，未来目标请在“目标与预期”维护。灾备恢复和永久清空都可能造成大范围数据丢失，请先核对实时影响。
+                日常原始事实错误请重新导入对应工作簿，未来目标请在“目标与预期”维护。灾备恢复和永久清空都可能造成大范围数据丢失，请先核对实时影响。
               </p>
               <AdminDataRollbackSection onDataChanged={onDataChanged} />
               <section className="adm-surface adm-danger-zone" aria-labelledby="admin-clear-all-title">
@@ -543,7 +543,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
             </div>
           ))}
         </dl>
-        <p className="adm-rollback-warning" role="note">人员或产品版本未出现在工作簿中时会被停用；未来目标与成本也不能由存量事实自动恢复。确认后还会继续检查待覆盖的日数据修正；若两类风险同时存在，必须依次完成两次确认，最终请求会同时携带两枚状态令牌。</p>
+        <p className="adm-rollback-warning" role="note">人员或产品版本未出现在工作簿中时会被停用；未来目标与成本也不能由存量事实自动恢复。确认后还会继续检查待覆盖的历史日级修正记录；若两类风险同时存在，必须依次完成两次确认，最终请求会同时携带两枚状态令牌。</p>
         <footer className="adm-dialog__actions">
           <button className="adm-btn" type="button" onClick={() => setReplaceDataConfirmOpen(false)} disabled={status === 'importing'}>取消</button>
           <button className="adm-btn adm-btn--danger" type="button" onClick={() => handleImport({ confirmReplaceData: true })} disabled={status === 'importing'} data-autofocus>{status === 'importing' ? '导入中…' : '确认逐表覆盖并继续'}</button>
@@ -552,8 +552,8 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
 
       <AccessibleDialog
         open={overwriteConfirmOpen}
-        title="确认覆盖尚未同步的日数据修正"
-        description="Excel 是最终权威来源。继续导入会覆盖下列页面修正，并使对应的 30 天撤销立即失效。"
+        title="确认覆盖尚未同步的日级修正记录"
+        description="Excel 是最终权威来源。继续导入会覆盖下列历史修正记录，并使对应的 30 天撤销立即失效。"
         onClose={() => setOverwriteConfirmOpen(false)}
         lockClose={status === 'importing'}
       >
@@ -609,10 +609,10 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
               </section>
 
               <section className="adm-clear-preview__section" aria-labelledby="clear-all-correction-impact-title">
-                <h3 id="clear-all-correction-impact-title">日数据修正撤销影响</h3>
+                <h3 id="clear-all-correction-impact-title">日级修正记录撤销影响</h3>
                 <p>{clearAllPreview.dailyCorrections?.datasets?.length
                   ? clearAllPreview.dailyCorrections.datasets.map((key) => DAILY_DATASET_LABELS[key] || key).join('、')
-                  : '当前没有待失效的日数据修正'}{clearAllPreview.dailyCorrections?.dates?.length ? ` · 日期：${clearAllPreview.dailyCorrections.dates.join('、')}` : ''}</p>
+                  : '当前没有待失效的日级修正记录'}{clearAllPreview.dailyCorrections?.dates?.length ? ` · 日期：${clearAllPreview.dailyCorrections.dates.join('、')}` : ''}</p>
               </section>
 
               <details className="adm-clear-preview__tables">

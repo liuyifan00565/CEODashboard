@@ -6,7 +6,6 @@ const selectSource = readFileSync(new URL('./components/GlassSelect.jsx', import
 const selectCss = readFileSync(new URL('./components/GlassSelect.css', import.meta.url), 'utf8');
 const themeCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
 const adminAccountsSource = readFileSync(new URL('./components/AdminAccountsPage.jsx', import.meta.url), 'utf8');
-const dailyCorrectionSource = readFileSync(new URL('./components/DailyDataCorrectionPage.jsx', import.meta.url), 'utf8');
 const computeCss = readFileSync(new URL('./components/ComputeUsagePage.css', import.meta.url), 'utf8');
 
 test('GlassSelect never falls back to a native <select> or <option>', () => {
@@ -50,13 +49,10 @@ test('GlassSelect trigger and panel use the shared light and dark theme tokens',
   assert.doesNotMatch(selectCss, /\[data-theme=['"]light['"]\]/);
 });
 
-test('account and daily correction dropdowns use GlassSelect instead of native selects', () => {
-  for (const source of [adminAccountsSource, dailyCorrectionSource]) {
-    assert.match(source, /import GlassSelect from '\.\/GlassSelect';/);
-    assert.doesNotMatch(source, /<select[\s>]|<option[\s>]/);
-  }
-  assert.match(adminAccountsSource, /options=\{ROLE_OPTIONS\}/);
-  assert.match(dailyCorrectionSource, /onChange=\{\(nextValue\) => onChange\(nextValue === 'true'\)\}/);
+test('account dropdowns use GlassSelect instead of native selects', () => {
+  assert.match(adminAccountsSource, /import GlassSelect from '\.\/GlassSelect';/);
+  assert.doesNotMatch(adminAccountsSource, /<select[\s>]|<option[\s>]/);
+  assert.match(adminAccountsSource, /options=\{isCustom \? \[CUSTOM_ROLE_OPTION, \.\.\.ROLE_OPTIONS\] : ROLE_OPTIONS\}/);
 });
 
 test('compute page dropdown menus use the same theme tokens', () => {

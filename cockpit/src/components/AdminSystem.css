@@ -1347,3 +1347,39 @@
   outline: none;
   box-shadow: 0 0 0 2px var(--focus-outline);
 }
+
+/* 账户管理 · 可见页面勾选弹窗 */
+.adm-page-access {
+  display: grid;
+  gap: 14px;
+}
+
+.adm-page-access__group {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--glass-cell);
+}
+
+.adm-page-access__group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--txt);
+}
+
+.adm-page-access__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 12px;
+}
+
+.adm-page-access__grid .adm-check input:disabled + * ,
+.adm-page-access__grid .adm-check:has(input:disabled) {
+  opacity: .5;
+  cursor: not-allowed;
+}

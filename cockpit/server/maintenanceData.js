@@ -9,7 +9,7 @@ import {
 } from './maintenanceMappers.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
 import { chinaReportingDate } from './reportingCutoff.js';
-import { CEO_RESTRICTED_MAINTENANCE_PAGES } from '../src/lib/permissions.js';
+import { canSeePage } from './auth.js';
 
 function sendJson(res, status, payload) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -344,9 +344,9 @@ export async function handleMaintenanceDataRequest(req, res) {
     sendJson(res, 400, { error: `未配置的维护页：${page || '(空)'}` });
     return;
   }
-  // CEO 是经营视角：主数据与业务导入页在菜单隐藏之外，数据接口同样拒绝，防止绕过前端直连。
-  if (req.user?.role === 'ceo' && CEO_RESTRICTED_MAINTENANCE_PAGES.includes(page)) {
-    sendJson(res, 403, { error: 'CEO 账号无权访问该维护页' });
+  // 页面门禁：菜单隐藏之外，数据接口同样拒绝未勾选的页面，防止绕过前端直连。
+  if (!canSeePage(req.user, page)) {
+    sendJson(res, 403, { error: '当前账号无该维护页的访问权限' });
     return;
   }
 

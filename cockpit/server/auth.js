@@ -1,4 +1,7 @@
 /*
+ * 更新时间: 2026-07-30 10:00:00 CST
+ * 更新内容: 会话带出按账号配置的可见页面（dim_user.visible_pages，NULL 回落角色预设），
+ *          并新增 requirePageAccess 页面门禁。
  * 更新时间: 2026-07-24 20:00:00 CST
  * 更新内容: 三级权限 + 强制改密门禁；登录接入超级管理员两步验证（TOTP，按设备）。
  *          安全加固：会话令牌以 sha256 哈希落库（仅明文入 Cookie）；两步验证密钥静态加密；
@@ -10,6 +13,7 @@ import { promisify } from 'node:util';
 import { createDbConnection, queryRows } from './db.js';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from './secretVault.js';
 import { matchTotpStep } from './totp.js';
+import { parseVisiblePages, resolveVisiblePages } from '../src/lib/pageAccess.js';
 
 const scrypt = promisify(scryptCallback);
 
@@ -198,6 +202,10 @@ export function toUserPayload(row) {
     mustChangePassword: Number(row.must_change_password) === 1,
     totpEnabled: Number(row.totp_enabled) === 1,
     permissions: permissionsFromRow(row),
+    // 未单独配置页面的账号（visible_pages IS NULL）按角色预设展开，前端不必再关心这个区别。
+    visiblePages: isKnownRole(row?.role)
+      ? resolveVisiblePages(row.role, parseVisiblePages(row.visible_pages))
+      : [],
   };
 }
 
@@ -207,6 +215,24 @@ export function hasMaintenanceAccess(user) {
 
 export function hasPermission(user, permissionKey) {
   return user?.permissions?.[permissionKey] === true;
+}
+
+/** 该账号是否被允许看到某个页面（账户管理里逐页勾选的结果）。 */
+export function canSeePage(user, pageKey) {
+  return Array.isArray(user?.visiblePages) && user.visiblePages.includes(pageKey);
+}
+
+/** 页面门禁：在既有的角色权限之上，再要求该页面在账号的可见页面清单里。 */
+export function requirePageAccess(pageKey, guard) {
+  return function wrapped(handler, dependencies) {
+    return guard((req, res) => {
+      if (!canSeePage(req.user, pageKey)) {
+        sendJson(res, 403, { error: '当前账号无该页面的访问权限' });
+        return undefined;
+      }
+      return handler(req, res);
+    }, dependencies);
+  };
 }
 
 export function authenticationGateError(user) {
@@ -242,7 +268,8 @@ async function findUserByUsername(connection, username) {
   const rows = await queryRows(
     connection,
     `SELECT u.user_id, u.username, u.password_hash, u.display_name, u.role, u.is_enabled,
-            u.must_change_password, r.can_write_business_data, r.can_access_maintenance,
+            u.must_change_password, u.visible_pages,
+            r.can_write_business_data, r.can_access_maintenance,
             r.can_manage_accounts, r.can_bulk_import, r.can_clear_data,
             COALESCE(t.is_enabled, 0) AS totp_enabled
      FROM dim_user u
@@ -288,7 +315,8 @@ export async function getSessionUser(connection, token) {
   const rows = await queryRows(
     connection,
     `SELECT u.user_id, u.username, u.display_name, u.role, u.is_enabled,
-            u.must_change_password, r.can_write_business_data, r.can_access_maintenance,
+            u.must_change_password, u.visible_pages,
+            r.can_write_business_data, r.can_access_maintenance,
             r.can_manage_accounts, r.can_bulk_import, r.can_clear_data,
             COALESCE(t.is_enabled, 0) AS totp_enabled
      FROM user_session s
@@ -695,24 +723,6 @@ export function requireMaintenanceAccess(handler, dependencies) {
 
 export function requireMaintenanceWriteAccess(handler, dependencies) {
   return requireAuth((req, res) => {
-    if (!hasPermission(req.user, 'canAccessMaintenance')) {
-      sendJson(res, 403, { error: '当前账号无数据维护权限' });
-      return undefined;
-    }
-    if (!hasPermission(req.user, 'canWriteBusinessData')) {
-      sendJson(res, 403, { error: '当前账号无业务数据写入权限' });
-      return undefined;
-    }
-    return handler(req, res);
-  }, dependencies);
-}
-
-export function requireSuperAdminMaintenanceWriteAccess(handler, dependencies) {
-  return requireAuth((req, res) => {
-    if (!SYSTEM_ADMIN_ROLES.includes(req.user?.role)) {
-      sendJson(res, 403, { error: '日数据修正仅限超级管理员或 CEO 使用' });
-      return undefined;
-    }
     if (!hasPermission(req.user, 'canAccessMaintenance')) {
       sendJson(res, 403, { error: '当前账号无数据维护权限' });
       return undefined;

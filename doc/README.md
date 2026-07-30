@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-30 CST | Update content: Archived the daily-correction reference after the page was removed; account governance now covers per-account visible pages. -->
 <!-- Update time: 2026-07-28 CST | Update content: Added the merged platform account table reference. -->
 <!-- Update time: 2026-07-27 CST | Update content: Added the live current-customer dashboard integration reference. -->
 <!-- Update time: 2026-07-24 CST | Update content: Added the super-admin two-factor authentication (TOTP) reference. -->
@@ -13,10 +14,9 @@ Documents directly under this directory describe the current application, data c
 
 - `dashboard-data-aggregation.md`: dashboard source selection, aggregation, and API payload behavior.
 - `database-integrity-schema.md`: canonical revenue schema and integrity rules.
-- `data-maintenance-responsibility-boundaries.md`: role, authority, and risk boundaries among future planning, operational imports, daily correction, full snapshots, scoped clear, and permanent clear-all.
-- `account-system-data-governance.md`: account roles and super-administrator data-governance operations.
+- `data-maintenance-responsibility-boundaries.md`: role, authority, and risk boundaries among future planning, operational imports, full snapshots, scoped clear, and permanent clear-all; also records the retired daily-correction and customer-workbook entries.
+- `account-system-data-governance.md`: account roles, the per-account visible-page list and its role presets, and super-administrator data-governance operations.
 - `super-admin-two-factor-auth.md`: super-administrator TOTP two-factor authentication — enrollment, login challenge, recovery codes, and lockout.
-- `daily-data-correction.md`: precise daily-fact correction, undo, and Excel authority rules.
 - `cost-maintenance-channel-cost-schema.md`: cost maintenance storage and calculations.
 - `compute-points-schema.md`: compute points data model.
 - `compute-api-integration.md`: external compute API integration.
