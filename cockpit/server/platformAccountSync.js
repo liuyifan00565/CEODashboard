@@ -15,8 +15,10 @@ import { resolveComputeCustomerIds } from './computeCustomerIdentity.js';
 import { queryRows } from './db.js';
 import {
   EXTERNAL_OPENING_METRIC_TYPES,
-  OPENING_METRIC_TYPE_BY_LEVEL_SQL,
+  TRIAL_LEVEL,
+  openingMetricTypeSql,
 } from './openingMetricTypes.js';
+import { FIRST_CONVERSION_PER_ACCOUNT_SQL } from './conversionEvents.js';
 
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
 // 两个接口的耗时几乎只取决于请求次数和窗口宽度，与每页行数无关：
@@ -310,6 +312,11 @@ export async function writeAccountLevelDaily(connection, statDate, rows) {
  * 维表每晚整表重建，所以这里也整段重建：既能自愈，也不存在同步接口覆盖不到的历史缺口。
  * 只写到北京时间 D-1：事实表统一只存已完成日，且算力页用 MAX(stat_date) 当「昨日」，
  * 写进当天会让它读到一个还在增长的半天。
+ *
+ * 分组必须用「开通当时的等级」，不能用账号当前的等级。整段重建 + 当前等级会让历史自己改写：
+ * 3 月开的试用号 6 月转正后，当晚重建就把它算进 3 月的「新增正式版」，
+ * 3 月的「新增试用版」同时少一个——CEO 昨天看到的 3 月数字今天就变了。
+ * 这里用成交事件反推：存在晚于开通日的转化，说明这个账号开通时是试用版。
  */
 export async function rebuildOpeningDailyFromAccounts(connection, now = new Date()) {
   await connection.execute(
@@ -317,13 +324,21 @@ export async function rebuildOpeningDailyFromAccounts(connection, now = new Date
      WHERE opening_metric_type IN (${EXTERNAL_OPENING_METRIC_TYPES.map(() => '?').join(', ')})`,
     [...EXTERNAL_OPENING_METRIC_TYPES],
   );
+  // 转化发生在开通当天时不算「开通时是试用」：当天开号当天付费，开通口径就是正式版。
+  const openingLevelSql = `
+    SELECT p.opened_at::date AS opened_on,
+           CASE WHEN c.account_id IS NULL THEN p.level ELSE ${TRIAL_LEVEL} END AS opening_level
+    FROM dim_platform_account p
+    LEFT JOIN (${FIRST_CONVERSION_PER_ACCOUNT_SQL}) c
+      ON c.account_id = p.account_id AND c.deal_date > p.opened_at::date
+    WHERE p.opened_at IS NOT NULL AND p.opened_at::date <= ?`;
+  const metricTypeSql = openingMetricTypeSql('opening_level');
   const [result] = await connection.execute(`
     INSERT INTO fact_opening_account_daily
       (stat_date, channel_id, staff_id, opening_count, opening_metric_type)
-    SELECT opened_at::date, NULL, NULL, COUNT(*),${OPENING_METRIC_TYPE_BY_LEVEL_SQL}
-    FROM dim_platform_account
-    WHERE opened_at IS NOT NULL AND opened_at::date <= ?
-    GROUP BY opened_at::date,${OPENING_METRIC_TYPE_BY_LEVEL_SQL}
+    SELECT opened_on, NULL, NULL, COUNT(*),${metricTypeSql}
+    FROM (${openingLevelSql}) AS opened
+    GROUP BY opened_on,${metricTypeSql}
   `, [yesterdayBeijingDate(now)]);
   return Number(result?.affectedRows || 0);
 }

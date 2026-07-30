@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-30 CST | Update content: Opening cards group by the account's level at opening (reconstructed from conversion events) instead of its level today, so a trial that later converts no longer rewrites its opening month. -->
 <!-- Update time: 2026-07-29 CST | Update content: Openings fact table is now derived from opened_at in this dimension, replacing the decaying board new_customer_num. -->
 <!-- Update time: 2026-07-29 CST | Update content: 上游口径由 token 改为积分（points = 旧值/5），列类型改 numeric，阈值同步缩小，术语统一为积分。 -->
 <!-- Update time: 2026-07-28 CST | Update content: Reconciled the parallel current-customer snapshot model into fact_account_level_daily; deal table re-keyed to account_id. -->
@@ -205,13 +206,45 @@ alone.
 
 The dashboard's 开户 cards are derived from this table, not from the compute board.
 `rebuildOpeningDailyFromAccounts` runs inside the same transaction as the dimension rebuild and
-regroups every account by `opened_at::date` and `level` into three `opening_metric_type` values:
+regroups every account by `opened_at::date` and its **level at opening** into three
+`opening_metric_type` values:
 
 ```text
 platform_opening_trial      level 2
 platform_opening_official   levels 3, 4, 6, 7, 8, 9, 10, 11
 platform_opening_other      个人版 (1), 免费版 (5), unknown
 ```
+
+### Level at opening, not level today (changed 2026-07-30)
+
+Grouping by the account's *current* level made the rebuild rewrite its own history. An account opened
+as a trial in March that converted in June was, from the next nightly run onward, counted in March's
+新增正式版 — and March's 新增试用版 dropped by one. A month's opening numbers changed every night as
+its trials converted, so a figure read yesterday was not the figure there today.
+
+The opening level is now reconstructed from the conversion events in `conversionEvents.js`: an
+account with a conversion dated **after** its `opened_at` was on a trial when it opened, so it counts
+as 新增试用版 on its opening day and stays there. A conversion dated on the opening day itself does
+not count — opening and paying the same day is a 正式版 opening. Accounts with no conversion event
+keep their current level.
+
+Measured on the live database (old grouping → new):
+
+```text
+2026-03   trial 150 → 152   official 95 → 93
+2026-04   trial 157 → 162   official 102 → 97
+2026-05   trial 177 → 192   official 98 → 83
+2026-06   trial 134 → 159   official 118 → 93
+```
+
+**Residual, deliberately not corrected:** conversions from before the level history began
+(`fact_account_level_daily` starts 2026-07-27) that the presale table does not record are invisible,
+so those accounts stay classified by their current level. They are wrong but now *stable*, which was
+the point; there is no upstream source to reconstruct them from (see `current-customer-dashboard.md`).
+
+Two other things can still move a historical opening count, both out of scope here: an account
+deleted upstream leaves the dimension and stops being counted, and an `opened_at` corrected upstream
+moves its row to another day.
 
 The whole external slice is deleted and re-inserted each run, so history self-heals and there is no
 window the sync cannot cover. Rows stop at Beijing **D-1**: the fact tables hold completed days only,

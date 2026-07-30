@@ -34,13 +34,18 @@ export const EXTERNAL_OPENING_METRIC_TYPES = Object.freeze([
   LEGACY_OPENING_TYPE,
 ]);
 
-/** 按等级分组的 SQL 片段，迁移与同步共用同一套判定。 */
-export const OPENING_METRIC_TYPE_BY_LEVEL_SQL = `
+/**
+ * 按等级分组的 SQL 片段，迁移与同步共用同一套判定。
+ * levelExpr 由调用方拼死列名或表达式，不接受外部输入。
+ */
+export function openingMetricTypeSql(levelExpr = 'level') {
+  return `
     CASE
-      WHEN level = ${TRIAL_LEVEL} THEN '${OPENING_TRIAL_TYPE}'
-      WHEN level IN (${OFFICIAL_LEVELS.join(', ')}) THEN '${OPENING_OFFICIAL_TYPE}'
+      WHEN ${levelExpr} = ${TRIAL_LEVEL} THEN '${OPENING_TRIAL_TYPE}'
+      WHEN ${levelExpr} IN (${OFFICIAL_LEVELS.join(', ')}) THEN '${OPENING_OFFICIAL_TYPE}'
       ELSE '${OPENING_OTHER_TYPE}'
     END`;
+}
 
 /** 「非外部同步行」条件，用于把 Excel 导入行与外部行分开。 */
 export function excludeExternalOpeningsSql(column = 'opening_metric_type') {

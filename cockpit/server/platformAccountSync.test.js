@@ -443,9 +443,37 @@ test('opening rebuild replaces the whole external slice and stops at Beijing D-1
   assert.match(insert.sql, /opened_at::date <= \?/);
   assert.deepEqual(insert.params, ['2026-07-28']);
   // 免费版(5)与个人版(1)落在 other，不能混进试用版或正式版。
-  assert.match(insert.sql, /WHEN level = 2 THEN 'platform_opening_trial'/);
-  assert.match(insert.sql, /WHEN level IN \(3, 4, 6, 7, 8, 9, 10, 11\) THEN 'platform_opening_official'/);
+  assert.match(insert.sql, /WHEN opening_level = 2 THEN 'platform_opening_trial'/);
+  assert.match(insert.sql, /WHEN opening_level IN \(3, 4, 6, 7, 8, 9, 10, 11\) THEN 'platform_opening_official'/);
   assert.match(insert.sql, /ELSE 'platform_opening_other'/);
+});
+
+// 整段重建 + 当前等级会让历史自己改写：3 月开的试用号 6 月转正后，
+// 当晚重建就把它记进 3 月的「新增正式版」，3 月的「新增试用版」同时少一个。
+// 分组必须回到开通当时的等级，昨天看到的历史今天才不会变。
+test('opening rebuild classifies converted accounts by their level at opening, not today', async () => {
+  const statements = [];
+  const connection = {
+    execute: async (sql, params = []) => {
+      statements.push({ sql, params });
+      return [{ affectedRows: 0 }];
+    },
+  };
+
+  await rebuildOpeningDailyFromAccounts(connection, new Date('2026-07-29T10:00:00+08:00'));
+  const [, insert] = statements;
+
+  assert.match(insert.sql, /fact_current_customer_deal/, '成交事件用来反推开通当时的等级');
+  assert.match(
+    insert.sql,
+    /c\.deal_date > p\.opened_at::date/,
+    '只有晚于开通日的转化才说明开通时是试用；当天开号当天付费按正式版记',
+  );
+  assert.match(
+    insert.sql,
+    /CASE WHEN c\.account_id IS NULL THEN p\.level ELSE 2 END AS opening_level/,
+    '有转化记录的账号一律按试用版计入开户当天',
+  );
 });
 
 // 等级历史必须覆盖全部账号（含零用量试用号），且同日重跑是替换而不是叠加。
