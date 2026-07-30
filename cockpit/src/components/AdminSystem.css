@@ -1042,7 +1042,8 @@
 
 .adm-dialog {
   position: fixed;
-  z-index: 100;
+  /* 按打开顺序叠放：后打开的弹窗在上（--adm-dialog-z 由 AccessibleDialog 按弹窗栈深度写入）。 */
+  z-index: var(--adm-dialog-z, 100);
   inset: 0;
   display: grid;
   place-items: center;
