@@ -518,6 +518,14 @@
   line-height: 1.45;
 }
 
+/* 页面级提示直接挂在 .adm-page 下，没有卡片内边距托着，默认会贴在容器最左边，
+   比卡片里的任何文字都靠左。这里对齐到表格首列文字，而不是卡片内边缘：
+   .adm-surface 的 14px + .adm-table 单元格的 10px = 24px。
+   用子选择器限定：对话框和卡片内部的 .adm-message 不受影响。 */
+.adm-page > .adm-message {
+  padding: 0 24px;
+}
+
 .adm-message--error,
 .adm-message--expired,
 .adm-message--unknown {
