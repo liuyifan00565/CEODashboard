@@ -73,13 +73,14 @@
   font-size: 12px;
 }
 
+/* 只覆盖尺寸和圆角；底色与内阴影交给 GlassSelect 的 --select-trigger-bg /
+   --select-trigger-shadow，它们本来就分主题。这里曾写死 rgba(15,20,38,.62)，
+   浅色主题下会变成深色底配深色字，几乎读不出来。 */
 .glass-select .dlv-month-select {
   min-width: 166px;
   min-height: 34px;
   border-color: var(--line-2);
   border-radius: 11px;
-  background: rgba(15, 20, 38, .62);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.07);
 }
 
 .dlv-updated-at,
