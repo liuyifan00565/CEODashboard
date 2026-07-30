@@ -15,6 +15,8 @@ Read when touching frontend visual styling — colors, cards, buttons, panels, t
 - Status colors are reserved (`cockpit/src/lib/format.js` `COLOR`): green `good`/`up` = healthy/rising only; rose `warn`/`down` = risk/falling only; champagne gold `gold` = goal reached. Never use green or the red family in categorical series — pick from the shared `CATEGORICAL` palette (violet/cyan/magenta/indigo/muted amber/blue/slate).
 - Progress semantics: <80% risk rose, 80–99% flat brand violet fill, ≥100% champagne gold. No color-by-percentage schemes beyond these bands; changes here must keep `RiskColorSemantics` and `HighFruitPalette` tests passing.
 - Accents are flat brand violet (`--brand-purple` family) — no gradient fills on components.
+- **A channel keeps the same hue on every page**: `online` violet, `south` cyan, `east` magenta, `agent` amber, unresolved/`special` slate. `OperatingOverview` and `DeliveryPanel` both key colors off the channel, not the slice index; `CategoricalPalette.test.js` asserts the two agree. Index-based palettes are only for genuinely ordered series (e.g. product versions) and must be long enough that the last slice never wraps onto the first color — a 4-color list under 5 channels made 待归属 identical to 线上.
+- Check both themes before picking a color: several `--accent-*` tokens collapse onto the same value in light mode (`--accent-start` and `--accent-mid` are the same violet there), so a ring that reads fine in dark can lose two slices in light. Same trap for near neighbours — `--semantic-capacity` and `--chart-cyan` are two blues most people cannot tell apart.
 
 ## Glass system
 

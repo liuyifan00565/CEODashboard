@@ -472,8 +472,9 @@
 .dlv-inventory__dot--warn { background: var(--semantic-goal); }
 .dlv-inventory__seg--good,
 .dlv-inventory__dot--good { background: var(--accent-mid); }
+/* 已流失是真正的坏结果，用玫红；原先取 --chart-cyan，与上面 --semantic-capacity 是两个几乎分不出的蓝 */
 .dlv-inventory__seg--risk,
-.dlv-inventory__dot--risk { background: var(--chart-cyan); }
+.dlv-inventory__dot--risk { background: var(--semantic-risk); }
 
 /* 在试账号按开通月份的柱状图；月份可能有十几个，给足高度不然柱子挤成一条 */
 .dlv-inventory__months {
@@ -561,16 +562,13 @@
 .dlv-version-share-row b { font-weight: 680; }
 .dlv-version-share-row em { min-width: 45px; color: var(--faint); text-align: right; }
 
+/* 颜色由组件按 VERSION_COLORS 内联给出，和环图扇形共用同一个下标，不再另设一套按下标的 CSS 类 */
 .dlv-version-share-swatch {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--accent-start);
+  background: var(--accent-mid);
 }
-
-.dlv-version-share-swatch--1 { background: var(--semantic-capacity); }
-.dlv-version-share-swatch--2 { background: var(--accent-mid); }
-.dlv-version-share-swatch--3 { background: var(--accent-line); }
 
 .dlv-extension-row__meta {
   font-size: 11px;

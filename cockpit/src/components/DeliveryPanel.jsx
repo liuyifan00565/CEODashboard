@@ -10,7 +10,7 @@ import {
   loadPresaleTrialDashboard,
   saveTrialExtension,
 } from '../data/presaleTrialDelivery';
-import { useThemeTokens } from '../lib/theme';
+import { CATEGORICAL, CATEGORICAL_LIGHT, useThemeTokens } from '../lib/theme';
 import EChart from './EChart';
 import GlassSelect from './GlassSelect.jsx';
 import Segmented from './Segmented';
@@ -31,6 +31,55 @@ const EXTENSION_FILTER_OPTIONS = [
 // 所选月一行售前明细都没导入时的统一文案：0 会被读成「一个都没转化」，必须说清是没有数据。
 // 只用在纯 Excel 口径的卡片上；成交版本占比走 conversionEvents，不受本月导没导入影响。
 const PRESALE_DETAIL_MISSING_HINT = '本月未导入售前明细';
+
+// 渠道色与经营总览的 CHANNEL_STRUCTURE_STYLES 保持一致：同一个渠道在整个驾驶舱里必须是同一个颜色。
+// 待归属固定用中性灰。原先是 4 色按下标循环，5 个渠道时第 5 片「待归属」回卷成第 1 片「线上」
+// 的同一个紫，而中间两片取 --semantic-capacity 与 --chart-cyan，是两个几乎分不出的蓝。
+const CHANNEL_COLORS = {
+  online: CATEGORICAL.violet,
+  south: CATEGORICAL.cyan,
+  east: CATEGORICAL.magenta,
+  agent: CATEGORICAL.amber,
+  unassigned: CATEGORICAL.slate,
+};
+const CHANNEL_COLORS_LIGHT = {
+  online: CATEGORICAL_LIGHT.violet,
+  south: CATEGORICAL_LIGHT.cyan,
+  east: CATEGORICAL_LIGHT.magenta,
+  agent: CATEGORICAL_LIGHT.amber,
+  unassigned: CATEGORICAL_LIGHT.slate,
+};
+// 出现映射外的新渠道键时按这个顺序补色，不回卷到上面已用过的五个颜色。
+const CHANNEL_OVERFLOW_COLORS = [CATEGORICAL.indigo, CATEGORICAL.blue, CATEGORICAL.slateDim];
+const CHANNEL_OVERFLOW_COLORS_LIGHT = [CATEGORICAL_LIGHT.indigo, CATEGORICAL_LIGHT.blue, CATEGORICAL_LIGHT.slateDim];
+
+// 成交版本环图按下标取色。原先取 accentStart / accentMid / accentLine 三档品牌紫，
+// 浅色主题下 --accent-start 与 --accent-mid 解析成同一个值，三片扇形直接糊成一片。
+const VERSION_COLORS = [
+  CATEGORICAL.violet, CATEGORICAL.cyan, CATEGORICAL.magenta, CATEGORICAL.amber,
+  CATEGORICAL.indigo, CATEGORICAL.blue, CATEGORICAL.slate,
+];
+const VERSION_COLORS_LIGHT = [
+  CATEGORICAL_LIGHT.violet, CATEGORICAL_LIGHT.cyan, CATEGORICAL_LIGHT.magenta, CATEGORICAL_LIGHT.amber,
+  CATEGORICAL_LIGHT.indigo, CATEGORICAL_LIGHT.blue, CATEGORICAL_LIGHT.slate,
+];
+
+function isLightTheme(tokens) {
+  return tokens?.theme === 'light';
+}
+
+function channelColor(channelKey, index, tokens) {
+  const light = isLightTheme(tokens);
+  const mapped = (light ? CHANNEL_COLORS_LIGHT : CHANNEL_COLORS)[channelKey];
+  if (mapped) return mapped;
+  const overflow = light ? CHANNEL_OVERFLOW_COLORS_LIGHT : CHANNEL_OVERFLOW_COLORS;
+  return overflow[index % overflow.length];
+}
+
+function versionColor(index, tokens) {
+  const list = isLightTheme(tokens) ? VERSION_COLORS_LIGHT : VERSION_COLORS;
+  return list[index % list.length];
+}
 
 const TONE_NAMES = new Set(['good', 'warn', 'risk', 'neutral', 'info', 'primary']);
 const DEFAULT_DELIVERY_LOADER = loadPresaleTrialDashboard;
@@ -67,7 +116,6 @@ function compactMonthLabel(label) {
 function buildDistributionOption({ snapshot, metric, selectedChannel, tokens }) {
   const totalCount = snapshot.distribution.reduce((sum, item) => sum + Number(item.count || 0), 0);
   const totalAmount = snapshot.distribution.reduce((sum, item) => sum + Number(item.expectedAmountWan || 0), 0);
-  const palette = [tokens.accentMid, tokens.semanticCapacity, tokens.chartCyan, tokens.semanticGoal];
 
   return {
     backgroundColor: 'transparent',
@@ -124,7 +172,7 @@ function buildDistributionOption({ snapshot, metric, selectedChannel, tokens }) 
           ...item,
           value: metric === 'amount' ? item.expectedAmountWan : item.count,
           selected: item.key === selectedChannel,
-          itemStyle: { color: palette[index % palette.length] },
+          itemStyle: { color: channelColor(item.key, index, tokens) },
         })),
       },
     ],
@@ -133,7 +181,6 @@ function buildDistributionOption({ snapshot, metric, selectedChannel, tokens }) 
 
 function buildConversionVersionOption({ rows, scopeName, tokens }) {
   const total = rows.reduce((sum, row) => sum + Number(row.count || 0), 0);
-  const palette = [tokens.accentStart, tokens.semanticCapacity, tokens.accentMid, tokens.accentLine];
 
   return {
     backgroundColor: 'transparent',
@@ -183,7 +230,7 @@ function buildConversionVersionOption({ rows, scopeName, tokens }) {
         data: rows.map((row, index) => ({
           ...row,
           value: row.count,
-          itemStyle: { color: palette[index % palette.length] },
+          itemStyle: { color: versionColor(index, tokens) },
         })),
       },
     ],
@@ -1048,7 +1095,7 @@ export default function DeliveryPanel({
                   </div>
                   <div className="dlv-distribution-legend">
                     {snapshot.distribution.map((item, index) => {
-                      const color = [tokens.accentMid, tokens.semanticCapacity, tokens.chartCyan, tokens.semanticGoal][index % 4];
+                      const color = channelColor(item.key, index, tokens);
                       const activeValue = distributionMetric === 'amount' ? item.expectedAmountWan : item.count;
                       const activeTotal = distributionMetric === 'amount' ? distributionAmountTotal : distributionTotal;
                       return (
@@ -1145,7 +1192,7 @@ export default function DeliveryPanel({
                     <div className="dlv-version-share-legend" aria-label={`${conversionScopeName}成交版本图例`}>
                       {conversionVersionRows.map((row, index) => (
                         <div className="dlv-version-share-row" key={row.key}>
-                          <span className={`dlv-version-share-swatch dlv-version-share-swatch--${index % 4}`} aria-hidden="true" />
+                          <span className="dlv-version-share-swatch" style={{ background: versionColor(index, tokens) }} aria-hidden="true" />
                           <span>{row.name}</span>
                           <b>{formatInt(row.count)}个</b>
                           <em>{formatPct(ratio(row.count, conversionVersionTotal))}</em>

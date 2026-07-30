@@ -105,7 +105,11 @@ test('uses restrained semantic colors for presale trial improvements, risk, amou
   assert.match(deliveryCss, /\.dlv-conversion-count\s*\{\s*color:\s*var\(--accent-mid\);/);
   // 存量条与成交版本图例只许用主题 token，不得引入新的裸色值
   assert.match(deliveryCss, /\.dlv-inventory__seg--good,\s*\n\.dlv-inventory__dot--good \{ background: var\(--accent-mid\); \}/);
-  assert.match(deliveryCss, /\.dlv-version-share-swatch\s*\{[\s\S]*?background: var\(--accent-start\);/);
+  // 图例色改由组件按 VERSION_COLORS 内联给出，与环图扇形共用同一个下标
+  assert.doesNotMatch(deliveryCss, /\.dlv-version-share-swatch--\d/);
+  assert.match(deliverySource, /className="dlv-version-share-swatch" style=\{\{ background: versionColor\(index, tokens\) \}\}/);
+  // 已流失走玫红，不能和「当前在试」的天蓝挤在同一个蓝色区间里
+  assert.match(deliveryCss, /\.dlv-inventory__seg--risk,\s*\n\.dlv-inventory__dot--risk \{ background: var\(--semantic-risk\); \}/);
   assert.match(deliveryCss, /\.dlv-kpi--risk \.dlv-kpi__value strong\s*\{\s*color:\s*var\(--semantic-risk\);\s*\}/);
   assert.match(deliveryCss, /\.dlv-money\s*\{\s*color:\s*var\(--accent-gold-soft\) !important;\s*\}/);
   assert.match(deliveryCss, /\.dlv-overdue\s*\{\s*color:\s*var\(--semantic-risk\) !important;\s*\}/);
