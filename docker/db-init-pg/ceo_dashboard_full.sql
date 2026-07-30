@@ -2099,7 +2099,7 @@ COPY public.dim_product_version (version_id, version_key, version_name, standard
 
 COPY public.dim_role (role_key, role_name, can_write_business_data, can_access_maintenance, can_manage_accounts, can_bulk_import, can_clear_data, created_at, updated_at) FROM stdin;
 admin	管理员	1	1	0	0	0	2026-07-15 09:04:30	2026-07-17 09:47:52
-ceo	CEO	1	1	1	1	1	2026-07-22 04:17:25	2026-07-22 04:17:25
+custom	自定义	0	0	0	0	0	2026-07-30 14:00:00	2026-07-30 14:00:00
 employee	员工	0	0	0	0	0	2026-07-17 09:47:52	2026-07-17 09:47:52
 super_admin	超级管理员	1	1	1	1	1	2026-07-17 09:47:52	2026-07-17 09:47:52
 \.
@@ -2274,6 +2274,7 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260728_sales_roster_channels	20260728_sales_roster_channels.sql	2026-07-28 18:00:00
 20260729_revenue_structure_unallocated	20260729_revenue_structure_unallocated.sql	2026-07-29 10:00:00
 20260730_account_page_access	20260730_account_page_access.sql	2026-07-30 10:00:00
+20260730_custom_role	20260730_custom_role.sql	2026-07-30 14:00:00
 \.
 
 

@@ -17,6 +17,9 @@ import {
 } from './auth.js';
 import { createDbConnection, isDeadlock, isForeignKeyViolation, isLockTimeout, isUniqueViolation, queryRows } from './db.js';
 import {
+  CUSTOM_ROLE,
+  derivePermissions,
+  isFixedRole,
   normalizePageKeys,
   parseVisiblePages,
   resolveVisiblePages,
@@ -79,21 +82,31 @@ export function validateNewAccountInput(body) {
   if (!USERNAME_PATTERN.test(username)) {
     throw accountError('用户名需为 3–64 位字母、数字、点、下划线或连字符', 400, 'INVALID_USERNAME');
   }
+  const role = validateRole(body?.role);
   return {
     username,
     displayName: validateDisplayName(body?.displayName),
-    role: validateRole(body?.role),
-    visiblePages: validateVisiblePages(body?.visiblePages),
+    role,
+    visiblePages: visiblePagesForRole(role, body?.visiblePages),
   };
 }
 
-/** null = 跟随角色预设；数组 = 显式页面清单（未知键直接丢弃，不报错）。 */
+/** 数组 = 显式页面清单（未知键直接丢弃，不报错）；null/undefined = 跟随角色预设。 */
 function validateVisiblePages(value) {
   if (value == null) return null;
   if (!Array.isArray(value)) {
     throw accountError('可见页面必须是页面键数组', 400, 'INVALID_VISIBLE_PAGES');
   }
   return normalizePageKeys(value);
+}
+
+/**
+ * 角色和可见页面绑定成一组，不允许出现「角色是管理员但页面另一套」的中间态：
+ * 固定角色一律存 NULL（跟随预设），自定义角色一律存显式清单。
+ */
+function visiblePagesForRole(role, value) {
+  if (isFixedRole(role)) return null;
+  return validateVisiblePages(value) ?? [];
 }
 
 function selectAccountSql(whereClause = '') {
@@ -155,7 +168,7 @@ async function lockAndVerifyAccountManager(connection, actorUserId) {
 
   const actorRows = await queryRows(
     connection,
-    `SELECT u.user_id, u.role, u.is_enabled, u.must_change_password,
+    `SELECT u.user_id, u.role, u.visible_pages, u.is_enabled, u.must_change_password,
             r.can_manage_accounts
      FROM dim_user u
      INNER JOIN dim_role r ON r.role_key = u.role
@@ -164,7 +177,10 @@ async function lockAndVerifyAccountManager(connection, actorUserId) {
     [actorUserId],
   );
   const actor = actorRows[0];
-  const canManageAccounts = actor?.can_manage_accounts === 1;
+  // 自定义角色的管账号权限来自它勾了「账户管理」页，而不是 dim_role 的权限位。
+  const canManageAccounts = actor?.role === CUSTOM_ROLE
+    ? derivePermissions(resolveVisiblePages(actor.role, parseVisiblePages(actor.visible_pages))).canManageAccounts
+    : actor?.can_manage_accounts === 1;
   if (!actor
       || !SYSTEM_ADMIN_ROLES.includes(actor.role)
       || Number(actor.is_enabled) !== 1
@@ -180,24 +196,6 @@ export async function listAccounts(connection) {
     `${selectAccountSql()} ORDER BY username, user_id`,
   );
   return rows.map(mapAccountRow);
-}
-
-/** 角色能力表：账户管理里据此禁掉该角色撑不起来的页面（例如员工勾不了维护页）。 */
-export async function listRoles(connection) {
-  const rows = await queryRows(
-    connection,
-    `SELECT role_key, can_write_business_data, can_access_maintenance,
-            can_manage_accounts, can_bulk_import, can_clear_data
-     FROM dim_role`,
-  );
-  return rows.map((row) => ({
-    key: row.role_key,
-    canWriteBusinessData: Number(row.can_write_business_data) === 1,
-    canAccessMaintenance: Number(row.can_access_maintenance) === 1,
-    canManageAccounts: Number(row.can_manage_accounts) === 1,
-    canBulkImport: Number(row.can_bulk_import) === 1,
-    canClearData: Number(row.can_clear_data) === 1,
-  }));
 }
 
 export async function createAccount(connection, actorUserId, body, options = {}) {
@@ -246,6 +244,12 @@ function parseAccountPatch(body) {
   if (Object.hasOwn(body || {}, 'displayName')) patch.displayName = validateDisplayName(body.displayName);
   if (Object.hasOwn(body || {}, 'role')) patch.role = validateRole(body.role);
   if (Object.hasOwn(body || {}, 'visiblePages')) patch.visiblePages = validateVisiblePages(body.visiblePages);
+  if (patch.role != null) {
+    // 角色和页面成组落库：换到固定角色即回到该角色预设，换到自定义角色必须带上清单。
+    patch.visiblePages = visiblePagesForRole(patch.role, patch.visiblePages);
+  } else if (Object.hasOwn(patch, 'visiblePages') && patch.visiblePages == null) {
+    throw accountError('自定义角色必须提供可见页面清单', 400, 'INVALID_VISIBLE_PAGES');
+  }
   if (Object.hasOwn(body || {}, 'isEnabled')) {
     if (typeof body.isEnabled !== 'boolean') {
       throw accountError('启用状态必须为布尔值', 400, 'INVALID_ENABLED_STATE');
@@ -298,6 +302,10 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
       if (Object.hasOwn(patch, 'visiblePages')) {
         throw accountError('不能修改自己的可见页面', 403, 'SELF_PAGES_CHANGE_FORBIDDEN');
       }
+    }
+    // 固定角色的页面永远等于该角色预设；要逐页调整就得同时把角色换成自定义。
+    if (patch.role == null && Object.hasOwn(patch, 'visiblePages') && isFixedRole(current.role)) {
+      throw accountError('固定角色的可见页面由角色预设决定，请先改为自定义角色', 400, 'ROLE_PAGES_FIXED');
     }
     await protectLastEnabledSuperAdmin(connection, current, patch);
 
@@ -475,8 +483,7 @@ export async function handleAdminAccountsRequest(req, res) {
   if (!hasAccountManagementPermission(req, res)) return;
   if (req.method === 'GET') {
     await withAccountConnection(res, async (connection) => {
-      const [accounts, roles] = await Promise.all([listAccounts(connection), listRoles(connection)]);
-      sendJson(res, 200, { accounts, roles });
+      sendJson(res, 200, { accounts: await listAccounts(connection) });
     });
     return;
   }

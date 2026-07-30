@@ -16,7 +16,7 @@ import {
   validateNewAccountInput,
 } from './adminAccounts.js';
 import { verifyPassword } from './auth.js';
-import { ROLE_PAGE_PRESETS } from '../src/lib/pageAccess.js';
+import { derivePermissions, ROLE_PAGE_PRESETS } from '../src/lib/pageAccess.js';
 
 function accountRow(overrides = {}) {
   return {
@@ -63,6 +63,7 @@ function fakeConnection(initialAccounts = [], options = {}) {
         return [[{
           user_id: row.user_id,
           role: row.role,
+          visible_pages: row.visible_pages,
           is_enabled: row.is_enabled,
           must_change_password: row.must_change_password,
           can_manage_accounts: options.canManageAccounts ?? (row.role === 'super_admin' ? 1 : 0),
@@ -185,30 +186,79 @@ test('an account without an explicit page list falls back to its role preset', a
   assert.deepEqual(created.account.visiblePages, [...ROLE_PAGE_PRESETS.employee]);
 });
 
-test('an explicit page list is stored comma separated and unknown keys are dropped', async () => {
+test('a custom account stores its page list comma separated and drops unknown keys', async () => {
   const connection = fakeConnection([accountRow()]);
   await createAccount(connection, 1, {
     username: 'staff.102', displayName: '员工二', role: 'employee',
   }, { temporaryPassword: 'Temp-pass-1234' });
 
   const updated = await updateAccount(connection, 1, 2, {
-    visiblePages: ['compute', 'no-such-page', 'overview'],
+    role: 'custom', visiblePages: ['compute', 'no-such-page', 'overview'],
   });
 
   assert.deepEqual(updated.visiblePages, ['overview', 'compute']);
-  const write = connection.calls.findLast(([sql]) => sql.startsWith('UPDATE dim_user SET visible_pages'));
-  assert.deepEqual(write[1], ['overview,compute', 2]);
+  const write = connection.calls.findLast(([sql]) => sql.startsWith('UPDATE dim_user SET'));
+  assert.ok(write[0].includes('visible_pages = ?'));
+  assert.deepEqual(write[1], ['custom', 'overview,compute', 2]);
 });
 
-test('page changes invalidate the target sessions so revoked pages disappear at once', async () => {
+test('switching back to a fixed role clears the explicit list so the preset applies again', async () => {
+  const connection = fakeConnection([
+    accountRow(),
+    accountRow({
+      user_id: 2, username: 'analyst', display_name: '分析', role: 'custom',
+      visible_pages: 'overview,cost-maintenance',
+    }),
+  ]);
+
+  const updated = await updateAccount(connection, 1, 2, { role: 'employee', visiblePages: ['overview'] });
+
+  assert.deepEqual(updated.visiblePages, [...ROLE_PAGE_PRESETS.employee]);
+  const write = connection.calls.findLast(([sql]) => sql.startsWith('UPDATE dim_user SET'));
+  assert.deepEqual(write[1], ['employee', null, 2]);
+});
+
+test('a fixed-role account cannot get a hand-edited page list without becoming custom', async () => {
   const connection = fakeConnection([
     accountRow(),
     accountRow({ user_id: 2, username: 'analyst', display_name: '分析', role: 'employee' }),
   ]);
 
-  await updateAccount(connection, 1, 2, { visiblePages: ['overview'] });
+  await assert.rejects(
+    () => updateAccount(connection, 1, 2, { visiblePages: ['overview'] }),
+    (error) => error.code === 'ROLE_PAGES_FIXED' && error.statusCode === 400,
+  );
+});
+
+test('page changes invalidate the target sessions so revoked pages disappear at once', async () => {
+  const connection = fakeConnection([
+    accountRow(),
+    accountRow({
+      user_id: 2, username: 'analyst', display_name: '分析', role: 'custom',
+      visible_pages: 'overview,compute',
+    }),
+  ]);
+
+  await updateAccount(connection, 1, 2, { role: 'custom', visiblePages: ['overview'] });
 
   assert.ok(connection.calls.some(([sql]) => sql.startsWith('DELETE FROM user_session WHERE user_id = ?')));
+});
+
+test('a custom account derives its permissions from the pages it can see', async () => {
+  const connection = fakeConnection([accountRow()]);
+  const created = await createAccount(connection, 1, {
+    username: 'ceo', displayName: 'CEO', role: 'custom',
+    visiblePages: ['overview', 'cost-maintenance', 'admin-accounts'],
+  }, { temporaryPassword: 'Temp-pass-1234' });
+
+  assert.deepEqual(created.account.visiblePages, ['overview', 'cost-maintenance', 'admin-accounts']);
+  assert.deepEqual(derivePermissions(created.account.visiblePages), {
+    canWriteBusinessData: true,
+    canAccessMaintenance: true,
+    canManageAccounts: true,
+    canBulkImport: false,
+    canClearData: false,
+  });
 });
 
 test('forbids editing your own visible pages so an admin cannot lock themselves out', async () => {
@@ -422,8 +472,11 @@ test('forbids deleting your own account', async () => {
 test('refuses to delete the last enabled super admin', async () => {
   const connection = fakeConnection([
     accountRow(),
-    accountRow({ user_id: 3, username: 'ceo', display_name: 'CEO', role: 'ceo' }),
-  ], { canManageAccounts: 1 });
+    accountRow({
+      user_id: 3, username: 'ceo', display_name: 'CEO', role: 'custom',
+      visible_pages: 'overview,admin-data,admin-accounts',
+    }),
+  ], { canManageAccounts: 0 });
   await assert.rejects(
     () => deleteAccount(connection, 3, 1),
     (error) => error.statusCode === 409 && error.code === 'LAST_SUPER_ADMIN',

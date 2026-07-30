@@ -7,12 +7,15 @@ import assert from 'node:assert/strict';
 
 import { MAINTENANCE_MENU, MENU } from '../data/mock.js';
 import {
-  isRolePreset,
+  CUSTOM_ROLE,
+  derivePermissions,
+  isFixedRole,
   normalizePageKeys,
   PAGES,
   pageGroup,
   pageKeysInGroup,
   parseVisiblePages,
+  resolvePermissions,
   resolveVisiblePages,
   ROLE_PAGE_PRESETS,
   serializeVisiblePages,
@@ -55,18 +58,50 @@ test('serialization round-trips through the comma separated column', () => {
   assert.equal(serializeVisiblePages([]), '');
   assert.equal(serializeVisiblePages(['compute', 'overview']), 'overview,compute');
   assert.deepEqual(
-    parseVisiblePages(serializeVisiblePages([...ROLE_PAGE_PRESETS.ceo])),
-    [...ROLE_PAGE_PRESETS.ceo],
+    parseVisiblePages(serializeVisiblePages([...ROLE_PAGE_PRESETS.admin])),
+    [...ROLE_PAGE_PRESETS.admin],
   );
 });
 
-test('role presets map to page setups and anything else is custom', () => {
-  assert.equal(isRolePreset('admin', [...ROLE_PAGE_PRESETS.admin]), true);
-  // 顺序不同但集合相同仍算预设：归一化会把清单排回登记顺序。
-  assert.equal(isRolePreset('employee', [...ROLE_PAGE_PRESETS.employee].reverse()), true);
-  assert.equal(isRolePreset('employee', ['overview']), false);
-  assert.equal(isRolePreset('admin', [...ROLE_PAGE_PRESETS.admin, 'admin-data']), false);
-  assert.equal(isRolePreset('unknown-role', []), false);
+test('fixed roles carry a preset, the custom role does not', () => {
+  assert.equal(isFixedRole('super_admin'), true);
+  assert.equal(isFixedRole('admin'), true);
+  assert.equal(isFixedRole('employee'), true);
+  assert.equal(isFixedRole(CUSTOM_ROLE), false);
+  assert.equal(isFixedRole('ceo'), false);
+  assert.equal(ROLE_PAGE_PRESETS[CUSTOM_ROLE], undefined);
+  // 自定义账号没有预设可回落：清单为空就是什么都看不到。
+  assert.deepEqual(resolveVisiblePages(CUSTOM_ROLE, null), []);
+});
+
+test('custom permissions are derived from the pages that are ticked', () => {
+  assert.deepEqual(derivePermissions([]), {
+    canWriteBusinessData: false,
+    canAccessMaintenance: false,
+    canManageAccounts: false,
+    canBulkImport: false,
+    canClearData: false,
+  });
+  // 任一维护页 → 进得去维护台并能写业务数据。
+  const maintenance = derivePermissions(['overview', 'cost-maintenance']);
+  assert.equal(maintenance.canAccessMaintenance, true);
+  assert.equal(maintenance.canWriteBusinessData, true);
+  assert.equal(maintenance.canBulkImport, false);
+  // 全量数据管理 → 导入 + 清空；账户管理 → 管账号。两者互不牵连。
+  const bulk = derivePermissions(['admin-data']);
+  assert.deepEqual([bulk.canBulkImport, bulk.canClearData, bulk.canManageAccounts], [true, true, false]);
+  const accounts = derivePermissions(['admin-accounts']);
+  assert.deepEqual([accounts.canBulkImport, accounts.canClearData, accounts.canManageAccounts], [false, false, true]);
+  // 看板页不带来任何写权限。
+  assert.deepEqual(Object.values(derivePermissions(pageKeysInGroup('dashboard'))), [false, false, false, false, false]);
+  // 未知页面键在推导前就被丢掉。
+  assert.deepEqual(derivePermissions(['no-such-page']), derivePermissions([]));
+});
+
+test('resolvePermissions only overrides the flags for the custom role', () => {
+  const roleFlags = { canWriteBusinessData: true, canAccessMaintenance: true, canManageAccounts: true, canBulkImport: true, canClearData: true };
+  assert.deepEqual(resolvePermissions('admin', roleFlags, ['overview']), roleFlags);
+  assert.deepEqual(resolvePermissions(CUSTOM_ROLE, roleFlags, ['overview']), derivePermissions(['overview']));
 });
 
 test('presets widen from employee to super admin without gaps', () => {
@@ -76,12 +111,7 @@ test('presets widen from employee to super admin without gaps', () => {
     [...pageKeysInGroup('dashboard'), ...pageKeysInGroup('maintenance')],
   );
   assert.deepEqual([...ROLE_PAGE_PRESETS.super_admin], PAGES.map((page) => page.key));
-  // CEO 是超管的经营视角变体：系统管理全开，只少主数据与业务导入页。
-  const ceo = new Set(ROLE_PAGE_PRESETS.ceo);
-  for (const key of pageKeysInGroup('system')) assert.ok(ceo.has(key), `CEO 预设应包含系统页：${key}`);
-  for (const key of ['org-maintenance', 'channel-maintenance', 'presale-trial-maintenance']) {
-    assert.equal(ceo.has(key), false, `CEO 预设不应包含：${key}`);
-  }
+  assert.deepEqual(Object.keys(ROLE_PAGE_PRESETS), ['super_admin', 'admin', 'employee']);
 });
 
 test('page groups resolve for known keys only', () => {

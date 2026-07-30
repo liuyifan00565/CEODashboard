@@ -31,8 +31,8 @@ async function seedRoles(connection) {
      ) VALUES
        ('super_admin', '超级管理员', 1, 1, 1, 1, 1),
        ('admin', '管理员', 1, 1, 0, 0, 0),
-       ('ceo', 'CEO', 1, 1, 1, 1, 1),
-       ('employee', '员工', 0, 0, 0, 0, 0)
+       ('employee', '员工', 0, 0, 0, 0, 0),
+       ('custom', '自定义', 0, 0, 0, 0, 0)
      ON CONFLICT (role_key) DO UPDATE SET
        role_name = EXCLUDED.role_name,
        can_write_business_data = EXCLUDED.can_write_business_data,

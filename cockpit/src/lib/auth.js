@@ -125,10 +125,7 @@ export async function fetchAccountManagement() {
     headers: { Accept: 'application/json' },
     cache: 'no-store',
   });
-  return {
-    accounts: Array.isArray(body.accounts) ? body.accounts : [],
-    roles: Array.isArray(body.roles) ? body.roles : [],
-  };
+  return { accounts: Array.isArray(body.accounts) ? body.accounts : [] };
 }
 
 export async function fetchAccounts() {

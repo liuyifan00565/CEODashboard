@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-30 CST | Update content: The CEO role is gone; system-level operations are now super_admin or a custom-role account holding the matching page. -->
 <!-- Update time: 2026-07-30 CST | Update content: Retire the daily-correction and customer-workbook entries; record what remains of the daily change ledger and the per-account visible-page gate. -->
 <!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table while preserving external compute facts and the external_compute_new_customer opening slice. -->
 <!-- Update time: 2026-07-21 CST | Update content: Complete the maintenance information architecture for organization/staff, performance visibility, delivery, cost and customer imports; clarify the boundary between editable master data and derived facts. -->
@@ -12,7 +13,7 @@
 - 超级管理员在“系统管理”处理完整快照恢复、按范围清除和永久清空。
 - 存量业务导入只带入来源文件中已经发生的业务事实，服务端最多接受北京时间今天 D0，明天及未来事实整批拒绝；它不得根据历史数据自动推导或补齐未来目标。未来目标必须由业务管理员明确录入；只有完整工作簿的 `10_组织目标` 中已经包含明确目标行时，完整导入才会按快照恢复这些目标。
 
-前端隐藏入口只是使用体验，服务端路由和事务内账号复核才是安全边界。完整工作簿导入、回退、按范围清除和永久清空均只允许 `super_admin` 或 CEO 执行。
+前端隐藏入口只是使用体验，服务端路由和事务内账号复核才是安全边界。完整工作簿导入、回退、按范围清除和永久清空只允许 `super_admin`，或勾选了「全量数据管理」页的自定义角色账号执行。
 
 在角色权限之上还有一层按账号配置的可见页面：页面必须同时在该账号的可见页面清单里、且角色权限位撑得起来，才能打开。清单、角色预设和服务端页面门禁见 [`account-system-data-governance.md`](./account-system-data-governance.md) 的「可见页面」一节。
 
@@ -27,9 +28,9 @@
 | 数据维护 → 成本维护 | `admin`、`super_admin` | 当前及未来配置 | 渠道运营/人力成本，市场部和交付部人力成本，以及独立的收入调整 | 销售部人力为渠道汇总只读；收入调整不并入成本 |
 | 数据维护 → 售前试用生命周期 | `admin`、`super_admin` | 已发生及计划到期日 | 试用主记录、行为、人员归属和延期流水导入 | 不等于正式交付，不写交付订单或工程师目标 |
 | 数据维护 → 正式交付维护 | `admin`、`super_admin` | 已发生交付 / 月度计划 | 正式交付订单、工程师月目标；已有交付编码保持只读稳定 | 实绩不能晚于北京时间今天，不维护售前试用生命周期 |
-| 系统管理 → 全量数据管理 → 完整工作簿导入 | 仅 `super_admin` | 系统快照 | 人员、产品版本及 15 类事实、目标和成本的原子恢复 | 组织、渠道、渠道来源只读引用；不覆盖外部积分事实或开户受保护切片 |
-| 系统管理 → 全量数据管理 → 按范围清除 | 仅 `super_admin` | 指定日期/月 | 按日期范围和业务类别永久删除；目标、成本等月度类按触及月份整月处理 | 不等于全库重置；只处理明确勾选的类别 |
-| 系统管理 → 全量数据管理 → 永久清空 | 仅 `super_admin` | 破坏性重置 | 白名单内经营、售前、交付事实，以及业务目标和成本 | 不清空基础资料、账号审计、导入历史和外部积分事实/开户受保护切片 |
+| 系统管理 → 全量数据管理 → 完整工作簿导入 | `super_admin` / 勾了该页的自定义账号 | 系统快照 | 人员、产品版本及 15 类事实、目标和成本的原子恢复 | 组织、渠道、渠道来源只读引用；不覆盖外部积分事实或开户受保护切片 |
+| 系统管理 → 全量数据管理 → 按范围清除 | `super_admin` / 勾了该页的自定义账号 | 指定日期/月 | 按日期范围和业务类别永久删除；目标、成本等月度类按触及月份整月处理 | 不等于全库重置；只处理明确勾选的类别 |
+| 系统管理 → 全量数据管理 → 永久清空 | `super_admin` / 勾了该页的自定义账号 | 破坏性重置 | 白名单内经营、售前、交付事实，以及业务目标和成本 | 不清空基础资料、账号审计、导入历史和外部积分事实/开户受保护切片 |
 
 ### 已下线的入口
 

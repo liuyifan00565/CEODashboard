@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-30 CST | Update content: Retire the CEO role (the CEO is now a custom-role account); add the custom role whose permission bits are derived from its visible pages. -->
 <!-- Update time: 2026-07-30 CST | Update content: Replace the account/staff link with a per-account visible-page list (dim_user.visible_pages, NULL = role preset); retire the daily-correction and customer-workbook pages. -->
 <!-- Update time: 2026-07-24 CST | Update content: Forced first-login password change no longer re-prompts for the current password (session already proves the temporary password); the forced state is decided from the locked DB row. -->
 <!-- Update time: 2026-07-24 CST | Update content: On hard delete, clear self-referential audit rows (actor==target, e.g. self password change) so lifecycle-only accounts can be deleted; only cross-account/business operation records still block with ACCOUNT_HAS_HISTORY. -->
@@ -15,16 +16,32 @@
 
 运行时账号使用 `dim_user`、`dim_role` 和 `user_session`；历史 `sys_account` 权限体系已于 2026-07-21 随迁移 `20260721_drop_dead_tables` 从数据库删除。固定角色如下：
 
-| 能力 | 超级管理员 `super_admin` | CEO `ceo` | 管理员 `admin` | 员工 `employee` |
+| 能力 | 超级管理员 `super_admin` | 管理员 `admin` | 员工 `employee` | 自定义 `custom` |
 | --- | --- | --- | --- | --- |
-| 查看经营、积分、售前、当前客户看板 | 是 | 是 | 是 | 是 |
-| 修改业务数据、进入数据维护 | 是 | 是 | 是 | 否 |
-| 管理账号 | 是 | 是 | 否 | 否 |
-| 完整工作簿导入、月度回退、按范围清除、永久清空 | 是 | 是 | 否 | 否 |
+| 查看经营、积分、售前、当前客户看板 | 是 | 是 | 是 | 按勾选 |
+| 修改业务数据、进入数据维护 | 是 | 是 | 否 | 勾了任一维护页即是 |
+| 管理账号 | 是 | 否 | 否 | 勾了「账户管理」即是 |
+| 完整工作簿导入、月度回退、按范围清除、永久清空 | 是 | 否 | 否 | 勾了「全量数据管理」即是 |
+
+`ceo` 角色已于 2026-07-30 随迁移 `20260730_custom_role` 删除：CEO 是一个人，不是一类权限。
+名为 `ceo` 的登录账号在同一迁移里转为自定义角色，并显式写入原 CEO 预设的页面，行为不变。
 
 服务端返回显式权限位并采用默认拒绝；未知角色不会继承任何维护或管理权限。所有业务接口要求有效会话，临时密码账号完成首次改密前只能查询登录状态、退出和修改本人密码。
 
-角色决定这个账号**最多**能做什么（上表的权限位，存在 `dim_role`）；具体开放哪几个页面由账号自己的可见页面清单决定，见下一节。两者是与的关系：页面必须同时在清单里、且角色权限位撑得起来，才能打开。
+固定角色（超级管理员 / 管理员 / 员工）的权限位存在 `dim_role`，并各自对应一套固定的可见页面；
+自定义角色不读 `dim_role` 的权限位，而是由勾选的页面反推：
+
+| 勾选的页面 | 换来的权限位 |
+| --- | --- |
+| 任一数据维护页 | `canAccessMaintenance` + `canWriteBusinessData` |
+| 全量数据管理 | `canBulkImport` + `canClearData` |
+| 账户管理 | `canManageAccounts` |
+| 只有经营看板页 | 无写权限，只能看勾上的看板 |
+
+这样「勾了账户管理却没有管账号权限」这种点了没反应的组合不会出现。反过来说，给自定义账号勾上
+「全量数据管理」就等于把清空全部业务数据的能力交出去了，勾选即授权。
+
+两步验证配置和 CRM 同步仍严格限定 `super_admin` 本人，自定义角色拿不到。
 
 ## 可见页面
 
@@ -36,18 +53,27 @@
 - 空串：显式不可见任何页面。
 - 非空：显式清单；未知页面键在读写两侧都会被丢弃。
 
-角色预设如下（账户管理里选中某个角色，即把该账号的可见页面恢复成对应预设）：
+固定角色的页面预设如下：
 
-| 页面 | 超级管理员 | CEO | 管理员 | 员工 |
-| --- | --- | --- | --- | --- |
-| 经营看板 4 页 | 全部 | 全部 | 全部 | 全部 |
-| 数据更新看板 / 目标与预期 / 成本维护 | 是 | 是 | 是 | 否 |
-| 组织与人员 / 渠道维护 / 试用数据导入 | 是 | 否 | 是 | 否 |
-| 全量数据管理 / 账户管理 | 是 | 是 | 否 | 否 |
+| 页面 | 超级管理员 | 管理员 | 员工 |
+| --- | --- | --- | --- |
+| 经营看板 4 页 | 全部 | 全部 | 全部 |
+| 数据维护 6 页 | 全部 | 全部 | 无 |
+| 全量数据管理 / 账户管理 | 是 | 否 | 否 |
 
-CEO 是超级管理员的经营视角变体：系统管理与超管一致，只在数据维护台隐藏主数据与业务导入页。清单与所选角色的预设不一致时，账户管理的「权限」列显示为「自定义」；重新选择一个角色会把清单恢复成该角色的预设。
+角色和页面绑定成一组，不存在「角色是管理员但页面另一套」的中间态：
+
+- 选中一个固定角色 → 该账号的 `visible_pages` 存 `NULL`，页面等于该角色预设，跟随后续预设调整。
+- 在勾选弹窗里改动任意一页 → 角色自动变为「自定义」，`visible_pages` 落成显式清单。
+- 从自定义改回固定角色 → `visible_pages` 清回 `NULL`，页面恢复成该角色预设。
+
+服务端同样校验这条约束：只传 `visiblePages` 而不带 `role` 去改一个固定角色账号会返回
+`ROLE_PAGES_FIXED`（400）。
 
 页面门禁在服务端同样生效，不只是隐藏菜单：账户管理接口要求 `admin-accounts` 在清单里，全量数据管理接口要求 `admin-data`，数据维护的读、写和导入接口按请求里的 `pageKey` 逐页校验。经营看板的只读接口（总览、积分、售前、当前客户）不做页面门禁，取消勾选只是从侧栏移除入口。
+
+系统管理页（全量数据管理 / 账户管理）另有一道角色门槛：只有 `super_admin` 和 `custom` 能持有。
+`admin`、`employee` 即使 `dim_role` 的权限位被人手改坏，也进不去系统管理。
 
 修改可见页面会注销该账号的现有会话，避免被收回的页面在对方刷新前仍留在侧栏。管理员不能修改自己的可见页面——一步摘掉账户管理页就会把自己关在门外。
 
@@ -55,7 +81,7 @@ CEO 是超级管理员的经营视角变体：系统管理与超管一致，只�
 
 ## 账户生命周期
 
-- 超级管理员可以新增账号、修改显示名称和角色、启用或停用账号、重置一次性临时密码、永久删除账号。后台不再提供直接设置任意密码的入口，改密统一走一次性重置。
+- 有账户管理权限的账号可以新增账号、修改显示名称、角色与可见页面、启用或停用账号、重置一次性临时密码、永久删除账号。后台不再提供直接设置任意密码的入口，改密统一走一次性重置。
 - 用户名创建后不可修改。新增和重置均由服务端生成临时密码，明文只在当前响应显示一次。
 - 删除为物理删除（`DELETE /api/admin/accounts/:id`），同时清除该账号的会话并写入 `account_deleted` 审计。审计 `target_user_id` 外键为 `ON DELETE SET NULL`，账号“对自己”的生命周期留痕（`actor==target`，如自助改密）在删除事务内一并清除，因此仅有自身生命周期记录的账号可以直接删除。若账号还对其他账号或业务数据留有跨账号操作记录（`admin_audit_log.actor` 或日常数据改动的 `actor` 外键为 `RESTRICT`），外键约束仍会阻止删除，接口返回 `ACCOUNT_HAS_HISTORY`（409），提示改用停用。
 - 所有用户可以使用当前密码修改本人密码。强制首次改密（`must_change_password=1`，凭临时密码登录后）不再要求重复输入当前密码，因为会话已凭该临时密码建立；服务端以锁定后的数据库行判定是否强制，不信任客户端。角色、状态或重置密码后，目标账号的已有会话立即失效。

@@ -13,7 +13,12 @@ import { promisify } from 'node:util';
 import { createDbConnection, queryRows } from './db.js';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from './secretVault.js';
 import { matchTotpStep } from './totp.js';
-import { parseVisiblePages, resolveVisiblePages } from '../src/lib/pageAccess.js';
+import {
+  CUSTOM_ROLE,
+  parseVisiblePages,
+  resolvePermissions,
+  resolveVisiblePages,
+} from '../src/lib/pageAccess.js';
 
 const scrypt = promisify(scryptCallback);
 
@@ -30,11 +35,11 @@ const SCRYPT_KEYLEN = 64;
 const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_MAX_LENGTH = 128;
 
-export const ACCOUNT_ROLES = Object.freeze(['super_admin', 'admin', 'ceo', 'employee']);
+export const ACCOUNT_ROLES = Object.freeze(['super_admin', 'admin', 'employee', CUSTOM_ROLE]);
 
-// CEO 是超级管理员的经营视角变体：系统管理（全量数据/日数据修正/账户管理）与超管一致，
-// 仅数据维护中的主数据与业务导入页对其隐藏（见 src/lib/permissions.js 的 CEO 限制清单）。
-export const SYSTEM_ADMIN_ROLES = Object.freeze(['super_admin', 'ceo']);
+// 系统管理页只对超管和自定义角色开放：`admin`、`employee` 即使 dim_role 的权限位被人手
+// 改坏也进不去；自定义角色的权限位由可见页面推导，不读 dim_role（见 pageAccess.js）。
+export const SYSTEM_ADMIN_ROLES = Object.freeze(['super_admin', CUSTOM_ROLE]);
 
 const EMPTY_PERMISSIONS = Object.freeze({
   canWriteBusinessData: false,
@@ -182,15 +187,22 @@ function isKnownRole(role) {
   return ACCOUNT_ROLES.includes(String(role || ''));
 }
 
+/** 未单独配置页面的账号（visible_pages IS NULL）按角色预设展开；自定义角色没有预设，回落为空。 */
+export function visiblePagesFromRow(row) {
+  if (!isKnownRole(row?.role)) return [];
+  return resolveVisiblePages(row.role, parseVisiblePages(row.visible_pages));
+}
+
 export function permissionsFromRow(row) {
   if (!isKnownRole(row?.role)) return { ...EMPTY_PERMISSIONS };
-  return {
+  // 自定义角色不读 dim_role 的权限位，改由可见页面推导。
+  return resolvePermissions(row.role, {
     canWriteBusinessData: Number(row.can_write_business_data) === 1,
     canAccessMaintenance: Number(row.can_access_maintenance) === 1,
     canManageAccounts: Number(row.can_manage_accounts) === 1,
     canBulkImport: Number(row.can_bulk_import) === 1,
     canClearData: Number(row.can_clear_data) === 1,
-  };
+  }, visiblePagesFromRow(row));
 }
 
 export function toUserPayload(row) {
@@ -202,10 +214,7 @@ export function toUserPayload(row) {
     mustChangePassword: Number(row.must_change_password) === 1,
     totpEnabled: Number(row.totp_enabled) === 1,
     permissions: permissionsFromRow(row),
-    // 未单独配置页面的账号（visible_pages IS NULL）按角色预设展开，前端不必再关心这个区别。
-    visiblePages: isKnownRole(row?.role)
-      ? resolveVisiblePages(row.role, parseVisiblePages(row.visible_pages))
-      : [],
+    visiblePages: visiblePagesFromRow(row),
   };
 }
 

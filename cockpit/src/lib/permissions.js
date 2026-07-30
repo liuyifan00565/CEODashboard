@@ -1,19 +1,22 @@
 /*
+ * 更新时间: 2026-07-30 14:00:00 CST
+ * 更新内容: CEO 角色下线（改为用自定义角色配置的普通账号）；新增自定义角色，
+ *          其可见页面逐页勾选、权限位由页面推导。
  * 更新时间: 2026-07-30 10:00:00 CST
- * 更新内容: 菜单可见性改由账号的可见页面清单（visiblePages）决定，角色只保留写权限判定；
- *          原来写死的 CEO 页面限制改为 pageAccess.js 里的 CEO 角色预设。
+ * 更新内容: 菜单可见性改由账号的可见页面清单（visiblePages）决定，角色只保留写权限判定。
  */
-import { pageGroup } from './pageAccess.js';
+import { CUSTOM_ROLE, pageGroup } from './pageAccess.js';
 
 export const ROLE_LABELS = Object.freeze({
   super_admin: '超级管理员',
   admin: '管理员',
-  ceo: 'CEO',
   employee: '员工',
+  [CUSTOM_ROLE]: '自定义',
 });
 
-// 系统管理页（全量数据 / 账户管理）始终限定超管与 CEO：可见页面清单只能在此之内做减法。
-export const SYSTEM_ADMIN_ROLES = Object.freeze(['super_admin', 'ceo']);
+// 系统管理页（全量数据 / 账户管理）只对超管和自定义角色开放：`admin`、`employee` 即使
+// dim_role 的权限位被人手改坏，也进不去系统管理。自定义角色的权限位由页面推导，不来自 dim_role。
+export const SYSTEM_ADMIN_ROLES = Object.freeze(['super_admin', CUSTOM_ROLE]);
 
 export const PERMISSIONS = Object.freeze({
   WRITE_BUSINESS_DATA: 'canWriteBusinessData',

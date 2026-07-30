@@ -1,35 +1,44 @@
 /*
+ * 更新时间: 2026-07-30 14:00:00 CST
+ * 更新内容: 去掉按角色禁选的逻辑（自定义角色的权限位由页面推导），改为实时展示勾选结果换来的权限。
  * 更新时间: 2026-07-30 10:00:00 CST
  * 更新内容: 新增账号可见页面勾选弹窗，支持按「经营看板 / 数据维护 / 系统管理」整组全选。
  */
-import { PAGES, PAGE_GROUPS, pageBlockedReason } from '../lib/pageAccess';
+import { derivePermissions, isFixedRole, PAGES, PAGE_GROUPS } from '../lib/pageAccess';
+import { getRoleLabel } from '../lib/permissions';
 import AccessibleDialog from './AccessibleDialog';
+
+const PERMISSION_LABELS = [
+  ['canAccessMaintenance', '进入数据维护'],
+  ['canWriteBusinessData', '写入业务数据'],
+  ['canBulkImport', '完整工作簿导入'],
+  ['canClearData', '清除 / 清空数据'],
+  ['canManageAccounts', '管理账号'],
+];
 
 export default function PageAccessDialog({
   open,
   accountLabel,
+  role,
   selected,
-  roleCapability,
   onChange,
   onClose,
 }) {
   const selectedSet = new Set(selected);
+  const granted = derivePermissions(selected);
+  const grantedLabels = PERMISSION_LABELS.filter(([key]) => granted[key]).map(([, label]) => label);
 
   function toggle(pageKey, checked) {
-    const next = PAGES
+    onChange(PAGES
       .map((page) => page.key)
-      .filter((key) => (key === pageKey ? checked : selectedSet.has(key)));
-    onChange(next);
+      .filter((key) => (key === pageKey ? checked : selectedSet.has(key))));
   }
 
   function toggleGroup(groupKey, checked) {
-    const groupKeys = PAGES
-      .filter((page) => page.group === groupKey && !pageBlockedReason(page.group, roleCapability))
-      .map((page) => page.key);
-    const next = PAGES
+    const groupKeys = PAGES.filter((page) => page.group === groupKey).map((page) => page.key);
+    onChange(PAGES
       .map((page) => page.key)
-      .filter((key) => (groupKeys.includes(key) ? checked : selectedSet.has(key)));
-    onChange(next);
+      .filter((key) => (groupKeys.includes(key) ? checked : selectedSet.has(key))));
   }
 
   return (
@@ -40,11 +49,14 @@ export default function PageAccessDialog({
       onClose={onClose}
     >
       <div className="adm-page-access">
+        {isFixedRole(role) && (
+          <p className="adm-inline-note" role="note">
+            当前是「{getRoleLabel(role)}」的预设页面，改动任意一项会把该账号的权限改为「自定义」。
+          </p>
+        )}
         {PAGE_GROUPS.map((group) => {
           const groupPages = PAGES.filter((page) => page.group === group.key);
-          const selectablePages = groupPages.filter((page) => !pageBlockedReason(page.group, roleCapability));
-          const allSelected = selectablePages.length > 0
-            && selectablePages.every((page) => selectedSet.has(page.key));
+          const allSelected = groupPages.every((page) => selectedSet.has(page.key));
           return (
             <section className="adm-page-access__group" key={group.key}>
               <header className="adm-page-access__group-head">
@@ -53,30 +65,29 @@ export default function PageAccessDialog({
                   className="adm-btn adm-btn--small"
                   type="button"
                   onClick={() => toggleGroup(group.key, !allSelected)}
-                  disabled={selectablePages.length === 0}
                 >
                   {allSelected ? '全不选' : '全选'}
                 </button>
               </header>
               <div className="adm-page-access__grid">
-                {groupPages.map((page) => {
-                  const blocked = pageBlockedReason(page.group, roleCapability);
-                  return (
-                    <label className="adm-check" key={page.key} title={blocked}>
-                      <input
-                        type="checkbox"
-                        checked={selectedSet.has(page.key)}
-                        disabled={Boolean(blocked)}
-                        onChange={(event) => toggle(page.key, event.target.checked)}
-                      />
-                      {page.name}
-                    </label>
-                  );
-                })}
+                {groupPages.map((page) => (
+                  <label className="adm-check" key={page.key}>
+                    <input
+                      type="checkbox"
+                      checked={selectedSet.has(page.key)}
+                      onChange={(event) => toggle(page.key, event.target.checked)}
+                    />
+                    {page.name}
+                  </label>
+                ))}
               </div>
             </section>
           );
         })}
+        <p className="adm-page-access__granted" role="status">
+          <strong>自定义角色由此得到的权限</strong>
+          <span>{grantedLabels.length ? grantedLabels.join(' · ') : '仅查看所勾选的看板页面'}</span>
+        </p>
       </div>
       <footer className="adm-dialog__actions">
         <button className="adm-btn adm-btn--primary" type="button" onClick={onClose} data-autofocus>完成</button>

@@ -52,7 +52,7 @@ test('GlassSelect trigger and panel use the shared light and dark theme tokens',
 test('account dropdowns use GlassSelect instead of native selects', () => {
   assert.match(adminAccountsSource, /import GlassSelect from '\.\/GlassSelect';/);
   assert.doesNotMatch(adminAccountsSource, /<select[\s>]|<option[\s>]/);
-  assert.match(adminAccountsSource, /options=\{isCustom \? \[CUSTOM_ROLE_OPTION, \.\.\.ROLE_OPTIONS\] : ROLE_OPTIONS\}/);
+  assert.match(adminAccountsSource, /options=\{ROLE_OPTIONS\}/);
 });
 
 test('compute page dropdown menus use the same theme tokens', () => {

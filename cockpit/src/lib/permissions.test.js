@@ -14,11 +14,12 @@ import {
   canUseSystemManagement,
   getRoleLabel,
   hasPermission,
+  ROLE_LABELS,
   isPageVisible,
   isSystemPage,
   PERMISSIONS,
 } from './permissions.js';
-import { ROLE_PAGE_PRESETS } from './pageAccess.js';
+import { CUSTOM_ROLE, derivePermissions, ROLE_PAGE_PRESETS } from './pageAccess.js';
 
 const dashboardMenu = [
   { key: 'overview', name: '经营总览' },
@@ -159,34 +160,58 @@ test('普通管理员不能打开超管页', () => {
   assert.equal(canOpenMaintenancePage(admin, 'admin-accounts'), false);
 });
 
-test('CEO 角色：超管变体——系统管理全开，仅维护台隐藏主数据与业务导入页', () => {
-  const ceo = user('ceo', SUPER_ADMIN_PERMISSIONS);
+test('自定义角色：逐页勾选，权限位由页面推导', () => {
+  // 原 CEO 角色的等价配置：全部看板 + 三个维护页 + 两个系统页。
+  const ceoPages = [
+    'overview', 'compute', 'delivery', 'current-customers',
+    'update-monitor-maintenance', 'target-maintenance', 'cost-maintenance',
+    'admin-data', 'admin-accounts',
+  ];
+  const ceo = { role: CUSTOM_ROLE, visiblePages: ceoPages, permissions: derivePermissions(ceoPages) };
 
-  // 主看板：CEO 与超管一样看到数据维护和系统管理两个入口。
+  // 主看板：数据维护和系统管理两个入口都在。
   assert.deepEqual(
     buildDashboardMenu(dashboardMenu, fullMaintenanceMenu, ceo).map((item) => item.key),
     ['overview', 'delivery', 'data-maintenance', 'system-management'],
   );
-  // 维护台：组织与人员/渠道维护/试用数据导入 不在 CEO 预设里。
+  // 维护台：只有勾上的三个维护页。
   assert.deepEqual(
     buildMaintenanceMenu(fullMaintenanceMenu, ceo).map((item) => item.key),
     ['dashboard-home', 'update-monitor-maintenance', 'target-maintenance', 'cost-maintenance'],
   );
-  // 直接打开受限页也被拦截；可见页正常放行。
   assert.equal(canOpenMaintenancePage(ceo, 'org-maintenance'), false);
   assert.equal(canOpenMaintenancePage(ceo, 'channel-maintenance'), false);
   assert.equal(canOpenMaintenancePage(ceo, 'presale-trial-maintenance'), false);
   assert.equal(canOpenMaintenancePage(ceo, 'target-maintenance'), true);
   assert.equal(canOpenMaintenancePage(ceo, 'cost-maintenance'), true);
-  // 系统管理：CEO 与超管一致（全量数据/账户管理全开）。
+  // 系统管理：勾了这两页就进得去，权限位由页面推导出来。
   assert.equal(canUseSystemManagement(ceo), true);
   assert.deepEqual(
     buildSystemMenu(ceo).map((item) => item.key),
     ['dashboard-home', 'admin-data', 'admin-accounts'],
   );
-  assert.equal(canOpenMaintenancePage(ceo, 'admin-data'), true);
-  assert.equal(canOpenMaintenancePage(ceo, 'admin-accounts'), true);
-  assert.equal(getRoleLabel('ceo'), 'CEO');
+  assert.equal(getRoleLabel(CUSTOM_ROLE), '自定义');
+});
+
+test('自定义角色只勾看板页时拿不到任何写权限', () => {
+  const pages = ['overview', 'compute'];
+  const viewer = { role: CUSTOM_ROLE, visiblePages: pages, permissions: derivePermissions(pages) };
+
+  assert.equal(hasPermission(viewer, PERMISSIONS.ACCESS_MAINTENANCE), false);
+  assert.equal(hasPermission(viewer, PERMISSIONS.WRITE_BUSINESS_DATA), false);
+  assert.equal(canUseMaintenance(viewer, fullMaintenanceMenu), false);
+  assert.equal(canUseSystemManagement(viewer), false);
+  assert.deepEqual(
+    buildDashboardMenu(dashboardMenu, fullMaintenanceMenu, viewer).map((item) => item.key),
+    ['overview'],
+  );
+});
+
+test('CEO 不再是角色', () => {
+  assert.equal(Object.hasOwn(ROLE_LABELS, 'ceo'), false);
+  assert.equal(getRoleLabel('ceo'), '未知角色');
+  // 未知角色默认无权限，也拿不到任何页面。
+  assert.equal(hasPermission({ role: 'ceo', permissions: { canAccessMaintenance: true } }, PERMISSIONS.ACCESS_MAINTENANCE), false);
 });
 
 test('isSystemPage 只认系统管理页面', () => {

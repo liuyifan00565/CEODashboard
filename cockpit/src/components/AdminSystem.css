@@ -1383,3 +1383,20 @@
   opacity: .5;
   cursor: not-allowed;
 }
+
+.adm-page-access__granted {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--glass-cell);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.adm-page-access__granted strong {
+  font-size: 12px;
+  color: var(--txt);
+}

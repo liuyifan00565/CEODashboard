@@ -44,21 +44,45 @@ export function pageKeysInGroup(groupKey) {
 
 const ALL_PAGE_KEYS = PAGES.map((page) => page.key);
 
-// 角色 → 默认可见页面。账号未单独配置页面时按这里展开；配置后与预设不一致的账号在
-// 账户管理里显示为「自定义」。CEO 是超管的经营视角变体：主数据与业务导入页对其隐藏。
+// 自定义角色：不套预设，逐页勾选，权限位由勾选结果推导（见 derivePermissions）。
+export const CUSTOM_ROLE = 'custom';
+
+// 固定角色 → 可见页面预设。选中固定角色即把账号的页面恢复成对应预设；
+// 想偏离预设就改成自定义角色，两者不会出现「角色是管理员但页面另一套」的中间态。
 export const ROLE_PAGE_PRESETS = Object.freeze({
   super_admin: Object.freeze([...ALL_PAGE_KEYS]),
-  ceo: Object.freeze([
-    'overview', 'compute', 'delivery', 'current-customers',
-    'update-monitor-maintenance', 'target-maintenance', 'cost-maintenance',
-    'admin-data', 'admin-accounts',
-  ]),
   admin: Object.freeze([
     ...pageKeysInGroup('dashboard'),
     ...pageKeysInGroup('maintenance'),
   ]),
   employee: Object.freeze([...pageKeysInGroup('dashboard')]),
 });
+
+export function isFixedRole(role) {
+  return Object.hasOwn(ROLE_PAGE_PRESETS, role);
+}
+
+/**
+ * 自定义角色的权限位由可见页面推导：勾一个页面就给它跑起来所需的权限，
+ * 不再出现「勾了账户管理却没有管账号权限」这种点了没反应的组合。
+ */
+export function derivePermissions(pageKeys) {
+  const pages = new Set(normalizePageKeys(pageKeys));
+  const hasMaintenancePage = pageKeysInGroup('maintenance').some((key) => pages.has(key));
+  return {
+    canWriteBusinessData: hasMaintenancePage,
+    canAccessMaintenance: hasMaintenancePage,
+    canManageAccounts: pages.has('admin-accounts'),
+    canBulkImport: pages.has('admin-data'),
+    canClearData: pages.has('admin-data'),
+  };
+}
+
+/** 固定角色用 dim_role 的权限位，自定义角色用页面推导出来的权限位。 */
+export function resolvePermissions(role, roleFlags, pageKeys) {
+  if (role === CUSTOM_ROLE) return derivePermissions(pageKeys);
+  return roleFlags;
+}
 
 /** 去掉未知键与重复项，并按 PAGES 的顺序稳定排序，便于与预设逐项比对。 */
 export function normalizePageKeys(pageKeys) {
@@ -85,20 +109,3 @@ export function resolveVisiblePages(role, pageKeys) {
   return normalizePageKeys(pageKeys);
 }
 
-/** 该角色的权限位是否撑得起这个分组的页面；撑不起来的页面在勾选弹窗里禁选并说明原因。 */
-export function pageBlockedReason(groupKey, roleCapability) {
-  if (groupKey === 'maintenance' && !roleCapability?.canAccessMaintenance) {
-    return '该角色没有数据维护权限';
-  }
-  if (groupKey === 'system' && !roleCapability?.isSystemAdmin) {
-    return '系统管理页仅限超级管理员或 CEO';
-  }
-  return '';
-}
-
-export function isRolePreset(role, pageKeys) {
-  const preset = ROLE_PAGE_PRESETS[role];
-  if (!preset) return false;
-  const normalized = normalizePageKeys(pageKeys);
-  return normalized.length === preset.length && normalized.every((key, index) => key === preset[index]);
-}
