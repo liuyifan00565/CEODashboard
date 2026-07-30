@@ -49,18 +49,23 @@ function makeConnection({ lockAcquired = true } = {}) {
   };
 }
 
-test('buildComputeSyncWindow uses the Beijing reporting month through D-1', () => {
-  assert.deepEqual(buildComputeSyncWindow(new Date('2026-07-16T10:00:00+08:00')), {
-    start_time: 1782835200,
-    end_time: 1784131199,
-    snapshot_date: '2026-07-15',
-  });
+test('buildComputeSyncWindow 取昨天往前数 30 个完整日的滚动窗口，不随月份归零', () => {
+  // 口径由「本月 1 日至昨天」改为滚动 30 天。旧口径在月初窗口只剩一两天，
+  // 任何按速度外推的数都会剧烈抖动（每月 1 号能把「几年烧完」抬到 40 年），
+  // 且同一页上「近 30 天零消耗」与「本期消耗」两个口径对不上。
+  const midMonth = buildComputeSyncWindow(new Date('2026-07-16T10:00:00+08:00'));
+  assert.equal(midMonth.snapshot_date, '2026-07-15');
+  assert.equal(midMonth.end_time, 1784131199);
+  // 窗口恰好 30 个完整日
+  assert.equal((midMonth.end_time + 1 - midMonth.start_time) / 86400, 30);
 
-  assert.deepEqual(buildComputeSyncWindow(new Date('2026-08-01T00:30:00+08:00')), {
-    start_time: 1782835200,
-    end_time: 1785513599,
-    snapshot_date: '2026-07-31',
-  });
+  // **月初不塌**：这是换口径要守住的那件事——8 月 1 日跑，窗口仍是 30 天，
+  // 而不是「本月至今」的 1 天。
+  const monthTurn = buildComputeSyncWindow(new Date('2026-08-01T00:30:00+08:00'));
+  assert.equal(monthTurn.snapshot_date, '2026-07-31');
+  assert.equal((monthTurn.end_time + 1 - monthTurn.start_time) / 86400, 30);
+  // 跨月后起点落在 7 月，不会被拉回 8 月 1 日
+  assert.ok(monthTurn.start_time < 1785513600, '起点必须早于 8 月 1 日零点');
 });
 
 test('loadExternalComputeTokenUsageSnapshot reads every customer page once', async () => {
@@ -123,7 +128,7 @@ test('loadExternalComputeTokenUsageSnapshot reads every customer page once', asy
   assert.equal(snapshot.customerRows.length, 3);
   assert.equal(snapshot.customerBoard.new_customer_num, 154);
   assert.deepEqual(snapshot.window, {
-    start_time: 1782835200,
+    start_time: 1781539200,
     end_time: 1784131199,
     snapshot_date: '2026-07-15',
   });

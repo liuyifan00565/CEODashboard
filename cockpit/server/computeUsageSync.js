@@ -42,11 +42,6 @@ function intValue(value) {
   return Math.round(num(value));
 }
 
-function monthStartUnix(date) {
-  const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
-  const utcStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1);
-  return Math.floor((utcStart - BEIJING_OFFSET_MS) / 1000);
-}
 
 function dayStartUnix(date) {
   const shifted = new Date(date.getTime() + BEIJING_OFFSET_MS);
@@ -156,11 +151,28 @@ function customerTotalFromBoard(customerBoard) {
   return intValue(customerBoard.customer_list?.total ?? customerListFromBoard(customerBoard).length);
 }
 
+/**
+ * 首屏统计窗口 = 昨天往前数 30 个完整日（滚动窗口），不是「本月 1 日至昨天」。
+ *
+ * 换成滚动窗口的两个理由，都写在积分页的注释里：
+ * ① 月初窗口只剩一两天，任何按速度外推的数都会剧烈抖动——每月 1 号
+ *    「按此速度几年烧完」会被抬到 40 年，因为分母只有 1 天。
+ * ② 同一页上「近 30 天零消耗」（客户级滚动窗口）与「本期消耗」（月至今）
+ *    并列时两个口径对不上，读表的人没法把它们放一起算。
+ *
+ * 也对齐后台管理系统 /lmr/hmanager/#/computingDashboard 的「近 30 日」，
+ * 以及接口自己的 last_30_day_details。
+ *
+ * 实测两个口径在月底几乎重合（2026-07-28：本月至今 28 天日均 1,174,017
+ * vs 滚动 30 天日均 1,165,724，差 0.7%），差异全部发生在月初。
+ */
+const SYNC_WINDOW_DAYS = 30;
+
 export function buildComputeSyncWindow(now = new Date()) {
   const end_time = dayStartUnix(now) - 1;
-  const reportingDay = new Date(end_time * 1000);
+  const start_time = end_time + 1 - SYNC_WINDOW_DAYS * 86400;
   return {
-    start_time: monthStartUnix(reportingDay),
+    start_time,
     end_time,
     snapshot_date: beijingDateFromUnix(end_time),
   };

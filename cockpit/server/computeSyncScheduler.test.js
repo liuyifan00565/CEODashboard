@@ -54,7 +54,7 @@ test('crosses UTC date boundary correctly for early-morning Beijing targets', ()
   assert.equal(msUntilNextBeijingTime(0, 10, now), 11 * MINUTE);
 });
 
-test('checks the exact missed month-end window after a Beijing month rollover', async () => {
+test('跨北京时间月界启动时，检查的是 D-1 往前 30 天那个滚动窗口有没有落过库', async () => {
   const calls = [];
   let ended = 0;
   const exists = await hasPersistedComputeSyncWindow({
@@ -72,10 +72,12 @@ test('checks the exact missed month-end window after a Beijing month rollover', 
 
   assert.equal(exists, false);
   assert.match(calls[0].sql, /fact_compute_platform_period/);
-  assert.deepEqual(calls[0].params, [
-    Date.parse('2026-07-01T00:00:00+08:00') / 1000,
-    Date.parse('2026-07-31T23:59:59+08:00') / 1000,
-  ]);
+  // 统计窗口已由「本月 1 日至昨天」改为滚动 30 天，所以跨月启动时要检查的
+  // 是「D-1 往前数 30 个完整日」这个窗口，而不是整个 7 月。
+  // 这条测试守的是**跨月漏跑自愈**（8/1 00:20 启动要发现 7/31 那次没落库），
+  // 与窗口宽度无关——所以断言改成按新口径算边界，意图不变。
+  const end = Date.parse('2026-07-31T23:59:59+08:00') / 1000;
+  assert.deepEqual(calls[0].params, [end + 1 - 30 * 86400, end]);
   assert.equal(ended, 1);
 });
 
