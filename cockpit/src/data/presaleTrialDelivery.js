@@ -403,13 +403,6 @@ export function buildComparisonRows(currentMetrics, previousMetrics) {
   });
 }
 
-function buildChannelStatus(conversionRate, sampleSize) {
-  if (sampleSize <= 0) return { status: '暂无样本', statusTone: 'neutral' };
-  if (conversionRate >= 45) return { status: '正常', statusTone: 'good' };
-  if (conversionRate >= 30) return { status: '关注', statusTone: 'warn' };
-  return { status: '风险', statusTone: 'risk' };
-}
-
 function getStaffLoadState(currentAssigned, capacityLimit) {
   const ratio = capacityLimit > 0 ? currentAssigned / capacityLimit : 0;
   if (ratio > 1) return { loadStatus: '超负荷', loadTone: 'risk' };
@@ -507,6 +500,34 @@ export function applyCurrentTrialCounts(distribution, trialChannelCounts) {
     });
   }
   return merged;
+}
+
+/**
+ * 本月成交客户的渠道构成：按成交数倒序，附各渠道占本月成交总数的比例。
+ * 只统计真的产生了成交的渠道——把 0 成交的渠道也列出来会让整页都是 0 行，
+ * 而「这个月成交来自哪里」这个问题里，没有成交的渠道不是答案的一部分。
+ */
+export function buildConversionChannelRows(deals = [], channels = []) {
+  const nameByKey = new Map(channels.map((channel) => [channel.key, channel.name]));
+  nameByKey.set(UNASSIGNED_CHANNEL_KEY, UNASSIGNED_CHANNEL_NAME);
+
+  const counts = new Map();
+  for (const deal of deals) {
+    const key = deal.channelKey || UNASSIGNED_CHANNEL_KEY;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+
+  const total = deals.length;
+  return [...counts]
+    .map(([key, convertedCustomers]) => ({
+      key,
+      channelKey: key,
+      name: nameByKey.get(key) || key,
+      convertedCustomers,
+      share: total > 0 ? roundToOne((convertedCustomers / total) * 100) : 0,
+    }))
+    .sort((left, right) => right.convertedCustomers - left.convertedCustomers
+      || left.name.localeCompare(right.name));
 }
 
 /** 成交版本占比：直接按成交事件里的正式版本汇总，多的版本排在前面。 */
@@ -701,34 +722,18 @@ export function buildPresaleTrialSnapshot({
     { key: 'missing-version', text: `${operationalTrials.filter((trial) => !trial.expectedVersionKey).length}个在办用户尚未选择意向版本`, tone: 'neutral' },
   ];
 
-  // 渠道转化与顶部 KPI 统一用队列口径：同一个页面上两个「转化率」指不同的东西，
-  // 是这次改造之前最容易读错的地方。池口径仍作为对照列保留。
-  const channelConversion = distribution.map((channel) => {
-    const channelCohort = selectedCohortMembers.filter((trial) => trial.channelKey === channel.key);
-    const cohortWon = channelCohort.filter((trial) => isWonWithinWindow(trial, asOfDate, COHORT_GRACE_DAYS)).length;
-    const conversionRate = calculateConversionRate(cohortWon, channelCohort.length);
-    const channelTrialPool = trialPoolCustomers.filter((trial) => trial.channelKey === channel.key);
-    const closedDeals = wonThisMonth.filter((trial) => trial.channelKey === channel.key).length;
-    return {
-      key: channel.key,
-      channelKey: channel.key,
-      name: channel.name,
-      currentTrials: channel.currentTrials,
-      cohortStartedCustomers: channelCohort.length,
-      cohortWonCustomers: cohortWon,
-      conversionRate,
-      trialPoolUsers: channelTrialPool.length,
-      closedDeals,
-      poolConversionRate: calculateConversionRate(closedDeals, channelTrialPool.length),
-      expectedAmountWan: channel.expectedAmountWan,
-      ...buildChannelStatus(conversionRate, channelCohort.length),
-    };
-  });
   const currentCustomerDeals = usesCurrentCustomerSnapshot ? (currentCustomer.deals || []) : null;
+  // 环图旁的渠道模块描述「本月成交客户来自哪些渠道」，与环图同一批成交事件。
+  // 它以前显示当前试用数和队列转化率，那是另一个时间维度的东西——同一行里
+  // 「当前在试」和「本月成交」根本不是同一批客户，放在一起会被读成转化率。
+  const channelConversion = buildConversionChannelRows(
+    currentCustomerDeals ?? monthlyConvertedDeals,
+    channels,
+  );
   const conversionVersionBreakdown = currentCustomerDeals
     ? buildDealVersionBreakdown(currentCustomerDeals)
     : buildConversionVersionBreakdown(purchasedVersionCatalog, monthlyConvertedDeals);
-  const conversionVersionBreakdownByChannel = Object.fromEntries(distribution.map((channel) => [
+  const conversionVersionBreakdownByChannel = Object.fromEntries(channelConversion.map((channel) => [
     channel.key,
     currentCustomerDeals
       ? buildDealVersionBreakdown(currentCustomerDeals.filter((deal) => deal.channelKey === channel.key))

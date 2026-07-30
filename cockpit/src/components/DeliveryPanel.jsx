@@ -818,8 +818,7 @@ export default function DeliveryPanel({
   }
 
   const conversionRows = snapshot?.channelConversion ?? [];
-  const conversionCohortTotal = conversionRows.reduce((sum, row) => sum + Number(row.cohortStartedCustomers || 0), 0);
-  const conversionCohortWonTotal = conversionRows.reduce((sum, row) => sum + Number(row.cohortWonCustomers || 0), 0);
+  const conversionChannelTotal = conversionRows.reduce((sum, row) => sum + Number(row.convertedCustomers || 0), 0);
   const conversionScopeName = conversionChannel
     ? conversionRows.find((row) => row.channelKey === conversionChannel)?.name || '所选渠道'
     : '全部渠道';
@@ -839,7 +838,7 @@ export default function DeliveryPanel({
     [conversionScopeName, conversionVersionRows, conversionVersionTotal, tokens],
   );
   const conversionVersionMetricLabel = snapshot?.usesCurrentCustomerSnapshot
-    ? '按当前客户开通时间统计本月成交'
+    ? '按试用转正式的成交日期统计'
     : '本月成交';
 
   return (
@@ -1061,7 +1060,7 @@ export default function DeliveryPanel({
                   </div>
                 ) : (
                   <EmptyBlock text={snapshot.usesCurrentCustomerSnapshot
-                    ? `${conversionScopeName}暂无按开通时间统计的正式版成交`
+                    ? `${conversionScopeName}本月暂无试用转正式的成交`
                     : `${conversionScopeName}暂无成交版本数据`}
                   />
                 )}
@@ -1070,11 +1069,11 @@ export default function DeliveryPanel({
 
             <Panel
               className="dlv-card--conversion"
-              title="按渠道试用转化率"
-              subtitle={`与顶部同口径 · ${snapshot.monthLabel}开始 ${formatInt(conversionCohortTotal)}个 · 到期7天内成交 ${formatInt(conversionCohortWonTotal)}个`}
+              title="成交客户渠道构成"
+              subtitle={`${snapshot.monthLabel}成交 ${formatInt(conversionChannelTotal)}个 · 点击渠道筛选成交版本占比`}
             >
               {conversionRows.length ? (
-                <div className="dlv-conversion-list" role="list" aria-label="按渠道试用行为转化明细">
+                <div className="dlv-conversion-list" role="list" aria-label="本月成交客户的渠道构成">
                   {conversionRows.map((row) => (
                     <article
                       className={`dlv-conversion-row${row.channelKey === conversionChannel ? ' is-selected' : ''}`}
@@ -1086,26 +1085,27 @@ export default function DeliveryPanel({
                         type="button"
                         aria-pressed={row.channelKey === conversionChannel}
                         aria-controls="delivery-conversion-version-card"
-                        aria-label={`${row.name}渠道，查看成交版本占比`}
+                        aria-label={`${row.name}渠道成交${formatInt(row.convertedCustomers)}个，查看成交版本占比`}
                         onClick={() => setConversionChannel((current) => current === row.channelKey ? '' : row.channelKey)}
                       />
                       <div className="dlv-detail-row__top">
                         <div className="dlv-detail-row__identity">
                           <b>{row.name}</b>
-                          <span className={`dlv-status dlv-status--${safeTone(row.statusTone)}`}>{row.status}</span>
                         </div>
-                        <strong className="dlv-money">{formatWan(row.expectedAmountWan)}</strong>
+                        <strong className="dlv-conversion-count">{formatInt(row.convertedCustomers)}个</strong>
                       </div>
-                      <dl className="dlv-detail-metrics dlv-detail-metrics--conversion">
-                        <div><dt>当前试用</dt><dd>{formatInt(row.currentTrials)}个</dd></div>
-                        <div><dt>队列成交 / 新开</dt><dd>{formatInt(row.cohortWonCustomers)} / {formatInt(row.cohortStartedCustomers)}个</dd></div>
-                        <div><dt>本月成交（对照）</dt><dd>{formatInt(row.closedDeals)}个 · {formatPct(row.poolConversionRate)}</dd></div>
-                        <div><dt>转化率</dt><dd>{formatPct(row.conversionRate)}</dd></div>
-                      </dl>
+                      <div className="dlv-conversion-share">
+                        <span
+                          className="dlv-conversion-share__bar"
+                          style={{ width: `${Math.min(100, Number(row.share) || 0)}%` }}
+                          aria-hidden="true"
+                        />
+                        <em>{formatPct(row.share)}</em>
+                      </div>
                     </article>
                   ))}
                 </div>
-              ) : <EmptyBlock text="当前筛选下暂无转化数据" />}
+              ) : <EmptyBlock text={`${snapshot.monthLabel}暂无试用转正式的成交客户`} />}
             </Panel>
           </div>
 

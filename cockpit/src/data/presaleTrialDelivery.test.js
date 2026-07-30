@@ -224,12 +224,8 @@ test('conversion deduplicates repeated usage while requiring both completion and
   assert.equal(result.kpis.poolConversionRate, 28.6);
   assert.equal(calculateConversionRate(1, 4), 25);
   assert.equal(calculateConversionRate(2, 7), 28.6);
-  // 池口径降为对照列后仍要闭合
-  assert.equal(sum(result.channelConversion, 'trialPoolUsers'), 7);
-  assert.equal(sum(result.channelConversion, 'closedDeals'), 2);
-  // 渠道主口径已统一为队列：各渠道队列人数之和 = 该月新开试用数
-  assert.equal(sum(result.channelConversion, 'cohortStartedCustomers'), result.kpis.cohortStartedCustomers);
-  assert.equal(sum(result.channelConversion, 'cohortWonCustomers'), result.kpis.cohortWonCustomers);
+  // 渠道模块已改为「本月成交客户来自哪些渠道」：各渠道成交数之和 = 本月成交客户数
+  assert.equal(sum(result.channelConversion, 'convertedCustomers'), result.kpis.convertedCustomers);
 });
 
 test('monthly conversion count includes deals closed in the month regardless of trial usage month', () => {
@@ -267,9 +263,7 @@ test('monthly conversion count includes deals closed in the month regardless of 
   assert.equal(result.kpis.cohortConvertedCustomers, 1);
   assert.equal(result.kpis.conversionCohort, 1);
   assert.equal(result.kpis.conversionRate, 100);
-  assert.equal(sum(result.channelConversion, 'trialPoolUsers'), 2);
-  assert.equal(sum(result.channelConversion, 'closedDeals'), 2);
-  assert.equal(sum(result.channelConversion, 'cohortWonCustomers'), result.kpis.cohortWonCustomers);
+  assert.equal(sum(result.channelConversion, 'convertedCustomers'), 2);
   assert.deepEqual(
     result.conversionVersionBreakdown.map(({ key, count }) => [key, count]),
     [['qihang', 1], ['zhuoyue', 1]],
@@ -318,7 +312,8 @@ test('conversion versions close by purchased version overall and by source chann
   );
   assert.equal(
     result.conversionVersionBreakdown.reduce((total, row) => total + row.count, 0),
-    sum(result.channelConversion, 'closedDeals'),
+    sum(result.channelConversion, 'convertedCustomers'),
+    '环图人数合计必须等于渠道构成的成交数合计',
   );
 });
 
@@ -340,7 +335,7 @@ test('conversion versions include June deals even when trial completion is not s
   });
 
   assert.equal(result.kpis.convertedCustomers, 1);
-  assert.equal(sum(result.channelConversion, 'closedDeals'), 1);
+  assert.equal(sum(result.channelConversion, 'convertedCustomers'), 1);
   assert.deepEqual(
     result.conversionVersionBreakdown.map(({ key, count }) => [key, count]),
     [['zhuoyue', 1]],
@@ -422,14 +417,14 @@ test('pool conversion stays available as a reference metric alongside the cohort
   // 顶部转化率已改为开始月份队列：7 月只开了 july-active 一条且未成交。
   assert.equal(result.kpis.conversionRate, 0);
   assert.equal(result.kpis.cohortStartedCustomers, 1);
-  const online = result.channelConversion.find((row) => row.key === 'online');
-  // 池口径留在对照列
-  assert.equal(online.trialPoolUsers, 2);
-  assert.equal(online.poolConversionRate, 50);
-  // 主口径已是队列：online 在 7 月只开了 july-active 一条且未成交
-  assert.equal(online.cohortStartedCustomers, 1);
-  assert.equal(online.conversionRate, 0);
-  assert.equal(result.channelConversion.find((row) => row.key === 'east').trialPoolUsers, 0);
+  // 渠道模块只回答「本月成交来自哪里」：没有成交的渠道不占一行，
+  // 否则一屏全是 0 行，反而看不出成交集中在哪个渠道。
+  assert.equal(sum(result.channelConversion, 'convertedCustomers'), result.kpis.convertedCustomers);
+  assert.deepEqual(
+    result.channelConversion.map(({ key, convertedCustomers, share }) => [key, convertedCustomers, share]),
+    [['online', 1, 100]],
+    'east 的成交发生在 6 月，不该出现在 7 月的渠道构成里',
+  );
 });
 
 function cohortFixture() {

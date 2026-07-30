@@ -67,31 +67,31 @@ test('当前试用分布统计全部月份中状态正常且快照日未到期�
   assert.deepEqual(observedParams, ['2026-07-28', 2, '2026-07-28']);
 });
 
-test('成交明细从平台账号维表按开通时间读取正式版，渠道解析不到即待归属', async () => {
+test('成交明细按成交事件的成交日期读取，渠道解析不到即待归属', async () => {
   let observedSql = '';
   let observedParams = [];
   const connection = stubConnection({
-    'FROM dim_platform_account': (params, sql) => {
+    'fact_current_customer_deal': (params, sql) => {
       observedSql = sql;
       observedParams = params;
       return [
-        { account_id: 'A1', opened_at: '2026-07-05 10:30:00', level: 9, sales_manager: '雪姐', nick_name: '张三', company_name: '甲公司' },
-        { account_id: 'A2', opened_at: '2026-07-08 12:00:00', level: 6, sales_manager: '陈总', nick_name: '', company_name: '乙公司' },
+        { account_id: 'A1', deal_date: '2026-07-05', to_level: 9, sales_manager: '雪姐', nick_name: '张三', company_name: '甲公司' },
+        { account_id: 'A2', deal_date: '2026-07-08', to_level: 6, sales_manager: '陈总', nick_name: '', company_name: '乙公司' },
       ];
     },
   });
   const resolver = { staffByName: new Map(), aliasByName: new Map([['雪姐', 'east']]) };
 
   const deals = await readMonthlyCurrentCustomerDeals(connection, {
-    snapshotDate: '2026-07-28',
     monthStart: '2026-07-01',
     asOfDate: '2026-07-28',
     resolver,
   });
 
-  assert.match(observedSql, /FROM dim_platform_account/);
-  assert.match(observedSql, /level IN \(3, 4, 6, 7, 8, 9, 10, 11\)/);
-  assert.doesNotMatch(observedSql, /fact_current_customer_deal/);
+  assert.match(observedSql, /FROM fact_current_customer_deal/, '自动识别的跃迁事件是第一来源');
+  assert.match(observedSql, /fact_presale_trial/, '售前人工成交日期补 2026-07 之前的历史');
+  assert.match(observedSql, /e\.deal_date >= \?/, '按成交日期而不是开通时间圈定月份');
+  assert.doesNotMatch(observedSql, /p\.opened_at\s*>=/, '开通时间不得再参与月份筛选');
   assert.deepEqual(observedParams, ['2026-07-01', '2026-07-28']);
   assert.equal(deals[0].channelKey, 'east', '代称表补上后立刻按新映射归属');
   assert.equal(deals[0].dealDate, '2026-07-05');
@@ -100,4 +100,28 @@ test('成交明细从平台账号维表按开通时间读取正式版，渠道�
   assert.equal(deals[1].channelKey, UNASSIGNED_CHANNEL_KEY, '解析不到时不回落历史猜测渠道');
   assert.equal(deals[1].versionName, '卓越版');
   assert.equal(deals[1].customerName, '乙公司', '账号名为空时回落公司名');
+});
+
+test('同一账号在自动识别和售前表都有成交时只算一次，且以自动识别为准', async () => {
+  let observedSql = '';
+  const connection = stubConnection({
+    'fact_current_customer_deal': (params, sql) => {
+      observedSql = sql;
+      return [];
+    },
+  });
+
+  await readMonthlyCurrentCustomerDeals(connection, {
+    monthStart: '2026-06-01',
+    asOfDate: '2026-06-30',
+    resolver: { staffByName: new Map(), aliasByName: new Map() },
+  });
+
+  assert.match(
+    observedSql,
+    /NOT EXISTS\s*\(\s*SELECT 1 FROM fact_current_customer_deal d2 WHERE d2\.account_id = p\.account_id\s*\)/,
+    '售前记录只在自动识别没有该账号时才补进来',
+  );
+  assert.match(observedSql, /DISTINCT ON \(account_id\)/, '一个账号只保留最早一次成交');
+  assert.match(observedSql, /data_origin, ''\) <> 'local_seed'/, '本地验收种子不进成交口径');
 });

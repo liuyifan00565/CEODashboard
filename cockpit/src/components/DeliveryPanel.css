@@ -1289,6 +1289,35 @@
   transform: translateY(1px);
 }
 
+/* 成交客户渠道构成：成交数 + 占本月成交的比例条。 */
+.dlv-conversion-count {
+  color: var(--accent-mid);
+  font-variant-numeric: tabular-nums;
+}
+
+.dlv-conversion-share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.dlv-conversion-share__bar {
+  height: 6px;
+  min-width: 2px;
+  border-radius: 3px;
+  background: var(--accent-mid);
+  transition: width .18s ease;
+}
+
+.dlv-conversion-share em {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
 .dlv-detail-row__top,
 .dlv-detail-row__identity {
   min-width: 0;

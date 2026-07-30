@@ -98,8 +98,11 @@ test('uses restrained semantic colors for presale trial improvements, risk, amou
   assert.match(deliverySource, /label="风险及超期用户"[\s\S]*?tone="risk"/);
   assert.match(deliverySource, /className=\{`dlv-slope dlv-slope--\$\{tone\}`\}/);
   assert.match(deliverySource, /className=\{`dlv-slope__result dlv-slope__result--\$\{tone\}`\}/);
-  assert.match(deliverySource, /className=\{`dlv-status dlv-status--\$\{safeTone\(row\.statusTone\)\}`\}/);
+  assert.match(deliverySource, /const tone = safeTone\(row\.statusTone\);/);
   assert.match(deliverySource, /function buildConversionTrendOption[\s\S]*?tokens\.chartCyan[\s\S]*?tokens\.accentMid/);
+  // 成交渠道构成的比例条是分类信息不是健康度，只能用品牌紫，不得落到绿/红语义色上
+  assert.match(deliveryCss, /\.dlv-conversion-share__bar\s*\{[\s\S]*?background: var\(--accent-mid\);/);
+  assert.match(deliveryCss, /\.dlv-conversion-count\s*\{\s*color:\s*var\(--accent-mid\);/);
   // 存量条与成交版本图例只许用主题 token，不得引入新的裸色值
   assert.match(deliveryCss, /\.dlv-inventory__seg--good,\s*\n\.dlv-inventory__dot--good \{ background: var\(--accent-mid\); \}/);
   assert.match(deliveryCss, /\.dlv-version-share-swatch\s*\{[\s\S]*?background: var\(--accent-start\);/);

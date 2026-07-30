@@ -99,7 +99,38 @@ test('快照可用时两张饼图切到自动同步口径，并带出快照日�
   assert.equal(snapshot.distribution.find((row) => row.key === 'online').count, 88);
   assert.deepEqual(snapshot.conversionVersionBreakdown, [{ key: 'level-9', name: '启航版', count: 1 }]);
   assert.deepEqual(snapshot.conversionVersionBreakdownByChannel.online, [{ key: 'level-9', name: '启航版', count: 1 }]);
-  assert.deepEqual(snapshot.conversionVersionBreakdownByChannel.south, []);
+  // south 本月没有成交，不进渠道构成，也就没有可下钻的环图分支。
+  assert.equal(snapshot.conversionVersionBreakdownByChannel.south, undefined);
+  assert.deepEqual(snapshot.channelConversion, [
+    { key: 'online', channelKey: 'online', name: '线上', convertedCustomers: 1, share: 100 },
+  ]);
+});
+
+test('成交渠道构成按成交数倒序，解析不到销售的成交归入待归属', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      trialChannelCounts: [],
+      deals: [
+        { versionKey: 'level-9', versionName: '启航版', channelKey: 'south' },
+        { versionKey: 'level-9', versionName: '启航版', channelKey: 'south' },
+        { versionKey: 'level-6', versionName: '卓越版', channelKey: 'online' },
+        { versionKey: 'level-6', versionName: '卓越版', channelKey: 'unassigned' },
+      ],
+    },
+  });
+
+  assert.deepEqual(
+    snapshot.channelConversion.map(({ name, convertedCustomers, share }) => [name, convertedCustomers, share]),
+    [['华南线下', 2, 50], ['待归属', 1, 25], ['线上', 1, 25]],
+  );
+  assert.equal(
+    snapshot.channelConversion.reduce((total, row) => total + row.convertedCustomers, 0),
+    snapshot.currentCustomerDealCount,
+    '渠道构成合计必须等于本月成交总数',
+  );
 });
 
 test('还没有任何快照时继续沿用手工导入口径', () => {

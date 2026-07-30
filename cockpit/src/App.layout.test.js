@@ -1300,7 +1300,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /历史延续\$\{formatInt\(snapshot\.kpis\.historicalCarryover\)\}/);
   assert.match(deliveryPanelSource, /结束点为成交日/);
 
-  assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<TrialInventoryBar[\s\S]*?<ComparisonBand[\s\S]*?每月试用转化趋势[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?成交版本占比[\s\S]*?按渠道试用转化率[\s\S]*?<ExtensionPanel/);
+  assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<TrialInventoryBar[\s\S]*?<ComparisonBand[\s\S]*?每月试用转化趋势[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?成交版本占比[\s\S]*?成交客户渠道构成[\s\S]*?<ExtensionPanel/);
   assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?row\.label[\s\S]*?row\.status[\s\S]*?row\.changeLabel[\s\S]*?point\.label/);
   // 折线要画满 4 个月并把最新一个月标为当前点，环比结论由数据层给出
   assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?row\.points\.map[\s\S]*?is-current/);
@@ -1312,10 +1312,12 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.doesNotMatch(deliveryPanelSource, /灰底为试用数，填充为其中成交数/);
   assert.match(deliveryPanelSource, /已延期 \{candidate\.extensionCount\} 次 · 累计 \{candidate\.extensionDays\} 天/);
   assert.doesNotMatch(deliveryPanelSource, /交付执行明细|配置人员完成情况/);
-  // 渠道行主口径为队列，池口径退为对照列
-  assert.match(deliveryPanelSource, /className="dlv-card--conversion"[\s\S]*?row\.expectedAmountWan[\s\S]*?row\.currentTrials[\s\S]*?row\.cohortWonCustomers[\s\S]*?row\.cohortStartedCustomers[\s\S]*?row\.closedDeals[\s\S]*?row\.poolConversionRate[\s\S]*?row\.conversionRate/);
+  // 渠道行描述本月成交客户来自哪些渠道，不再混入当前试用数和队列转化率——
+  // 「当前在试」和「本月成交」不是同一批客户，同一行并列会被读成转化率。
+  assert.match(deliveryPanelSource, /className="dlv-card--conversion"[\s\S]*?成交客户渠道构成[\s\S]*?row\.convertedCustomers[\s\S]*?dlv-conversion-share__bar[\s\S]*?row\.share/);
+  assert.doesNotMatch(deliveryPanelSource, /row\.cohortStartedCustomers|row\.poolConversionRate|row\.trialPoolUsers|row\.closedDeals/);
   assert.match(deliveryPanelSource, /function buildConversionVersionOption[\s\S]*?name: '成交版本占比'[\s\S]*?type: 'pie'/);
-  assert.match(deliveryPanelSource, /id="delivery-conversion-version-card" aria-live="polite"[\s\S]*?conversionVersionOption \?[\s\S]*?dlv-version-share-body[\s\S]*?<EChart option=\{conversionVersionOption\}[\s\S]*?dlv-ring-center[\s\S]*?成交客户[\s\S]*?dlv-version-share-legend[\s\S]*?<EmptyBlock text=\{snapshot\.usesCurrentCustomerSnapshot[\s\S]*?暂无按开通时间统计的正式版成交/);
+  assert.match(deliveryPanelSource, /id="delivery-conversion-version-card" aria-live="polite"[\s\S]*?conversionVersionOption \?[\s\S]*?dlv-version-share-body[\s\S]*?<EChart option=\{conversionVersionOption\}[\s\S]*?dlv-ring-center[\s\S]*?成交客户[\s\S]*?dlv-version-share-legend[\s\S]*?<EmptyBlock text=\{snapshot\.usesCurrentCustomerSnapshot[\s\S]*?本月暂无试用转正式的成交/);
 
   assert.match(deliveryPanelSource, /dataState\.status === 'loading' && <LoadingView \/>/);
   assert.match(deliveryPanelSource, /<DataState status="error"[\s\S]*?setReloadKey/);

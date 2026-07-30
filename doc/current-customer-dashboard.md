@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-30 CST | Update content: 成交版本占比 now uses the trial-to-paid conversion date from the detector unioned with presale deal_at, replacing the opened_at rule (47% of measured deals fell in the wrong month); the adjacent channel panel now shows conversion channel composition. -->
 <!-- Update time: 2026-07-29 CST | Update content: Current-trial distribution now counts every opening month while requiring normal status and an unexpired service date; unresolved sales owners remain unassigned. -->
 <!-- Update time: 2026-07-28 CST | Update content: Replaced the sort dropdown with click-to-sort headers (sortField/sortDir), made 累计用量 sortable, and added the three-way status filter. -->
 <!-- Update time: 2026-07-28 CST | Update content: Refresh button now runs an incremental upstream sync for new accounts; header splits 数据截至 / 新客户已更新至 and the UTC timestamp offset was fixed. -->
@@ -191,19 +192,63 @@ failure rolls back the entire run so the scheduler cannot mistake a partial day 
 A same-day rerun deletes that day's old rows inside the transaction before inserting the newly
 validated full result, so the snapshot is a replacement rather than a union of multiple runs.
 
-### Active dashboard deal rule
+### Active dashboard deal rule (rewritten 2026-07-30)
 
-The business owner confirmed that the upstream opening time is the trial-to-paid deal time for this
-dashboard. The active 成交版本占比 chart therefore reads current accounts from
-`dim_platform_account`, filters paid levels `3, 4, 6, 7, 8, 9, 10, 11`, and places each account into
-a month by `opened_at`.
+**The deal date is the day the account went from 试用版 to 正式版.** 成交版本占比 reads conversion
+events through `conversionEvents.js` and places each converted customer into the month of its
+`deal_date`, filtered to paid `to_level` values `3, 4, 6, 7, 8, 9, 10, 11`.
 
-- The selected month is bounded by `opened_at >= monthStart` and `opened_at::date <= asOfDate`.
-- 个人版、试用版、免费版 and unknown levels are excluded.
-- `dim_platform_account` is a current-population view. Accounts no longer present in that table
-  cannot appear in historical monthly results.
-- `fact_current_customer_deal` and the daily transition detector remain for compatibility and
-  investigation, but the dashboard no longer reads that legacy event table.
+#### Why `opened_at` was dropped
+
+The previous rule treated the upstream opening time as the deal time. That premise was tested against
+the 51 presale records that carry an independently maintained `deal_at` **and** match a platform
+account, and it does not hold:
+
+| check | result |
+|---|---|
+| `opened_at` equals the trial start date | **51 / 51** |
+| `opened_at` equals the actual deal date | 2 / 51 (same-day deals only) |
+| deal falls in a **different month** than `opened_at` | **24 / 51 (47%)** |
+| mean `deal_at − opened_at` | 30 days (max 276) |
+
+`opened_at` is when the account was created and it never moves, because conversion is an in-place
+level change on the same account — only 18 phone numbers in the whole table have a separate trial and
+a paid account. So a customer who trialed from 2026-03-16 and bought on 2026-06-30 was charted in
+**March**, and one trialing since 2025-09-22 who bought on 2026-06-25 was charted in September 2025.
+
+#### Sources
+
+Two sources produce the same event and are unioned, deduped per account with the detector winning:
+
+1. **`fact_current_customer_deal`** — the nightly detector, which diffs adjacent days of
+   `fact_account_level_daily`. Authoritative, but the level history only starts **2026-07-27**, so it
+   cannot see anything earlier.
+2. **`fact_presale_trial.deal_at`** — manually maintained presale deal dates, joined to accounts by
+   `customer_id`, excluding `local_seed`. This is what gives 2026-05 and 2026-06 real numbers (1 and
+   50 conversions). Its `to_level` is approximated by the account's current level, because
+   `purchased_version_id` points at `dim_product_version`, a different enum from the platform account
+   level; that approximation drifts only if such a customer later upgrades between paid tiers.
+
+`FIRST_CONVERSION_PER_ACCOUNT_SQL` keeps the earliest event per account, so an account counts once.
+
+#### Known gap
+
+There is **no way to reconstruct conversions between 2026-06 and 2026-07-27**. The upstream API
+(`get-list`, `getCustomerBoardList`, `getPlatformBoard`) returns current state only and exposes no
+version-change history, and no local table holds per-account level before 2026-07-27. Months in that
+window under-report. From 2026-08 onward the detector covers everything.
+
+The same conversion events also decide the 开户 cards' trial/official split — see
+`platform-account-table.md`.
+
+### Channel composition of conversions (added 2026-07-30)
+
+The panel beside the donut lists which channels the month's converted customers came from — converted
+count and share of the month's total — and clicking a channel filters the donut. It previously showed
+current trial counts and cohort conversion rates; those describe a different set of customers than
+the month's deals, and putting them on one row invited reading one as a rate over the other.
+
+Channels with no conversions in the month are omitted rather than listed as zero rows.
 
 ### Channel attribution
 
@@ -215,6 +260,11 @@ guessed into a real channel.
 
 Attribution is resolved at read time, not frozen at insert time, so adding an alias immediately
 corrects historical deals without a data backfill.
+
+This matters for the conversion charts right now: **28 of 2026-06's 50 conversions sit in 待归属**,
+spread over 15 sales-owner names that exist in neither `dim_staff` nor `dim_sales_alias` (陈敏 9,
+华南直营 3, 雪姐 3, 黎苑娴 2, and 11 more with one each, including several 犀牛/代理 spellings).
+Registering those aliases moves the conversions into their real channels retroactively.
 
 Legacy alias rows whose note starts with `渠道未确认，暂归代理` are deliberately excluded from the
 resolver. They remain in the table for auditability but no longer inflate the agent channel.
@@ -228,8 +278,8 @@ resolver. They remain in the table for auditability but no longer inflate the ag
   `fact_account_level_daily` date whose `dim_platform_account.expires_at` is on or after that date
   and whose `dim_platform_account.status = 1`. It does not restrict `opened_at`, so every earlier
   opening month remains eligible; unresolved sales owners stay in 待归属.
-- 成交版本占比 is built from paid accounts in `dim_platform_account` whose `opened_at` falls in
-  the selected month.
+- 成交版本占比 is built from conversion events whose `deal_date` falls in the selected month.
+- 成交客户渠道构成 groups those same events by channel and drives the donut's channel filter.
 - A valid snapshot with zero trial accounts sets every existing channel count to zero; only
   `available: false` falls back to the manually imported counts.
 
