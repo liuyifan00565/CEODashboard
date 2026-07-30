@@ -209,6 +209,7 @@ runCurrentCustomerSync(connection, {now, config, pageSize, ...})
 UNASSIGNED_CHANNEL_KEY = 'unassigned'   // 与前端常量保持一致
 readLatestSnapshotDate(connection)
 readCurrentTrialChannelCounts(connection, {snapshotDate, resolver})
+readCurrentTrialOpenedByMonth(connection, {snapshotDate})
 readMonthlyCurrentCustomerDeals(connection, {snapshotDate, monthStart, asOfDate, resolver})
 readCurrentCustomerDelivery(connection, {monthStart, asOfDate})
 ```
@@ -216,13 +217,20 @@ readCurrentCustomerDelivery(connection, {monthStart, asOfDate})
 三个设计要点：
 
 - **试用分布统计最新 `fact_account_level_daily` 中 `level = 2`、`dim_platform_account.expires_at >= stat_date` 且 `dim_platform_account.status = 1` 的账号**，不限制 `opened_at` 月份；先在库里按 `sales_manager` 聚合（几百行），再在应用层解析渠道，避免把几千行明细拉进内存
-- **本月成交读取 `dim_platform_account`**，筛选 `opened_at` 在月份范围内且 `level IN (3,4,6,7,8,9,10,11)` 的账号，不查询 `fact_current_customer_deal`
+- **按开通月份的明细是上面那批账号的重新分组**：`readCurrentTrialOpenedByMonth` 的谓词必须与 `readCurrentTrialChannelCounts` 逐条一致，只多一层 `GROUP BY to_char(opened_at,'YYYY-MM')`，否则各月之和不等于在试总数；`ORDER BY` 保证旧月份在前，前端据此把最近月份画在最右边
+- **本月成交走 `conversionEvents.readMonthlyConversions`**，按「试用版 → 正式版」的跃迁日归月，不再用账号 `opened_at`
 - **渠道在读取时重新解析**；只认人员表和花名册精确姓名，未确认简称留在「待归属」
 
 `readCurrentCustomerDelivery` 返回：
 
 ```js
-{ available: bool, snapshotDate: 'YYYY-MM-DD', trialChannelCounts: [{channelKey, count}], deals: [...] }
+{
+  available: bool,
+  snapshotDate: 'YYYY-MM-DD',
+  trialChannelCounts: [{channelKey, count}],
+  trialOpenedByMonth: [{monthKey: 'YYYY-MM', count}],  // 旧月份在前
+  deals: [...],
+}
 ```
 
 **尚无任何快照时 `available: false`**，前端据此继续走原有手工导入口径，功能刚上线不会把图清空。
