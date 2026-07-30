@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-30 CST | Update content: Added the trial-version behavior tier reference. -->
 <!-- Update time: 2026-07-28 CST | Update content: Added the merged platform account table reference. -->
 <!-- Update time: 2026-07-27 CST | Update content: Added the live current-customer dashboard integration reference. -->
 <!-- Update time: 2026-07-24 CST | Update content: Added the super-admin two-factor authentication (TOTP) reference. -->
@@ -20,6 +21,7 @@ Documents directly under this directory describe the current application, data c
 - `cost-maintenance-channel-cost-schema.md`: cost maintenance storage and calculations.
 - `compute-points-schema.md`: compute points data model.
 - `compute-api-integration.md`: external compute API integration.
+- `compute-trial-health.md`: trial-version behavior tiers — active days and week-over-week usage only, no quota or achievement ratio.
 - `current-customer-dashboard.md`: current-customer page data source, filters, fields, dashboard behavior, and the trial-to-paid deal pipeline.
 - `platform-account-table.md`: `dim_platform_account` + `fact_platform_account_daily` + `fact_account_level_daily`, join key, usage window semantics, backfill, and sync.
 - `crm-fxiaoke-integration.md`: Fxiaoke CRM authentication convention, landing schema, and synced objects.

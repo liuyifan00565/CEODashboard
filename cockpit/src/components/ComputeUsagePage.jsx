@@ -142,6 +142,14 @@ const HEALTH_BAND_COLORS = {
   stuck: 'var(--warn)',
 };
 
+// 试用七档只有三种色调（合格/有救/凉了），同样走主题变量而不是 hex 常量。
+// 档名本身已经说清是什么，色点只是让版面能一眼扫出比例。
+const TRIAL_TONE_COLORS = {
+  good: 'var(--good)',
+  watch: 'color-mix(in srgb, var(--warn) 48%, transparent)',
+  bad: 'var(--warn)',
+};
+
 function formatInt(value) {
   return Number(value).toLocaleString('zh-CN');
 }
@@ -1533,19 +1541,26 @@ function HealthScorePanel({
         </table>
       </div>
 
-      <div className="cpu-hs-trial" aria-label="试用版活跃分布">
+      <div className="cpu-hs-trial" aria-label="试用版行为分档">
         <span className="cpu-hs-trial__title">
-          试用版 {formatInt(health.trialRows.length)} 个 · 按是否还在用分档，不并入健康分
+          试用版已判档 {formatInt(health.trialJudgedCount)} 个 · 合格{' '}
+          {formatInt(health.trialQualifiedCount)}（{formatPct(health.trialQualifiedRate * 100)}）
+          · 只看在不在用，不看用了多少
         </span>
         <div className="cpu-hs-trial__grid">
-          {health.trialStages.map((stage) => (
-            <div className="cpu-hs-trial__item" key={stage.key}>
-              <b>{formatInt(stage.count)}</b>
-              <span>{stage.label}</span>
-              <em>余额 {formatPoints(stage.balance)}</em>
+          {health.trialTiers.map((tier) => (
+            <div className="cpu-hs-trial__item" key={tier.key} title={tier.action}>
+              <i style={{ background: TRIAL_TONE_COLORS[tier.tone] }} aria-hidden="true" />
+              <b>{formatInt(tier.count)}</b>
+              <span>{tier.label}</span>
             </div>
           ))}
         </div>
+        <em className="cpu-hs-trial__note">
+          {health.trialStates.map((state) => `${state.label} ${formatInt(state.count)} 个`).join(' · ')}
+          ，两者都不判档、也不进合格率分母——观察中是窗口没走完，已过期是号已经关了，
+          它的「近 7 日零消耗」是账号被关掉而不是客户不想用。
+        </em>
       </div>
 
       <div className="cpu-panel-insight">

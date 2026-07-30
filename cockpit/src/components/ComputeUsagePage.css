@@ -1540,6 +1540,22 @@
   white-space: nowrap;
 }
 
+/* 色点只是让七档的好坏比例能一眼扫出来；每一档都带文字标签，
+   identity 不依赖颜色（绿/红是色盲高风险对，与分档条同一条规矩）。 */
+.cpu-hs-trial__item i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 2px;
+}
+
+.cpu-hs-trial__note {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 1.6;
+}
+
 /* 先做谁：整条可点，主数字是人数，右侧压金额——两个数缺一个都下不了决定。 */
 .cpu-hs-focus {
   display: flex;
