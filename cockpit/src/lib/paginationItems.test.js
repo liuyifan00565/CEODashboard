@@ -4,7 +4,12 @@ import { readFileSync } from 'node:fs';
 
 // paginationItems 定义在页面组件里（组件是 JSX，测试进程无法直接 import），
 // 这里取出函数体在隔离作用域里求值，保证被测的就是页面真正用的那份实现。
-const source = readFileSync(new URL('../components/CurrentCustomersPage.jsx', import.meta.url), 'utf8');
+// 先把行尾归一成 LF：Windows 检出（core.autocrlf）拿到的是 CRLF，
+// 下面找的 '\n}\n' 在 CRLF 文件里实际是 '\r\n}\r\n'，永远匹配不到 →
+// indexOf 返回 -1 → 切出空串 → new Function 抛 ReferenceError。
+// 这个测试因此在 Windows 上必挂、在 CI 上必过，症状与被测逻辑毫无关系。
+const source = readFileSync(new URL('../components/CurrentCustomersPage.jsx', import.meta.url), 'utf8')
+  .replace(/\r\n/g, '\n');
 const start = source.indexOf('export function paginationItems');
 const end = source.indexOf('\n}\n', start) + 3;
 const paginationItems = new Function(`${source.slice(start, end).replace('export function', 'function')}; return paginationItems;`)();
