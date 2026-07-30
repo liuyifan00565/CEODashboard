@@ -310,7 +310,7 @@ function buildConversionTrendOption({ trend, tokens }) {
   };
 }
 
-function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt, asOfDate, containsSeedData, showMonthControl = true }) {
+function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt, asOfDate, containsSeedData }) {
   return (
     <header className="dlv-page-head">
       <div>
@@ -321,20 +321,18 @@ function PageHeader({ monthKey, monthOptions, onMonthChange, loading, updatedAt,
         </p>
       </div>
       <div className="dlv-page-head__actions">
-        {showMonthControl && (
-          <label className="dlv-month-control">
-            <span>月份</span>
-            <GlassSelect
-              value={monthKey}
-              onChange={onMonthChange}
-              options={monthOptions}
-              aria-label="选择售前与试用月份"
-              disabled={loading}
-              align="end"
-              className="dlv-month-select"
-            />
-          </label>
-        )}
+        <label className="dlv-month-control">
+          <span>月份</span>
+          <GlassSelect
+            value={monthKey}
+            onChange={onMonthChange}
+            options={monthOptions}
+            aria-label="选择售前与试用月份"
+            disabled={loading}
+            align="end"
+            className="dlv-month-select"
+          />
+        </label>
         <span className="dlv-updated-at">统计日 {asOfDate || '—'} · 更新 {updatedAt || '—'}</span>
       </div>
     </header>
@@ -709,14 +707,12 @@ function ExtensionPanel({
 }
 
 export default function DeliveryPanel({
-  analysisMonthKey = '',
   dataLoader = DEFAULT_DELIVERY_LOADER,
   canWriteBusinessData = false,
 }) {
   const tokens = useThemeTokens();
-  const [localMonthKey, setLocalMonthKey] = useState(DEFAULT_PRESALE_TRIAL_MONTH);
-  const monthKey = analysisMonthKey || localMonthKey;
-  const usesControlledMonth = Boolean(analysisMonthKey);
+  // 月份由本页自己管：全局经营月份取「最近有实收的月份」，收入没导到本月就会把本页拉回上个月。
+  const [monthKey, setMonthKey] = useState(DEFAULT_PRESALE_TRIAL_MONTH);
   const [distributionMetric, setDistributionMetric] = useState('count');
   const [distributionChannel, setDistributionChannel] = useState(null);
   const [versionBreakdownOpen, setVersionBreakdownOpen] = useState(false);
@@ -782,7 +778,7 @@ export default function DeliveryPanel({
   function handleMonthChange(nextMonthKey) {
     if (nextMonthKey === monthKey) return;
     setDataState({ status: 'loading', data: null, error: '' });
-    setLocalMonthKey(nextMonthKey);
+    setMonthKey(nextMonthKey);
   }
 
   function handleExtensionDraftChange(trialId, value) {
@@ -851,7 +847,6 @@ export default function DeliveryPanel({
         updatedAt={snapshot?.updatedAt}
         asOfDate={snapshot?.asOfDate}
         containsSeedData={snapshot?.containsSeedData}
-        showMonthControl={!usesControlledMonth}
       />
 
       {dataState.status === 'loading' && <LoadingView />}

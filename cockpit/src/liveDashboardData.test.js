@@ -52,12 +52,13 @@ test('loads external compute data in the background after dashboard data is read
   assert.match(appSource, /<ComputeUsagePage[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
 });
 
-test('keeps the latest business month across dashboard, delivery and AI while compute stays independent', () => {
+test('keeps the latest business month across dashboard and AI, while delivery and compute stay independent', () => {
   assert.match(appSource, /const \[analysisMeta, setAnalysisMeta\] = useState\(\{/);
   assert.match(appSource, /businessAsOfDate: ''/);
   assert.match(appSource, /loadDashboardData\(\{[\s\S]*?signal: controller\.signal,[\s\S]*?applySnapshot: false/);
   assert.match(appSource, /const controller = new AbortController\(\);[\s\S]*?signal: controller\.signal[\s\S]*?controller\.abort\(\);/);
-  assert.match(appSource, /<DeliveryPanel[\s\S]*?analysisMonthKey=\{analysisMeta\.businessMonth\}/);
+  // 售前与试用自己选月份：全局经营月份取「最近有实收的月份」，收入没导到本月就会把本页拉回上个月。
+  assert.doesNotMatch(appSource, /<DeliveryPanel[\s\S]*?analysisMonthKey=/);
   assert.match(appSource, /<AIAnalysisWidget[\s\S]*?businessMonth=\{analysisMeta\.businessMonth\}/);
   assert.match(appSource, /formatBusinessAsOfDate\(analysisMeta\.businessAsOfDate\)/);
   assert.doesNotMatch(appSource, /AnalysisMonthSwitch|analysisMonthRequest|brandControl=/);

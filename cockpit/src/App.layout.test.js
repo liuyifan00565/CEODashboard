@@ -1290,7 +1290,9 @@ test('Excel import dialog matches the other popup cards instead of staying perma
 test('renders the presale trial delivery dashboard as a compact decision workspace', () => {
   assert.match(deliveryPanelSource, /const DEFAULT_DELIVERY_LOADER = loadPresaleTrialDashboard;/);
   assert.doesNotMatch(deliveryPanelSource, /VITE_ENABLE_PRESALE_TRIAL_DEMO|EMPTY_DELIVERY_LOADER|localStorage/);
-  assert.match(deliveryPanelSource, /function DeliveryPanel\(\{[\s\S]*?analysisMonthKey = '',[\s\S]*?dataLoader = DEFAULT_DELIVERY_LOADER,[\s\S]*?canWriteBusinessData = false,[\s\S]*?\}\)/);
+  // 月份由本页自己管，不再接受外部受控月份
+  assert.match(deliveryPanelSource, /function DeliveryPanel\(\{[\s\S]*?dataLoader = DEFAULT_DELIVERY_LOADER,[\s\S]*?canWriteBusinessData = false,[\s\S]*?\}\)/);
+  assert.doesNotMatch(deliveryPanelSource, /analysisMonthKey|usesControlledMonth|showMonthControl/);
   assert.doesNotMatch(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = (?:async )?\(\) =>/);
   assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">售前与试用<\/h2>/);
   assert.match(deliveryPanelSource, /售前试用转化与配置负载/);
@@ -1337,7 +1339,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.doesNotMatch(deliveryPanelSource, /handleConversionRowKeyDown|toggleSelectedChannel/);
   assert.doesNotMatch(deliveryPanelSource, /staffChannel|staffModal|StaffCustomerModal|delivery-staff-pane|delivery-staff-customer-dialog/);
   assert.match(deliveryPanelSource, /useEffect\(\(\) => \{[\s\S]{0,120}?setDistributionChannel\(null\)[\s\S]{0,80}?setVersionBreakdownOpen\(false\)[\s\S]{0,80}?setConversionChannel\(''\)[\s\S]{0,80}?setExtensionStatusFilter\('all'\)[\s\S]{0,120}?\}, \[monthKey\]\);/);
-  assert.match(deliveryPanelSource, /function handleMonthChange\(nextMonthKey\) \{[\s\S]{0,180}?setLocalMonthKey\(nextMonthKey\);/);
+  assert.match(deliveryPanelSource, /function handleMonthChange\(nextMonthKey\) \{[\s\S]{0,180}?setMonthKey\(nextMonthKey\);/);
   assert.doesNotMatch(deliveryPanelSource, /CONVERSION_DIMENSION_OPTIONS|conversionDimension|按团队/);
   assert.match(deliveryPanelSource, /当前试用用户分布[\s\S]*?当前试用用户渠道构成[\s\S]*?DistributionDetailPanel/);
   assert.match(deliveryPanelSource, /意向版本与预计金额[\s\S]*?row\.currentTrials[\s\S]*?row\.forecastUsers[\s\S]*?row\.standardPriceWan[\s\S]*?row\.expectedAmountWan/);
