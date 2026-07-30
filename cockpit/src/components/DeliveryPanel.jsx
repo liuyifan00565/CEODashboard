@@ -383,54 +383,138 @@ function Panel({ title, subtitle, actions, className = '', onTitleClick = null, 
   );
 }
 
-// 存量视角：截止统计日累计开过多少试用账号，现在分别落在哪个状态。
-// 与队列视角对账——累计转正必然等于各月队列累计成交之和。
-function TrialInventoryBar({ inventory, asOfDate }) {
+// 单色柱状而不是多段堆叠：本地库有 18 个开通月份，18 个色块必然撞色也读不出顺序。
+// 账号口径没有「已转正」：上游给正式版另开新账号，试用账号只是到期停用，转正只能由售前明细给。
+function TrialOpenedMonthChart({ months, total, tokens }) {
+  const option = useMemo(() => ({
+    backgroundColor: 'transparent',
+    animationDuration: 420,
+    animationDurationUpdate: 280,
+    animationEasing: 'cubicOut',
+    aria: {
+      enabled: true,
+      description: `仍在试的试用账号按开通月份分布，共 ${total} 个`,
+    },
+    grid: { top: 12, left: 4, right: 4, bottom: 4, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      appendToBody: true,
+      confine: true,
+      backgroundColor: tokens.chartTooltipBg,
+      borderColor: tokens.chartTooltipBorder,
+      borderWidth: 1,
+      padding: [11, 12],
+      extraCssText: 'border-radius:12px;backdrop-filter:blur(18px) saturate(140%);box-shadow:0 14px 34px rgba(0,0,0,.34)',
+      textStyle: { color: tokens.text, fontSize: 12, fontFamily: 'inherit' },
+      formatter: (params) => {
+        const row = months[params?.[0]?.dataIndex ?? 0];
+        if (!row) return '';
+        return [
+          `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:7px">${row.monthLabel}开通</div>`,
+          `<div style="color:${tokens.muted}">仍在试 <b style="color:${tokens.text}">${formatInt(row.count)}个</b> · ${formatPct(ratio(row.count, total))}</div>`,
+        ].join('');
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: months.map((row) => row.monthKey.slice(2)),
+      axisLine: { lineStyle: { color: tokens.chartAxis } },
+      axisTick: { show: false },
+      axisLabel: { color: tokens.muted, fontSize: 10, interval: 0, hideOverlap: true },
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
+      axisLabel: { color: tokens.muted, fontSize: 11 },
+    },
+    series: [{
+      name: '仍在试',
+      type: 'bar',
+      barMaxWidth: 22,
+      itemStyle: { borderRadius: [3, 3, 0, 0] },
+      // 所选月那一根点亮，其余用同色低饱和，既能定位又不引入第二个色相。
+      data: months.map((row) => ({
+        value: row.count,
+        itemStyle: { color: row.isSelected ? tokens.chartBarCurrent : tokens.chartBarMuted },
+      })),
+    }],
+  }), [months, total, tokens]);
+
+  return (
+    <div className="dlv-inventory__months">
+      <EChart option={option} style={{ height: '100%' }} />
+    </div>
+  );
+}
+
+function TrialInventoryBar({ inventory, asOfDate, tokens }) {
   if (!inventory?.totalCustomers) return null;
-  const segments = [
-    { key: 'active', label: '当前在试', value: inventory.activeCustomers, tone: 'info' },
-    { key: 'overdue', label: '超期未处理', value: inventory.overdueCustomers, tone: 'warn' },
-    { key: 'won', label: '已转正', value: inventory.wonCustomers, tone: 'good' },
-    { key: 'lost', label: '已流失', value: inventory.lostCustomers, tone: 'risk' },
-  ].filter((segment) => segment.value > 0);
+  const usesAccountScope = inventory.source === 'account';
+  const segments = (usesAccountScope
+    ? []
+    : [
+      { key: 'active', label: '当前在试', value: inventory.activeCustomers, tone: 'info' },
+      { key: 'overdue', label: '超期未处理', value: inventory.overdueCustomers, tone: 'warn' },
+      { key: 'won', label: '已转正', value: inventory.wonCustomers, tone: 'good' },
+      { key: 'lost', label: '已流失', value: inventory.lostCustomers, tone: 'risk' },
+    ]
+  ).filter((segment) => segment.value > 0);
 
   return (
     <section className="dlv-inventory" aria-labelledby="delivery-inventory-title">
       <div className="dlv-inventory__head">
         <div>
-          <h3 id="delivery-inventory-title">累计试用用户</h3>
+          <h3 id="delivery-inventory-title">{usesAccountScope ? '在试账号按开通月份' : '累计试用用户'}</h3>
           <p>
-            {inventory.firstMonthLabel ? `${inventory.firstMonthLabel}起` : '全部历史'}
-            {' 至 '}
-            {asOfDate}
-            {' · 累计转化率 '}
-            {formatPct(inventory.conversionRate)}
+            {usesAccountScope ? (
+              <>
+                {'快照 '}
+                {inventory.snapshotDate || asOfDate}
+                {' · 已到期停用不计入；各月之和等于当前试用用户'}
+              </>
+            ) : (
+              <>
+                {inventory.firstMonthLabel ? `${inventory.firstMonthLabel}起` : '全部历史'}
+                {' 至 '}
+                {asOfDate}
+                {' · 累计转化率 '}
+                {formatPct(inventory.conversionRate)}
+              </>
+            )}
           </p>
         </div>
         <strong className="dlv-inventory__total">
           {formatInt(inventory.totalCustomers)}<em>个</em>
         </strong>
       </div>
-      <div className="dlv-inventory__bar" role="img" aria-label={segments.map((segment) => `${segment.label}${segment.value}个`).join('，')}>
-        {segments.map((segment) => (
-          <span
-            key={segment.key}
-            className={`dlv-inventory__seg dlv-inventory__seg--${segment.tone}`}
-            style={{ flexGrow: segment.value }}
-          />
-        ))}
-      </div>
-      <dl className="dlv-inventory__legend">
-        {segments.map((segment) => (
-          <div key={segment.key}>
-            <dt><i className={`dlv-inventory__dot dlv-inventory__dot--${segment.tone}`} aria-hidden="true" />{segment.label}</dt>
-            <dd>{formatInt(segment.value)}个 · {formatPct(ratio(segment.value, inventory.totalCustomers))}</dd>
+      {usesAccountScope ? (
+        <TrialOpenedMonthChart months={inventory.months} total={inventory.totalCustomers} tokens={tokens} />
+      ) : (
+        <>
+          <div className="dlv-inventory__bar" role="img" aria-label={segments.map((segment) => `${segment.label}${segment.value}个`).join('，')}>
+            {segments.map((segment) => (
+              <span
+                key={segment.key}
+                className={`dlv-inventory__seg dlv-inventory__seg--${segment.tone}`}
+                style={{ flexGrow: segment.value }}
+              />
+            ))}
           </div>
-        ))}
-      </dl>
+          <dl className="dlv-inventory__legend">
+            {segments.map((segment) => (
+              <div key={segment.key}>
+                <dt><i className={`dlv-inventory__dot dlv-inventory__dot--${segment.tone}`} aria-hidden="true" />{segment.label}</dt>
+                <dd>{formatInt(segment.value)}个 · {formatPct(ratio(segment.value, inventory.totalCustomers))}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
     </section>
   );
 }
+
 
 function ComparisonTrendline({ row }) {
   const tone = safeTone(row.statusTone);
@@ -915,7 +999,7 @@ export default function DeliveryPanel({
             />
           </div>
 
-          <TrialInventoryBar inventory={snapshot.trialInventory} asOfDate={snapshot.asOfDate} />
+          <TrialInventoryBar inventory={snapshot.trialInventory} asOfDate={snapshot.asOfDate} tokens={tokens} />
 
           <ComparisonBand
             rows={snapshot.comparisonSeries?.length ? snapshot.comparisonSeries : []}

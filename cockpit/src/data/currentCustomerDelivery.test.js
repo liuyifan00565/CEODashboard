@@ -239,3 +239,63 @@ test('对比带不把「未导入」算成环比恶化，但超期这类跨月�
   assert.equal(byKey.urgentRisk.points.at(-1).value, 30);
   assert.equal(byKey.urgentRisk.status, '改善');
 });
+
+test('在试账号按开通月份铺开：旧月份在前，各月之和等于顶部 KPI，所选月点亮', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      trialChannelCounts: [{ channelKey: 'online', count: 554 }],
+      trialOpenedByMonth: [
+        { monthKey: '2026-07', count: 74 },
+        { monthKey: '2025-08', count: 85 },
+        { monthKey: '2025-09', count: 395 },
+        { monthKey: '2025-10', count: 0 },
+      ],
+      deals: [],
+    },
+  });
+
+  const inventory = snapshot.trialInventory;
+  assert.equal(inventory.source, 'account');
+  assert.deepEqual(inventory.months.map((row) => row.monthKey), ['2025-08', '2025-09', '2026-07'], '旧月份在前，空月份剔掉');
+  assert.equal(inventory.totalCustomers, 554);
+  assert.equal(inventory.totalCustomers, snapshot.kpis.currentTrials, '各月之和不能和顶部 KPI 打架');
+  assert.deepEqual(inventory.months.map((row) => row.isSelected), [false, false, true]);
+  assert.equal(inventory.months.at(-1).monthLabel, '2026年7月');
+  assert.equal(inventory.snapshotDate, '2026-07-28');
+  assert.equal(inventory.wonCustomers, undefined, '账号口径拿不到转正，不能凭空给一个数');
+});
+
+test('没有账号快照时构成图回退售前明细四段，四段之和等于累计', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    monthKey: '2026-06',
+    asOfDate: '2026-06-30',
+    trials: [{
+      id: '1',
+      trialCode: 'T1',
+      customerId: 'C1',
+      customerName: 'C1',
+      channelKey: 'online',
+      channelName: '线上',
+      trialStartDate: '2026-06-01',
+      baseExpiryDate: '2026-06-20',
+      currentExpiryDate: '2026-06-20',
+      trialCompletedAt: '2026-06-18 10:00:00',
+      dealAt: '2026-06-18 12:00:00',
+      behaviors: [],
+      extensions: [],
+      assignments: [],
+    }],
+    currentCustomer: { available: false, snapshotDate: '', trialChannelCounts: [], trialOpenedByMonth: [], deals: [] },
+  });
+
+  const inventory = snapshot.trialInventory;
+  assert.equal(inventory.source, 'presale');
+  assert.equal(
+    inventory.activeCustomers + inventory.overdueCustomers + inventory.wonCustomers + inventory.lostCustomers,
+    inventory.totalCustomers,
+  );
+});

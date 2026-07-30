@@ -348,6 +348,31 @@ export function buildConversionCohorts({
 // 任何进度点的转化率都是 0，画出来是一条恒零线，反而会被读成「转化率为零」。
 // 结论：这个业务没有早期信号，只能等队列成熟——因此月份选择器必须能回溯足够远。
 
+// 账号口径的在试构成：**只数此刻还在试的账号**，到期停用的一个都不进分母。
+// 按开通月份铺开，旧月份在左、最近月份在右，回答「现在还活着的试用是哪几个月开的」。
+// 各月之和等于在试总数，也等于顶部「当前试用用户」KPI 与分布环图合计。
+// 这里没有「已转正」：上游给正式版另开新账号，试用账号只是到期停用，账号数据里不存在
+// 可归因的转正事件；转正与转化率只在售前明细口径的模块里出现（见 buildTrialInventory）。
+const OPENED_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export function buildAccountTrialInventory(openedByMonth, snapshotDate, selectedMonthKey) {
+  const months = [...(openedByMonth || [])]
+    .map((row) => ({ monthKey: String(row.monthKey), count: Number(row.count || 0) }))
+    .filter((row) => OPENED_MONTH_PATTERN.test(row.monthKey) && row.count > 0)
+    .sort((left, right) => left.monthKey.localeCompare(right.monthKey))
+    .map((row) => ({
+      ...row,
+      monthLabel: toMonthLabel(row.monthKey),
+      isSelected: row.monthKey === selectedMonthKey,
+    }));
+  return {
+    source: 'account',
+    totalCustomers: months.reduce((sum, row) => sum + row.count, 0),
+    months,
+    snapshotDate: snapshotDate || '',
+  };
+}
+
 // 存量视角：截止统计日累计开过多少试用账号，现在分别落在哪个状态。
 // 与队列视角对账：累计转正 = Σ 各月队列的累计成交。
 export function buildTrialInventory({ trials = [], asOfDate }) {
@@ -363,6 +388,7 @@ export function buildTrialInventory({ trials = [], asOfDate }) {
   )).length;
   const startMonths = members.map((trial) => monthKeyOf(trial.trialStartDate)).sort();
   return {
+    source: 'presale',
     totalCustomers: members.length,
     activeCustomers: openMembers.length - overdueCustomers,
     overdueCustomers,
@@ -626,7 +652,7 @@ export function buildPresaleTrialSnapshot({
   const purchasedVersionCatalog = buildDynamicCatalog(versions, preparedTrials, 'purchasedVersionKey', 'purchasedVersionName');
   const selectedCohortMembers = cohortMembersOfMonth(preparedTrials, monthKey, asOfDate);
   const versionFunnel = buildVersionFunnel({ members: selectedCohortMembers, versionCatalog, asOfDate });
-  const trialInventory = buildTrialInventory({ trials: preparedTrials, asOfDate });
+  const presaleTrialInventory = buildTrialInventory({ trials: preparedTrials, asOfDate });
   const pricedForecastTrials = forecastTrials.filter((trial) => trial.expectedVersionKey && versionPrice(trial, versionByKey) > 0);
   const monthlyExpiryTrials = operationalTrials.filter((trial) => monthKeyOf(trial.effectiveExpiryDate) === monthKey);
   const nearDeadlineTrials = monthlyExpiryTrials.filter((trial) => trial.riskState === 'near');
@@ -655,14 +681,20 @@ export function buildPresaleTrialSnapshot({
   const snapshotTrialTotal = usesCurrentCustomerSnapshot
     ? (currentCustomer.trialChannelCounts || []).reduce((sum, row) => sum + Number(row.count || 0), 0)
     : 0;
-  const snapshotTrialOpenedInMonth = usesCurrentCustomerSnapshot
-    ? Number((currentCustomer.trialOpenedByMonth || []).find((row) => row.monthKey === monthKey)?.count || 0)
+  const accountTrialInventory = usesCurrentCustomerSnapshot
+    ? buildAccountTrialInventory(currentCustomer.trialOpenedByMonth, currentCustomer.snapshotDate, monthKey)
+    : null;
+  // 所选月开通数从同一份按月明细里取，不再单独查库，两处不可能对不上。
+  const snapshotTrialOpenedInMonth = accountTrialInventory
+    ? (accountTrialInventory.months.find((row) => row.monthKey === monthKey)?.count || 0)
     : 0;
 
   // 该月的售前 Excel 是否导入过：既没有本月开始的试用，也没有本月成交，就是没导入。
   // 这种情况下转化率/预计金额/平均周期显示 0 会被读成「一个都没转化」，必须把「没有数据」
   // 和「数据是 0」分开——本地库 7 月就是没导入，不是当月一个都没转。
   const hasPresaleDetailForMonth = newTrials > 0 || wonThisMonth.length > 0;
+  // 在试构成图跟着走账号口径，各月之和恒等于顶部 KPI；没有快照才回退售前明细的四段存量条。
+  const trialInventory = accountTrialInventory || presaleTrialInventory;
 
   const kpis = {
     currentTrials: usesCurrentCustomerSnapshot ? snapshotTrialTotal : currentTrials.length,

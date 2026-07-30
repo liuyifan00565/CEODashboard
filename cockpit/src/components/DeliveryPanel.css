@@ -475,6 +475,11 @@
 .dlv-inventory__seg--risk,
 .dlv-inventory__dot--risk { background: var(--chart-cyan); }
 
+/* 在试账号按开通月份的柱状图；月份可能有十几个，给足高度不然柱子挤成一条 */
+.dlv-inventory__months {
+  height: 132px;
+}
+
 .dlv-inventory__legend {
   margin: 0;
   display: flex;
