@@ -31,7 +31,7 @@ export async function loadCurrentCustomers({
   const payload = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(payload.error || `当前客户加载失败（HTTP ${response.status}）`);
+    throw new Error(payload.error || `客户概览加载失败（HTTP ${response.status}）`);
   }
 
   return {

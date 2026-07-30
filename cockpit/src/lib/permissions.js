@@ -89,7 +89,7 @@ export function buildDashboardMenu(menuItems, maintenanceItems, user) {
 export function buildSystemMenu(user) {
   const items = [{ key: 'dashboard-home', name: '经营总览', icon: 'return', section: '导航' }];
   if (canOpenSystemPage(user, 'admin-data')) {
-    items.push({ key: 'admin-data', name: '全量数据管理', icon: 'database', section: '系统管理' });
+    items.push({ key: 'admin-data', name: '数据管理', icon: 'database', section: '系统管理' });
   }
   if (canOpenSystemPage(user, 'admin-accounts')) {
     items.push({ key: 'admin-accounts', name: '账户管理', icon: 'accounts', section: '系统管理' });

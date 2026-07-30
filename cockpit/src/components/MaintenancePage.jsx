@@ -569,7 +569,7 @@ const PresaleTrialMaintenancePage = forwardRef(function PresaleTrialMaintenanceP
         meta={`真实主记录 ${Number(summary?.businessTrials || 0).toLocaleString('zh-CN')} 条 · 本地种子 ${Number(summary?.seedTrials || 0).toLocaleString('zh-CN')} 条`}
         className="mnt-main-panel"
       >
-        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；回款、试用转正和退款请在“全量数据管理”按完整工作簿导入。本页不会创建未来目标或经营预期，系统会校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
+        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；回款、试用转正和退款请在“数据管理”按完整工作簿导入。本页不会创建未来目标或经营预期，系统会校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
         <MatrixShell className="mnt-update-table-wrap">
           <table className="mnt-user-table mnt-update-table">
             <thead><tr><th>数据组</th><th>真实记录数</th><th>最近写入</th><th>数据表</th></tr></thead>

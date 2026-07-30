@@ -57,7 +57,7 @@ test('keeps the latest business month across dashboard and AI, while delivery an
   assert.match(appSource, /businessAsOfDate: ''/);
   assert.match(appSource, /loadDashboardData\(\{[\s\S]*?signal: controller\.signal,[\s\S]*?applySnapshot: false/);
   assert.match(appSource, /const controller = new AbortController\(\);[\s\S]*?signal: controller\.signal[\s\S]*?controller\.abort\(\);/);
-  // 售前与试用自己选月份：全局经营月份取「最近有实收的月份」，收入没导到本月就会把本页拉回上个月。
+  // 试用转化自己选月份：全局经营月份取「最近有实收的月份」，收入没导到本月就会把本页拉回上个月。
   assert.doesNotMatch(appSource, /<DeliveryPanel[\s\S]*?analysisMonthKey=/);
   assert.match(appSource, /<AIAnalysisWidget[\s\S]*?businessMonth=\{analysisMeta\.businessMonth\}/);
   assert.match(appSource, /formatBusinessAsOfDate\(analysisMeta\.businessAsOfDate\)/);

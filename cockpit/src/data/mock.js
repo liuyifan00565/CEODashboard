@@ -476,7 +476,7 @@ let LIVE_REVENUE_ORDER_ROWS = [];
 let LIVE_OPENING_DETAIL_ROWS = [];
 let LIVE_VERSION_DETAIL_ROWS = [];
 
-// ===== 积分用量分析（参考原积分看板，积分单位为点，趋势单位为万点）=====
+// ===== 积分用量（参考原积分看板，积分单位为点，趋势单位为万点）=====
 export const COMPUTE_OVERVIEW = {
   totalCapacity: 2650773741,
   addedCapacity: 449249887,
@@ -1136,9 +1136,9 @@ export function getDeliveryCollaborationSummary() {
 // 侧边菜单
 export const MENU = [
   { key: 'overview', name: '经营总览', channelKey: 'all' },
-  { key: 'compute', name: '积分用量分析', channelKey: 'all' },
-  { key: 'delivery', name: '售前与试用', channelKey: 'all', icon: 'delivery' },
-  { key: 'current-customers', name: '当前客户', channelKey: 'all', icon: 'accounts' },
+  { key: 'compute', name: '积分用量', channelKey: 'all' },
+  { key: 'delivery', name: '试用转化', channelKey: 'all', icon: 'delivery' },
+  { key: 'current-customers', name: '客户概览', channelKey: 'all', icon: 'accounts' },
 ];
 
 // 数据维护侧栏扁平化：不再按"数据状态/主数据/计划/业务事实"细分小组（一组一两项太碎），

@@ -15,16 +15,16 @@ export const PAGE_GROUPS = Object.freeze([
 
 export const PAGES = Object.freeze([
   { key: 'overview', name: '经营总览', group: 'dashboard' },
-  { key: 'compute', name: '积分用量分析', group: 'dashboard' },
-  { key: 'delivery', name: '售前与试用', group: 'dashboard' },
-  { key: 'current-customers', name: '当前客户', group: 'dashboard' },
+  { key: 'compute', name: '积分用量', group: 'dashboard' },
+  { key: 'delivery', name: '试用转化', group: 'dashboard' },
+  { key: 'current-customers', name: '客户概览', group: 'dashboard' },
   { key: 'update-monitor-maintenance', name: '数据更新看板', group: 'maintenance' },
   { key: 'org-maintenance', name: '组织与人员', group: 'maintenance' },
   { key: 'channel-maintenance', name: '渠道维护', group: 'maintenance' },
   { key: 'target-maintenance', name: '目标与预期', group: 'maintenance' },
   { key: 'cost-maintenance', name: '成本维护', group: 'maintenance' },
   { key: 'presale-trial-maintenance', name: '试用数据导入', group: 'maintenance' },
-  { key: 'admin-data', name: '全量数据管理', group: 'system' },
+  { key: 'admin-data', name: '数据管理', group: 'system' },
   { key: 'admin-accounts', name: '账户管理', group: 'system' },
 ]);
 

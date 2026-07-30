@@ -68,7 +68,7 @@ test('combines version rows using aggregated recovery baselines', () => {
 test('defines overview, compute, delivery and current customers on the main nav', () => {
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '积分用量分析', '售前与试用', '当前客户']
+    ['经营总览', '积分用量', '试用转化', '客户概览']
   );
   assert.deepEqual(
     MENU.map((item) => getDashboardChannelKey(item.key)),
@@ -92,7 +92,7 @@ test('groups the complete data maintenance responsibility map', () => {
   assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '积分用量分析', '售前与试用', '当前客户']
+    ['经营总览', '积分用量', '试用转化', '客户概览']
   );
 });
 

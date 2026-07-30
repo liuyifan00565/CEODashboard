@@ -385,7 +385,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
     <div className="adm-page">
       <header className="adm-toolbar">
         <div>
-          <h2>全量数据管理 · 系统恢复</h2>
+          <h2>数据管理 · 系统恢复</h2>
           <span>仅超级管理员 · 模板 {WORKBOOK_TEMPLATE_VERSION} · {ADMIN_DATA_SHEET_NAMES.length} 个必需 Sheet</span>
         </div>
         {canImport && <button className="adm-btn" type="button" onClick={handleDownloadTemplate} disabled={status === 'downloading'}>{status === 'downloading' ? '下载中…' : '下载完整模板'}</button>}
@@ -401,7 +401,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
           <div className="adm-section-head">
             <div>
               <h3 id="admin-compute-sync-title">积分同步</h3>
-              <p>手动触发一次与每日定时任务相同的积分平台数据拉取，落库后立即刷新积分用量分析页。</p>
+              <p>手动触发一次与每日定时任务相同的积分平台数据拉取，落库后立即刷新积分用量页。</p>
             </div>
             <div className="adm-section-actions">
               <button className="adm-btn" type="button" onClick={handleSyncCompute} disabled={syncStatus === 'loading'}>{syncStatus === 'loading' ? '同步中…' : '手动同步积分'}</button>

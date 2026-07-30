@@ -728,7 +728,7 @@ export default function App() {
               ) : isDeliveryPage ? (
                 <div className="dash-secondary-delivery" data-anim>
                   <SearchResultBorder active={matchesSearchTerm(PANEL_KEYWORDS.delivery, searchTerm)}>
-                    {/* 售前与试用自己选月份，不跟随全局经营月份：全局月份取「最近有实收的月份」，
+                    {/* 试用转化自己选月份，不跟随全局经营月份：全局月份取「最近有实收的月份」，
                         7 月还没导收入就会把整页拉回 6 月，而试用链路和收入导入进度无关。 */}
                     <DeliveryPanel canWriteBusinessData={canWriteBusinessData} />
                   </SearchResultBorder>

@@ -266,7 +266,7 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
                         <div className="adm-row-actions">
                           <button className="adm-btn adm-btn--small" type="button" onClick={() => handleSave(account)} disabled={busy}>保存</button>
                           <button className="adm-btn adm-btn--small" type="button" onClick={() => { setMessage(''); setResetAccount(account); }} disabled={busy || isCurrent} title={isCurrent ? '不能将当前会话重置为临时密码' : ''}>重置</button>
-                          <button className="adm-btn adm-btn--small adm-btn--danger" type="button" onClick={() => { setMessage(''); setDeleteAccountTarget(account); }} disabled={busy || isCurrent} title={isCurrent ? '不能删除自己的账号' : ''}>删除用户</button>
+                          <button className="adm-btn adm-btn--small adm-btn--danger" type="button" onClick={() => { setMessage(''); setDeleteAccountTarget(account); }} disabled={busy || isCurrent} title={isCurrent ? '不能删除自己的账号' : ''}>删除</button>
                         </div>
                       </td>
                     </tr>
@@ -328,7 +328,7 @@ export default function AdminAccountsPage({ currentUser, onCurrentUserChanged })
           <p className="adm-inline-note">
             {isFixedRole(createDraft.role)
               ? '固定角色套用预设页面；逐页调整会把角色改为自定义。'
-              : '自定义角色的权限由勾选的页面决定：勾了维护页即可写业务数据，勾了全量数据管理即可导入和清空，勾了账户管理即可管账号。'}
+              : '自定义角色的权限由勾选的页面决定：勾了维护页即可写业务数据，勾了数据管理即可导入和清空，勾了账户管理即可管账号。'}
           </p>
           {message && status === 'error' && <p className="adm-message adm-message--error" role="alert">{message}</p>}
           <footer className="adm-dialog__actions">

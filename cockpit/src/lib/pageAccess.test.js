@@ -87,7 +87,7 @@ test('custom permissions are derived from the pages that are ticked', () => {
   assert.equal(maintenance.canAccessMaintenance, true);
   assert.equal(maintenance.canWriteBusinessData, true);
   assert.equal(maintenance.canBulkImport, false);
-  // 全量数据管理 → 导入 + 清空；账户管理 → 管账号。两者互不牵连。
+  // 数据管理 → 导入 + 清空；账户管理 → 管账号。两者互不牵连。
   const bulk = derivePermissions(['admin-data']);
   assert.deepEqual([bulk.canBulkImport, bulk.canClearData, bulk.canManageAccounts], [true, true, false]);
   const accounts = derivePermissions(['admin-accounts']);

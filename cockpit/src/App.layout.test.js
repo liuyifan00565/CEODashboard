@@ -1294,10 +1294,10 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /function DeliveryPanel\(\{[\s\S]*?dataLoader = DEFAULT_DELIVERY_LOADER,[\s\S]*?canWriteBusinessData = false,[\s\S]*?\}\)/);
   assert.doesNotMatch(deliveryPanelSource, /analysisMonthKey|usesControlledMonth|showMonthControl/);
   assert.doesNotMatch(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = (?:async )?\(\) =>/);
-  assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">售前与试用<\/h2>/);
+  assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">试用转化<\/h2>/);
   assert.match(deliveryPanelSource, /售前试用转化与配置负载/);
   assert.match(deliveryPanelSource, /数据库明细/);
-  assert.match(deliveryPanelSource, /选择售前与试用月份/);
+  assert.match(deliveryPanelSource, /选择试用转化月份/);
   assert.match(deliveryPanelSource, /统计日 \{asOfDate \|\| '—'\} · 更新 \{updatedAt \|\| '—'\}/);
   assert.match(deliveryPanelSource, /历史延续\$\{formatInt\(snapshot\.kpis\.historicalCarryover\)\}/);
   assert.match(deliveryPanelSource, /结束点为成交日/);
@@ -1531,7 +1531,7 @@ test('data-maintenance sidebar 只保留业务维护分组，系统治理独立�
   // buildMaintenanceMenu 不再把系统治理页面拼进数据维护工作台
   assert.doesNotMatch(permissionsSource, /function buildMaintenanceMenu\(menuItems, user\) \{[\s\S]*?section: '系统治理'[\s\S]*?return items;/);
   // 系统治理页面改由独立的 buildSystemMenu 输出，归到“系统管理”分组
-  assert.match(permissionsSource, /function buildSystemMenu\(user\) \{[\s\S]*?name: '全量数据管理'[\s\S]*?section: '系统管理'[\s\S]*?name: '账户管理'[\s\S]*?return items;/);
+  assert.match(permissionsSource, /function buildSystemMenu\(user\) \{[\s\S]*?name: '数据管理'[\s\S]*?section: '系统管理'[\s\S]*?name: '账户管理'[\s\S]*?return items;/);
 });
 
 test('renders the conversion rate card ahead of the total-investment card', () => {

@@ -153,7 +153,7 @@ const COLUMNS = [
   {
     key: 'usage30Days',
     label: '本月用量',
-    title: '本月 1 日至昨日的累计消耗，与积分用量分析页口径一致',
+    title: '本月 1 日至昨日的累计消耗，与积分用量页口径一致',
     className: 'cc-number',
     render: (row) => number(row.usage30Days),
   },
@@ -323,7 +323,7 @@ export default function CurrentCustomersPage() {
         setState((current) => ({
           ...current,
           status: 'error',
-          error: error.message || '当前客户加载失败',
+          error: error.message || '客户概览加载失败',
         }));
       });
 
@@ -418,7 +418,7 @@ export default function CurrentCustomersPage() {
   const shownColumns = useMemo(() => visibleColumns(COLUMNS, columnPreferences), [columnPreferences]);
 
   return (
-    <section className="cc-page" aria-label="当前客户看板">
+    <section className="cc-page" aria-label="客户概览看板">
       <div className="cc-kpi-grid">
         <SummaryCard label="符合条件客户" value={number(state.total)} note="上游接口总数" />
         <SummaryCard label="本页正常客户" value={number(pageMetrics.active)} note={`本页 ${state.rows.length} 条`} />
@@ -512,13 +512,13 @@ export default function CurrentCustomersPage() {
 
       {state.status === 'error' ? (
         <div className="cc-state cc-state--error" role="alert">
-          <strong>当前客户加载失败</strong>
+          <strong>客户概览加载失败</strong>
           <span>{state.error}</span>
           <button type="button" onClick={() => setRefreshKey((value) => value + 1)}>重试</button>
         </div>
       ) : (
         <div className="cc-table-panel" aria-busy={state.status === 'loading'}>
-          {showLoading && <div className="cc-loading">正在读取当前客户…</div>}
+          {showLoading && <div className="cc-loading">正在读取客户概览…</div>}
           <div className="cc-table-scroll">
             <table>
               <thead>

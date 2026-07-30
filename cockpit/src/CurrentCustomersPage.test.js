@@ -11,7 +11,7 @@ const serverSource = readFileSync(new URL('../server.js', import.meta.url), 'utf
 const viteSource = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
 
 test('adds current customers as a separate lazy dashboard page', () => {
-  assert.match(menuSource, /\{ key: 'current-customers', name: '当前客户', channelKey: 'all', icon: 'accounts' \}/);
+  assert.match(menuSource, /\{ key: 'current-customers', name: '客户概览', channelKey: 'all', icon: 'accounts' \}/);
   assert.match(appSource, /const loadCurrentCustomersPageChunk = \(\) => import\('\.\/components\/CurrentCustomersPage'\);/);
   assert.match(appSource, /const CurrentCustomersPage = lazy\(loadCurrentCustomersPageChunk\);/);
   assert.match(appSource, /const isCurrentCustomersPage = activeMenu === 'current-customers';/);
