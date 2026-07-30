@@ -28,6 +28,10 @@ const EXTENSION_FILTER_OPTIONS = [
   { value: 'extended', label: '已延期' },
 ];
 
+// 所选月一行售前明细都没导入时的统一文案：0 会被读成「一个都没转化」，必须说清是没有数据。
+// 只用在纯 Excel 口径的卡片上；成交版本占比走 conversionEvents，不受本月导没导入影响。
+const PRESALE_DETAIL_MISSING_HINT = '本月未导入售前明细';
+
 const TONE_NAMES = new Set(['good', 'warn', 'risk', 'neutral', 'info', 'primary']);
 const DEFAULT_DELIVERY_LOADER = loadPresaleTrialDashboard;
 
@@ -430,14 +434,18 @@ function TrialInventoryBar({ inventory, asOfDate }) {
 
 function ComparisonTrendline({ row }) {
   const tone = safeTone(row.statusTone);
-  const values = row.points.map((point) => point.value);
-  const max = Math.max(...values);
-  const min = Math.min(...values);
+  // value 为 null 表示该月没导入售前明细：不能当成 0 画进折线，否则「没上传」看着就是「掉到 0」。
+  const values = row.points.map((point) => point.value).filter((value) => value !== null);
+  const max = values.length ? Math.max(...values) : 0;
+  const min = values.length ? Math.min(...values) : 0;
   const span = max - min;
   // 全平时压在中线，避免除零把折线甩出画布。
   const pointY = (value) => (span === 0 ? 50 : 82 - ((value - min) / span) * 64);
   const pointX = (index) => (row.points.length === 1 ? 50 : 4 + (index / (row.points.length - 1)) * 92);
-  const polyline = row.points.map((point, index) => `${pointX(index)},${pointY(point.value)}`).join(' ');
+  const polyline = row.points
+    .map((point, index) => (point.value === null ? null : `${pointX(index)},${pointY(point.value)}`))
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <article className="dlv-comparison-item">
@@ -454,7 +462,7 @@ function ComparisonTrendline({ row }) {
         </figcaption>
         <svg className="dlv-slope__plot" viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="30" aria-hidden="true" focusable="false">
           <polyline className="dlv-slope__line" points={polyline} vectorEffect="non-scaling-stroke" />
-          {row.points.map((point, index) => (
+          {row.points.map((point, index) => (point.value === null ? null : (
             <circle
               key={point.monthKey}
               className={`dlv-slope__point${index < row.points.length - 1 ? ' dlv-slope__point--previous' : ' dlv-slope__point--current'}`}
@@ -463,7 +471,7 @@ function ComparisonTrendline({ row }) {
               r={index === row.points.length - 1 ? 4.5 : 3}
               vectorEffect="non-scaling-stroke"
             />
-          ))}
+          )))}
         </svg>
         <div className="dlv-slope__values">
           {row.points.map((point, index) => (
@@ -870,19 +878,23 @@ export default function DeliveryPanel({
             />
             <KpiCard
               label="试用转化率"
-              value={formatPct(snapshot.kpis.conversionRate)}
-              helper={`本月开始${formatInt(snapshot.kpis.cohortStartedCustomers)}个 · 到期7天内成交${formatInt(snapshot.kpis.cohortWonCustomers)}个${
-                snapshot.kpis.cohortLateWonCustomers > 0 ? ` · 另有${formatInt(snapshot.kpis.cohortLateWonCustomers)}个超窗成交` : ''
-              }${
-                snapshot.kpis.cohortIsMature ? '' : ` · ${formatInt(snapshot.kpis.cohortPendingCustomers)}个试用期未走完`
-              }`}
+              value={snapshot.hasPresaleDetailForMonth ? formatPct(snapshot.kpis.conversionRate) : '—'}
+              helper={snapshot.hasPresaleDetailForMonth
+                ? `本月开始${formatInt(snapshot.kpis.cohortStartedCustomers)}个 · 到期7天内成交${formatInt(snapshot.kpis.cohortWonCustomers)}个${
+                  snapshot.kpis.cohortLateWonCustomers > 0 ? ` · 另有${formatInt(snapshot.kpis.cohortLateWonCustomers)}个超窗成交` : ''
+                }${
+                  snapshot.kpis.cohortIsMature ? '' : ` · ${formatInt(snapshot.kpis.cohortPendingCustomers)}个试用期未走完`
+                }`
+                : PRESALE_DETAIL_MISSING_HINT}
               tone="good"
             />
             <KpiCard
               label="总预计成交金额"
-              value={(Number(snapshot.kpis.expectedAmountWan) || 0).toFixed(2)}
-              unit="万"
-              helper={`${formatInt(snapshot.kpis.pricedForecastUserCount)}个本月到期用户按版本计价`}
+              value={snapshot.hasPresaleDetailForMonth ? (Number(snapshot.kpis.expectedAmountWan) || 0).toFixed(2) : '—'}
+              unit={snapshot.hasPresaleDetailForMonth ? '万' : ''}
+              helper={snapshot.hasPresaleDetailForMonth
+                ? `${formatInt(snapshot.kpis.pricedForecastUserCount)}个本月到期用户按版本计价`
+                : PRESALE_DETAIL_MISSING_HINT}
               tone="warn"
             />
             <KpiCard
@@ -894,9 +906,11 @@ export default function DeliveryPanel({
             />
             <KpiCard
               label="平均试用周期"
-              value={(Number(snapshot.kpis.averageTrialDays) || 0).toFixed(1)}
-              unit="天"
-              helper={`${formatInt(snapshot.kpis.averageTrialCustomerCount)}个本月成交用户 · 结束点为成交日`}
+              value={snapshot.hasPresaleDetailForMonth ? (Number(snapshot.kpis.averageTrialDays) || 0).toFixed(1) : '—'}
+              unit={snapshot.hasPresaleDetailForMonth ? '天' : ''}
+              helper={snapshot.hasPresaleDetailForMonth
+                ? `${formatInt(snapshot.kpis.averageTrialCustomerCount)}个本月成交用户 · 结束点为成交日`
+                : PRESALE_DETAIL_MISSING_HINT}
               tone="good"
             />
           </div>

@@ -56,6 +56,14 @@ const COMPARISON_DEFINITIONS = Object.freeze({
 
 const COMPARISON_KEYS = Object.freeze(Object.keys(COMPARISON_DEFINITIONS));
 
+// 这些指标只由售前 Excel 明细算出：所选月没导入时它们是 0，而 0 会被读成「一个都没转化」。
+// urgentRisk 不在其中——它统计的是有效到期日落在本月的试用，来源是更早月份导入的行，
+// 本月没导入照样是真数（本地库 7 月的 30 个超期就来自 6 月导入的试用）。
+// 成交版本占比也不在其中：它走 conversionEvents 的跃迁日，不依赖本月有没有导入。
+export const MONTH_IMPORT_DEPENDENT_KEYS = Object.freeze([
+  'newTrials', 'convertedCustomers', 'conversionRate', 'expectedAmountWan', 'averageTrialDays',
+]);
+
 function roundToOne(value) {
   return Math.round((Number(value) + Number.EPSILON) * 10) / 10;
 }
@@ -651,6 +659,11 @@ export function buildPresaleTrialSnapshot({
     ? Number((currentCustomer.trialOpenedByMonth || []).find((row) => row.monthKey === monthKey)?.count || 0)
     : 0;
 
+  // 该月的售前 Excel 是否导入过：既没有本月开始的试用，也没有本月成交，就是没导入。
+  // 这种情况下转化率/预计金额/平均周期显示 0 会被读成「一个都没转化」，必须把「没有数据」
+  // 和「数据是 0」分开——本地库 7 月就是没导入，不是当月一个都没转。
+  const hasPresaleDetailForMonth = newTrials > 0 || wonThisMonth.length > 0;
+
   const kpis = {
     currentTrials: usesCurrentCustomerSnapshot ? snapshotTrialTotal : currentTrials.length,
     currentMonthActiveTrials: usesCurrentCustomerSnapshot ? snapshotTrialOpenedInMonth : currentMonthActiveTrials.length,
@@ -919,6 +932,7 @@ export function buildPresaleTrialSnapshot({
     conversionVersionBreakdownByChannel,
     usesCurrentCustomerSnapshot,
     currentCustomerSnapshotDate: usesCurrentCustomerSnapshot ? currentCustomer.snapshotDate : '',
+    hasPresaleDetailForMonth,
     currentCustomerDealCount: currentCustomerDeals ? currentCustomerDeals.length : 0,
     staffLoadsByChannel,
     extensionCandidates,
@@ -1006,23 +1020,27 @@ export function buildComparisonSeries(monthlyComparison = []) {
   const previous = monthlyComparison[monthlyComparison.length - 2];
   return COMPARISON_KEYS.map((key) => {
     const definition = COMPARISON_DEFINITIONS[key];
+    // 依赖本月导入的指标，在没导入的月份上不给数也不给环比结论：否则「7 月未导入」会被
+    // 算成「转化率恶化 19.8pp」「新增试用下降 100%」，把一次没上传说成业务崩了。
+    const dependsOnImport = MONTH_IMPORT_DEPENDENT_KEYS.includes(key);
+    const hasValue = (month) => !dependsOnImport || month?.hasPresaleDetail !== false;
     const current = Number(latest.metrics?.[key] || 0);
     const prior = Number(previous?.metrics?.[key] || 0);
+    const comparable = hasValue(latest) && hasValue(previous);
     return {
       key,
       label: definition.label,
-      points: monthlyComparison.map((month) => {
-        const value = Number(month.metrics?.[key] || 0);
-        return {
-          monthKey: month.monthKey,
-          monthLabel: month.monthLabel,
-          value,
-          label: formatMetricValue(value, definition),
-        };
-      }),
-      currentRaw: current,
-      previousRaw: prior,
-      ...formatComparisonChange(key, current, prior),
+      points: monthlyComparison.map((month) => ({
+        monthKey: month.monthKey,
+        monthLabel: month.monthLabel,
+        value: hasValue(month) ? Number(month.metrics?.[key] || 0) : null,
+        label: hasValue(month) ? formatMetricValue(Number(month.metrics?.[key] || 0), definition) : '未导入',
+      })),
+      currentRaw: comparable ? current : null,
+      previousRaw: comparable ? prior : null,
+      ...(comparable
+        ? formatComparisonChange(key, current, prior)
+        : { changeLabel: '—', status: '未导入', statusTone: 'neutral' }),
     };
   });
 }
@@ -1047,6 +1065,7 @@ function buildMonthlyComparison(payload, snapshot) {
       monthKey: key,
       monthLabel: toMonthLabel(key),
       isSelected,
+      hasPresaleDetail: monthSnapshot.hasPresaleDetailForMonth,
       metrics: {
         ...toComparisonMetrics(monthSnapshot.kpis),
         conversionRate: cohortRateByMonth.get(key) || 0,

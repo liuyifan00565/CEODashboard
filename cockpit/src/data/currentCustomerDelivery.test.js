@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  MONTH_IMPORT_DEPENDENT_KEYS,
   UNASSIGNED_CHANNEL_KEY,
+  buildComparisonSeries,
   applyCurrentTrialCounts,
   buildDealVersionBreakdown,
   buildPresaleTrialSnapshot,
@@ -193,4 +195,47 @@ test('所选月在按月明细里缺席时当月开通计 0，不报错也不回
 
   assert.equal(snapshot.kpis.currentMonthActiveTrials, 0);
   assert.equal(snapshot.kpis.historicalCarryover, 554);
+});
+
+test('所选月没有任何售前明细行时标记为未导入，有行才算出了真实的 0', () => {
+  const emptyMonth = buildPresaleTrialSnapshot({ ...SNAPSHOT_INPUT, trials: [] });
+  assert.equal(emptyMonth.hasPresaleDetailForMonth, false, '7 月一行都没导入，不能把 0% 当业务结果');
+
+  const startedButNotWon = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    trials: [{
+      id: '1',
+      trialCode: 'T1',
+      customerId: 'C1',
+      customerName: 'C1',
+      channelKey: 'online',
+      channelName: '线上',
+      trialStartDate: '2026-07-02',
+      baseExpiryDate: '2026-07-16',
+      currentExpiryDate: '2026-07-16',
+      behaviors: [],
+      extensions: [],
+      assignments: [],
+    }],
+  });
+  assert.equal(startedButNotWon.hasPresaleDetailForMonth, true, '本月有新开试用，0 成交是真实结果');
+});
+
+test('对比带不把「未导入」算成环比恶化，但超期这类跨月指标照常给结论', () => {
+  const monthlyComparison = [
+    { monthKey: '2026-06', monthLabel: '2026年6月', hasPresaleDetail: true, metrics: { newTrials: 121, convertedCustomers: 52, conversionRate: 19.8, expectedAmountWan: 0, urgentRisk: 127, averageTrialDays: 30.3 } },
+    { monthKey: '2026-07', monthLabel: '2026年7月', hasPresaleDetail: false, metrics: { newTrials: 0, convertedCustomers: 0, conversionRate: 0, expectedAmountWan: 0, urgentRisk: 30, averageTrialDays: 0 } },
+  ];
+  const byKey = Object.fromEntries(buildComparisonSeries(monthlyComparison).map((row) => [row.key, row]));
+
+  for (const key of MONTH_IMPORT_DEPENDENT_KEYS) {
+    assert.equal(byKey[key].points.at(-1).value, null, `${key} 在未导入的月份不能给数值`);
+    assert.equal(byKey[key].points.at(-1).label, '未导入');
+    assert.equal(byKey[key].status, '未导入', `${key} 不能因为没导入就判成恶化/下降`);
+    assert.equal(byKey[key].changeLabel, '—');
+  }
+
+  // 风险及超期统计的是到期日落在本月的试用，来源是更早月份导入的行，本月没导入也是真数
+  assert.equal(byKey.urgentRisk.points.at(-1).value, 30);
+  assert.equal(byKey.urgentRisk.status, '改善');
 });
