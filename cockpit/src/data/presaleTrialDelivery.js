@@ -348,26 +348,88 @@ export function buildConversionCohorts({
 // 任何进度点的转化率都是 0，画出来是一条恒零线，反而会被读成「转化率为零」。
 // 结论：这个业务没有早期信号，只能等队列成熟——因此月份选择器必须能回溯足够远。
 
-// 账号口径的在试构成：**只数此刻还在试的账号**，到期停用的一个都不进分母。
-// 按开通月份铺开，旧月份在左、最近月份在右，回答「现在还活着的试用是哪几个月开的」。
-// 各月之和等于在试总数，也等于顶部「当前试用用户」KPI 与分布环图合计。
-// 这里没有「已转正」：上游给正式版另开新账号，试用账号只是到期停用，账号数据里不存在
-// 可归因的转正事件；转正与转化率只在售前明细口径的模块里出现（见 buildTrialInventory）。
+// 一张图上并排两根柱，**两根柱的月份含义不同，不是同一批账号**：
+// 仍在试 —— 按账号**开通月**，快照日还活着的试用账号（各月之和等于顶部「当前试用用户」KPI）；
+// 已知成交 —— 按**成交月**，有成交日期记录的成交（见 buildDealMonthSeries）。
+// 放在同一条月份轴上是为了同时看到「试用存量堆在哪几个月开的」和「成交打在哪个月」，
+// 图例与 tooltip 必须分别写明「开通于本月」「成交于本月」，否则会被读成同一批账号的前后状态。
+//
+// 成交数仍只认有成交日期记录的，是下限不是全量；不用「当前等级是正式版」推算，
+// 那会把从没试用过的直签一起算进来（当前正式版账号 1516 个，有成交日期可查的只有 51 个）。
 const OPENED_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-export function buildAccountTrialInventory(openedByMonth, snapshotDate, selectedMonthKey) {
-  const months = [...(openedByMonth || [])]
-    .map((row) => ({ monthKey: String(row.monthKey), count: Number(row.count || 0) }))
-    .filter((row) => OPENED_MONTH_PATTERN.test(row.monthKey) && row.count > 0)
+// 成交按**成交日期**归月，与「仍在试」按开通月不是同一个时间基准，两者不是同一批账号。
+// 转化率也跟着成交月走：分母是试用窗口跨过该月的售前试用客户（trial_start <= 月末且
+// 有效到期日 >= 月初），全部来自已记录的日期，不做任何推算。
+//
+// 分母走售前明细（289 条）而不是账号快照：快照只有 2026-07-28 一天，历史月份的在试
+// 账号数回溯不了，拿今天的 554 当每个历史月的分母就是把存量漂移当成率变化。
+//
+// 两条不给点的规则，缺一不可：
+// 1. 该月售前明细没覆盖（既没有本月开始的试用、也没有本月成交）—— 本地 2026-07 就是
+//    这种，0% 会被读成「7 月一个都没成」，实际是 7 月的表还没导。
+// 2. 分母小于 MIN_RATE_DENOMINATOR —— 2026-04 及以前每月只有 1–10 个在试，
+//    那是 6 月导入时顺带收进来的几条长试用，一笔成交就能把率甩动 10pp 以上。
+const MIN_RATE_DENOMINATOR = 20;
+
+export function buildDealMonthSeries({ trials = [], monthKeys = [], asOfDate }) {
+  return monthKeys.map((monthKey) => {
+    const monthStart = `${monthKey}-01`;
+    const monthEnd = monthEndDate(monthKey);
+    const inTrial = uniqueByCustomer(trials.filter((trial) => (
+      trial.trialStartDate
+      && trial.trialStartDate <= monthEnd
+      && (trial.effectiveExpiryDate || getEffectiveExpiryDate(trial, asOfDate)) >= monthStart
+    )));
+    const deals = uniqueByCustomer(trials.filter((trial) => (
+      isConvertedAsOf(trial, asOfDate)
+      && monthKeyOf(trial.dealAt) === monthKey
+      && dateOnly(trial.dealAt) <= asOfDate
+    )));
+    const started = trials.filter((trial) => monthKeyOf(trial.trialStartDate) === monthKey);
+    const hasPresaleDetail = started.length > 0 || deals.length > 0;
+    const ratable = hasPresaleDetail && inTrial.length >= MIN_RATE_DENOMINATOR;
+    return {
+      monthKey,
+      dealsInMonth: deals.length,
+      inTrialDuringMonth: inTrial.length,
+      conversionRate: ratable ? calculateConversionRate(deals.length, inTrial.length) : null,
+    };
+  });
+}
+
+export function buildAccountTrialCohorts(cohortsByMonth, snapshotDate, selectedMonthKey, dealMonthRows = []) {
+  const dealByMonth = new Map(dealMonthRows.map((row) => [row.monthKey, row]));
+  const stillByMonth = new Map((cohortsByMonth || [])
+    .map((row) => [String(row.monthKey), Number(row.stillTrial || 0)]));
+  const monthKeys = [...new Set([
+    ...stillByMonth.keys(),
+    ...dealMonthRows.filter((row) => row.dealsInMonth > 0).map((row) => row.monthKey),
+  ])].filter((monthKey) => OPENED_MONTH_PATTERN.test(monthKey));
+
+  const months = monthKeys
+    .map((monthKey) => {
+      const deal = dealByMonth.get(monthKey);
+      return {
+        monthKey,
+        stillTrial: stillByMonth.get(monthKey) || 0,
+        dealsInMonth: deal?.dealsInMonth || 0,
+        inTrialDuringMonth: deal?.inTrialDuringMonth || 0,
+        conversionRate: deal?.conversionRate ?? null,
+      };
+    })
+    .filter((row) => row.stillTrial > 0 || row.dealsInMonth > 0)
     .sort((left, right) => left.monthKey.localeCompare(right.monthKey))
     .map((row) => ({
       ...row,
       monthLabel: toMonthLabel(row.monthKey),
       isSelected: row.monthKey === selectedMonthKey,
     }));
+
   return {
     source: 'account',
-    totalCustomers: months.reduce((sum, row) => sum + row.count, 0),
+    totalCustomers: months.reduce((sum, row) => sum + row.stillTrial, 0),
+    totalKnownDeals: months.reduce((sum, row) => sum + row.dealsInMonth, 0),
     months,
     snapshotDate: snapshotDate || '',
   };
@@ -682,11 +744,27 @@ export function buildPresaleTrialSnapshot({
     ? (currentCustomer.trialChannelCounts || []).reduce((sum, row) => sum + Number(row.count || 0), 0)
     : 0;
   const accountTrialInventory = usesCurrentCustomerSnapshot
-    ? buildAccountTrialInventory(currentCustomer.trialOpenedByMonth, currentCustomer.snapshotDate, monthKey)
+    ? buildAccountTrialCohorts(
+      currentCustomer.trialCohortsByMonth,
+      currentCustomer.snapshotDate,
+      monthKey,
+      buildDealMonthSeries({
+        trials: preparedTrials,
+        // 月份轴是「有在试账号的开通月」∪「有成交的成交月」：成交月可能整月没有在试账号
+        // （本地 2026-03 就是），漏掉它那根成交柱会整根消失。
+        monthKeys: [...new Set([
+          ...(currentCustomer.trialCohortsByMonth || []).map((row) => String(row.monthKey)),
+          ...preparedTrials
+            .filter((trial) => isConvertedAsOf(trial, asOfDate) && dateOnly(trial.dealAt) <= asOfDate)
+            .map((trial) => monthKeyOf(trial.dealAt)),
+        ])],
+        asOfDate,
+      }),
+    )
     : null;
   // 所选月开通数从同一份按月明细里取，不再单独查库，两处不可能对不上。
   const snapshotTrialOpenedInMonth = accountTrialInventory
-    ? (accountTrialInventory.months.find((row) => row.monthKey === monthKey)?.count || 0)
+    ? (accountTrialInventory.months.find((row) => row.monthKey === monthKey)?.stillTrial || 0)
     : 0;
 
   // 该月的售前 Excel 是否导入过：既没有本月开始的试用，也没有本月成交，就是没导入。
@@ -956,6 +1034,9 @@ export function buildPresaleTrialSnapshot({
       conversionRate: previousCohort?.conversionRate || 0,
     }),
     conversionTrend,
+    // 有账号快照就画账号口径的两根事实柱；没有快照才回退到售前明细的队列趋势。
+    accountConversionTrend: accountTrialInventory?.months || null,
+    accountKnownDealTotal: accountTrialInventory?.totalKnownDeals ?? 0,
     trialInventory,
     versionFunnel,
     versionFunnelByChannel,

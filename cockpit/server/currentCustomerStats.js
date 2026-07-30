@@ -1,7 +1,7 @@
 /*
  更新时间: 2026-07-30 CST
- 更新内容: "成交版本占比"改按成交日期（试用版→正式版跃迁日）统计，不再用账号开通时间 opened_at；
-          取数移交 conversionEvents.js。"当前试用用户分布"口径不变。
+ 更新内容: "在试账号按开通月份"只返回在试数；成交与转化率改在前端按成交日期算（同源于售前明细）。
+          "成交版本占比""当前试用用户分布"口径不变。
  注意: 渠道读取时按最新人员/代称映射解析；解析不到即待归属，不使用历史猜测渠道兜底。
 */
 import { queryRows } from './db.js';
@@ -46,14 +46,18 @@ export async function readCurrentTrialChannelCounts(connection, { snapshotDate, 
 }
 
 /**
- * 上面那批仍在试用的账号，按开通月份汇总，旧月份在前。
- * 谓词必须与 readCurrentTrialChannelCounts 完全一致，否则各月之和不等于在试总数。
- * 本地库全部在试账号的 opened_at 都非空；真为空也只会少一行，不会把总数算大。
+ * 仍在试的账号按开通月份汇总，旧月份在前。
+ * 谓词必须与 readCurrentTrialChannelCounts 完全一致，否则各月之和不等于顶部
+ * 「当前试用用户」KPI。本地库全部在试账号的 opened_at 都非空；真为空也只会少一行。
+ *
+ * 这里**只出在试数**，不出成交数：成交要按成交日期归月，而成交日期只在售前明细里，
+ * 与转化率的分母（当月在试的售前试用客户）同源，两者一起在前端算，见
+ * presaleTrialDelivery.js 的 buildDealMonthSeries。
  */
-export async function readCurrentTrialOpenedByMonth(connection, { snapshotDate }) {
+export async function readTrialCohortsByOpenedMonth(connection, { snapshotDate }) {
   if (!snapshotDate) return [];
   const rows = await queryRows(connection, `
-    SELECT to_char(p.opened_at, 'YYYY-MM') AS opened_month, COUNT(*) AS trial_count
+    SELECT to_char(p.opened_at, 'YYYY-MM') AS opened_month, COUNT(*) AS still_trial
     FROM fact_account_level_daily l
     JOIN dim_platform_account p ON p.account_id = l.account_id
     WHERE l.stat_date = ?
@@ -66,7 +70,7 @@ export async function readCurrentTrialOpenedByMonth(connection, { snapshotDate }
   `, [snapshotDate, TRIAL_LEVEL, snapshotDate]);
   return rows.map((row) => ({
     monthKey: String(row.opened_month),
-    count: Number(row.trial_count || 0),
+    stillTrial: Number(row.still_trial || 0),
   }));
 }
 
@@ -87,13 +91,13 @@ export async function readMonthlyCurrentCustomerDeals(connection, options) {
 export async function readCurrentCustomerDelivery(connection, { monthStart, asOfDate }) {
   const snapshotDate = await readLatestSnapshotDate(connection);
   if (!snapshotDate) {
-    return { available: false, snapshotDate: '', trialChannelCounts: [], trialOpenedByMonth: [], deals: [] };
+    return { available: false, snapshotDate: '', trialChannelCounts: [], trialCohortsByMonth: [], deals: [] };
   }
 
   const resolver = await loadSalesChannelResolver(connection);
-  const [trialChannelCounts, trialOpenedByMonth, deals] = await Promise.all([
+  const [trialChannelCounts, trialCohortsByMonth, deals] = await Promise.all([
     readCurrentTrialChannelCounts(connection, { snapshotDate, resolver }),
-    readCurrentTrialOpenedByMonth(connection, { snapshotDate }),
+    readTrialCohortsByOpenedMonth(connection, { snapshotDate }),
     readMonthlyCurrentCustomerDeals(connection, {
       monthStart,
       asOfDate,
@@ -101,5 +105,5 @@ export async function readCurrentCustomerDelivery(connection, { monthStart, asOf
     }),
   ]);
 
-  return { available: true, snapshotDate, trialChannelCounts, trialOpenedByMonth, deals };
+  return { available: true, snapshotDate, trialChannelCounts, trialCohortsByMonth, deals };
 }

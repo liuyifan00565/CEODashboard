@@ -237,6 +237,128 @@ function buildConversionVersionOption({ rows, scopeName, tokens }) {
   };
 }
 
+// 账号口径的合并图：一条月份轴上放两根含义不同的柱 + 一条转化率线。
+// 仍在试按**开通月**，已知成交与转化率按**成交月**——不是同一批账号，图例和 tooltip 都要写明。
+// 转化率只在售前明细覆盖到、且分母够大的月份给点（见 buildDealMonthSeries），
+// 其余月份为 null 且 connectNulls: false，断开比连一条假线诚实。
+function buildAccountConversionTrendOption({ trend, tokens }) {
+  const labels = trend.map((row) => row.monthKey.slice(2));
+  const hasAnyRate = trend.some((row) => row.conversionRate != null);
+
+  return {
+    backgroundColor: 'transparent',
+    animationDuration: 420,
+    animationDurationUpdate: 280,
+    animationEasing: 'cubicOut',
+    aria: {
+      enabled: true,
+      description: '按开通月份的仍在试账号数、按成交月份的已知成交数与当月转化率',
+    },
+    grid: { top: 34, left: 8, right: 8, bottom: 6, containLabel: true },
+    legend: {
+      top: 0,
+      right: 0,
+      icon: 'roundRect',
+      itemWidth: 10,
+      itemHeight: 10,
+      itemGap: 14,
+      textStyle: { color: tokens.muted, fontSize: 11 },
+      data: ['开通于本月·仍在试', '成交于本月', '当月转化率'],
+    },
+    tooltip: {
+      trigger: 'axis',
+      appendToBody: true,
+      confine: true,
+      backgroundColor: tokens.chartTooltipBg,
+      borderColor: tokens.chartTooltipBorder,
+      borderWidth: 1,
+      padding: [11, 12],
+      extraCssText: 'border-radius:12px;backdrop-filter:blur(18px) saturate(140%);box-shadow:0 14px 34px rgba(0,0,0,.34)',
+      textStyle: { color: tokens.text, fontSize: 12, fontFamily: 'inherit' },
+      formatter: (params) => {
+        const row = trend[params?.[0]?.dataIndex ?? 0];
+        if (!row) return '';
+        const line = (name, value, color) => (
+          `<div style="display:flex;justify-content:space-between;gap:22px;line-height:1.8;color:${tokens.muted}">`
+          + `<span>${name}</span><b style="color:${color || tokens.text}">${value}</b></div>`
+        );
+        const note = (text) => (
+          `<div style="margin-top:7px;color:${tokens.muted};font-size:11px;max-width:210px;line-height:1.5">${text}</div>`
+        );
+        return [
+          `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel}</div>`,
+          line('开通于本月·仍在试', `${formatInt(row.stillTrial)}个`, tokens.chartCyan),
+          line('成交于本月', `${formatInt(row.dealsInMonth)}个`, tokens.chartBarCurrent),
+          row.conversionRate == null
+            ? ''
+            : line('当月转化率', `${formatPct(row.conversionRate)}（÷ 当月在试 ${formatInt(row.inTrialDuringMonth)}）`, tokens.accentEnd),
+          row.conversionRate == null
+            ? note('本月售前明细未覆盖或在试样本过小，不给转化率')
+            : '',
+          note('两根柱不是同一批账号：左柱按开通月，右柱按成交月'),
+        ].join('');
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLine: { lineStyle: { color: tokens.chartAxis } },
+      axisTick: { show: false },
+      axisLabel: { color: tokens.muted, fontSize: 10, interval: 0, hideOverlap: true },
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: '账号数',
+        nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
+        minInterval: 1,
+        splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
+        axisLabel: { color: tokens.muted, fontSize: 11 },
+      },
+      {
+        // 不给轴名：右上角就是图例，再写一遍会叠在一起；轴标签的 % 已经说明了单位。
+        type: 'value',
+        min: 0,
+        max: 100,
+        splitLine: { show: false },
+        axisLabel: { color: tokens.muted, fontSize: 11, formatter: '{value}%' },
+      },
+    ],
+    series: [
+      {
+        name: '开通于本月·仍在试',
+        type: 'bar',
+        yAxisIndex: 0,
+        barMaxWidth: 18,
+        itemStyle: { color: tokens.chartCyan, borderRadius: [3, 3, 0, 0] },
+        data: trend.map((row) => row.stillTrial),
+      },
+      {
+        name: '成交于本月',
+        type: 'bar',
+        yAxisIndex: 0,
+        barMaxWidth: 18,
+        itemStyle: { color: tokens.chartBarCurrent, borderRadius: [3, 3, 0, 0] },
+        data: trend.map((row) => row.dealsInMonth),
+      },
+      {
+        // 率线用品红：柱子里已经有一根品牌紫，两者在图例里分不出来。
+        // connectNulls 保持 false —— 没数据的月份必须断开，连起来等于凭空补一段趋势。
+        name: '当月转化率',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: false,
+        connectNulls: false,
+        symbolSize: 7,
+        lineStyle: { width: 2.4, color: tokens.accentEnd },
+        itemStyle: { color: tokens.accentEnd },
+        data: trend.map((row) => row.conversionRate),
+        silent: !hasAnyRate,
+      },
+    ],
+  };
+}
+
 function buildConversionTrendOption({ trend, tokens }) {
   const labels = trend.map((row) => compactMonthLabel(row.monthLabel));
   // 未满观察窗的月份排在末尾，实线画到最后一个成熟月，其后接虚线表示还会继续走高。
@@ -900,10 +1022,17 @@ export default function DeliveryPanel({
       : null,
     [snapshot, distributionMetric, distributionChannel, tokens, distributionTotal],
   );
+  // 有账号快照就画合并后的账号口径趋势；没有才回退售前明细的队列趋势。
+  const usesAccountTrend = Boolean(snapshot?.accountConversionTrend?.length);
   const conversionTrendOption = useMemo(
-    () => (snapshot?.conversionTrend?.length
-      ? buildConversionTrendOption({ trend: snapshot.conversionTrend, tokens })
-      : null),
+    () => {
+      if (snapshot?.accountConversionTrend?.length) {
+        return buildAccountConversionTrendOption({ trend: snapshot.accountConversionTrend, tokens });
+      }
+      return snapshot?.conversionTrend?.length
+        ? buildConversionTrendOption({ trend: snapshot.conversionTrend, tokens })
+        : null;
+    },
     [snapshot, tokens],
   );
   const chartEvents = useMemo(() => ({
@@ -1046,7 +1175,10 @@ export default function DeliveryPanel({
             />
           </div>
 
-          <TrialInventoryBar inventory={snapshot.trialInventory} asOfDate={snapshot.asOfDate} tokens={tokens} />
+          {/* 账号口径下这张存量条已并入下方的转化趋势图；只有回退到售前明细口径时才单独出现 */}
+          {!usesAccountTrend && (
+            <TrialInventoryBar inventory={snapshot.trialInventory} asOfDate={snapshot.asOfDate} tokens={tokens} />
+          )}
 
           <ComparisonBand
             rows={snapshot.comparisonSeries?.length ? snapshot.comparisonSeries : []}
@@ -1055,8 +1187,10 @@ export default function DeliveryPanel({
 
           <Panel
             className="dlv-card--conversion-trend"
-            title="每月试用转化趋势"
-            subtitle="按试用开始月份分组，成交只认试用到期后 7 天内（含已批延期）；虚线段的队列尚未走完观察期"
+            title={usesAccountTrend ? '在试账号与月度成交转化' : '每月试用转化趋势'}
+            subtitle={usesAccountTrend
+              ? `快照 ${snapshot.currentCustomerSnapshotDate} · 左柱按开通月（各月之和等于顶部「当前试用用户」），右柱与转化率按成交月，两者不是同一批账号 · 成交仅 ${formatInt(snapshot.accountKnownDealTotal)} 笔有成交日期记录，售前明细 2026-05 起才维护 · 转化率 = 当月成交 ÷ 当月在试（售前明细口径），未覆盖或样本过小的月份不给点`
+              : '按试用开始月份分组，成交只认试用到期后 7 天内（含已批延期）；虚线段的队列尚未走完观察期'}
           >
             {conversionTrendOption ? (
               <div className="dlv-trend-chart">

@@ -153,9 +153,9 @@ test('当前试用 KPI 走账号快照：总数等于各渠道之和，当月开
       available: true,
       snapshotDate: '2026-07-28',
       trialChannelCounts: [{ channelKey: 'online', count: 480 }, { channelKey: 'south', count: 74 }],
-      trialOpenedByMonth: [
-        { monthKey: '2025-08', count: 85 },
-        { monthKey: '2026-07', count: 74 },
+      trialCohortsByMonth: [
+        { monthKey: '2025-08', stillTrial: 85 },
+        { monthKey: '2026-07', stillTrial: 74 },
       ],
       deals: [],
     },
@@ -173,7 +173,7 @@ test('售前明细为空但快照有账号时，当前试用不再掉成 0', () 
       available: true,
       snapshotDate: '2026-07-28',
       trialChannelCounts: [{ channelKey: 'online', count: 554 }],
-      trialOpenedByMonth: [{ monthKey: '2026-07', count: 74 }],
+      trialCohortsByMonth: [{ monthKey: '2026-07', stillTrial: 74 }],
       deals: [],
     },
   });
@@ -188,7 +188,7 @@ test('所选月在按月明细里缺席时当月开通计 0，不报错也不回
       available: true,
       snapshotDate: '2026-07-28',
       trialChannelCounts: [{ channelKey: 'online', count: 554 }],
-      trialOpenedByMonth: [{ monthKey: '2025-08', count: 554 }],
+      trialCohortsByMonth: [{ monthKey: '2025-08', stillTrial: 554 }],
       deals: [],
     },
   });
@@ -240,32 +240,118 @@ test('对比带不把「未导入」算成环比恶化，但超期这类跨月�
   assert.equal(byKey.urgentRisk.status, '改善');
 });
 
-test('在试账号按开通月份铺开：旧月份在前，各月之和等于顶部 KPI，所选月点亮', () => {
+function trialRow(overrides) {
+  return {
+    id: overrides.id,
+    trialCode: `T${overrides.id}`,
+    customerId: `C${overrides.id}`,
+    customerName: `C${overrides.id}`,
+    channelKey: 'online',
+    channelName: '线上',
+    behaviors: [],
+    extensions: [],
+    assignments: [],
+    ...overrides,
+  };
+}
+
+test('两根柱月份含义不同：仍在试按开通月，成交按成交月', () => {
   const snapshot = buildPresaleTrialSnapshot({
     ...SNAPSHOT_INPUT,
+    trials: [
+      // 2026-04 开通、2026-06 成交：成交必须记在 6 月，不是 4 月
+      trialRow({
+        id: '1',
+        trialStartDate: '2026-04-10',
+        baseExpiryDate: '2026-06-20',
+        currentExpiryDate: '2026-06-20',
+        trialCompletedAt: '2026-06-18 00:00:00',
+        dealAt: '2026-06-18 00:00:00',
+      }),
+    ],
     currentCustomer: {
       available: true,
       snapshotDate: '2026-07-28',
-      trialChannelCounts: [{ channelKey: 'online', count: 554 }],
-      trialOpenedByMonth: [
-        { monthKey: '2026-07', count: 74 },
-        { monthKey: '2025-08', count: 85 },
-        { monthKey: '2025-09', count: 395 },
-        { monthKey: '2025-10', count: 0 },
+      trialChannelCounts: [{ channelKey: 'online', count: 78 }],
+      trialCohortsByMonth: [
+        { monthKey: '2026-04', stillTrial: 4 },
+        { monthKey: '2026-07', stillTrial: 74 },
       ],
       deals: [],
     },
   });
 
-  const inventory = snapshot.trialInventory;
-  assert.equal(inventory.source, 'account');
-  assert.deepEqual(inventory.months.map((row) => row.monthKey), ['2025-08', '2025-09', '2026-07'], '旧月份在前，空月份剔掉');
-  assert.equal(inventory.totalCustomers, 554);
-  assert.equal(inventory.totalCustomers, snapshot.kpis.currentTrials, '各月之和不能和顶部 KPI 打架');
-  assert.deepEqual(inventory.months.map((row) => row.isSelected), [false, false, true]);
-  assert.equal(inventory.months.at(-1).monthLabel, '2026年7月');
-  assert.equal(inventory.snapshotDate, '2026-07-28');
-  assert.equal(inventory.wonCustomers, undefined, '账号口径拿不到转正，不能凭空给一个数');
+  const byMonth = Object.fromEntries(snapshot.accountConversionTrend.map((row) => [row.monthKey, row]));
+  assert.equal(byMonth['2026-04'].stillTrial, 4);
+  assert.equal(byMonth['2026-04'].dealsInMonth, 0, '4 月开通的那笔成交不能记在 4 月');
+  assert.equal(byMonth['2026-06'].dealsInMonth, 1, '成交按 deal_at 记在 6 月');
+  assert.equal(byMonth['2026-06'].stillTrial, 0, '6 月没有仍在试的账号也要出现，因为当月有成交');
+  assert.equal(snapshot.accountKnownDealTotal, 1);
+});
+
+test('转化率按成交月给出，售前未覆盖或样本过小的月份为 null', () => {
+  // 25 条 5 月开始的试用，其中 5 条 5 月内成交；6 月一条都没导入
+  const trials = [];
+  for (let index = 0; index < 25; index += 1) {
+    trials.push(trialRow({
+      id: String(index + 1),
+      trialStartDate: '2026-05-06',
+      baseExpiryDate: '2026-05-28',
+      currentExpiryDate: '2026-05-28',
+      ...(index < 5 ? { trialCompletedAt: '2026-05-20 00:00:00', dealAt: '2026-05-20 00:00:00' } : {}),
+    }));
+  }
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    trials,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      trialChannelCounts: [{ channelKey: 'online', count: 74 }],
+      trialCohortsByMonth: [
+        { monthKey: '2026-05', stillTrial: 4 },
+        { monthKey: '2026-06', stillTrial: 8 },
+        { monthKey: '2026-07', stillTrial: 74 },
+      ],
+      deals: [],
+    },
+  });
+
+  const byMonth = Object.fromEntries(snapshot.accountConversionTrend.map((row) => [row.monthKey, row]));
+  // 5 月：25 个在试、5 个成交 → 20%
+  assert.equal(byMonth['2026-05'].inTrialDuringMonth, 25);
+  assert.equal(byMonth['2026-05'].conversionRate, 20);
+  // 6/7 月售前明细一行都没有，0% 会被读成「一个都没成」，必须置空
+  assert.equal(byMonth['2026-06'].conversionRate, null);
+  assert.equal(byMonth['2026-07'].conversionRate, null);
+});
+
+test('在试样本小于阈值时不给转化率：一笔成交不该把率甩到 100%', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    trials: [
+      trialRow({
+        id: '1',
+        trialStartDate: '2026-03-02',
+        baseExpiryDate: '2026-03-20',
+        currentExpiryDate: '2026-03-20',
+        trialCompletedAt: '2026-03-18 00:00:00',
+        dealAt: '2026-03-18 00:00:00',
+      }),
+    ],
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      trialChannelCounts: [{ channelKey: 'online', count: 74 }],
+      trialCohortsByMonth: [{ monthKey: '2026-07', stillTrial: 74 }],
+      deals: [],
+    },
+  });
+
+  const march = snapshot.accountConversionTrend.find((row) => row.monthKey === '2026-03');
+  assert.equal(march.dealsInMonth, 1, '成交本身照常显示');
+  assert.equal(march.inTrialDuringMonth, 1);
+  assert.equal(march.conversionRate, null, '分母只有 1 个，不给率');
 });
 
 test('没有账号快照时构成图回退售前明细四段，四段之和等于累计', () => {
@@ -289,7 +375,7 @@ test('没有账号快照时构成图回退售前明细四段，四段之和等�
       extensions: [],
       assignments: [],
     }],
-    currentCustomer: { available: false, snapshotDate: '', trialChannelCounts: [], trialOpenedByMonth: [], deals: [] },
+    currentCustomer: { available: false, snapshotDate: '', trialChannelCounts: [], trialCohortsByMonth: [], deals: [] },
   });
 
   const inventory = snapshot.trialInventory;

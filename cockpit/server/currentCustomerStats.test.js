@@ -4,8 +4,8 @@ import test from 'node:test';
 import {
   UNASSIGNED_CHANNEL_KEY,
   readCurrentTrialChannelCounts,
-  readCurrentTrialOpenedByMonth,
   readMonthlyCurrentCustomerDeals,
+  readTrialCohortsByOpenedMonth,
 } from './currentCustomerStats.js';
 
 function stubConnection(rowsBySqlFragment) {
@@ -127,7 +127,7 @@ test('同一账号在自动识别和售前表都有成交时只算一次，且�
   assert.match(observedSql, /data_origin, ''\) <> 'local_seed'/, '本地验收种子不进成交口径');
 });
 
-test('在试账号按开通月份分组：谓词与试用分布一致，旧月份在前', async () => {
+test('在试账号按开通月份分组：谓词与试用分布一致，旧月份在前，不含成交数', async () => {
   let observedSql = '';
   let observedParams = [];
   const connection = stubConnection({
@@ -135,27 +135,29 @@ test('在试账号按开通月份分组：谓词与试用分布一致，旧月�
       observedSql = sql;
       observedParams = params;
       return [
-        { opened_month: '2025-08', trial_count: 85 },
-        { opened_month: '2026-07', trial_count: 74 },
+        { opened_month: '2025-08', still_trial: 85 },
+        { opened_month: '2026-07', still_trial: 74 },
       ];
     },
   });
 
-  const months = await readCurrentTrialOpenedByMonth(connection, { snapshotDate: '2026-07-28' });
+  const months = await readTrialCohortsByOpenedMonth(connection, { snapshotDate: '2026-07-28' });
 
   assert.deepEqual(months, [
-    { monthKey: '2025-08', count: 85 },
-    { monthKey: '2026-07', count: 74 },
+    { monthKey: '2025-08', stillTrial: 85 },
+    { monthKey: '2026-07', stillTrial: 74 },
   ]);
-  // 与 readCurrentTrialChannelCounts 完全同一组谓词，否则各月之和不等于在试总数
+  // 与 readCurrentTrialChannelCounts 完全同一组谓词，否则各月之和不等于顶部 KPI
   assert.match(observedSql, /l\.level = \?/);
   assert.match(observedSql, /p\.expires_at >= \?/);
   assert.match(observedSql, /p\.status = 1/);
   assert.match(observedSql, /ORDER BY to_char\(p\.opened_at, 'YYYY-MM'\)/, '旧月份在前，前端据此把最近月份画在最右');
+  // 成交要按成交日期归月，不能在这里按开通月给数
+  assert.doesNotMatch(observedSql, /deal/i, '成交不从这条查询出');
   assert.deepEqual(observedParams, ['2026-07-28', 2, '2026-07-28']);
 });
 
 test('没有快照日时按月分组返回空数组，不查库', async () => {
   const connection = stubConnection({});
-  assert.deepEqual(await readCurrentTrialOpenedByMonth(connection, { snapshotDate: '' }), []);
+  assert.deepEqual(await readTrialCohortsByOpenedMonth(connection, { snapshotDate: '' }), []);
 });
