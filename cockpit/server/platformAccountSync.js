@@ -122,7 +122,11 @@ async function loadAllAccounts(config) {
     });
     if (!result) throw new Error('当前客户接口未配置。');
     rows.push(...result.rows);
-    if (result.rows.length < ACCOUNT_PAGE_SIZE) return { rows, total: result.total };
+    // 判断「是否还有下一页」必须用本次实际请求的分页大小。这里请求的是
+    // REFRESH_PAGE_SIZE，早先却拿 ACCOUNT_PAGE_SIZE 来比：500 < 2000 恒成立，
+    // 第一页就返回，维表永远只有 500 个账号（实测 accounts 500 / 看板未匹配 5250）。
+    // loadAccountsSince 里已经修过同一个坑，见那里的同名注释。
+    if (result.rows.length < REFRESH_PAGE_SIZE) return { rows, total: result.total };
     if (rows.length >= result.total) return { rows, total: result.total };
   }
   throw new Error(`当前客户分页超过 ${MAX_ACCOUNT_PAGES} 页仍未取完（已取 ${rows.length}），本次不落库以免维表残缺。`);
