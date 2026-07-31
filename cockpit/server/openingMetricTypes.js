@@ -1,8 +1,7 @@
 /*
  更新时间: 2026-07-31 CST
- 更新内容: 手工开户（Excel `23_开户日报`）下线，fact_opening_account_daily 现在只存外部同步行。
- 说明: EXTERNAL_OPENING_METRIC_TYPES 仍用于每晚重建前删除自己写过的行，
-       以及回滚时区分外部行；不再需要「排除外部行」这一侧的查询。
+ 更新内容: 手工开户（Excel `23_开户日报`）和平台开户日报同步均已下线。
+ 说明: EXTERNAL_OPENING_METRIC_TYPES 仅用于回滚和清理流程识别历史外部行。
 */
 
 export const OPENING_TRIAL_TYPE = 'platform_opening_trial';
@@ -12,8 +11,7 @@ export const OPENING_OTHER_TYPE = 'platform_opening_other';
 /**
  * 旧的算力看板口径。已不再写入，但 `15_算力开户回补` Sheet 仍会产生这种行，
  * 且清空/回滚要继续把它当外部行处理，因此保留在集合里。
- * 该 Sheet 原本用于补同步接口覆盖不到的历史窗口；账号列表口径不存在这个缺口，
- * 每晚重建会连同这些行一起替换。
+ * 该 Sheet 原本用于补同步接口覆盖不到的历史窗口；同步已经下线，常量仅保留历史兼容。
  */
 export const LEGACY_OPENING_TYPE = 'external_compute_new_customer';
 

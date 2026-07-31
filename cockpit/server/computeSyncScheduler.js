@@ -1,5 +1,8 @@
 /*
  更新时间: 2026-07-31 CST
+ 更新内容: 夜间完成标记同时要求 D-1 账号等级快照；账号快照失败触发 30 分钟重试，
+          平台同步不再生成试用版、正式版或其它版本的开户日报。
+ 更新时间: 2026-07-31 CST
  更新内容: 账号与 D-1 消耗同步成功后写入当日健康分快照。
  更新时间: 2026-07-28 CST
  更新内容: 平台账号同步同时写入 fact_platform_account_daily 的 D-1 逐日消耗，并重新解析 customer_id。
@@ -78,10 +81,17 @@ export async function hasPersistedComputeSyncWindow({
   const connection = await connectionFactory();
   try {
     const [rows] = await connection.execute(
-      'SELECT 1 FROM fact_compute_platform_period WHERE start_time = ? AND end_time = ? LIMIT 1',
-      [window.start_time, window.end_time],
+      `SELECT EXISTS (
+         SELECT 1 FROM fact_compute_platform_period
+         WHERE start_time = ? AND end_time = ?
+       ) AS compute_exists,
+       EXISTS (
+         SELECT 1 FROM fact_account_level_daily
+         WHERE stat_date = ?
+       ) AS account_snapshot_exists`,
+      [window.start_time, window.end_time, window.snapshot_date],
     );
-    return rows.length > 0;
+    return Boolean(rows[0]?.compute_exists && rows[0]?.account_snapshot_exists);
   } finally {
     await connection.end();
   }
@@ -97,7 +107,7 @@ export async function runScheduledComputeSync({ now = new Date() } = {}) {
   } finally {
     await connection.end();
   }
-  // 开户日报由账号维表重建，因此必须排在平台账号同步之后。
+  // 客户账号与等级快照和积分事实使用同一报告日，完成积分落库后继续刷新。
   return { ...result, ...(await runPlatformAccountSync(now)) };
 }
 
@@ -190,6 +200,9 @@ export function startComputeSyncScheduler({
         const alreadySynced = await markerExists({ now: attemptNow });
         if (!alreadySynced) {
           const result = await runSync({ now: attemptNow });
+          if (result?.platformAccountError) {
+            throw new Error(`客户账号夜间快照失败：${result.platformAccountError}`);
+          }
           console.log(`[compute-sync] ${beijingNowString()} 定时同步完成：${JSON.stringify(result)}`);
         }
         retried = false;

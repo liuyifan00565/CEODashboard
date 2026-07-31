@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-31 CST | Update content: Nightly completion now requires the D-1 account-level snapshot and retries account-stage failures so adjacent-day conversion detection is not silently skipped. -->
 <!-- Update time: 2026-07-31 CST | Update content: 历史售前成交优先使用导入渠道，并通过明确客户别名补齐 2026 年 6 月两条账号关联。 -->
 <!-- Update time: 2026-07-29 CST | Update content: 当前试用统计全部月份中状态正常且未过期的账号，无法解析销售归属时继续进入待归属。 -->
 <!-- Update time: 2026-07-28 CST | Update content: 该实现已与 dim_platform_account 模型合并，详见 platform-account-table.md。 -->

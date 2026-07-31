@@ -1,6 +1,6 @@
 /*
  更新时间: 2026-07-30 CST
- 更新内容: 新增「试用转正式」成交事件的统一取数口径，供成交版本占比、渠道构成和开户日报共用。
+ 更新内容: 新增「试用转正式」成交事件的统一取数口径，供成交版本占比和渠道构成共用。
  口径: 成交时间 = 账号从试用版变成正式版的那一天，不是账号开通时间。
       实测 51 条既有售前成交记录中，dim_platform_account.opened_at 全部等于试用开始日、
       无一等于成交日，其中 24 条（47%）落在与成交月不同的月份，因此开通时间不能当成交时间用。
@@ -26,8 +26,7 @@ export const UNASSIGNED_CHANNEL_KEY = 'unassigned';
 
 /**
  * 成交事件全集（子查询片段）。
- * 不建数据库视图：这段要和 rebuildOpeningDailyFromAccounts 在同一个事务里跑，
- * 建视图还要额外走一次迁移，收益只是少几行字符串。
+ * 不建数据库视图：读取方需要按月和截止日组合查询，保留参数化子查询更直接。
  */
 export const CONVERSION_EVENTS_SQL = `
   SELECT d.account_id, d.deal_date, d.to_level, NULL::varchar AS source_channel_key

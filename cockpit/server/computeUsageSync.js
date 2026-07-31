@@ -1,6 +1,5 @@
 // 更新时间: 2026-07-29 CST
-// 更新内容: 移除逐日开户数拉取——new_customer_num 实测是「当日开通且仍未到期」的衰减值，
-//          开户口径改由 platformAccountSync 从账号维表 opened_at 推导。
+// 更新内容: 平台同步仅落积分事实，不再拉取或推导任何版本的开户日报。
 // 更新时间: 2026-07-23
 // 更新内容: 客户快照落库后按客户概览的稳定客户身份解析 customer_id。
 // 更新时间: 2026-07-17 11:30:00 CST
@@ -376,8 +375,7 @@ export async function persistComputeTokenUsage(connection, snapshot) {
   ));
 }
 
-// 开户日报不再由这条链路写入：口径改为账号维表 opened_at，
-// 重建放在 platformAccountSync.rebuildOpeningDailyFromAccounts，与维表同一个事务。
+// 开户日报不属于平台同步范围；这条链路只写积分事实。
 export async function persistComputeSync(connection, snapshot) {
   return withBusinessWriteLock(connection, () => inTransaction(
     connection,

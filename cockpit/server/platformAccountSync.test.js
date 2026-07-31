@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   ACCOUNT_PAGE_SIZE,
@@ -7,7 +8,6 @@ import {
   BOARD_PAGE_SIZE,
   beijingDateRange,
   persistPlatformAccounts,
-  rebuildOpeningDailyFromAccounts,
   writeAccountLevelDaily,
   beijingDayWindow,
   loadPlatformAccountDaily,
@@ -21,6 +21,8 @@ import {
   writePlatformAccounts,
   yesterdayBeijingDate,
 } from './platformAccountSync.js';
+
+const platformAccountSyncSource = readFileSync(new URL('./platformAccountSync.js', import.meta.url), 'utf8');
 
 // 北京时间 2026-07-01 00:00:00 至 2026-07-30 23:59:59 的完整 30 天窗口。
 const WINDOW = { start_time: 1782835200, end_time: 1785427199 };
@@ -414,66 +416,9 @@ test('refuses to persist an empty account list instead of wiping the dimension',
   );
 });
 
-// 开户日报整段重建，且只写到 D-1：算力页拿 MAX(stat_date) 当「昨日」，
-// 写进当天会让它读到一个还在增长的半天。
-test('opening rebuild replaces the whole external slice and stops at Beijing D-1', async () => {
-  const statements = [];
-  const connection = {
-    execute: async (sql, params = []) => {
-      statements.push({ sql, params });
-      return [{ affectedRows: 3 }];
-    },
-  };
-
-  const rows = await rebuildOpeningDailyFromAccounts(connection, new Date('2026-07-29T10:00:00+08:00'));
-  assert.equal(rows, 3);
-
-  const [remove, insert] = statements;
-  assert.match(remove.sql, /DELETE FROM fact_opening_account_daily/);
-  // 旧的算力看板口径也要一起清掉，否则会和推导出来的行重复计数。
-  assert.deepEqual(remove.params, [
-    'platform_opening_trial',
-    'platform_opening_official',
-    'platform_opening_other',
-    'external_compute_new_customer',
-  ]);
-
-  assert.match(insert.sql, /INSERT INTO fact_opening_account_daily/);
-  assert.match(insert.sql, /FROM dim_platform_account/);
-  assert.match(insert.sql, /opened_at::date <= \?/);
-  assert.deepEqual(insert.params, ['2026-07-28']);
-  // 免费版(5)与个人版(1)落在 other，不能混进试用版或正式版。
-  assert.match(insert.sql, /WHEN opening_level = 2 THEN 'platform_opening_trial'/);
-  assert.match(insert.sql, /WHEN opening_level IN \(3, 4, 6, 7, 8, 9, 10, 11\) THEN 'platform_opening_official'/);
-  assert.match(insert.sql, /ELSE 'platform_opening_other'/);
-});
-
-// 整段重建 + 当前等级会让历史自己改写：3 月开的试用号 6 月转正后，
-// 当晚重建就把它记进 3 月的「新增正式版」，3 月的「新增试用版」同时少一个。
-// 分组必须回到开通当时的等级，昨天看到的历史今天才不会变。
-test('opening rebuild classifies converted accounts by their level at opening, not today', async () => {
-  const statements = [];
-  const connection = {
-    execute: async (sql, params = []) => {
-      statements.push({ sql, params });
-      return [{ affectedRows: 0 }];
-    },
-  };
-
-  await rebuildOpeningDailyFromAccounts(connection, new Date('2026-07-29T10:00:00+08:00'));
-  const [, insert] = statements;
-
-  assert.match(insert.sql, /fact_current_customer_deal/, '成交事件用来反推开通当时的等级');
-  assert.match(
-    insert.sql,
-    /c\.deal_date > p\.opened_at::date/,
-    '只有晚于开通日的转化才说明开通时是试用；当天开号当天付费按正式版记',
-  );
-  assert.match(
-    insert.sql,
-    /CASE WHEN c\.account_id IS NULL THEN p\.level ELSE 2 END AS opening_level/,
-    '有转化记录的账号一律按试用版计入开户当天',
-  );
+test('platform account sync never writes daily opening facts', () => {
+  assert.doesNotMatch(platformAccountSyncSource, /fact_opening_account_daily/);
+  assert.doesNotMatch(platformAccountSyncSource, /platform_opening_(trial|official|other)/);
 });
 
 // 等级历史必须覆盖全部账号（含零用量试用号），且同日重跑是替换而不是叠加。

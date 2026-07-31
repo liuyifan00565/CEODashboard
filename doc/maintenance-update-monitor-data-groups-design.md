@@ -1,6 +1,6 @@
 <!-- Update time: 2026-07-31 CST | Update content: Treat department labor costs as an optional supplement so an empty supplement table does not erase valid channel-cost status. -->
 <!-- Update time: 2026-07-31 CST | Update content: Retire the trial-extension feature — drop the delivery-panel extend action, POST /api/presale-trial-extensions, workbook sheet 33_试用延期, fact_presale_trial_extension and fact_presale_trial.total_extension_days. Trial expiry now has a single source: the imported base expiry date. -->
-<!-- Update time: 2026-07-31 CST | Update content: Retire manual account-opening data — drop workbook sheet 23_开户日报, the opening clear group, and the opening_daily correction dataset; fact_opening_account_daily is now maintained solely by the nightly platform sync. -->
+<!-- Update time: 2026-07-31 CST | Update content: Platform synchronization no longer writes derived opening facts; the monitor tracks only its compute, customer-account, daily usage, level snapshot, and conversion outputs. -->
 <!-- Update time: 2026-07-31 CST | Update content: Shorten row actions to two Chinese characters and remove database-structure subtext from data-group names. -->
 <!-- Update time: 2026-07-31 CST | Update content: Align the monitor with the current PostgreSQL business tables, add per-group actions and a production API update-all action, and isolate CRM as test-only. -->
 <!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table; keep monitoring the synchronized compute fact group. -->
@@ -53,7 +53,7 @@
 不单独监控：
 
 - `fact_revenue_monthly_override` 和 `fact_customer_refund` 作为日级经营回款的关联结构展示，不单独告警。
-- `fact_compute_platform_period`、`fact_compute_customer_summary_period` 是积分同步的周期汇总结构；`dim_platform_account`、`fact_current_customer_deal` 和平台生成的 `fact_opening_account_daily` 切片是账号同步的关联结构。
+- `fact_compute_platform_period`、`fact_compute_customer_summary_period` 是积分同步的周期汇总结构；`dim_platform_account`、`fact_account_level_daily` 和 `fact_current_customer_deal` 是账号同步与转化识别的关联结构。
 - 废弃的 `fact_sales_member_monthly` 已由迁移删除，不存在独立数据组，也不再被运行时、清除或导入链路访问。
 - 维度、导入日志、审计日志、会话、迁移台账和数据库视图。
 
@@ -84,7 +84,7 @@
 - 数据组列只显示业务名称，不显示数据库结构、来源或粒度副文案。
 - 沿用现有状态、最新日期/月、记录数和落后天数列。
 - “更新”列使用两个汉字的紧凑操作文案：`导入`、`同步`、`目标`、`成本`、`测试`。API 行直接启动对应任务，Excel/人工行跳转到现有维护页。
-- 页首“更新全部正式 API 数据”当前只启动平台完整同步。平台积分、客户账号、日级快照、开户衍生和转化识别来自同一个上游任务，因此两个平台数据组共用同一按钮。
+- 页首“更新全部正式 API 数据”当前只启动平台完整同步。平台积分、客户账号、账号日级与等级快照和转化识别来自同一个上游任务，因此两个平台数据组共用同一按钮；该任务不写开户日报。
 - CRM 只显示为“CRM 测试数据”，使用独立测试同步按钮，不包含在“更新全部”，同步结果只写 `crm_*` 表。
 - 保持当前隐藏“数据表”列的界面决定，不恢复底层表名列。
 - 移除旧的大块 CRM 同步面板，只保留行内操作和简短状态反馈；继续复用现有维护页按钮和表格样式。

@@ -62,7 +62,7 @@ test('跨北京时间月界启动时，检查的是 D-1 往前 30 天那个滚�
     connectionFactory: async () => ({
       async execute(sql, params) {
         calls.push({ sql, params });
-        return [[], []];
+        return [[{ compute_exists: false, account_snapshot_exists: false }], []];
       },
       async end() {
         ended += 1;
@@ -72,13 +72,32 @@ test('跨北京时间月界启动时，检查的是 D-1 往前 30 天那个滚�
 
   assert.equal(exists, false);
   assert.match(calls[0].sql, /fact_compute_platform_period/);
+  assert.match(calls[0].sql, /fact_account_level_daily/);
   // 统计窗口已由「本月 1 日至昨天」改为滚动 30 天，所以跨月启动时要检查的
   // 是「D-1 往前数 30 个完整日」这个窗口，而不是整个 7 月。
   // 这条测试守的是**跨月漏跑自愈**（8/1 00:20 启动要发现 7/31 那次没落库），
   // 与窗口宽度无关——所以断言改成按新口径算边界，意图不变。
   const end = Date.parse('2026-07-31T23:59:59+08:00') / 1000;
-  assert.deepEqual(calls[0].params, [end + 1 - 30 * 86400, end]);
+  assert.deepEqual(calls[0].params, [end + 1 - 30 * 86400, end, '2026-07-31']);
   assert.equal(ended, 1);
+});
+
+test('nightly completion requires both compute facts and the D-1 account-level snapshot', async () => {
+  async function markerFor(row) {
+    return hasPersistedComputeSyncWindow({
+      now: new Date('2026-07-31T22:30:00Z'),
+      connectionFactory: async () => ({
+        async execute() {
+          return [[row], []];
+        },
+        async end() {},
+      }),
+    });
+  }
+
+  assert.equal(await markerFor({ compute_exists: true, account_snapshot_exists: false }), false);
+  assert.equal(await markerFor({ compute_exists: false, account_snapshot_exists: true }), false);
+  assert.equal(await markerFor({ compute_exists: true, account_snapshot_exists: true }), true);
 });
 
 test('waits until today target before checking the completion marker', () => {
@@ -216,4 +235,25 @@ test('keeps exactly one thirty-minute retry and rechecks the marker after a catc
   assert.equal(clock.timers[2].delay, DAY - 10 * MINUTE);
   assert.equal(markerChecks, 2);
   assert.equal(syncCount, 2);
+});
+
+test('retries when compute facts succeed but the nightly customer snapshot fails', async () => {
+  const clock = captureTimers();
+  let syncCount = 0;
+  startComputeSyncScheduler({
+    hour: 6,
+    minute: 0,
+    now: () => new Date('2026-07-31T22:30:00Z'),
+    hasConfig: () => true,
+    markerExists: async () => false,
+    runSync: async () => {
+      syncCount += 1;
+      return { platformAccountError: 'upstream unavailable' };
+    },
+    setTimeoutFn: clock.setTimeoutFn,
+  });
+
+  await clock.timers[0].callback();
+  assert.equal(syncCount, 1);
+  assert.equal(clock.timers[1].delay, 30 * MINUTE);
 });

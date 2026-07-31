@@ -1,8 +1,12 @@
 # Compute API Integration
 
 更新时间: 2026-07-31 CST
+更新内容: 平台同步不再写入任何试用版、正式版或其它版本的开户日报。夜间任务只有在积分窗口和 D-1
+          账号等级快照同时存在时才算完成；账号快照阶段失败会在 30 分钟后重试，以保证相邻日转化识别。
+
+更新时间: 2026-07-31 CST
 更新内容: “系统管理 → 全量数据管理”的手动入口按真实任务范围更名为“积分、客户与转化同步”。
-          `POST /api/compute-sync` 除积分事实外，还同步平台账号、账号日级与等级快照，重建开户衍生数据并执行
+          `POST /api/compute-sync` 除积分事实外，还同步平台账号、账号日级与等级快照，并执行
           试用转正式识别；页面会刷新积分与经营数据，并把账号阶段失败显示为部分成功。
 
 更新时间: 2026-07-27 CST
@@ -159,7 +163,7 @@ COMPUTE_CUSTOMER_BOARD_PATH
 积分数据读取路径（2026-07-16 起全部改为直读本地库，外部接口仅由同步脚本调用）：
 
 - `/api/dashboard-data`：只生成本地 Postgres 经营快照，不再实时调用外部积分接口；这是前端首屏的优先读取入口。
-- `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的积分表（`fact_compute_platform_period`、`fact_compute_customer_summary_period`、`fact_compute_usage_daily`、`fact_compute_level_deduct_period`、`fact_compute_usage_range_period`、`fact_compute_customer_snapshot`、`fact_opening_account_daily`），返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）、`computeResourceHealth`，SQL 与 `/api/dashboard-data` 的积分段互为镜像，口径一致。首页开户卡使用的 `computeOverview.monthOpeningCustomers`（北京时间 D-1 所在报告月内 `SUM(opening_count)`）与 `yesterdayOpeningCustomers`（严格取 D-1）来自 `fact_opening_account_daily`。前端在 `/api/dashboard-data` 成功后后台调用该接口。接口返回 200 前会校验平台汇总、客户汇总和日趋势均存在；客户总数大于 0 时还要求客户快照存在；四类来源的最新日期必须一致，且最新日不得早于北京时间 D-2。缺失、错窗或过期时返回 503 和 `syncStatus`，提示运行同步脚本，不向前端发送半残指标。
+- `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的积分表，并单独读取数据库中已有的 `fact_opening_account_daily` 记录用于兼容开户展示；平台同步不新增或重建这些开户记录。接口返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）和 `computeResourceHealth`。前端在 `/api/dashboard-data` 成功后后台调用该接口。接口返回 200 前会校验平台汇总、客户汇总和日趋势均存在；客户总数大于 0 时还要求客户快照存在；各同步来源的最新日期必须一致，且最新日不得早于北京时间 D-2。缺失、错窗或过期时返回 503 和 `syncStatus`，提示运行同步脚本，不向前端发送半残指标。
 - `/api/compute-customers?page=&pageSize=`（`server/computeDb.js`）：直读 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日并分页，返回 `{ rows, total, page, pageSize }`（含 `salesOwner`/`successOwner` 真实负责人）。`App` 在 `/api/compute-data` 就绪后，于后台按 `pageSize=200` 从 `page=1` 开始循环调用该接口，每页到达后立即按手机号合并进客户表（不整体替换、不阻塞其它区块渲染），直到某页返回的行数少于 `pageSize` 或已合并数量达到 `total` 为止。该流程不依赖积分页是否已经打开；积分页只展示同步状态和已合并结果。
 - `POST /api/compute-sync`（`server/computeSyncScheduler.js` 的 `handleComputeSyncRequest`，需要 `canWriteBusinessData` 权限）：手动触发一次与每日定时任务相同的外部积分 API 拉取 + 落库（`runScheduledComputeSync`）。未配置外部积分接口时返回 503；已有同步在进行中时返回 409（模块级变量防止并发重复拉取/写入）；成功后返回落库结果 JSON。系统管理 → 全量数据管理页的“手动同步 token 用量”按钮（`AdminDataPage.jsx`）调用该接口，成功后通过 `onComputeSyncComplete` 回调 `App.jsx` 重新加载 `/api/compute-data` 并重置积分页客户分页同步状态。
 
@@ -183,8 +187,9 @@ GET /api/v1/customer-management/getCustomerBoardList
 ## 定时落库脚本
 
 生产环境（`node server.js`，含阿里云容器）已内置定时器（`server/computeSyncScheduler.js`）：
-服务启动后每天北京时间 06:00 自动执行同步。开户日报由随后的平台账号同步整段重建，
-不再逐日拉取，也不存在需要手动补的跨月缺口。失败后 30 分钟重试一次；
+服务启动后每天北京时间 06:00 自动执行同步。任务写入 D-1 全量账号等级快照并与前一快照比较识别转化，
+不生成 `platform_opening_trial`、`platform_opening_official` 或 `platform_opening_other` 开户日报。
+完成标记同时要求积分窗口和 D-1 等级快照；账号阶段失败也会在 30 分钟后重试一次；
 未配置 `COMPUTE_API_BASE_URL`/`COMPUTE_API_TOKEN` 时自动跳过。开发环境（vite）不启动定时器。
 
 手动/初始化同步仍可随时执行：
@@ -193,7 +198,7 @@ GET /api/v1/customer-management/getCustomerBoardList
 npm run sync:compute -- --page-size=500
 ```
 
-脚本默认读取北京时间报告月首日至 D-1 23:59:59 的完整窗口；每月 1 日会把上月作为报告月，避免产生起点晚于终点的空窗口。它分页拉取 `getCustomerBoardList` 客户明细并写入本地 Postgres。开户数已不由本脚本写入——`fact_opening_account_daily` 的外部切片改由 `npm run sync:platform-accounts` 从账号维表 `opened_at` 整段重建。写入使用 upsert/替换同日同来源，重复执行不会重复造数；同一报告日再次执行时，周期汇总表会先清理旧 `end_time` 快照，只保留最终版本。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 Postgres 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
+脚本默认读取北京时间报告月首日至 D-1 23:59:59 的完整窗口；每月 1 日会把上月作为报告月，避免产生起点晚于终点的空窗口。它分页拉取 `getCustomerBoardList` 客户明细并写入本地 Postgres。开户日报不属于该任务或平台账号任务的写入范围。写入使用 upsert/替换同日同来源，重复执行不会重复造数；同一报告日再次执行时，周期汇总表会先清理旧 `end_time` 快照，只保留最终版本。客户快照的 dedup key 为 `snapshot_date + phone + nick_name + level`；接口未返回 `level` 时统一写入 0，避免 Postgres 唯一键因为 NULL 失效。该 key 保留同一客户名在试用版和正式版之间的合法差异，不把不同版本强行合并。
 
 回复率字段如果以 0-1 小数返回，会在服务端统一换算为 0-100 百分比，避免前端风险判断和展示把 0.69 当作 0.69%。
 
