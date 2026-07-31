@@ -99,6 +99,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260730_account_page_access',
     '20260730_custom_role',
     '20260731_drop_trial_extension',
+    '20260731_drop_ai_user_profile',
   ]);
 });
 

@@ -1,4 +1,12 @@
 更新时间: 2026-07-31 CST
+更新内容: 对齐运行库与空卷种子结构。删除孤儿表 `ai_user_profile`（直接建在运行库、无迁移脚本、全仓库零引用）；
+          修正 `docker/db-init-pg/ceo_dashboard_full.sql` 里两处与迁移链不一致的残留——移除已被
+          `20260728_drop_superseded_compute_tables` 下线的 `fact_compute_usage_range_period`，并把
+          `fact_current_customer_deal.detected_at` 改回 `20260728_reconcile_account_level_history` 定义的 `synced_at`。
+          两处的台账行都已存在，迁移不会重跑，因此只能在种子文件里直接修。
+          现空卷种子含 50 张表、6 个视图，与运行库结构逐列一致。
+
+更新时间: 2026-07-31 CST
 更新内容: 目标维护读取各部门原始月度目标以支持父子部门分别填写；全年输入保留已有月份并只向空白月份分配余额，经营汇总继续用 v_target_monthly_effective 避免重复。
 
 更新时间: 2026-07-22 CST
@@ -146,7 +154,7 @@
 
 ## 迁移与回滚
 
-现有数据卷在 `cockpit` 目录执行 `npm run db:migrate`；阿里云生产环境在交付包目录执行 `bash update.sh /opt/ceodashboard`。两条路径共用 `cockpit/server/migration-manifest.tsv`，按“基础表 → 完整性 → runtime → 经营维护 → 积分唯一键 → 售前 → account”执行，并用 `schema_migrations` 跳过已完成版本。交付脚本在查询版本前先创建迁移台账，因此可直接升级没有台账的旧卷。空数据卷由 `docker/db-init-pg/ceo_dashboard_full.sql`（`pg_dump` 导出，含 42 张表、6 个视图与全量数据）建立主结构，再由本地 init 或交付 manifest 补齐增量结构。`scripts/migrations/*.sql` 与 manifest 中的建表脚本均为迁移到 Postgres 之前的 MySQL 历史文件；Postgres 库以 `scripts/postgres/baseline.sql` 为结构基线并沿用原有 `schema_migrations` 版本记录，因此在已迁移的库上执行 `npm run db:migrate` 不会再执行这些历史脚本。下列迁移记录的是历史结构演进过程：
+现有数据卷在 `cockpit` 目录执行 `npm run db:migrate`；阿里云生产环境在交付包目录执行 `bash update.sh /opt/ceodashboard`。两条路径共用 `cockpit/server/migration-manifest.tsv`，按“基础表 → 完整性 → runtime → 经营维护 → 积分唯一键 → 售前 → account”执行，并用 `schema_migrations` 跳过已完成版本。交付脚本在查询版本前先创建迁移台账，因此可直接升级没有台账的旧卷。空数据卷由 `docker/db-init-pg/ceo_dashboard_full.sql`（`pg_dump` 导出，含 50 张表、6 个视图与全量数据）建立主结构，再由本地 init 或交付 manifest 补齐增量结构。`scripts/migrations/*.sql` 与 manifest 中的建表脚本均为迁移到 Postgres 之前的 MySQL 历史文件；Postgres 库以 `scripts/postgres/baseline.sql` 为结构基线并沿用原有 `schema_migrations` 版本记录，因此在已迁移的库上执行 `npm run db:migrate` 不会再执行这些历史脚本。下列迁移记录的是历史结构演进过程：
 
 1. 补齐日报组织与实际开户字段。
 2. 将历史 `manual_department` 行按“同部门同月最新 ID”迁入覆盖表，再从日报事实表删除旧汇总行。

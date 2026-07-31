@@ -97,6 +97,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'cleanup:20260730_account_page_access',
       'cleanup:20260730_custom_role',
       'cleanup:20260731_drop_trial_extension',
+      'cleanup:20260731_drop_ai_user_profile',
     ],
   );
 });
