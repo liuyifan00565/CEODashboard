@@ -27,8 +27,8 @@ import {
   requireClearDataAccess,
   requireMaintenanceAccess,
   requireMaintenanceWriteAccess,
+  requirePageAccess,
   requireStrictSuperAdminMaintenanceWriteAccess,
-  requireSuperAdminMaintenanceWriteAccess,
   requireSuperAdminRole,
   requireWriteBusinessData,
 } from './server/auth.js'
@@ -58,20 +58,19 @@ import {
   handleAdminDataRollbackPreviewRequest,
   handleAdminDataRollbackStatusRequest,
 } from './server/adminDataRollback.js'
-import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
+import { handlePresaleTrialDataRequest } from './server/presaleTrialApi.js'
 import { handleCurrentCustomersRefreshRequest, handleCurrentCustomersRequest } from './server/platformAccountDb.js'
-import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js'
-import {
-  handleDailyDataCorrectionRequest,
-  startDailyDataCorrectionCleanupScheduler,
-  stopDailyDataCorrectionCleanupScheduler,
-} from './server/dailyDataCorrection.js'
 import { loadLocalEnv } from './server/env.js'
 import { handleHealthRequest } from './server/health.js'
 import { verifyDatabaseSchema } from './server/schemaVersion.js'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 loadLocalEnv(projectRoot)
+
+// 角色权限之上再叠一层页面门禁：账号在账户管理里没有勾选该页面时，对应接口一律 403。
+const requireAdminAccountsPage = requirePageAccess('admin-accounts', requireAccountManagement)
+const requireAdminDataImportPage = requirePageAccess('admin-data', requireBulkImportAccess)
+const requireAdminDataClearPage = requirePageAccess('admin-data', requireClearDataAccess)
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -91,8 +90,6 @@ export default defineConfig({
       name: 'ceo-ai-analysis-api',
       async configureServer(server) {
         await verifyDatabaseSchema()
-        startDailyDataCorrectionCleanupScheduler()
-        server.httpServer?.once('close', stopDailyDataCorrectionCleanupScheduler)
         server.middlewares.use('/api/health', (req, res) => {
           void handleHealthRequest(req, res, { imageTag: process.env.APP_IMAGE_TAG || 'development' })
         })
@@ -131,19 +128,6 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `售前试用数据接口异常：${err.message}` }))
-          })
-        })
-        server.middlewares.use('/api/presale-trial-extensions', (req, res) => {
-          if (req.method !== 'POST') {
-            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
-            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
-            return
-          }
-          requireWriteBusinessData(handlePresaleTrialExtensionRequest)(req, res).catch((err) => {
-            if (!res.headersSent) {
-              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
-            }
-            res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }))
           })
         })
         // 必须排在 /api/current-customers 之前：connect 按前缀顺序匹配，
@@ -389,65 +373,56 @@ export default defineConfig({
 
           if (pathname === '/api/admin/accounts' && (req.method === 'GET' || req.method === 'POST')) {
             handler = handleAdminAccountsRequest
-            guard = requireAccountManagement
+            guard = requireAdminAccountsPage
             label = '账户管理接口异常'
           } else if (/^\/api\/admin\/accounts\/\d+$/.test(pathname) && req.method === 'PATCH') {
             handler = handleAdminAccountUpdateRequest
-            guard = requireAccountManagement
+            guard = requireAdminAccountsPage
             label = '账户更新接口异常'
           } else if (/^\/api\/admin\/accounts\/\d+$/.test(pathname) && req.method === 'DELETE') {
             handler = handleAdminAccountDeleteRequest
-            guard = requireAccountManagement
+            guard = requireAdminAccountsPage
             label = '账户删除接口异常'
           } else if (/^\/api\/admin\/accounts\/\d+\/reset-password$/.test(pathname) && req.method === 'POST') {
             handler = handleAdminAccountResetPasswordRequest
-            guard = requireAccountManagement
+            guard = requireAdminAccountsPage
             label = '密码重置接口异常'
           } else if (pathname === '/api/admin/data/template' && req.method === 'GET') {
             handler = handleAdminDataTemplateRequest
-            guard = requireBulkImportAccess
+            guard = requireAdminDataImportPage
             label = '完整模板接口异常'
           } else if (pathname === '/api/admin/data/import' && req.method === 'POST') {
             handler = handleAdminDataImportRequest
-            guard = requireBulkImportAccess
+            guard = requireAdminDataImportPage
             label = '完整导入接口异常'
-          } else if (pathname === '/api/admin/customer-workbook/import' && req.method === 'POST') {
-            handler = handleCustomerWorkbookImportRequest
-            guard = requireMaintenanceWriteAccess
-            label = '客户工作簿导入接口异常'
           } else if (pathname === '/api/admin/data/clear/preview' && req.method === 'POST') {
             handler = handleAdminDataClearPreviewRequest
-            guard = requireClearDataAccess
+            guard = requireAdminDataClearPage
             label = '业务数据清除预览接口异常'
           } else if (pathname === '/api/admin/data/clear' && req.method === 'POST') {
             handler = handleAdminDataClearRequest
-            guard = requireClearDataAccess
+            guard = requireAdminDataClearPage
             label = '业务数据清空接口异常'
           } else if (pathname === '/api/admin/data/clear-all/preview' && req.method === 'GET') {
             handler = handleAdminDataClearAllPreviewRequest
-            guard = requireClearDataAccess
+            guard = requireAdminDataClearPage
             label = '全部业务数据清空影响预览接口异常'
           } else if (pathname === '/api/admin/data/clear-all' && req.method === 'POST') {
             handler = handleAdminDataClearAllRequest
-            guard = requireClearDataAccess
+            guard = requireAdminDataClearPage
             label = '全部业务数据清空接口异常'
           } else if (pathname === '/api/admin/data/rollback/status' && req.method === 'GET') {
             handler = handleAdminDataRollbackStatusRequest
-            guard = requireClearDataAccess
+            guard = requireAdminDataClearPage
             label = '业务数据回退状态接口异常'
           } else if (pathname === '/api/admin/data/rollback/preview' && req.method === 'POST') {
             handler = handleAdminDataRollbackPreviewRequest
-            guard = requireClearDataAccess
+            guard = requireAdminDataClearPage
             label = '业务数据回退预览接口异常'
           } else if (pathname === '/api/admin/data/rollback/execute' && req.method === 'POST') {
             handler = handleAdminDataRollbackExecuteRequest
-            guard = requireClearDataAccess
+            guard = requireAdminDataClearPage
             label = '业务数据回退执行接口异常'
-          } else if (pathname === '/api/maintenance/daily-data'
-            || pathname.startsWith('/api/maintenance/daily-data/')) {
-            handler = handleDailyDataCorrectionRequest
-            guard = requireSuperAdminMaintenanceWriteAccess
-            label = '日数据修正接口异常'
           }
 
           if (!handler) {

@@ -25,8 +25,8 @@ import {
   requireClearDataAccess,
   requireMaintenanceAccess,
   requireMaintenanceWriteAccess,
+  requirePageAccess,
   requireStrictSuperAdminMaintenanceWriteAccess,
-  requireSuperAdminMaintenanceWriteAccess,
   requireSuperAdminRole,
   requireWriteBusinessData,
 } from './server/auth.js';
@@ -56,13 +56,8 @@ import {
   handleAdminDataRollbackPreviewRequest,
   handleAdminDataRollbackStatusRequest,
 } from './server/adminDataRollback.js';
-import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
+import { handlePresaleTrialDataRequest } from './server/presaleTrialApi.js';
 import { handleCurrentCustomersRefreshRequest, handleCurrentCustomersRequest } from './server/platformAccountDb.js';
-import { handleCustomerWorkbookImportRequest } from './server/customerWorkbookImport.js';
-import {
-  handleDailyDataCorrectionRequest,
-  startDailyDataCorrectionCleanupScheduler,
-} from './server/dailyDataCorrection.js';
 import { loadLocalEnv } from './server/env.js';
 import { handleHealthRequest } from './server/health.js';
 import { verifyDatabaseSchema } from './server/schemaVersion.js';
@@ -71,6 +66,11 @@ import {
   handleCurrentCustomerSyncRequest,
 } from './server/currentCustomerSyncScheduler.js';
 import { handleCrmSyncStartRequest, handleCrmSyncStatusRequest } from './server/crmSyncApi.js';
+
+// 角色权限之上再叠一层页面门禁：账号在账户管理里没有勾选该页面时，对应接口一律 403。
+const requireAdminAccountsPage = requirePageAccess('admin-accounts', requireAccountManagement);
+const requireAdminDataImportPage = requirePageAccess('admin-data', requireBulkImportAccess);
+const requireAdminDataClearPage = requirePageAccess('admin-data', requireClearDataAccess);
 
 const __filename = fileURLToPath(import.meta.url);
 const projectRoot = path.dirname(__filename);
@@ -160,16 +160,6 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `售前试用数据接口异常：${err.message}` }));
-    });
-    return;
-  }
-
-  if (url.pathname === '/api/presale-trial-extensions' && req.method === 'POST') {
-    requireWriteBusinessData(handlePresaleTrialExtensionRequest)(req, res).catch((err) => {
-      if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      }
-      res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }));
     });
     return;
   }
@@ -377,7 +367,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/admin/accounts' && (req.method === 'GET' || req.method === 'POST')) {
-    requireAccountManagement(handleAdminAccountsRequest)(req, res).catch((err) => {
+    requireAdminAccountsPage(handleAdminAccountsRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -387,7 +377,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (/^\/api\/admin\/accounts\/\d+$/.test(url.pathname) && req.method === 'PATCH') {
-    requireAccountManagement(handleAdminAccountUpdateRequest)(req, res).catch((err) => {
+    requireAdminAccountsPage(handleAdminAccountUpdateRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -397,7 +387,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (/^\/api\/admin\/accounts\/\d+$/.test(url.pathname) && req.method === 'DELETE') {
-    requireAccountManagement(handleAdminAccountDeleteRequest)(req, res).catch((err) => {
+    requireAdminAccountsPage(handleAdminAccountDeleteRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -407,7 +397,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (/^\/api\/admin\/accounts\/\d+\/reset-password$/.test(url.pathname) && req.method === 'POST') {
-    requireAccountManagement(handleAdminAccountResetPasswordRequest)(req, res).catch((err) => {
+    requireAdminAccountsPage(handleAdminAccountResetPasswordRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -417,7 +407,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/admin/data/template' && req.method === 'GET') {
-    requireBulkImportAccess(handleAdminDataTemplateRequest)(req, res).catch((err) => {
+    requireAdminDataImportPage(handleAdminDataTemplateRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -427,7 +417,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/admin/data/import' && req.method === 'POST') {
-    requireBulkImportAccess(handleAdminDataImportRequest)(req, res).catch((err) => {
+    requireAdminDataImportPage(handleAdminDataImportRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -436,18 +426,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (url.pathname === '/api/admin/customer-workbook/import' && req.method === 'POST') {
-    requireMaintenanceWriteAccess(handleCustomerWorkbookImportRequest)(req, res).catch((err) => {
-      if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      }
-      res.end(JSON.stringify({ error: `客户工作簿导入接口异常：${err.message}` }));
-    });
-    return;
-  }
-
   if (url.pathname === '/api/admin/data/clear/preview' && req.method === 'POST') {
-    requireClearDataAccess(handleAdminDataClearPreviewRequest)(req, res).catch((err) => {
+    requireAdminDataClearPage(handleAdminDataClearPreviewRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -457,7 +437,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/admin/data/clear' && req.method === 'POST') {
-    requireClearDataAccess(handleAdminDataClearRequest)(req, res).catch((err) => {
+    requireAdminDataClearPage(handleAdminDataClearRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -467,7 +447,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/admin/data/clear-all/preview' && req.method === 'GET') {
-    requireClearDataAccess(handleAdminDataClearAllPreviewRequest)(req, res).catch((err) => {
+    requireAdminDataClearPage(handleAdminDataClearAllPreviewRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -477,7 +457,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/admin/data/clear-all' && req.method === 'POST') {
-    requireClearDataAccess(handleAdminDataClearAllRequest)(req, res).catch((err) => {
+    requireAdminDataClearPage(handleAdminDataClearAllRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -487,7 +467,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/admin/data/rollback/status' && req.method === 'GET') {
-    requireClearDataAccess(handleAdminDataRollbackStatusRequest)(req, res).catch((err) => {
+    requireAdminDataClearPage(handleAdminDataRollbackStatusRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -497,7 +477,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/admin/data/rollback/preview' && req.method === 'POST') {
-    requireClearDataAccess(handleAdminDataRollbackPreviewRequest)(req, res).catch((err) => {
+    requireAdminDataClearPage(handleAdminDataRollbackPreviewRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
@@ -507,22 +487,11 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/admin/data/rollback/execute' && req.method === 'POST') {
-    requireClearDataAccess(handleAdminDataRollbackExecuteRequest)(req, res).catch((err) => {
+    requireAdminDataClearPage(handleAdminDataRollbackExecuteRequest)(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `业务数据回退执行接口异常：${err.message}` }));
-    });
-    return;
-  }
-
-  if (url.pathname === '/api/maintenance/daily-data'
-    || url.pathname.startsWith('/api/maintenance/daily-data/')) {
-    requireSuperAdminMaintenanceWriteAccess(handleDailyDataCorrectionRequest)(req, res).catch((err) => {
-      if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      }
-      res.end(JSON.stringify({ error: `日数据修正接口异常：${err.message}` }));
     });
     return;
   }
@@ -534,11 +503,8 @@ export async function startServer() {
   await verifyDatabaseSchema();
   server.listen(port, '0.0.0.0', () => {
     console.log(`CEO cockpit server listening on http://127.0.0.1:${port}`);
-    // 生产容器内置积分同步定时器：每天北京时间 00:10 自动落库，部署后无需宿主机 crontab。
+    // 生产容器内置平台同步定时器：每天北京时间 06:00 自动落库，部署后无需宿主机 crontab。
     startComputeSyncScheduler();
-    // 当前客户快照定时器：每天北京时间 06:00 全量落一份账号版本，供成交版本占比比对使用。
-    // 日数据行级前后值每日清理；定时器不阻止进程退出，也不会创建业务快照。
-    startDailyDataCorrectionCleanupScheduler();
   });
 }
 

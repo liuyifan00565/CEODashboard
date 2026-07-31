@@ -1,7 +1,7 @@
 // 更新时间: 2026-07-21 CST
 // 更新内容: 锁定完整工作簿逐项覆盖确认、人员与产品版本停用影响及受保护引用边界。
 // 更新时间: 2026-07-20 CST
-// 更新内容: 锁定日数据修正与上月月末灾备恢复的入口、文案和风险隔离。
+// 更新内容: 锁定日级修正记录覆盖确认与上月月末灾备恢复的入口、文案和风险隔离。
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -70,7 +70,7 @@ test('keeps scoped clear visible while disaster recovery and permanent clear sta
 test('requires a second confirmation before Excel can overwrite pending daily corrections', () => {
   assert.match(adminDataSource, /DAILY_CORRECTIONS_OVERWRITE_CONFIRMATION_REQUIRED/);
   assert.match(adminDataSource, /X-Confirm-Daily-Correction-Overwrite/);
-  assert.match(adminDataSource, /确认覆盖尚未同步的日数据修正/);
+  assert.match(adminDataSource, /确认覆盖尚未同步的日级修正记录/);
   assert.match(adminDataSource, /overwriteImpact\?\.dates/);
   assert.match(adminDataSource, /overwriteImpact\?\.datasets/);
   assert.match(adminDataSource, /30 天撤销立即失效/);
@@ -103,7 +103,7 @@ test('explains how full import, permanent clear, daily correction and future tar
   assert.match(adminDataSource, /“10_组织目标”中明确填写的未来目标/);
   assert.match(adminDataSource, /不会从回款、客户或订单事实推导目标/);
   assert.match(adminDataSource, /组织、渠道和渠道来源 Sheet 仅校验已有编码/);
-  assert.match(adminDataSource, /日常原始事实错误请使用“日数据修正”/);
+  assert.match(adminDataSource, /日常原始事实错误请重新导入对应工作簿/);
   assert.match(adminDataSource, /未来目标请在“目标与预期”维护/);
   assert.match(adminDataSource, /永久清空都可能造成大范围数据丢失/);
   assert.match(adminDataSource, /外部同步积分事实/);

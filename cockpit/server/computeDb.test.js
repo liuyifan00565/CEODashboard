@@ -115,3 +115,33 @@ test('compute data endpoint returns 503 without leaking partial metrics', async 
     },
   });
 });
+
+test('compute data endpoint exposes the exact health comparison when the snapshot is ready', async () => {
+  const chunks = [];
+  let statusCode = null;
+  const res = {
+    headersSent: false,
+    writeHead(code) {
+      statusCode = code;
+      this.headersSent = true;
+    },
+    end(body) { chunks.push(body); },
+  };
+  const computeHealthComparison = {
+    asOfDate: '2026-07-31',
+    baselineDate: '2026-06-30',
+    baselineScore: 47,
+    scoreVersion: 1,
+  };
+
+  await handleComputeDataRequest({}, res, {
+    loadSnapshot: async () => ({
+      computeSyncStatus: { status: 'ready', latestDate: '2026-07-31', message: '' },
+      computeOverview: { totalCapacity: 100 },
+      computeHealthComparison,
+    }),
+  });
+
+  assert.equal(statusCode, 200);
+  assert.deepEqual(JSON.parse(chunks[0]).computeHealthComparison, computeHealthComparison);
+});

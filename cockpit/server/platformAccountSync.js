@@ -13,12 +13,6 @@ import { buildComputeSyncWindow } from './computeUsageSync.js';
 import { currentCustomerConfigFromEnv, loadCurrentCustomers } from './currentCustomersApi.js';
 import { resolveComputeCustomerIds } from './computeCustomerIdentity.js';
 import { queryRows } from './db.js';
-import {
-  EXTERNAL_OPENING_METRIC_TYPES,
-  TRIAL_LEVEL,
-  openingMetricTypeSql,
-} from './openingMetricTypes.js';
-import { FIRST_CONVERSION_PER_ACCOUNT_SQL } from './conversionEvents.js';
 
 const CUSTOMER_BOARD_PATH = '/api/v1/customer-management/getCustomerBoardList';
 // 两个接口的耗时几乎只取决于请求次数和窗口宽度，与每页行数无关：
@@ -305,44 +299,6 @@ export async function writeAccountLevelDaily(connection, statDate, rows) {
   return rows.length;
 }
 
-/**
- * 开户日报的外部口径：直接由账号维表的 opened_at 逐日汇总，按版本分三组。
- * 不再读算力看板的 new_customer_num——实测那个字段是「当日开通且查询时仍未到期」的账号数，
- * 同一天越晚查越小（2026-07-13 入库 12，隔半月再查只剩 4，实际开通 14）。
- * 维表每晚整表重建，所以这里也整段重建：既能自愈，也不存在同步接口覆盖不到的历史缺口。
- * 只写到北京时间 D-1：事实表统一只存已完成日，且算力页用 MAX(stat_date) 当「昨日」，
- * 写进当天会让它读到一个还在增长的半天。
- *
- * 分组必须用「开通当时的等级」，不能用账号当前的等级。整段重建 + 当前等级会让历史自己改写：
- * 3 月开的试用号 6 月转正后，当晚重建就把它算进 3 月的「新增正式版」，
- * 3 月的「新增试用版」同时少一个——CEO 昨天看到的 3 月数字今天就变了。
- * 这里用成交事件反推：存在晚于开通日的转化，说明这个账号开通时是试用版。
- */
-export async function rebuildOpeningDailyFromAccounts(connection, now = new Date()) {
-  await connection.execute(
-    `DELETE FROM fact_opening_account_daily
-     WHERE opening_metric_type IN (${EXTERNAL_OPENING_METRIC_TYPES.map(() => '?').join(', ')})`,
-    [...EXTERNAL_OPENING_METRIC_TYPES],
-  );
-  // 转化发生在开通当天时不算「开通时是试用」：当天开号当天付费，开通口径就是正式版。
-  const openingLevelSql = `
-    SELECT p.opened_at::date AS opened_on,
-           CASE WHEN c.account_id IS NULL THEN p.level ELSE ${TRIAL_LEVEL} END AS opening_level
-    FROM dim_platform_account p
-    LEFT JOIN (${FIRST_CONVERSION_PER_ACCOUNT_SQL}) c
-      ON c.account_id = p.account_id AND c.deal_date > p.opened_at::date
-    WHERE p.opened_at IS NOT NULL AND p.opened_at::date <= ?`;
-  const metricTypeSql = openingMetricTypeSql('opening_level');
-  const [result] = await connection.execute(`
-    INSERT INTO fact_opening_account_daily
-      (stat_date, channel_id, staff_id, opening_count, opening_metric_type)
-    SELECT opened_on, NULL, NULL, COUNT(*),${metricTypeSql}
-    FROM (${openingLevelSql}) AS opened
-    GROUP BY opened_on,${metricTypeSql}
-  `, [yesterdayBeijingDate(now)]);
-  return Number(result?.affectedRows || 0);
-}
-
 export async function persistPlatformAccounts(connection, snapshot) {
   // 整表重建：一旦上游返回空列表就会把维表清空，当前客户页和积分页会一起变成空白，
   // 等级历史也会缺一天，成交识别会把所有试用号误判成流失。宁可整批不落库。
@@ -358,7 +314,6 @@ export async function persistPlatformAccounts(connection, snapshot) {
       // 等级快照与账号表同一批写入：同一次上游拉取供两个用途，不再单独全量翻一遍 get-list。
       const levelDate = snapshot.rows[0]?.usageWindowEnd ?? null;
       const levelRows = levelDate ? await writeAccountLevelDaily(connection, levelDate, snapshot.rows) : 0;
-      const openingRows = await rebuildOpeningDailyFromAccounts(connection);
       await connection.commit();
       return {
         accounts,
@@ -366,7 +321,6 @@ export async function persistPlatformAccounts(connection, snapshot) {
         linkedRows: identity.linkedRows,
         levelDate,
         levelRows,
-        openingRows,
       };
     } catch (err) {
       await connection.rollback();

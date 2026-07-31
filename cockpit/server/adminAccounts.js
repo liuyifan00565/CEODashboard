@@ -1,4 +1,6 @@
 /*
+ * 更新时间: 2026-07-30 10:00:00 CST
+ * 更新内容: 账号「关联人员」字段下线，改为逐页勾选的可见页面（dim_user.visible_pages）。
  * 更新时间: 2026-07-17 23:10:00 CST
  * 更新内容: 提供账户生命周期管理，并统一账户写事务的超管哨兵锁、权限复核与并发冲突响应。
  */
@@ -14,6 +16,15 @@ import {
   validatePassword,
 } from './auth.js';
 import { createDbConnection, isDeadlock, isForeignKeyViolation, isLockTimeout, isUniqueViolation, queryRows } from './db.js';
+import {
+  CUSTOM_ROLE,
+  derivePermissions,
+  isFixedRole,
+  normalizePageKeys,
+  parseVisiblePages,
+  resolveVisiblePages,
+  serializeVisiblePages,
+} from '../src/lib/pageAccess.js';
 
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/;
 
@@ -47,12 +58,13 @@ function validateDisplayName(displayName) {
 }
 
 function mapAccountRow(row) {
+  const configuredPages = parseVisiblePages(row.visible_pages);
   return {
     id: Number(row.user_id),
     username: row.username,
     displayName: row.display_name,
-    staffId: row.staff_id == null ? null : String(row.staff_id),
     role: row.role,
+    visiblePages: resolveVisiblePages(row.role, configuredPages),
     isEnabled: Number(row.is_enabled) === 1,
     mustChangePassword: Number(row.must_change_password) === 1,
     passwordChangedAt: row.password_changed_at || null,
@@ -70,25 +82,35 @@ export function validateNewAccountInput(body) {
   if (!USERNAME_PATTERN.test(username)) {
     throw accountError('用户名需为 3–64 位字母、数字、点、下划线或连字符', 400, 'INVALID_USERNAME');
   }
+  const role = validateRole(body?.role);
   return {
     username,
     displayName: validateDisplayName(body?.displayName),
-    role: validateRole(body?.role),
-    staffId: validateStaffId(body?.staffId),
+    role,
+    visiblePages: visiblePagesForRole(role, body?.visiblePages),
   };
 }
 
-function validateStaffId(value) {
-  if (value == null || value === '') return null;
-  const normalized = String(value).trim();
-  if (!/^[1-9]\d*$/.test(normalized) || BigInt(normalized) > 9223372036854775807n) {
-    throw accountError('关联人员主键不合法', 400, 'INVALID_STAFF_ID');
+/** 数组 = 显式页面清单（未知键直接丢弃，不报错）；null/undefined = 跟随角色预设。 */
+function validateVisiblePages(value) {
+  if (value == null) return null;
+  if (!Array.isArray(value)) {
+    throw accountError('可见页面必须是页面键数组', 400, 'INVALID_VISIBLE_PAGES');
   }
-  return normalized;
+  return normalizePageKeys(value);
+}
+
+/**
+ * 角色和可见页面绑定成一组，不允许出现「角色是管理员但页面另一套」的中间态：
+ * 固定角色一律存 NULL（跟随预设），自定义角色一律存显式清单。
+ */
+function visiblePagesForRole(role, value) {
+  if (isFixedRole(role)) return null;
+  return validateVisiblePages(value) ?? [];
 }
 
 function selectAccountSql(whereClause = '') {
-  return `SELECT user_id, username, display_name, staff_id, role, is_enabled,
+  return `SELECT user_id, username, display_name, role, visible_pages, is_enabled,
                  must_change_password, password_changed_at, created_at, updated_at
           FROM dim_user
           ${whereClause}`;
@@ -146,7 +168,7 @@ async function lockAndVerifyAccountManager(connection, actorUserId) {
 
   const actorRows = await queryRows(
     connection,
-    `SELECT u.user_id, u.role, u.is_enabled, u.must_change_password,
+    `SELECT u.user_id, u.role, u.visible_pages, u.is_enabled, u.must_change_password,
             r.can_manage_accounts
      FROM dim_user u
      INNER JOIN dim_role r ON r.role_key = u.role
@@ -155,7 +177,10 @@ async function lockAndVerifyAccountManager(connection, actorUserId) {
     [actorUserId],
   );
   const actor = actorRows[0];
-  const canManageAccounts = actor?.can_manage_accounts === 1;
+  // 自定义角色的管账号权限来自它勾了「账户管理」页，而不是 dim_role 的权限位。
+  const canManageAccounts = actor?.role === CUSTOM_ROLE
+    ? derivePermissions(resolveVisiblePages(actor.role, parseVisiblePages(actor.visible_pages))).canManageAccounts
+    : actor?.can_manage_accounts === 1;
   if (!actor
       || !SYSTEM_ADMIN_ROLES.includes(actor.role)
       || Number(actor.is_enabled) !== 1
@@ -173,42 +198,6 @@ export async function listAccounts(connection) {
   return rows.map(mapAccountRow);
 }
 
-export async function listAccountStaff(connection) {
-  const rows = await queryRows(connection, `
-    SELECT staff.staff_id, staff.staff_code, staff.staff_name, staff.is_enabled,
-           u.user_id AS linked_user_id, u.username AS linked_username
-    FROM dim_staff staff
-    LEFT JOIN dim_user u ON u.staff_id = staff.staff_id
-    ORDER BY staff.is_enabled DESC, staff.staff_name, staff.staff_id
-  `);
-  return rows.map((row) => ({
-    id: String(row.staff_id),
-    code: row.staff_code,
-    name: row.staff_name,
-    isEnabled: Number(row.is_enabled) === 1,
-    linkedAccountId: row.linked_user_id == null ? null : String(row.linked_user_id),
-    linkedUsername: row.linked_username || null,
-  }));
-}
-
-async function lockAndValidateStaffLink(connection, staffId, targetUserId = null) {
-  if (staffId == null) return;
-  const rows = await queryRows(connection, `
-    SELECT staff.staff_id, staff.is_enabled, u.user_id AS linked_user_id
-    FROM dim_staff staff
-    LEFT JOIN dim_user u ON u.staff_id = staff.staff_id
-    WHERE staff.staff_id = ?
-    FOR UPDATE OF staff
-  `, [staffId]);
-  const staff = rows[0];
-  if (!staff || Number(staff.is_enabled) !== 1) {
-    throw accountError('关联人员不存在或已停用', 400, 'STAFF_NOT_AVAILABLE');
-  }
-  if (staff.linked_user_id != null && String(staff.linked_user_id) !== String(targetUserId ?? '')) {
-    throw accountError('该人员已关联其他登录账号', 409, 'STAFF_ACCOUNT_EXISTS');
-  }
-}
-
 export async function createAccount(connection, actorUserId, body, options = {}) {
   const input = validateNewAccountInput(body);
   const temporaryPassword = options.temporaryPassword || generateTemporaryPassword();
@@ -218,31 +207,31 @@ export async function createAccount(connection, actorUserId, body, options = {})
   await connection.beginTransaction();
   try {
     await lockAndVerifyAccountManager(connection, actorUserId);
-    await lockAndValidateStaffLink(connection, input.staffId);
     const [result] = await connection.execute(
       `INSERT INTO dim_user (
-         username, password_hash, display_name, staff_id, role, is_enabled,
+         username, password_hash, display_name, role, visible_pages, is_enabled,
          must_change_password, password_changed_at
        ) VALUES (?, ?, ?, ?, ?, 1, 1, NULL)`,
-      [input.username, passwordHash, input.displayName, input.staffId, input.role],
+      [input.username, passwordHash, input.displayName, input.role, serializeVisiblePages(input.visiblePages)],
     );
     const accountId = Number(result.insertId);
     await writeAudit(connection, {
       actorUserId,
       targetUserId: accountId,
       action: 'account_created',
-      details: { username: input.username, role: input.role, staffId: input.staffId, temporaryPasswordIssued: true },
+      details: {
+        username: input.username,
+        role: input.role,
+        visiblePages: input.visiblePages,
+        temporaryPasswordIssued: true,
+      },
     });
     const created = await findAccountById(connection, accountId);
     await connection.commit();
     return { account: mapAccountRow(created), temporaryPassword };
   } catch (error) {
     await connection.rollback();
-    if (isUniqueViolation(error)) {
-      throw input.staffId == null
-        ? accountError('用户名已存在', 409, 'USERNAME_EXISTS')
-        : accountError('用户名已存在或人员已关联其他账号', 409, 'ACCOUNT_IDENTITY_EXISTS');
-    }
+    if (isUniqueViolation(error)) throw accountError('用户名已存在', 409, 'USERNAME_EXISTS');
     throw mapAccountWriteError(error);
   }
 }
@@ -254,7 +243,13 @@ function parseAccountPatch(body) {
   const patch = {};
   if (Object.hasOwn(body || {}, 'displayName')) patch.displayName = validateDisplayName(body.displayName);
   if (Object.hasOwn(body || {}, 'role')) patch.role = validateRole(body.role);
-  if (Object.hasOwn(body || {}, 'staffId')) patch.staffId = validateStaffId(body.staffId);
+  if (Object.hasOwn(body || {}, 'visiblePages')) patch.visiblePages = validateVisiblePages(body.visiblePages);
+  if (patch.role != null) {
+    // 角色和页面成组落库：换到固定角色即回到该角色预设，换到自定义角色必须带上清单。
+    patch.visiblePages = visiblePagesForRole(patch.role, patch.visiblePages);
+  } else if (Object.hasOwn(patch, 'visiblePages') && patch.visiblePages == null) {
+    throw accountError('自定义角色必须提供可见页面清单', 400, 'INVALID_VISIBLE_PAGES');
+  }
   if (Object.hasOwn(body || {}, 'isEnabled')) {
     if (typeof body.isEnabled !== 'boolean') {
       throw accountError('启用状态必须为布尔值', 400, 'INVALID_ENABLED_STATE');
@@ -303,9 +298,16 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
       if (patch.isEnabled === false) {
         throw accountError('不能停用自己的账号', 403, 'SELF_DISABLE_FORBIDDEN');
       }
+      // 自己改自己的可见页面可以一步把账户管理页摘掉，直接把自己关在门外。
+      if (Object.hasOwn(patch, 'visiblePages')) {
+        throw accountError('不能修改自己的可见页面', 403, 'SELF_PAGES_CHANGE_FORBIDDEN');
+      }
+    }
+    // 固定角色的页面永远等于该角色预设；要逐页调整就得同时把角色换成自定义。
+    if (patch.role == null && Object.hasOwn(patch, 'visiblePages') && isFixedRole(current.role)) {
+      throw accountError('固定角色的可见页面由角色预设决定，请先改为自定义角色', 400, 'ROLE_PAGES_FIXED');
     }
     await protectLastEnabledSuperAdmin(connection, current, patch);
-    if (Object.hasOwn(patch, 'staffId')) await lockAndValidateStaffLink(connection, patch.staffId, accountId);
 
     const assignments = [];
     const params = [];
@@ -317,9 +319,9 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
       assignments.push('role = ?');
       params.push(patch.role);
     }
-    if (Object.hasOwn(patch, 'staffId')) {
-      assignments.push('staff_id = ?');
-      params.push(patch.staffId);
+    if (Object.hasOwn(patch, 'visiblePages')) {
+      assignments.push('visible_pages = ?');
+      params.push(serializeVisiblePages(patch.visiblePages));
     }
     if (patch.isEnabled != null) {
       assignments.push('is_enabled = ?');
@@ -333,7 +335,11 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
 
     const roleChanged = patch.role != null && patch.role !== current.role;
     const statusChanged = patch.isEnabled != null && patch.isEnabled !== (Number(current.is_enabled) === 1);
-    if (roleChanged || statusChanged) {
+    // 可见页面同样是授权变更：不注销会话的话，被收回的页面在对方刷新前仍留在侧栏。
+    const pagesChanged = Object.hasOwn(patch, 'visiblePages')
+      && serializeVisiblePages(patch.visiblePages) !== (current.visible_pages ?? null);
+    const invalidatedSessions = roleChanged || statusChanged || pagesChanged;
+    if (invalidatedSessions) {
       await connection.execute('DELETE FROM user_session WHERE user_id = ?', [accountId]);
     }
     await writeAudit(connection, {
@@ -344,7 +350,8 @@ export async function updateAccount(connection, actorUserId, accountIdValue, bod
         changedFields: Object.keys(patch),
         roleChanged,
         statusChanged,
-        invalidatedSessions: roleChanged || statusChanged,
+        pagesChanged,
+        invalidatedSessions,
       },
     });
     const updated = await findAccountById(connection, accountId);
@@ -476,11 +483,7 @@ export async function handleAdminAccountsRequest(req, res) {
   if (!hasAccountManagementPermission(req, res)) return;
   if (req.method === 'GET') {
     await withAccountConnection(res, async (connection) => {
-      const [accounts, staff] = await Promise.all([
-        listAccounts(connection),
-        listAccountStaff(connection),
-      ]);
-      sendJson(res, 200, { accounts, staff });
+      sendJson(res, 200, { accounts: await listAccounts(connection) });
     });
     return;
   }

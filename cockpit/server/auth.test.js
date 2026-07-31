@@ -28,11 +28,11 @@ import {
   requireBulkImportAccess,
   requireClearDataAccess,
   requireMaintenanceAccess,
-  requireSuperAdminMaintenanceWriteAccess,
   requireStrictSuperAdminMaintenanceWriteAccess,
 } from './auth.js';
 
 import { resolveSeedRole } from './seedAuthUser.js';
+import { ROLE_PAGE_PRESETS } from '../src/lib/pageAccess.js';
 
 test('production cookies are always Secure and forwarded proto lists use their first value', () => {
   assert.equal(isSecureRequest({ headers: {} }, { NODE_ENV: 'production' }), true);
@@ -207,6 +207,8 @@ test('createSession and getSessionUser return the complete super-admin payload',
       canBulkImport: true,
       canClearData: true,
     },
+    // visible_pages 为 NULL 的账号按角色预设展开，超管拿到全部页面。
+    visiblePages: [...ROLE_PAGE_PRESETS.super_admin],
   });
 });
 
@@ -410,7 +412,6 @@ test('system-management guards reject an ordinary admin even when role permissio
     requireAccountManagement,
     requireBulkImportAccess,
     requireClearDataAccess,
-    requireSuperAdminMaintenanceWriteAccess,
   ];
 
   for (const guard of guards) {
@@ -427,43 +428,6 @@ test('system-management guards reject an ordinary admin even when role permissio
     assert.match(response.payload.error, /超级管理员/);
     assert.equal(called, false);
   }
-});
-
-test('daily correction requires a super admin with both maintenance and business-write permissions', async () => {
-  const run = async (permissionOverrides) => {
-    const { conn } = makeConn({
-      userRow: {
-        user_id: 1,
-        username: 'root',
-        display_name: 'Root',
-        is_enabled: 1,
-        must_change_password: 0,
-        ...permissionRow('super_admin', true),
-        ...permissionOverrides,
-      },
-    });
-    const response = makeResponse();
-    let called = false;
-    const protectedHandler = requireSuperAdminMaintenanceWriteAccess(() => { called = true; }, {
-      createConnection: async () => conn,
-    });
-    await protectedHandler({ headers: { cookie: 'ceo_session=super-token' } }, response);
-    return { called, response };
-  };
-
-  const noMaintenance = await run({ can_access_maintenance: 0 });
-  assert.equal(noMaintenance.response.statusCode, 403);
-  assert.deepEqual(noMaintenance.response.payload, { error: '当前账号无数据维护权限' });
-  assert.equal(noMaintenance.called, false);
-
-  const noWrite = await run({ can_write_business_data: 0 });
-  assert.equal(noWrite.response.statusCode, 403);
-  assert.deepEqual(noWrite.response.payload, { error: '当前账号无业务数据写入权限' });
-  assert.equal(noWrite.called, false);
-
-  const allowed = await run({});
-  assert.equal(allowed.response.statusCode, null);
-  assert.equal(allowed.called, true);
 });
 
 test('strict CRM maintenance guard permits only a fully authorized super admin', async () => {

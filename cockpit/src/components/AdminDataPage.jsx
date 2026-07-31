@@ -13,6 +13,7 @@ import { hasPermission, PERMISSIONS } from '../lib/permissions';
 import AccessibleDialog from './AccessibleDialog';
 import AdminDataClearPanel from './AdminDataClearPanel';
 import AdminDataRollbackSection from './AdminDataRollbackSection';
+import CrmSyncControl from './CrmSyncControl';
 import './AdminSystem.css';
 
 const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -25,7 +26,6 @@ const SKIP_IF_BLANK_SHEET_NAMES = ['14_算力用量日报', '15_算力开户回�
 const DAILY_DATASET_LABELS = {
   revenue_daily: '回款日报',
   revenue_order: '回款订单',
-  opening_daily: '开户日报',
   version_sales_daily: '版本销售',
   renewal_daily: '续费日报',
   delivery_order: '交付订单',
@@ -74,6 +74,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
     && hasPermission(user, PERMISSIONS.CLEAR_DATA);
   const canSyncCompute = hasPermission(user, PERMISSIONS.WRITE_BUSINESS_DATA);
   const fileInputRef = useRef(null);
+  const completedCrmSyncRunIdsRef = useRef(new Set());
   const [selectedFile, setSelectedFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [status, setStatus] = useState('idle');
@@ -119,14 +120,28 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
   async function handleSyncCompute() {
     if (syncStatus === 'loading') return;
     setSyncStatus('loading');
-    setSyncMessage('正在从积分平台同步最新数据…');
+    setSyncMessage('正在同步积分、平台账号、客户日快照与转化识别，可能需要几分钟…');
     try {
       const response = await authAwareFetch('/api/compute-sync', { method: 'POST' });
       const body = await responseJson(response);
       if (!response.ok) throw new Error(body?.error || `同步失败（${response.status}）`);
       await onComputeSyncComplete?.();
+      onDataChanged?.();
+      if (body?.platformAccountError) {
+        setSyncStatus('partial');
+        setSyncMessage(`积分数据已刷新，但平台账号、客户快照与转化识别失败：${body.platformAccountError}`);
+        return;
+      }
+      const accountCount = Number(body?.platformAccounts);
+      const dailyCount = Number(body?.platformAccountDailyRows);
+      const dealCount = Number(body?.currentCustomerDeals?.detected);
+      const summary = [
+        Number.isFinite(accountCount) ? `${accountCount.toLocaleString('zh-CN')} 个平台账号` : '',
+        Number.isFinite(dailyCount) ? `${dailyCount.toLocaleString('zh-CN')} 条账号日快照` : '',
+        Number.isFinite(dealCount) ? `${dealCount.toLocaleString('zh-CN')} 条转化识别结果` : '',
+      ].filter(Boolean).join('、');
       setSyncStatus('success');
-      setSyncMessage('同步完成，积分数据已刷新。');
+      setSyncMessage(`同步完成，积分、客户与转化数据已刷新${summary ? `：${summary}` : ''}。`);
     } catch (error) {
       setSyncStatus('error');
       setSyncMessage(error.message || '同步失败');
@@ -385,7 +400,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
     <div className="adm-page">
       <header className="adm-toolbar">
         <div>
-          <h2>全量数据管理 · 系统恢复</h2>
+          <h2>数据管理 · 系统恢复</h2>
           <span>仅超级管理员 · 模板 {WORKBOOK_TEMPLATE_VERSION} · {ADMIN_DATA_SHEET_NAMES.length} 个必需 Sheet</span>
         </div>
         {canImport && <button className="adm-btn" type="button" onClick={handleDownloadTemplate} disabled={status === 'downloading'}>{status === 'downloading' ? '下载中…' : '下载完整模板'}</button>}
@@ -393,21 +408,49 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
 
       <div className="adm-responsibility-note adm-responsibility-note--super" role="note">
         <strong>系统级恢复边界</strong>
-        <span>完整工作簿会覆盖模板承载的数据，也会恢复“10_组织目标”中明确填写的未来目标，但不会从回款、客户或订单事实推导目标。零散日级事实错误请用“日数据修正”；未来计划由业务管理员在“目标与预期”维护。</span>
+        <span>完整工作簿会覆盖模板承载的数据，也会恢复“10_组织目标”中明确填写的未来目标，但不会从回款、客户或订单事实推导目标。未来计划由业务管理员在“目标与预期”维护。</span>
       </div>
 
-      {canSyncCompute && (
-        <section className="adm-surface" aria-labelledby="admin-compute-sync-title">
+      {(canSyncCompute || user?.role === 'super_admin') && (
+        <section className="adm-surface adm-api-sync" aria-labelledby="admin-api-sync-title">
           <div className="adm-section-head">
             <div>
-              <h3 id="admin-compute-sync-title">积分同步</h3>
-              <p>手动触发一次与每日定时任务相同的积分平台数据拉取，落库后立即刷新积分用量分析页。</p>
-            </div>
-            <div className="adm-section-actions">
-              <button className="adm-btn" type="button" onClick={handleSyncCompute} disabled={syncStatus === 'loading'}>{syncStatus === 'loading' ? '同步中…' : '手动同步积分'}</button>
+              <h3 id="admin-api-sync-title">部署后从外部 API 重建</h3>
+              <p>先配置服务器私有连接信息，再运行下列同步。转化识别已经包含在积分与客户平台同步中，不需要单独执行。</p>
             </div>
           </div>
-          {syncMessage && <p className={`adm-message adm-message--${syncStatus}`} role={syncStatus === 'error' ? 'alert' : 'status'}>{syncMessage}</p>}
+
+          <div className="adm-data-boundary" role="note" aria-label="部署数据边界">
+            <div>
+              <strong>可部署后同步</strong>
+              <p>积分汇总与日趋势、平台账号和客户资料、账号日级与等级快照、开户衍生数据、试用转正式识别；CRM 的 23 类授权对象当前仅同步到隔离测试表。</p>
+            </div>
+            <div>
+              <strong>必须随恢复包保留</strong>
+              <p>组织、人员、渠道、产品和归属别名；全部经营回款与订单、目标、成本、覆盖值；售前生命周期和历史转化日期、正式交付；账号、角色、权限及系统配置。</p>
+            </div>
+          </div>
+
+          {canSyncCompute && (
+            <div className="adm-api-sync__control">
+              <div className="adm-section-head">
+                <div>
+                  <h3>积分、客户与转化同步</h3>
+                  <p>执行与每日任务相同的完整平台拉取，同时更新积分事实、客户账号、日级快照、开户统计和转化识别。</p>
+                </div>
+                <div className="adm-section-actions">
+                  <button className="adm-btn" type="button" onClick={handleSyncCompute} disabled={syncStatus === 'loading'}>{syncStatus === 'loading' ? '同步中…' : '同步积分与客户平台'}</button>
+                </div>
+              </div>
+              {syncMessage && <p className={`adm-message adm-message--${syncStatus}`} role={syncStatus === 'error' ? 'alert' : 'status'}>{syncMessage}</p>}
+            </div>
+          )}
+
+          <CrmSyncControl
+            user={user}
+            completedRunIds={completedCrmSyncRunIdsRef.current}
+            onCompleted={() => onDataChanged?.()}
+          />
         </section>
       )}
 
@@ -485,7 +528,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
             </summary>
             <div className="adm-danger-operations__body">
               <p className="adm-danger-operations__warning">
-                日常原始事实错误请使用“日数据修正”，未来目标请在“目标与预期”维护。灾备恢复和永久清空都可能造成大范围数据丢失，请先核对实时影响。
+                日常原始事实错误请重新导入对应工作簿，未来目标请在“目标与预期”维护。灾备恢复和永久清空都可能造成大范围数据丢失，请先核对实时影响。
               </p>
               <AdminDataRollbackSection onDataChanged={onDataChanged} />
               <section className="adm-surface adm-danger-zone" aria-labelledby="admin-clear-all-title">
@@ -543,7 +586,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
             </div>
           ))}
         </dl>
-        <p className="adm-rollback-warning" role="note">人员或产品版本未出现在工作簿中时会被停用；未来目标与成本也不能由存量事实自动恢复。确认后还会继续检查待覆盖的日数据修正；若两类风险同时存在，必须依次完成两次确认，最终请求会同时携带两枚状态令牌。</p>
+        <p className="adm-rollback-warning" role="note">人员或产品版本未出现在工作簿中时会被停用；未来目标与成本也不能由存量事实自动恢复。确认后还会继续检查待覆盖的历史日级修正记录；若两类风险同时存在，必须依次完成两次确认，最终请求会同时携带两枚状态令牌。</p>
         <footer className="adm-dialog__actions">
           <button className="adm-btn" type="button" onClick={() => setReplaceDataConfirmOpen(false)} disabled={status === 'importing'}>取消</button>
           <button className="adm-btn adm-btn--danger" type="button" onClick={() => handleImport({ confirmReplaceData: true })} disabled={status === 'importing'} data-autofocus>{status === 'importing' ? '导入中…' : '确认逐表覆盖并继续'}</button>
@@ -552,8 +595,8 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
 
       <AccessibleDialog
         open={overwriteConfirmOpen}
-        title="确认覆盖尚未同步的日数据修正"
-        description="Excel 是最终权威来源。继续导入会覆盖下列页面修正，并使对应的 30 天撤销立即失效。"
+        title="确认覆盖尚未同步的日级修正记录"
+        description="Excel 是最终权威来源。继续导入会覆盖下列历史修正记录，并使对应的 30 天撤销立即失效。"
         onClose={() => setOverwriteConfirmOpen(false)}
         lockClose={status === 'importing'}
       >
@@ -609,10 +652,10 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
               </section>
 
               <section className="adm-clear-preview__section" aria-labelledby="clear-all-correction-impact-title">
-                <h3 id="clear-all-correction-impact-title">日数据修正撤销影响</h3>
+                <h3 id="clear-all-correction-impact-title">日级修正记录撤销影响</h3>
                 <p>{clearAllPreview.dailyCorrections?.datasets?.length
                   ? clearAllPreview.dailyCorrections.datasets.map((key) => DAILY_DATASET_LABELS[key] || key).join('、')
-                  : '当前没有待失效的日数据修正'}{clearAllPreview.dailyCorrections?.dates?.length ? ` · 日期：${clearAllPreview.dailyCorrections.dates.join('、')}` : ''}</p>
+                  : '当前没有待失效的日级修正记录'}{clearAllPreview.dailyCorrections?.dates?.length ? ` · 日期：${clearAllPreview.dailyCorrections.dates.join('、')}` : ''}</p>
               </section>
 
               <details className="adm-clear-preview__tables">

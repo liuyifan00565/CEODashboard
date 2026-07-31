@@ -21,7 +21,6 @@ import {
   loadPresaleConversionTrend,
   loadPresaleTrialDashboard,
   resolveDefaultPresaleTrialMonth,
-  saveTrialExtension,
 } from './presaleTrialDelivery.js';
 
 const CHANNELS = [
@@ -69,7 +68,6 @@ function trial(overrides) {
     actualDealAmountWan: field('actualDealAmountWan', 0),
     status: overrides.status || 'active',
     behaviors: overrides.behaviors || [],
-    extensions: overrides.extensions || [],
     assignments: overrides.assignments || [],
   };
 }
@@ -117,13 +115,9 @@ function buildFixture() {
       assignments: [assignment('1', '陈晨', 'east', '2026-07-17 09:00:00')],
     }),
     trial({
-      id: 'G', channelKey: 'agent', channelName: '代理', trialStartDate: '2026-03-01', baseExpiryDate: '2026-07-10',
+      id: 'G', channelKey: 'agent', channelName: '代理', trialStartDate: '2026-03-01', baseExpiryDate: '2026-07-24',
       configOwnerId: '3', configOwnerName: '周宁',
       assignments: [assignment('3', '周宁', 'agent', '2026-03-01 09:00:00')],
-      extensions: [
-        { additionalDays: 14, approvedAt: '2026-07-01 10:00:00' },
-        { additionalDays: 7, approvedAt: '2026-07-20 10:00:00' },
-      ],
     }),
     trial({
       id: 'I', trialStartDate: '2026-07-01', baseExpiryDate: '2026-07-12',
@@ -146,7 +140,6 @@ function snapshot(overrides = {}) {
     trials: buildFixture(),
     previousMetrics: {},
     source: 'mysql',
-    canExtend: true,
     ...overrides,
   });
 }
@@ -175,12 +168,12 @@ test('current trials include every earlier unexpired user and exclude future, ov
   assert.equal(result.kpis.currentTrials, 3);
   assert.equal(result.kpis.historicalCarryover, 2);
   assert.equal(result.kpis.currentMonthActiveTrials, 1);
-  assert.deepEqual(result.extensionCandidates.map((row) => row.id), ['C', 'B', 'A', 'G']);
-  assert.equal(result.extensionCandidates.find((row) => row.id === 'G').expiryDate, '2026-07-24');
+  assert.deepEqual(result.expiryWatchlist.map((row) => row.id), ['C', 'B', 'A', 'G']);
+  assert.equal(result.expiryWatchlist.find((row) => row.id === 'G').expiryDate, '2026-07-24');
   assert.ok(!result.trials.some((row) => row.id === 'F'));
 });
 
-test('D0 starts, behaviors, deals, extensions and assignments do not enter a D-1 snapshot', () => {
+test('D0 starts, behaviors, deals and assignments do not enter a D-1 snapshot', () => {
   const result = snapshot({
     trials: [
       trial({
@@ -188,7 +181,6 @@ test('D0 starts, behaviors, deals, extensions and assignments do not enter a D-1
         trialStartDate: '2026-07-01',
         baseExpiryDate: '2026-07-16',
         behaviors: [{ type: 'trial_usage', at: '2026-07-17 00:00:00' }],
-        extensions: [{ additionalDays: 14, approvedAt: '2026-07-17 00:00:00' }],
         assignments: [assignment('1', '陈晨', 'east', '2026-07-17 00:00:00')],
       }),
       trial({
@@ -209,7 +201,7 @@ test('D0 starts, behaviors, deals, extensions and assignments do not enter a D-1
   assert.equal(result.kpis.convertedCustomers, 0);
   assert.equal(result.kpis.urgentRisk, 1);
   assert.equal(result.unassignedOwners, 1);
-  assert.deepEqual(result.extensionCandidates.map((row) => [row.id, row.expiryDate]), [
+  assert.deepEqual(result.expiryWatchlist.map((row) => [row.id, row.expiryDate]), [
     ['active-on-cutoff', '2026-07-16'],
   ]);
   assert.ok(!result.trials.some((row) => row.id === 'starts-on-d0'));
@@ -438,13 +430,6 @@ function cohortFixture() {
       id: 'may-lost', trialStartDate: '2026-05-03', baseExpiryDate: '2026-06-03', status: 'lost',
       lostAt: '2026-05-30 10:00:00',
     }),
-    // 延期续命：原到期 05-19，批了 30 天到 06-18，成交 06-22 落在延期后的窗内。
-    // 若只看原始到期日（05-19 + 7 = 05-26）会被误判为超窗。
-    trial({
-      id: 'may-extended-deal', trialStartDate: '2026-05-05', baseExpiryDate: '2026-05-19', status: 'won',
-      trialCompletedAt: '2026-06-20 10:00:00', dealAt: '2026-06-22 15:00:00',
-      extensions: [{ additionalDays: 30, approvedAt: '2026-05-18 10:00:00' }],
-    }),
     // 61 天长试用：第 45 天成交，按开始日锚 30 天窗会被误判为未转化，锚到期日则正常计入。
     trial({
       id: 'june-long-trial-deal', trialStartDate: '2026-06-01', baseExpiryDate: '2026-08-01', status: 'won',
@@ -466,10 +451,10 @@ test('conversion cohorts group by start month and count deals up to each trial e
   assert.deepEqual(cohorts.map((row) => row.monthKey), ['2026-05', '2026-06', '2026-07']);
 
   const may = cohorts.find((row) => row.monthKey === '2026-05');
-  assert.equal(may.startedCustomers, 3);
-  assert.equal(may.wonInWindowCustomers, 2);
+  assert.equal(may.startedCustomers, 2);
+  assert.equal(may.wonInWindowCustomers, 1);
   assert.equal(may.lostCustomers, 1);
-  assert.equal(may.conversionRate, 66.7);
+  assert.equal(may.conversionRate, 50);
   assert.equal(may.isMature, true);
 
   // 61 天试用第 45 天成交要算转化（旧的开始日锚 30 天窗会误杀）；
@@ -488,22 +473,6 @@ test('conversion cohorts group by start month and count deals up to each trial e
   assert.equal(july.pendingCustomers, 1);
   assert.equal(july.isMature, false);
   assert.equal(july.graceDays, COHORT_GRACE_DAYS);
-});
-
-test('approved extensions lengthen the conversion window instead of pushing the deal out of it', () => {
-  const extended = cohortFixture().filter((row) => row.id === 'may-extended-deal');
-  const withExtension = buildConversionCohorts({ trials: extended, asOfDate: '2026-07-16' })[0];
-  assert.equal(withExtension.wonInWindowCustomers, 1);
-  assert.equal(withExtension.conversionRate, 100);
-
-  // 抹掉延期后，原到期 05-19 + 7 天宽限关在 05-26，06-22 的成交就变成超窗。
-  const withoutExtension = buildConversionCohorts({
-    trials: extended.map((row) => ({ ...row, extensions: [] })),
-    asOfDate: '2026-07-16',
-  })[0];
-  assert.equal(withoutExtension.wonInWindowCustomers, 0);
-  assert.equal(withoutExtension.wonTotalCustomers, 1);
-  assert.equal(withoutExtension.conversionRate, 0);
 });
 
 test('headline conversion rate follows the selected month cohort and exposes maturity', () => {
@@ -525,29 +494,10 @@ test('deals closed after expiry plus grace are surfaced as late conversions inst
   assert.equal(result.kpis.cohortLateWonCustomers, 1);
 });
 
-test('endless extensions widen the deal window but no longer block cohort maturity', () => {
-  const trials = [trial({
-    id: 'perpetually-extended', trialStartDate: '2026-05-05', baseExpiryDate: '2026-05-19',
-    extensions: [{ additionalDays: 300, approvedAt: '2026-05-18 10:00:00' }],
-  })];
-  const cohort = buildConversionCohorts({ trials, asOfDate: '2026-07-16' })[0];
-  // 原始到期 05-19 + 7 天宽限已过，队列可以出最终数；否则一个被反复延期的客户
-  // 就能让整月队列永远挂「未成熟」。
-  assert.equal(cohort.isMature, true);
-  assert.equal(cohort.pendingCustomers, 0);
-  // 但分子仍然认延期后的截止线：延到 2027-03-15 + 7 天，这期间成交都算数。
-  const dealt = buildConversionCohorts({
-    trials: [{ ...trials[0], dealAt: '2026-07-10 15:00:00', trialCompletedAt: '2026-07-09 10:00:00' }],
-    asOfDate: '2026-07-16',
-  })[0];
-  assert.equal(dealt.wonInWindowCustomers, 1);
-  assert.equal(dealt.conversionRate, 100);
-});
-
 test('trial inventory totals every historical trial and closes against the outcome split', () => {
   const inventory = buildTrialInventory({ trials: cohortFixture(), asOfDate: '2026-07-16' });
-  assert.equal(inventory.totalCustomers, 7);
-  assert.equal(inventory.wonCustomers, 4);
+  assert.equal(inventory.totalCustomers, 6);
+  assert.equal(inventory.wonCustomers, 3);
   assert.equal(inventory.lostCustomers, 1);
   // 在试 + 超期 + 转正 + 流失 必须等于累计总数，否则存量口径就漏人了。
   assert.equal(
@@ -585,9 +535,9 @@ test('month options reach back far enough to select a matured cohort', () => {
 test('month-over-month conversion compares cohorts measured at the same as-of date', () => {
   const result = snapshot({ trials: cohortFixture(), monthKey: '2026-06', asOfDate: '2026-06-30', monthLabel: '2026年6月', previousMonthLabel: '2026年5月' });
   const row = result.comparisonRows.find((item) => item.key === 'conversionRate');
-  // 6 月队列在 6-30 时一个都还没成交，5 月队列已经跑出 66.7%，对比必须体现这个落差。
+  // 6 月队列在 6-30 时一个都还没成交，5 月队列已经跑出 50%，对比必须体现这个落差。
   assert.equal(row.currentRaw, 0);
-  assert.equal(row.previousRaw, 66.7);
+  assert.equal(row.previousRaw, 50);
   assert.deepEqual(result.conversionTrend.map((item) => item.monthKey), ['2026-05', '2026-06']);
 });
 
@@ -645,7 +595,7 @@ test('risk and overdue statistics only include trials whose effective expiry is 
   assert.equal(result.kpis.urgentRisk, 1);
   assert.equal(result.stages.find((row) => row.key === 'risk-overdue').count, 1);
   assert.equal(result.staffLoadsByChannel.east[0].riskOverdue, 1);
-  assert.equal(result.extensionCandidates.find((row) => row.id === 'prior-month-overdue').riskState, 'overdue');
+  assert.equal(result.expiryWatchlist.find((row) => row.id === 'prior-month-overdue').riskState, 'overdue');
 });
 
 test('unselected versions never contribute a locked price to forecast amount', () => {
@@ -841,7 +791,7 @@ test('overlapping open lifecycles count the newest customer trial instead of an 
   assert.equal(result.kpis.operationalTrials, 1);
   assert.equal(result.kpis.currentTrials, 1);
   assert.equal(result.kpis.urgentRisk, 0);
-  assert.deepEqual(result.extensionCandidates.map((row) => row.id), ['newer']);
+  assert.deepEqual(result.expiryWatchlist.map((row) => row.id), ['newer']);
 });
 
 test('snapshot remains visible when current trials are zero but closed or overdue business data exists', () => {
@@ -885,24 +835,6 @@ test('database loader builds current and comparable previous snapshots from one 
   assert.equal(result.containsSeedData, true);
   assert.equal(result.kpis.currentTrials, 3);
   assert.equal(result.comparisonRows.length, 6);
-});
-
-test('extension saver posts an idempotent database request and returns the updated expiry', async () => {
-  let request;
-  const fetchImpl = async (url, options) => {
-    request = { url, options, body: JSON.parse(options.body) };
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ ok: true, extension: { trialId: '7', expiryDate: '2026-07-31' } }),
-    };
-  };
-  const result = await saveTrialExtension({ trialId: '7', additionalDays: 7, requestKey: 'trial-extension:test-0001' }, fetchImpl);
-  assert.equal(request.url, '/api/presale-trial-extensions');
-  assert.equal(request.options.method, 'POST');
-  assert.equal(request.body.additionalDays, 7);
-  assert.equal(request.body.requestKey, 'trial-extension:test-0001');
-  assert.equal(result.extension.expiryDate, '2026-07-31');
 });
 
 function conversionFixture() {

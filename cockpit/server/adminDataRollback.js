@@ -26,7 +26,6 @@ const SOURCE_INSERT_MAX_BYTES = 2 * 1024 * 1024;
 const ROLLBACK_DAILY_DATASETS = Object.freeze([
   'revenue_daily',
   'revenue_order',
-  'opening_daily',
   'version_sales_daily',
   'renewal_daily',
   'delivery_order',
@@ -38,7 +37,6 @@ const ROLLBACK_DATASETS_BY_TABLE = Object.freeze({
   fact_revenue_channel_monthly: ['revenue_daily', 'revenue_order'],
   fact_revenue_monthly_override: ['revenue_daily', 'revenue_order'],
   fact_revenue_daily: ['revenue_daily'],
-  fact_opening_account_daily: ['opening_daily'],
   fact_version_sales_daily: ['version_sales_daily'],
   fact_renewal_daily: ['renewal_daily'],
   fact_delivery_order: ['delivery_order'],
@@ -69,11 +67,6 @@ const DIMENSIONS = Object.freeze({
 });
 
 const TABLES = Object.freeze([
-  {
-    table: 'fact_presale_trial_extension',
-    label: '试用延期流水',
-    mappings: {},
-  },
   {
     table: 'fact_presale_trial_assignment',
     label: '试用负责人归属',
@@ -201,7 +194,6 @@ const INSERT_ORDER = Object.freeze([
   'fact_customer_refund',
   'fact_presale_trial_behavior',
   'fact_presale_trial_assignment',
-  'fact_presale_trial_extension',
 ]);
 
 class BusinessRollbackError extends Error {

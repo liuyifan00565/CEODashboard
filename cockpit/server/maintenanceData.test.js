@@ -10,11 +10,15 @@ test('target and cost maintenance read gross amounts from the canonical revenue 
   assert.equal((source.match(/FROM v_revenue_gross_canonical/g) ?? []).length, 2);
   assert.match(source, /FROM v_revenue_gross_canonical WHERE stat_date >= \? AND stat_date < \?/);
   assert.doesNotMatch(source, /stat_date BETWEEN \? AND \?/);
-  // 财务对账的"已登记明细"必须绕过视图选源直查逐笔登记原表（订单+日报），这是唯一允许的直查用途。
-  assert.equal((source.match(/FROM fact_revenue_daily/g) ?? []).length, 1);
-  assert.match(source, /已登记回款明细[\s\S]*?FROM fact_revenue_order[\s\S]*?UNION ALL[\s\S]*?FROM fact_revenue_daily[\s\S]*?order_type <> 'manual_department'/);
+  assert.doesNotMatch(source, /FROM fact_revenue_daily/);
   assert.doesNotMatch(source, /FROM fact_sales_member_monthly/);
   assert.doesNotMatch(source, /async function tableHasColumn/);
+});
+
+test('target maintenance reads each department monthly target and omits reconciliation data', () => {
+  assert.match(source, /FROM biz_target_monthly WHERE staff_id IS NULL AND year_month LIKE \?/);
+  assert.doesNotMatch(source, /FROM v_target_monthly_effective WHERE year_month LIKE \?/);
+  assert.doesNotMatch(source, /financeReconciliation|financeTotals|detailTotals/);
 });
 
 test('cost maintenance full-key merges canonical refunds without coalescing labor configuration', () => {
@@ -70,7 +74,8 @@ test('presale maintenance summary reads the actual lifecycle and child tables', 
   assert.match(source, /FROM fact_presale_trial\r?\n/);
   assert.match(source, /FROM fact_presale_trial_behavior behavior/);
   assert.match(source, /FROM fact_presale_trial_assignment assignment/);
-  assert.match(source, /FROM fact_presale_trial_extension extension/);
+  // 试用延期已下线，维护页不再统计延期流水。
+  assert.doesNotMatch(source, /fact_presale_trial_extension/);
   assert.match(source, /trial\.data_origin <> 'local_seed'/);
 });
 

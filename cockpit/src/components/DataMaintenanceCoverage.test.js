@@ -22,11 +22,11 @@ test('maintenance navigation stays flat without one-item micro sections', () => 
   // 维护侧栏扁平化：不再按"数据状态/主数据/计划/业务事实"细分小组，统一走 buildMaintenanceMenu 的"数据维护"兜底。
   assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
   assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'org-maintenance'));
-  assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'customer-workbook-maintenance'));
   assert.ok(MAINTENANCE_MENU.some((item) => item.key === 'delivery-maintenance'));
-  // 客户概览页已于 2026-07-29 下线，维护台与主看板都不再有该页。
+  // 客户概览页已于 2026-07-29 下线，客户数据导入页已于 2026-07-30 下线，维护台与主看板都不再有这两页。
   assert.ok(!MAINTENANCE_MENU.some((item) => item.key === 'customer-management'));
-  assert.match(appSource, /activeMaintenanceMenu === 'customer-workbook-maintenance'[\s\S]*?<CustomerWorkbookMaintenancePage/);
+  assert.ok(!MAINTENANCE_MENU.some((item) => item.key === 'customer-workbook-maintenance'));
+  assert.doesNotMatch(appSource, /CustomerWorkbookMaintenancePage/);
   assert.match(sidebarCss, /data-transition-key="maintenance"[\s\S]*?-webkit-line-clamp: 3/);
 });
 

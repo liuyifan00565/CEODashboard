@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-31 CST
+// 更新内容: 锁定积分客户分页合并的 accountId → userId → phone 身份优先级及空身份隔离。
 // 更新时间: 2026-07-20 09:55:00 CST
 // 更新内容: 覆盖指定经营月份请求，并锁定历史月份与迟到积分响应的双向隔离。
 // 更新时间: 2026-07-16 17:15:00 CST
@@ -22,6 +24,7 @@ import {
   applyDashboardDataSnapshot,
   getChannelCompletionRows,
   getComputeCustomerRows,
+  getComputeHealthComparison,
   getComputeResourceHealth,
   getComputeUsageTrend,
   getKpiSeries,
@@ -344,21 +347,98 @@ test('uses only real external compute rows for customers and trend ranges', () =
   assert.equal(getComputeResourceHealth()[0].name, 'VOC分析');
 });
 
-test('merges background customer pages by phone instead of replacing the whole list', () => {
+test('stores an exact compute health comparison and clears it when the API has no baseline', () => {
+  applyDashboardDataSnapshot({
+    source: 'mysql',
+    computeHealthComparison: {
+      asOfDate: '2026-07-31',
+      baselineDate: '2026-06-30',
+      baselineScore: 47,
+      scoreVersion: 1,
+    },
+  });
+  assert.deepEqual(getComputeHealthComparison(), {
+    asOfDate: '2026-07-31',
+    baselineDate: '2026-06-30',
+    baselineScore: 47,
+    scoreVersion: 1,
+  });
+
+  applyDashboardDataSnapshot({ source: 'mysql', computeHealthComparison: null });
+  assert.equal(getComputeHealthComparison(), null);
+});
+
+test('merges background customer pages by accountId before falling back to userId or phone', () => {
   applyDashboardDataSnapshot({
     source: 'mysql',
     computeCustomerRows: [
-      { phone: '1', owner: '一号', usage: 20, balance: 200 },
-      { phone: '2', owner: '二号', usage: 10, balance: 100 },
+      { accountId: 101, userId: 'u-1', phone: 'same', owner: '一号', usage: 20, balance: 200 },
+      { accountId: 102, userId: 'u-2', phone: 'same', owner: '二号', usage: 10, balance: 100 },
+      { userId: 'u-3', phone: 'old-phone', owner: '三号', usage: 8, balance: 80 },
+      { phone: '4', owner: '四号', usage: 6, balance: 60 },
     ],
   });
 
   appendComputeCustomerRows([
-    { phone: '2', owner: '二号（更新）', usage: 15, balance: 90 },
-    { phone: '3', owner: '三号', usage: 5, balance: 50 },
+    { accountId: 102, userId: 'changed-user', phone: 'changed-phone', owner: '二号（更新）', usage: 15, balance: 90 },
+    { userId: 'u-3', phone: 'new-phone', owner: '三号（更新）', usage: 9, balance: 70 },
+    { phone: '4', owner: '四号（更新）', usage: 7, balance: 50 },
   ]);
 
-  assert.deepEqual(getComputeCustomerRows().map((row) => row.phone).sort(), ['1', '2', '3']);
-  assert.equal(getComputeCustomerRows().find((row) => row.phone === '2').owner, '二号（更新）');
-  assert.equal(getComputeCustomerRows().find((row) => row.phone === '1').owner, '一号');
+  const rows = getComputeCustomerRows();
+  assert.equal(rows.length, 4);
+  assert.equal(rows.find((row) => row.accountId === 101).owner, '一号');
+  assert.equal(rows.find((row) => row.accountId === 102).owner, '二号（更新）');
+  assert.equal(rows.find((row) => row.userId === 'u-3').owner, '三号（更新）');
+  assert.equal(rows.find((row) => row.phone === '4').owner, '四号（更新）');
+});
+
+test('keeps duplicate and empty phone rows separate when stronger or no identities exist', () => {
+  applyDashboardDataSnapshot({
+    source: 'mysql',
+    computeCustomerRows: [
+      { accountId: 201, phone: 'shared', owner: '同手机号甲', usage: 20, balance: 200 },
+      { accountId: 202, phone: 'shared', owner: '同手机号乙', usage: 10, balance: 100 },
+      { phone: '', owner: '无身份甲', usage: 8, balance: 80 },
+    ],
+  });
+
+  appendComputeCustomerRows([
+    { accountId: 202, phone: 'shared', owner: '同手机号乙（更新）', usage: 15, balance: 90 },
+    { phone: '', owner: '无身份乙', usage: 7, balance: 70 },
+    { phone: '   ', owner: '无身份丙', usage: 6, balance: 60 },
+  ]);
+
+  const rows = getComputeCustomerRows();
+  assert.equal(rows.length, 5);
+  assert.equal(rows.find((row) => row.accountId === 201).owner, '同手机号甲');
+  assert.equal(rows.find((row) => row.accountId === 202).owner, '同手机号乙（更新）');
+  assert.deepEqual(
+    rows.filter((row) => !String(row.phone ?? '').trim()).map((row) => row.owner).sort(),
+    ['无身份丙', '无身份乙', '无身份甲']
+  );
+});
+
+test('keeps accountId, userId and phone identity namespaces from colliding', () => {
+  applyDashboardDataSnapshot({
+    source: 'mysql',
+    computeCustomerRows: [
+      { accountId: 'same-id', owner: '账号键客户', usage: 20, balance: 200 },
+      { userId: 'same-id', owner: '用户键客户', usage: 10, balance: 100 },
+      { phone: 'same-id', owner: '手机号键客户', usage: 5, balance: 50 },
+    ],
+  });
+
+  appendComputeCustomerRows([
+    { accountId: 'same-id', owner: '账号键客户（更新）', usage: 21, balance: 190 },
+    { userId: 'same-id', owner: '用户键客户（更新）', usage: 11, balance: 90 },
+    { phone: 'same-id', owner: '手机号键客户（更新）', usage: 6, balance: 40 },
+  ]);
+
+  const rows = getComputeCustomerRows();
+  assert.equal(rows.length, 3);
+  assert.deepEqual(
+    rows.map((row) => row.owner).sort(),
+    ['手机号键客户（更新）', '用户键客户（更新）', '账号键客户（更新）'].sort()
+  );
 });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  distributeAnnualTargetAcrossBlankMonths,
   buildTargetSaveRows,
   buildCostSaveRows,
   buildOrgSaveRows,
@@ -10,6 +11,26 @@ import {
   buildChannelSaveRows,
   buildChannelGroupSaveRows,
 } from './maintenanceSaveBuilders.js';
+
+test('annual target preserves filled months and distributes the remainder exactly across blank months', () => {
+  const result = distributeAnnualTargetAcrossBlankMonths({ m01: 100, m02: 50 }, 1000);
+  assert.equal(result.m01, 100);
+  assert.equal(result.m02, 50);
+  assert.equal(result.m03, 85);
+  assert.equal(result.m12, 85);
+  assert.equal(Object.values(result).reduce((sum, value) => sum + value, 0), 1000);
+});
+
+test('annual target uses cent-level balancing and never reduces filled months', () => {
+  const balanced = distributeAnnualTargetAcrossBlankMonths({ m01: 1 }, 2);
+  assert.deepEqual(Object.values(balanced).slice(1, 3), [0.1, 0.09]);
+  assert.equal(Math.round(Object.values(balanced).reduce((sum, value) => sum + value, 0) * 100), 200);
+
+  const belowMinimum = distributeAnnualTargetAcrossBlankMonths({ m01: 100, m02: 50 }, 120);
+  assert.equal(belowMinimum.m01, 100);
+  assert.equal(belowMinimum.m02, 50);
+  assert.equal(Object.values(belowMinimum).reduce((sum, value) => sum + value, 0), 150);
+});
 
 const TARGET_ROWS = [
   { id: 'summary-all', type: 'department', name: '所有部门', periods: {} },

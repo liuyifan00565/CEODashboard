@@ -9,9 +9,12 @@ import { authAwareFetch } from '../lib/auth.js';
 import './MaintenancePage.css';
 import { getImportConfig } from '../lib/maintenanceImportConfig.js';
 import { downloadTemplate } from '../lib/excelImport.js';
+import { canOpenMaintenancePage, hasPermission, PERMISSIONS } from '../lib/permissions.js';
 import { chinaReportingDateKey } from '../lib/reportingDate.js';
 import { buildTargetPlanningColumns, describeFuturePlanningWindow } from '../lib/targetPlanningPeriod.js';
+import { useCrmSync } from '../hooks/useCrmSync.js';
 import {
+  distributeAnnualTargetAcrossBlankMonths,
   buildTargetSaveRows,
   buildCostSaveRows,
   buildOrgSaveRows,
@@ -21,9 +24,8 @@ import {
   buildChannelGroupSaveRows,
 } from '../lib/maintenanceSaveBuilders.js';
 import MaintenanceImportDialog from './MaintenanceImportDialog.jsx';
-import PendingRevenueDialog from './PendingRevenueDialog.jsx';
 import GlassSelect from './GlassSelect.jsx';
-import CrmSyncControl from './CrmSyncControl.jsx';
+import AccessibleDialog from './AccessibleDialog.jsx';
 
 const DEFAULT_MAINTENANCE_YEAR = chinaReportingDateKey().slice(0, 4);
 const REPORTING_YEAR = Number(DEFAULT_MAINTENANCE_YEAR);
@@ -187,13 +189,6 @@ function findNestedNodeById(node, selectedId) {
   return null;
 }
 
-function collectDeptIdsWithChildren(node, ids) {
-  if (!node) return ids;
-  if ((node.children?.length || 0) > 0) ids.add(String(node.id));
-  node.children?.forEach((child) => collectDeptIdsWithChildren(child, ids));
-  return ids;
-}
-
 function getNestedDescendantIds(rootNode, selectedId) {
   const selectedNode = findNestedNodeById(rootNode, selectedId);
   const ids = new Set();
@@ -235,6 +230,7 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
   const meta = getMaintenancePageMeta(activePage);
   const title = MAINTENANCE_TITLE_TEXT[activePage] ?? meta.title;
   const importOnly = activePage === 'presale-trial-maintenance';
+  const updateMonitor = activePage === 'update-monitor-maintenance';
 
   function handleYearChange(nextYear) {
     onYearChange?.(nextYear);
@@ -305,14 +301,14 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
           {showWriteActions ? (actions[activePage] ?? actions['target-maintenance']) : readonlyActions}
           {showWriteActions
             ? (importOnly ? <span className="mnt-save-badge">事务导入</span> : <SaveBadge status={status} />)
-            : <span className="mnt-save-badge">只读</span>}
+            : <span className="mnt-save-badge">{updateMonitor ? '按组更新' : '只读'}</span>}
           {showWriteActions
             ? (saving
                 ? <span className="mnt-saving-hint">正在写入数据库…</span>
                 : (importOnly
                     ? <span className="mnt-save-hint">按客户名称幂等写入</span>
                     : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织、人员与渠道大类也会在保存后落库">页内可保存</span>))
-            : <span className="mnt-save-hint">不写入数据库</span>}
+            : <span className="mnt-save-hint">{updateMonitor ? '同步或前往维护' : '不写入数据库'}</span>}
         </div>
       </section>
     </MaintenanceToolbarSurface>
@@ -444,14 +440,37 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
   monitor,
   lastLoadedAt,
   user,
-  completedRunIds,
   onRefreshMonitor,
   onDataChanged,
+  onComputeSyncComplete,
+  onNavigatePage,
 }, ref) {
   const groups = monitor?.groups ?? EMPTY_ARRAY;
   const summary = monitor?.summary ?? {};
+  const canSyncPlatform = hasPermission(user, PERMISSIONS.WRITE_BUSINESS_DATA);
+  const canSyncCrmTest = user?.role === 'super_admin';
   const [selectedFilters, setSelectedFilters] = useState([]);
   const [relativeNow, setRelativeNow] = useState(() => Date.now());
+  const [platformSyncState, setPlatformSyncState] = useState({ status: 'idle', message: '' });
+  const completedCrmSyncRunIdsRef = useRef(new Set());
+  const activeCrmSyncRef = useRef(false);
+  const crmSync = useCrmSync({
+    enabled: canSyncCrmTest,
+    completedRunIds: completedCrmSyncRunIdsRef.current,
+    onComplete: (completedSync) => {
+      if (!activeCrmSyncRef.current) return;
+      activeCrmSyncRef.current = false;
+      onRefreshMonitor?.();
+      const status = completedSync?.status;
+      if (status === 'success') {
+        setPlatformSyncState({ status: 'success', message: 'CRM 测试数据同步完成；测试数据未写入经营收入。' });
+      } else if (status === 'partial') {
+        setPlatformSyncState({ status: 'partial', message: 'CRM 测试数据部分同步完成；测试数据未写入经营收入。' });
+      } else {
+        setPlatformSyncState({ status: 'error', message: completedSync?.errorMessage || 'CRM 测试数据同步失败。' });
+      }
+    },
+  });
   const visibleGroups = useMemo(() => groups.filter((group) => {
     if (!selectedFilters.length) return true;
     return selectedFilters.some((key) => isUpdateMonitorGroupInFilter(group, key));
@@ -461,6 +480,19 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
     const intervalId = window.setInterval(() => setRelativeNow(Date.now()), 60000);
     return () => window.clearInterval(intervalId);
   }, []);
+
+  useEffect(() => {
+    if (!crmSync.error) return;
+    activeCrmSyncRef.current = false;
+    setPlatformSyncState({
+      status: 'error',
+      message: crmSync.error.message || 'CRM 测试数据同步失败。',
+    });
+  }, [crmSync.error]);
+
+  useEffect(() => {
+    if (crmSync.sync?.status === 'running') activeCrmSyncRef.current = true;
+  }, [crmSync.sync?.status]);
 
   useImperativeHandle(ref, () => ({
     collect: () => ({ rows: [], laborRows: [], departments: [], groups: [], deletions: [] }),
@@ -472,6 +504,69 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
     ));
   }
 
+  async function syncPlatformData() {
+    if (!canSyncPlatform || platformSyncState.status === 'loading') return;
+    setPlatformSyncState({
+      status: 'loading',
+      message: '正在同步积分、客户账号、日级快照、开户衍生与转化识别，可能需要几分钟…',
+    });
+    try {
+      const response = await authAwareFetch('/api/compute-sync', { method: 'POST' });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.error || `平台同步失败（${response.status}）`);
+      await onComputeSyncComplete?.();
+      onDataChanged?.();
+      onRefreshMonitor?.();
+      if (body?.platformAccountError) {
+        setPlatformSyncState({
+          status: 'partial',
+          message: `积分数据已更新，但客户账号与转化识别失败：${body.platformAccountError}`,
+        });
+        return;
+      }
+      setPlatformSyncState({
+        status: 'success',
+        message: '全部正式 API 数据已更新。CRM 测试数据未包含，也未写入经营收入。',
+      });
+    } catch (error) {
+      setPlatformSyncState({ status: 'error', message: error.message || '平台同步失败。' });
+    }
+  }
+
+  function updateGroup(group) {
+    if (group.syncKey === 'platform') {
+      void syncPlatformData();
+      return;
+    }
+    if (group.syncKey === 'crm_test') {
+      if (canSyncCrmTest && !crmSync.starting && crmSync.sync?.status !== 'running') {
+        crmSync.openConfirmation();
+      }
+      return;
+    }
+    if (group.updateTarget && canOpenMaintenancePage(user, group.updateTarget)) {
+      onNavigatePage?.(group.updateTarget);
+    }
+  }
+
+  function confirmCrmTestSync() {
+    activeCrmSyncRef.current = true;
+    void crmSync.confirmStart();
+  }
+
+  function groupActionDisabled(group) {
+    if (group.syncKey === 'platform') {
+      return !canSyncPlatform
+        || platformSyncState.status === 'loading'
+        || crmSync.starting
+        || crmSync.sync?.status === 'running';
+    }
+    if (group.syncKey === 'crm_test') {
+      return !canSyncCrmTest || crmSync.starting || crmSync.sync?.status === 'running';
+    }
+    return !group.updateTarget || !canOpenMaintenancePage(user, group.updateTarget);
+  }
+
   return (
     <section className="mnt-update-monitor">
       <Panel
@@ -479,14 +574,31 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
         meta={`检查时间 ${formatMonitorCheckedAt(monitor?.checkedAt)} · 当前日期 ${monitor?.today ?? '—'} · 日级要求 ${monitor?.expectedDailyDate ?? '—'} · 数据拉取 ${formatUpdateMonitorAge(lastLoadedAt || monitor?.checkedAt, relativeNow)}`}
         className="mnt-main-panel"
       >
-        <CrmSyncControl
-          user={user}
-          completedRunIds={completedRunIds}
-          onCompleted={() => {
-            onRefreshMonitor?.();
-            onDataChanged?.();
-          }}
-        />
+        <div className="mnt-update-actions">
+          <p>“更新全部”只同步正式平台 API 数据。CRM 当前为测试数据，需单独同步，且不会进入经营收入；Excel 仍是收入唯一来源。</p>
+          <div>
+            <button className="mnt-btn" type="button" onClick={onRefreshMonitor}>刷新状态</button>
+            <button
+              className="mnt-btn mnt-btn--primary"
+              type="button"
+              onClick={() => { void syncPlatformData(); }}
+              disabled={!canSyncPlatform
+                || platformSyncState.status === 'loading'
+                || crmSync.starting
+                || crmSync.sync?.status === 'running'}
+            >
+              {platformSyncState.status === 'loading' ? '更新中…' : '更新全部正式 API 数据'}
+            </button>
+          </div>
+        </div>
+        {platformSyncState.message && (
+          <p
+            className={`mnt-update-feedback mnt-update-feedback--${platformSyncState.status}`}
+            role={platformSyncState.status === 'error' ? 'alert' : 'status'}
+          >
+            {platformSyncState.message}
+          </p>
+        )}
         <div className="mnt-update-summary" aria-label="数据更新汇总">
           {UPDATE_MONITOR_SUMMARY.map((item) => {
             const selected = selectedFilters.includes(item.key);
@@ -525,6 +637,7 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                 <th>最新日期/月</th>
                 <th>记录数</th>
                 <th>落后</th>
+                <th>更新</th>
               </tr>
             </thead>
             <tbody>
@@ -532,12 +645,6 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                 <tr key={group.key} className={group.status === 'error' || group.status === 'ahead' ? 'mnt-row--muted' : ''}>
                   <td className="mnt-name-cell mnt-update-name-cell">
                     <strong>{group.name}</strong>
-                    <span className="mnt-update-name-meta">
-                      {group.structureLabel || (group.type === 'monthly' ? '月度数据' : '日级数据')}
-                      {!group.structureLabel && group.type === 'freshness' ? ' · 同步新鲜度' : ''}
-                      {group.sourceKind ? ` · 权威来源 ${group.sourceKind}` : ''}
-                      {group.aheadCount ? ` · 超前 ${group.aheadCount} 条` : ''}
-                    </span>
                   </td>
                   <td>
                     <span className={`mnt-update-status ${UPDATE_MONITOR_STATUS_CLASS[group.status] ?? UPDATE_MONITOR_STATUS_CLASS.empty}`}>
@@ -547,12 +654,52 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                   <td>{group.latestValue || '—'}</td>
                   <td>{Number(group.rowCount || 0).toLocaleString('zh-CN')}</td>
                   <td>{formatLagDays(group.lagDays)}</td>
+                  <td>
+                    <button
+                      className="mnt-btn mnt-update-row-action"
+                      type="button"
+                      onClick={() => updateGroup(group)}
+                      disabled={groupActionDisabled(group)}
+                    >
+                      {group.updateLabel}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </MatrixShell>
       </Panel>
+      <AccessibleDialog
+        open={crmSync.confirmationOpen}
+        title="确认同步 CRM 测试数据"
+        description="将同步 23 类已授权对象到 CRM 测试表，不会更新经营收入。"
+        onClose={crmSync.closeConfirmation}
+        closeLabel="取消 CRM 同步"
+        lockClose={crmSync.starting}
+        className="adm-dialog__panel--narrow"
+      >
+        <div className="mnt-update-confirm-body">
+          <p>同步由后台继续执行，运行期间无法重复发起。Excel 仍是收入唯一来源。</p>
+          {crmSync.error && (
+            <p className="mnt-update-feedback mnt-update-feedback--error">
+              {crmSync.error.message || 'CRM 测试数据同步失败。'}
+            </p>
+          )}
+        </div>
+        <footer className="adm-dialog__actions">
+          <button className="mnt-btn" type="button" onClick={crmSync.closeConfirmation} disabled={crmSync.starting}>取消</button>
+          <button
+            className="mnt-btn mnt-btn--primary"
+            type="button"
+            onClick={confirmCrmTestSync}
+            disabled={crmSync.starting}
+            data-autofocus
+          >
+            {crmSync.starting ? '正在启动…' : '确认同步'}
+          </button>
+        </footer>
+      </AccessibleDialog>
     </section>
   );
 });
@@ -569,7 +716,7 @@ const PresaleTrialMaintenancePage = forwardRef(function PresaleTrialMaintenanceP
         meta={`真实主记录 ${Number(summary?.businessTrials || 0).toLocaleString('zh-CN')} 条 · 本地种子 ${Number(summary?.seedTrials || 0).toLocaleString('zh-CN')} 条`}
         className="mnt-main-panel"
       >
-        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；按客户名称整理回款、试用转正和退款请使用“客户数据导入”。本页不会创建未来目标或经营预期，系统会校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
+        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；回款、试用转正和退款请在“数据管理”按完整工作簿导入。本页不会创建未来目标或经营预期，系统会校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
         <MatrixShell className="mnt-update-table-wrap">
           <table className="mnt-user-table mnt-update-table">
             <thead><tr><th>数据组</th><th>真实记录数</th><th>最近写入</th><th>数据表</th></tr></thead>
@@ -914,6 +1061,7 @@ function TargetPeriodHeader({ column }) {
 }
 
 function TargetAmountInput({ label, value, onChange, ariaLabel, disabled = false, title, unit = '万' }) {
+  const displayValue = value == null || Number(value) === 0 ? '' : value;
   return (
     <label className="mnt-target-edit-row">
       <span className="mnt-target-edit-label">{label}</span>
@@ -922,7 +1070,8 @@ function TargetAmountInput({ label, value, onChange, ariaLabel, disabled = false
           className="mnt-number-input mnt-target-input"
           type="number"
           min="0"
-          defaultValue={value}
+          value={displayValue}
+          placeholder="填写"
           onChange={(e) => onChange?.(e.target.value)}
           aria-label={ariaLabel}
           disabled={disabled}
@@ -934,18 +1083,21 @@ function TargetAmountInput({ label, value, onChange, ariaLabel, disabled = false
   );
 }
 
-function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithChildren }) {
+function TargetPeriodCell({ row, column, onEdit, onAnnualEdit, targetDraft }) {
   const period = row.periods[column.key];
   const future = column.targetPhase === 'future';
-  const deptId = typeof row.id === 'string' && row.id.startsWith('summary-') ? row.id.slice('summary-'.length) : null;
-  // 有下级部门/战区的部门（如"成都福客人工智能"、"线下销售部"）目标/完成改为自动汇总
-  // 子部门数据，不再是可手工填写的独立行——避免手填覆盖后按 v_target_monthly_effective
-  // 的覆盖语义把子部门的真实数据整体遮掉。
-  // summary-unassigned（待归属）与 summary-company-public（公司公共）是只读展示行：
-  // 前者等待人工标注，后者是标注后的公司层面业绩，都不参与目标维护。
-  const editable = row.type === 'department' && column.month
-    && row.id !== 'summary-all' && row.id !== 'summary-unassigned' && row.id !== 'summary-company-public'
-    && !(deptId && deptIdsWithChildren?.has(deptId));
+  const annual = column.key === 'year';
+  const editable = row.type === 'department' && (column.month || annual)
+    && row.id !== 'summary-all' && row.id !== 'summary-company-public';
+  const targetValue = annual
+    ? COST_MONTH_KEYS.reduce((sum, monthKey) => {
+        const draftKey = `${row.id}|${monthKey}|target`;
+        const value = Object.hasOwn(targetDraft, draftKey) ? targetDraft[draftKey] : row.periods[monthKey].target;
+        return sum + (Number(value) || 0);
+      }, 0)
+    : (Object.hasOwn(targetDraft, `${row.id}|${column.key}|target`)
+        ? targetDraft[`${row.id}|${column.key}|target`]
+        : period.target);
 
   return (
     <td
@@ -964,7 +1116,7 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
               <div className="mnt-target-readonly-value mnt-target-actual-fact">
                 <span>实际 <strong>—</strong></span>
               </div>
-              <TargetAmountInput label="回款" value={period.target} onChange={(value) => onEdit?.(row.id, column.key, 'target', value)} ariaLabel={`${row.name}${column.label}回款预期`} />
+              <TargetAmountInput label="回款" value={targetValue} onChange={(value) => onEdit?.(row.id, column.key, 'target', value)} ariaLabel={`${row.name}${column.label}回款预期`} />
             </div>
           ) : (
             <div key="occurred-targets" className="mnt-target-edit-stack">
@@ -977,9 +1129,12 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
               </div>
               <TargetAmountInput
                 label="目标"
-                value={period.target}
-                onChange={(value) => onEdit?.(row.id, column.key, 'target', value)}
+                value={targetValue}
+                onChange={(value) => annual
+                  ? onAnnualEdit?.(row, value)
+                  : onEdit?.(row.id, column.key, 'target', value)}
                 ariaLabel={`${row.name}${column.label}目标`}
+                title={annual ? '保留已填写月份，并把剩余全年目标平均分配到空白月份' : undefined}
               />
             </div>
           )
@@ -1007,13 +1162,14 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
   );
 }
 
-const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy, reportingDate, financeReconciliation, onPendingAssigned }, ref) {
+const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy, reportingDate }, ref) {
   const [selectedOrg, setSelectedOrg] = useState('all');
   const [selectedTargetRow, setSelectedTargetRow] = useState(null);
-  const [pendingDialogOpen, setPendingDialogOpen] = useState(false);
   const effectiveReportingDate = reportingDate || chinaReportingDateKey();
   const targetScrollPaneRef = useTargetCurrentMonthAlignment(`${year}:${effectiveReportingDate}`);
   const draftRef = useRef({});
+  const annualGeneratedKeysRef = useRef(new Map());
+  const [targetDraft, setTargetDraft] = useState({});
   const targetPeriodColumns = useMemo(() => buildTargetPlanningColumns(
     MAINTENANCE_PERIOD_COLUMNS,
     { selectedYear: year, reportingDate: effectiveReportingDate },
@@ -1023,20 +1179,19 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
     [targetPeriodColumns, year],
   );
   const rowList = useMemo(() => rows ?? EMPTY_ARRAY, [rows]);
-  const deptIdsWithChildren = useMemo(() => collectDeptIdsWithChildren(orgTree, new Set()), [orgTree]);
   const selectedOrgIds = useMemo(
     () => getNestedDescendantIds(orgTree, selectedOrg),
     [orgTree, selectedOrg]
   );
   const visibleTargetRows = useMemo(() => {
     // 目标维护改为部门级：只保留部门行，不再显示人员明细行
-    const deptRows = rowList.filter((row) => row.type === 'department');
+    const deptRows = rowList.filter((row) => row.type === 'department' && row.id !== 'summary-unassigned');
     if (!orgTree || selectedOrg === orgTree.id || selectedOrgIds.size === 0) return deptRows;
     return deptRows.filter((row) => targetRowBelongsToOrg(row, selectedOrgIds));
   }, [orgTree, rowList, selectedOrg, selectedOrgIds]);
   const visibleDeptCount = visibleTargetRows.filter((row) => (
     row.type === 'department' && row.id !== 'summary-all'
-    && row.id !== 'summary-unassigned' && row.id !== 'summary-company-public'
+    && row.id !== 'summary-company-public'
   )).length;
   const selectedTargetRowIndex = visibleTargetRows.findIndex((row) => `target:${row.id}` === selectedTargetRow);
   const actualSourceSummary = actualWritePolicy?.fields
@@ -1050,7 +1205,31 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
   }), [rowList, year]);
 
   function handleEdit(rowId, monthKey, field, value) {
-    draftRef.current[`${rowId}|${monthKey}|${field}`] = Number(value) || 0;
+    const draftKey = `${rowId}|${monthKey}|${field}`;
+    draftRef.current[draftKey] = Number(value) || 0;
+    if (field === 'target') annualGeneratedKeysRef.current.get(rowId)?.delete(draftKey);
+    setTargetDraft({ ...draftRef.current });
+    markDirty();
+  }
+
+  function handleAnnualEdit(row, value) {
+    const previouslyGenerated = annualGeneratedKeysRef.current.get(row.id) ?? new Set();
+    const preservedMonthlyTargets = Object.fromEntries(COST_MONTH_KEYS.map((monthKey) => {
+      const draftKey = `${row.id}|${monthKey}|target`;
+      const currentValue = Object.hasOwn(draftRef.current, draftKey)
+        ? draftRef.current[draftKey]
+        : row.periods[monthKey].target;
+      return [monthKey, previouslyGenerated.has(draftKey) ? 0 : currentValue];
+    }));
+    const distributed = distributeAnnualTargetAcrossBlankMonths(preservedMonthlyTargets, value);
+    const nextGenerated = new Set();
+    COST_MONTH_KEYS.forEach((monthKey) => {
+      const draftKey = `${row.id}|${monthKey}|target`;
+      draftRef.current[draftKey] = distributed[monthKey];
+      if (Number(preservedMonthlyTargets[monthKey]) === 0) nextGenerated.add(draftKey);
+    });
+    annualGeneratedKeysRef.current.set(row.id, nextGenerated);
+    setTargetDraft({ ...draftRef.current });
     markDirty();
   }
 
@@ -1071,33 +1250,6 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
           </div>
           <p><strong>未来目标不会由存量业务数据导入自动生成。</strong>请在这里维护回款目标与未来回款预期；未来月份只维护目标预期；实际数据在业务发生后由事实数据形成。</p>
         </div>
-        <div className="mnt-finance-reconcile" role="note">
-          <div className="mnt-finance-reconcile__head">
-            <strong>财务对账</strong>
-            <span>财务确认总额 − 已登记回款明细 = 待解释差额；财务月度总额只作对账基准，不覆盖人员明细。</span>
-          </div>
-          {(financeReconciliation ?? []).length ? (
-            <table className="mnt-finance-reconcile__table">
-              <thead>
-                <tr><th>月份</th><th>财务确认总额</th><th>已登记明细</th><th>待解释差额</th></tr>
-              </thead>
-              <tbody>
-                {financeReconciliation.map((row) => (
-                  <tr key={row.yearMonth}>
-                    <td>{row.yearMonth}</td>
-                    <td>{formatWan(row.financeTotalYuan / 10000)}</td>
-                    <td>{formatWan(row.detailTotalYuan / 10000)}</td>
-                    <td className={row.gapYuan ? 'mnt-finance-reconcile__gap' : 'mnt-finance-reconcile__even'}>
-                      {row.gapYuan ? formatWan(row.gapYuan / 10000) : '已对平'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="mnt-finance-reconcile__empty">本年度尚未导入财务确认总额（公司月度业绩），暂无差额可对账。</p>
-          )}
-        </div>
         <MatrixShell className="mnt-matrix-wrap--target">
           <div className="mnt-target-matrix">
             <div className="mnt-target-name-pane">
@@ -1113,18 +1265,6 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
                       <td className="mnt-name-cell">
                         <strong>{row.name}</strong>
                         <span>{row.role}</span>
-                        {row.id === 'summary-unassigned' && (
-                          <button
-                            className="mnt-btn mnt-btn--pending-assign"
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setPendingDialogOpen(true);
-                            }}
-                          >
-                            处理待归属
-                          </button>
-                        )}
                       </td>
                     </tr>
                   ))}
@@ -1148,7 +1288,14 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
                   {visibleTargetRows.map((row) => (
                     <tr key={row.id} {...getSelectableRowProps(`target:${row.id}`, selectedTargetRow, setSelectedTargetRow, row.type === 'department' ? 'mnt-row--summary' : '')}>
                       {targetPeriodColumns.map((column) => (
-                        <TargetPeriodCell key={column.key} row={row} column={column} onEdit={handleEdit} actualWritePolicy={actualWritePolicy} deptIdsWithChildren={deptIdsWithChildren} />
+                        <TargetPeriodCell
+                          key={column.key}
+                          row={row}
+                          column={column}
+                          onEdit={handleEdit}
+                          onAnnualEdit={handleAnnualEdit}
+                          targetDraft={targetDraft}
+                        />
                       ))}
                     </tr>
                   ))}
@@ -1158,12 +1305,6 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
           </div>
         </MatrixShell>
       </Panel>
-      <PendingRevenueDialog
-        open={pendingDialogOpen}
-        year={year}
-        onClose={() => setPendingDialogOpen(false)}
-        onAssigned={() => onPendingAssigned?.()}
-      />
     </section>
   );
 });
@@ -1826,6 +1967,8 @@ export default function MaintenancePage({
   activePage = 'target-maintenance',
   user,
   onDataChanged,
+  onComputeSyncComplete,
+  onNavigatePage,
 }) {
   const [statusByPage, setStatusByPage] = useState({});
   const [importOpen, setImportOpen] = useState(false);
@@ -1839,7 +1982,6 @@ export default function MaintenancePage({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const pageRef = useRef(null);
-  const completedCrmSyncRunIdsRef = useRef(new Set());
   const observedPlanningDateRef = useRef(chinaReportingDateKey());
   const Page = PAGE_RENDERERS[activePage] ?? TargetMaintenancePage;
   const isReadonlyPage = READONLY_MAINTENANCE_PAGES.has(activePage);
@@ -2001,11 +2143,12 @@ export default function MaintenancePage({
         monitor: d,
         lastLoadedAt,
         user,
-        completedRunIds: completedCrmSyncRunIdsRef.current,
         onRefreshMonitor: () => setDataVersion((v) => v + 1),
         onDataChanged,
+        onComputeSyncComplete,
+        onNavigatePage,
       };
-      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate, financeReconciliation: d.financeReconciliation, onPendingAssigned: handleImported };
+      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };
       case 'org-maintenance': return { departments: d.departments, users: d.users, performanceYear: d.performanceYear };
       case 'channel-maintenance': return { groups: d.groups, sources: d.sources };

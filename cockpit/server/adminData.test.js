@@ -72,16 +72,7 @@ function addTrial(matrices, overrides = {}) {
     trial_code: 'trial-1', customer_code: 'customer-1', customer_name: '客户一',
     channel_key: 'online', trial_start_date: '2026-07-01',
     base_expiry_date: '2026-07-07', current_expiry_date: '2026-07-07',
-    total_extension_days: 0, status: 'active', data_origin: 'import',
-    ...overrides,
-  }));
-}
-
-function addExtension(matrices, overrides = {}) {
-  matrices['33_试用延期'].push(rowFor('33_试用延期', {
-    trial_code: 'trial-1', additional_days: 2,
-    previous_expiry_date: '2026-07-07', new_expiry_date: '2026-07-09',
-    request_key: 'extension-1', approved_at: '2026-07-01 10:00:00',
+    status: 'active', data_origin: 'import',
     ...overrides,
   }));
 }
@@ -271,16 +262,16 @@ function mockJsonResponse() {
   };
 }
 
-test('template contains exactly 23 required sheets with a valid version marker and empty headers', () => {
+test('template contains exactly 21 required sheets with a valid version marker and empty headers', () => {
   const buffer = createAdminDataTemplateBuffer({ generatedAt: '2026-07-17T00:00:00.000Z' });
   const workbook = XLSX.read(buffer, { type: 'buffer' });
   assert.deepEqual(workbook.SheetNames, ADMIN_DATA_SHEET_NAMES);
-  assert.equal(workbook.SheetNames.length, 23);
+  assert.equal(workbook.SheetNames.length, 21);
   assert.ok(workbook.SheetNames.includes('26_交付订单'));
   assert.ok(workbook.SheetNames.includes('14_算力用量日报'));
   assert.ok(workbook.SheetNames.includes('15_算力开户回补'));
   const infoRows = XLSX.utils.sheet_to_json(workbook.Sheets['00_说明'], { header: 1, defval: null });
-  assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /所有 23 个工作表/);
+  assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /所有 21 个工作表/);
   assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /01_组织、03_渠道、04_渠道来源仅用于引用/);
   assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /02_人员、05_产品版本按稳定编码维护，工作簿缺失项会停用/);
 
@@ -289,7 +280,7 @@ test('template contains exactly 23 required sheets with a valid version marker a
   assert.equal(parsed.templateVersion, WORKBOOK_TEMPLATE_VERSION);
   assert.equal(parsed.rowCounts['00_说明'], 3);
   assert.equal(parsed.rowCounts['26_交付订单'], 0);
-  assert.equal(parsed.rowCounts['33_试用延期'], 0);
+  assert.equal(parsed.rowCounts['32_试用归属'], 0);
 });
 
 test('full import rejects the downloaded empty template before any replacement write', async () => {
@@ -320,7 +311,7 @@ test('validator rejects missing and unknown sheets, version mismatch, and incomp
   matrices['00_说明'][1][1] = 'old-version';
   matrices['01_组织'][0].pop();
   matrices['99_未知'] = [['字段']];
-  const names = [...ADMIN_DATA_SHEET_NAMES.filter((name) => name !== '33_试用延期'), '99_未知'];
+  const names = [...ADMIN_DATA_SHEET_NAMES.filter((name) => name !== '32_试用归属'), '99_未知'];
   const result = validateAdminDataWorkbookMatrices(names, matrices);
   const codes = new Set(result.errors.map((error) => error.code));
   assert.equal(result.valid, false);
@@ -459,7 +450,7 @@ test('real XLSX date cells preserve local calendar month, date, and time', () =>
     trial_code: 'trial-1', customer_code: 'customer-1', customer_name: '客户一',
     channel_key: 'online', trial_start_date: new Date(2026, 6, 1),
     base_expiry_date: new Date(2026, 6, 7), current_expiry_date: new Date(2026, 6, 7),
-    total_extension_days: 0, status: 'active', data_origin: 'import',
+    status: 'active', data_origin: 'import',
   }));
   matrices['31_试用行为'].push(rowFor('31_试用行为', {
     trial_code: 'trial-1', behavior_type: 'trial_usage',
@@ -481,12 +472,12 @@ test('date and month strings reject trailing text and incomplete dates', () => {
     year_month: '2026-07-extra', department_code: 'sales', target_amount_yuan: 1,
     target_opening_count: 1, target_order_count: 1,
   }));
-  matrices['23_开户日报'].push(rowFor('23_开户日报', {
-    stat_date: '2026-07', opening_count: 1, opening_metric_type: 'manual',
+  matrices['25_续费日报'].push(rowFor('25_续费日报', {
+    stat_date: '2026-07', due_count: 1, renewed_count: 1, renewal_amount_yuan: 100,
   }));
   const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
   assert.ok(result.errors.some((error) => error.sheet === '10_组织目标' && error.code === 'INVALID_VALUE'));
-  assert.ok(result.errors.some((error) => error.sheet === '23_开户日报' && error.code === 'INVALID_VALUE'));
+  assert.ok(result.errors.some((error) => error.sheet === '25_续费日报' && error.code === 'INVALID_VALUE'));
 });
 
 test('full workbook cutoff allows future targets and costs but rejects future monthly actuals', () => {
@@ -554,9 +545,6 @@ test('full workbook cutoff rejects D0 and future dates in sheets 21 through 26',
     stat_date: '2026-07-20', order_type: 'new', recovered_amount_yuan: 100,
     actual_opening_count: 1, order_count: 1,
   }));
-  matrices['23_开户日报'].push(rowFor('23_开户日报', {
-    stat_date: '2026-07-20', opening_count: 1, opening_metric_type: 'manual',
-  }));
   matrices['24_版本销售'].push(rowFor('24_版本销售', {
     stat_date: '2026-07-20', version_key: 'standard', units: 1, recovered_amount_yuan: 100,
   }));
@@ -576,7 +564,6 @@ test('full workbook cutoff rejects D0 and future dates in sheets 21 through 26',
   assert.deepEqual(futureFactErrors.map((error) => error.sheet), [
     '21_自营订单',
     '22_回款日报',
-    '23_开户日报',
     '24_版本销售',
     '25_续费日报',
     '26_交付订单',
@@ -595,7 +582,6 @@ test('presale cutoff allows future expiry plans but rejects future occurred even
     trial_start_date: '2026-07-20',
     base_expiry_date: '2026-08-01',
     current_expiry_date: '2026-08-05',
-    total_extension_days: 4,
     first_login_at: '2026-07-20 09:00:00',
   });
   matrices['31_试用行为'].push(rowFor('31_试用行为', {
@@ -605,13 +591,6 @@ test('presale cutoff allows future expiry plans but rejects future occurred even
     trial_code: 'trial-1', channel_key: 'online', staff_code: 'owner-1',
     assigned_at: '2026-07-20 08:00:00',
   }));
-  addExtension(matrices, {
-    additional_days: 4,
-    previous_expiry_date: '2026-08-01',
-    new_expiry_date: '2026-08-05',
-    approved_at: '2026-07-20 10:00:00',
-  });
-
   const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices, {
     reportingDate: '2026-07-19',
   });
@@ -626,9 +605,8 @@ test('presale cutoff allows future expiry plans but rejects future occurred even
     ['30_售前试用', '首次登录时间'],
     ['31_试用行为', '行为时间'],
     ['32_试用归属', '接手时间'],
-    ['33_试用延期', '批准时间'],
   ]);
-  assert.equal(result.errors.some((error) => ['原始到期日期', '当前到期日期', '延期前到期日', '延期后到期日'].includes(error.column)), false);
+  assert.equal(result.errors.some((error) => ['原始到期日期', '当前到期日期'].includes(error.column)), false);
 });
 
 test('presale cutoff accepts occurred events on the reporting date and future expiry dates', () => {
@@ -648,62 +626,9 @@ test('presale cutoff accepts occurred events on the reporting date and future ex
   assert.equal(result.valid, true, JSON.stringify(result.errors));
 });
 
-test('extension validator rejects a non-zero trial summary without history rows', () => {
-  const matrices = validMatrices();
-  addTrial(matrices, { current_expiry_date: '2026-07-08', total_extension_days: 1 });
-  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
-  assert.ok(result.errors.some((error) => error.code === 'EXTENSION_SUMMARY_MISMATCH'));
-});
-
-test('extension validator requires additional days to equal the UTC date difference', () => {
-  const matrices = validMatrices();
-  addTrial(matrices, { current_expiry_date: '2026-07-09', total_extension_days: 1 });
-  addExtension(matrices, { additional_days: 1 });
-  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
-  assert.ok(result.errors.some((error) => error.code === 'INVALID_EXTENSION_DAY_COUNT'));
-});
-
-test('extension validator rejects a gap or branch in a trial history', () => {
-  const matrices = validMatrices();
-  addTrial(matrices, { current_expiry_date: '2026-07-11', total_extension_days: 3 });
-  addExtension(matrices);
-  addExtension(matrices, {
-    additional_days: 1,
-    previous_expiry_date: '2026-07-10',
-    new_expiry_date: '2026-07-11',
-    request_key: 'extension-2',
-    approved_at: '2026-07-02 10:00:00',
-  });
-  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
-  assert.ok(result.errors.some((error) => error.code === 'BROKEN_EXTENSION_CHAIN'));
-});
-
-test('extension validator rejects a trial summary that disagrees with valid history rows', () => {
-  const matrices = validMatrices();
-  addTrial(matrices, { current_expiry_date: '2026-07-10', total_extension_days: 3 });
-  addExtension(matrices);
-  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
-  assert.ok(result.errors.some((error) => error.code === 'EXTENSION_SUMMARY_MISMATCH'));
-});
-
-test('extension validator accepts a continuous two-row history matching the trial summary', () => {
-  const matrices = validMatrices();
-  addTrial(matrices, { current_expiry_date: '2026-07-12', total_extension_days: 5 });
-  addExtension(matrices);
-  addExtension(matrices, {
-    additional_days: 3,
-    previous_expiry_date: '2026-07-09',
-    new_expiry_date: '2026-07-12',
-    request_key: 'extension-2',
-    approved_at: '2026-07-02 10:00:00',
-  });
-  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
-  assert.equal(result.valid, true, JSON.stringify(result.errors));
-});
-
 test('bulk import validates before acquiring the lock', async () => {
   const matrices = validMatrices();
-  const buffer = workbookFromMatrices(matrices, ADMIN_DATA_SHEET_NAMES.filter((name) => name !== '33_试用延期'));
+  const buffer = workbookFromMatrices(matrices, ADMIN_DATA_SHEET_NAMES.filter((name) => name !== '32_试用归属'));
   const connection = mockConnection();
   await assert.rejects(
     importAdminDataWorkbook(buffer, { actorUserId: 1, connectionFactory: async () => connection }),
@@ -772,9 +697,9 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
     assert.equal(IMPORT_REPLACE_TABLES.includes(tableWithoutSheet), false);
     assert.equal(connection.calls.some((call) => call.sql === `DELETE FROM ${tableWithoutSheet}`), false);
   }
-  const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM fact_opening_account_daily'));
-  assert.match(openingDelete.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
-  assert.deepEqual(openingDelete.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
+  // 手工开户下线后开户日报不再是导入替换目标，只有 15_算力开户回补 会按日期改写它。
+  assert.equal(IMPORT_REPLACE_TABLES.includes('fact_opening_account_daily'), false);
+  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM fact_opening_account_daily'), false);
   assert.equal(IMPORT_REPLACE_TABLES.includes('fact_customer_refund'), false);
   assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM fact_customer_refund'), false);
   const orderDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM fact_revenue_order'));
@@ -782,7 +707,6 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
   assert.match(orderDelete.sql, /import_batch_id IS NOT NULL/);
   assert.deepEqual(orderDelete.params, ['销售回款表明细']);
   for (const childTable of [
-    'fact_presale_trial_extension',
     'fact_presale_trial_assignment',
     'fact_presale_trial_behavior',
   ]) {
@@ -1049,15 +973,14 @@ test('non-plan facts participate in the state-bound full-import replacement conf
     staleToken = error.details?.replaceDataConfirmationToken || '';
     const dailyImpact = error.details?.replaceDataImpact?.items?.find((item) => item.sheet === '22_回款日报');
     return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
-      && error.details?.replaceDataImpact?.items?.length === 15
+      && error.details?.replaceDataImpact?.items?.length === 13
       && error.details?.replaceDataImpact?.existingRows === 7
       && dailyImpact?.existingRows === 7
       && dailyImpact?.incomingRows === 0;
   });
   assert.match(staleToken, /^[0-9a-f]{64}$/);
-  const openingCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_opening_account_daily'));
-  assert.match(openingCount.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
-  assert.deepEqual(openingCount.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
+  // 开户日报已退出导入替换范围，不再参与替换影响预览。
+  assert.equal(connection.calls.some((call) => call.sql.includes('FROM fact_opening_account_daily')), false);
   const orderCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_revenue_order'));
   assert.match(orderCount.sql, /source_sheet IS NULL OR source_sheet <> \?/);
 
@@ -1142,7 +1065,7 @@ test('empty replace sheets require an independent state-bound confirmation befor
         && error.details?.replaceDataImpact?.futureRows === 2
         && error.details?.replaceDataImpact?.incomingRows === 1
         && error.details?.replaceDataImpact?.incomingFutureRows === 0
-        && error.details?.replaceDataImpact?.items?.length === 15;
+        && error.details?.replaceDataImpact?.items?.length === 13;
     },
   );
   assert.match(replaceDataConfirmationToken, /^[0-9a-f]{64}$/);
@@ -1491,23 +1414,6 @@ test('bulk import transaction rechecks the actor and fails closed after privileg
     assert.match(permissionCheck.sql, /r\.role_key = u\.role/);
     assert.doesNotMatch(permissionCheck.sql, /role_id/);
   }
-});
-
-test('workbook cannot impersonate externally synchronized opening rows', () => {
-  const matrices = validMatrices();
-  matrices['23_开户日报'].push(rowFor('23_开户日报', {
-    stat_date: '2026-07-01', opening_count: 1,
-    opening_metric_type: 'external_compute_new_customer',
-  }));
-  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
-  assert.ok(result.errors.some((error) => error.code === 'RESERVED_VALUE' && error.sheet === '23_开户日报'));
-
-  matrices['23_开户日报'].push(rowFor('23_开户日报', {
-    stat_date: '2026-07-02', opening_count: 1,
-    opening_metric_type: 'ＥＸＴＥＲＮＡＬ＿ＣＯＭＰＵＴＥ＿ＮＥＷ＿ＣＵＳＴＯＭＥＲ',
-  }));
-  const widthVariant = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
-  assert.ok(widthVariant.errors.some((error) => error.code === 'RESERVED_VALUE' && error.sheet === '23_开户日报'));
 });
 
 test('bulk import preserves the business error and logs a failed audit write', async () => {
@@ -1947,13 +1853,22 @@ test('scoped clear rolls back and audits normalized scope when deletion fails', 
 test('registers scoped clear preview behind the clear-data guard in production and Vite', () => {
   const serverSource = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   const viteSource = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
+  // requireAdminDataClearPage = requirePageAccess('admin-data', requireClearDataAccess)
   assert.match(
     serverSource,
-    /\/api\/admin\/data\/clear\/preview'[\s\S]*?requireClearDataAccess\(handleAdminDataClearPreviewRequest\)/,
+    /requireAdminDataClearPage = requirePageAccess\('admin-data', requireClearDataAccess\)/,
+  );
+  assert.match(
+    serverSource,
+    /\/api\/admin\/data\/clear\/preview'[\s\S]*?requireAdminDataClearPage\(handleAdminDataClearPreviewRequest\)/,
   );
   assert.match(
     viteSource,
-    /\/api\/admin\/data\/clear\/preview'[\s\S]*?handler = handleAdminDataClearPreviewRequest[\s\S]*?guard = requireClearDataAccess/,
+    /requireAdminDataClearPage = requirePageAccess\('admin-data', requireClearDataAccess\)/,
+  );
+  assert.match(
+    viteSource,
+    /\/api\/admin\/data\/clear\/preview'[\s\S]*?handler = handleAdminDataClearPreviewRequest[\s\S]*?guard = requireAdminDataClearPage/,
   );
 });
 
@@ -2001,8 +1916,9 @@ test('permanent clear preview reports its explicit impact, future plans, preserv
 
   assert.equal(result.ok, true);
   assert.equal(result.reportingMonth, '2026-07');
-  assert.equal(result.totalRows, 58);
-  assert.equal(result.tableCounts.length, 17);
+  // 58 - 8：开户日报的 8 行归入外部积分事实数据，不再计入业务清空范围。
+  assert.equal(result.totalRows, 50);
+  assert.equal(result.tableCounts.length, 15);
   assert.equal(result.tableCounts.find((item) => item.table === 'fact_revenue_daily')?.rows, 21);
   assert.equal(result.tableCounts.find((item) => item.table === 'fact_customer_refund')?.rows, 0);
   assert.equal(result.futurePlans.totalRows, 11);
@@ -2020,9 +1936,9 @@ test('permanent clear preview reports its explicit impact, future plans, preserv
   assert.ok(result.preservedTableNames.includes('dim_department'));
   assert.ok(result.preservedTableNames.includes('admin_audit_log'));
   assert.match(result.previewToken, /^[0-9a-f]{64}$/);
-  const openingCount = connection.calls.find((call) => /COUNT\(\*\).*fact_opening_account_daily/.test(call.sql));
-  assert.match(openingCount.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
-  assert.deepEqual(openingCount.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
+  // 开户日报归入外部积分事实数据后不再进入清空预览，也不会被计数。
+  assert.equal(connection.calls.some((call) => /fact_opening_account_daily/.test(call.sql)), false);
+  assert.ok(result.preservedTableNames.includes('fact_opening_account_daily'));
   assert.deepEqual(dailyCorrectionGateway.calls[0].options.datasets, ADMIN_DATA_IMPORT_DAILY_DATASETS);
 });
 
@@ -2069,18 +1985,15 @@ test('permanent clear deletes only the whitelist and invalidates all daily corre
   assert.equal(connection.state.rolledBack, 0);
   const deletes = connection.calls.filter((call) => call.sql.startsWith('DELETE FROM'));
   assert.deepEqual(deletes.map((call) => call.sql.match(/^DELETE FROM ([a-zA-Z0-9_]+)/)?.[1]), [
-    'fact_presale_trial_extension',
     'fact_presale_trial',
-    'fact_opening_account_daily',
     'fact_revenue_daily',
   ]);
   assert.equal(deletes.some((call) => call.sql.includes('fact_compute_usage_daily')), false);
   assert.equal(deletes.some((call) => call.sql.includes('dim_staff')), false);
   assert.equal(deletes.some((call) => call.sql.includes('admin_audit_log')), false);
   assert.equal(deletes.some((call) => call.sql.includes('customer_private_table')), false);
-  const openingDelete = deletes.find((call) => call.sql.includes('fact_opening_account_daily'));
-  assert.match(openingDelete.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
-  assert.deepEqual(openingDelete.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
+  // 开户日报完全由平台同步维护，全量清空不再触碰它。
+  assert.equal(deletes.some((call) => call.sql.includes('fact_opening_account_daily')), false);
   assert.equal(JSON.stringify(connection.calls).includes('Secret-123'), false);
   assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
   const successAudit = connection.calls.find((call) => (

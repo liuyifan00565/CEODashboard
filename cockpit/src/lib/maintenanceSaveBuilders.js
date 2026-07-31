@@ -1,4 +1,35 @@
 const MONTH_KEY_RE = /^m(\d{2})$/;
+const TARGET_MONTH_KEYS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'];
+
+/**
+ * 全年目标只补空白月份：保留已有月目标，把剩余金额按分平均分配到 0 值月份。
+ * @param {Record<string, number|string>} monthTargets
+ * @param {number|string} annualTargetWan
+ * @returns {Record<string, number>}
+ */
+export function distributeAnnualTargetAcrossBlankMonths(monthTargets, annualTargetWan) {
+  const valuesInCents = Object.fromEntries(TARGET_MONTH_KEYS.map((key) => [
+    key,
+    Math.max(0, Math.round((Number(monthTargets?.[key]) || 0) * 100)),
+  ]));
+  const blankKeys = TARGET_MONTH_KEYS.filter((key) => valuesInCents[key] === 0);
+  if (!blankKeys.length) {
+    return Object.fromEntries(TARGET_MONTH_KEYS.map((key) => [key, valuesInCents[key] / 100]));
+  }
+
+  const fixedCents = TARGET_MONTH_KEYS.reduce((sum, key) => (
+    blankKeys.includes(key) ? sum : sum + valuesInCents[key]
+  ), 0);
+  const requestedCents = Math.max(0, Math.round((Number(annualTargetWan) || 0) * 100));
+  const remainderCents = Math.max(0, requestedCents - fixedCents);
+  const baseCents = Math.floor(remainderCents / blankKeys.length);
+  const extraCentCount = remainderCents % blankKeys.length;
+
+  blankKeys.forEach((key, index) => {
+    valuesInCents[key] = baseCents + (index < extraCentCount ? 1 : 0);
+  });
+  return Object.fromEntries(TARGET_MONTH_KEYS.map((key) => [key, valuesInCents[key] / 100]));
+}
 
 function monthKeyToMM(monthKey) {
   const m = MONTH_KEY_RE.exec(String(monthKey || ''));

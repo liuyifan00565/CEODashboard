@@ -1,3 +1,5 @@
+<!-- Update time: 2026-07-31 CST | Update content: Mark CRM as test-only, disable all revenue mapping entrypoints, keep Excel as the sole revenue source, and remove the large sync block from Data Update. -->
+<!-- Update time: 2026-07-31 CST | Update content: Added the CRM rebuild control to System Management > All Data Management and documented its deployment-recovery role. -->
 <!-- Update time: 2026-07-27 CST | Update content: Added the super-admin manual-sync operator flow, required/optional server configuration, status meanings, polling/concurrency behavior, and safe troubleshooting. -->
 <!-- Update time: 2026-07-24 CST | Update content: Documented manual-sync lifecycle, 30-minute orphan protection, and CLI skip-mapping behavior. -->
 <!-- Update time: 2026-07-23 CST | Update content: Recorded the measured field-coverage difference between data/query and data/get. -->
@@ -6,7 +8,7 @@
 
 # 纷享销客 CRM 集成
 
-CRM 数据落库链路：纷享销客 OpenAPI → `crm_*` 表。CRM 于 2026 年 8 月全公司上线，本链路先行打通，避免上线后再补集成。
+CRM 数据落库链路：纷享销客 OpenAPI → `crm_*` 测试表。CRM 当前仍在测试，库内 CRM 数据视为假数据，不参与经营看板；收入数据唯一权威来源是 Excel 导入。未来正式切换必须经过单独代码与数据验收，不能只改日期或环境变量就启用。
 
 ## 认证方式：采用旧版传参
 
@@ -48,7 +50,7 @@ CRM 数据落库链路：纷享销客 OpenAPI → `crm_*` 表。CRM 于 2026 年
 
 ## 落库结构
 
-CRM 数据先落到独立的 `crm_*` 表，保留原始 JSON；再由映射步骤按既定口径写入 `fact_revenue_order`（见「收入口径」）。切换日之前的历史数据仍由 Excel 导入维护，映射不回溯。
+CRM 数据只落到独立的 `crm_*` 测试表并保留原始 JSON。网页和 CLI 入口均固定跳过收入映射，不写 `fact_revenue_order`、`fact_revenue_channel_monthly` 或其它经营收入表。
 
 | 表 | 用途 |
 | --- | --- |
@@ -76,7 +78,7 @@ CRM 数据先落到独立的 `crm_*` 表，保留原始 JSON；再由映射步�
 
 ### 网页手动同步
 
-入口位于 **数据维护 → 数据更新监控 → CRM 数据同步**。按钮只对角色严格等于 `super_admin` 的账号显示，接口也执行同样的严格角色校验；`ceo`、`admin`、`employee` 等其他角色均不能查看或调用。点击“从 CRM 同步”后必须在确认框中再次确认，确认文案会说明固定同步 23 类已授权对象，并按 **2026-08-01** 起的 CRM 回款口径更新收入映射。
+主要入口位于 **系统管理 → 全量数据管理 → 部署后从外部 API 重建**。数据更新看板不再展示独立的大块 CRM 面板，只在“CRM 测试数据”行提供紧凑测试同步按钮。两个入口复用同一个任务和状态，不会启动两套同步。按钮只对角色严格等于 `super_admin` 的账号显示，接口也执行同样的严格角色校验；`ceo`、`admin`、`employee` 等其他角色均不能查看或调用。确认文案明确说明固定同步 23 类测试对象、只写 `crm_*` 表且不影响收入。
 
 任务由服务端后台执行，离开页面不会取消。页面每 2 秒查询一次状态，刷新或重新进入“数据更新监控”后会恢复当前批次及最近结果。运行中再次发起时接口返回 `409` 和当前批次，页面接管该批次继续展示进度，不会启动第二个任务。`success` 与 `partial` 结束后，页面会同时刷新更新监控和经营看板数据。
 
@@ -84,13 +86,13 @@ CRM 数据先落到独立的 `crm_*` 表，保留原始 JSON；再由映射步�
 
 | 状态 | 含义与操作 |
 | --- | --- |
-| `running` | 后台仍在同步对象或执行收入映射；等待页面轮询更新，不要重复发起。 |
-| `success` | 23 类对象与收入映射均完成；页面刷新监控和经营数据。 |
-| `partial` | 批次完成，但至少一个对象因授权或接口问题失败；已成功的对象和记录仍保留，页面刷新数据并显示脱敏后的失败摘要。 |
-| `failed` | 批次已经预留，但后续执行未能完成，例如收入映射失败；排查后重新发起。 |
+| `running` | 后台仍在同步测试对象；等待页面轮询更新，不要重复发起。 |
+| `success` | 23 类测试对象同步完成；页面刷新测试数据状态。 |
+| `partial` | 批次完成，但至少一个对象因授权或接口问题失败；已成功的测试对象和记录仍保留。 |
+| `failed` | 批次已经预留，但对象同步未能完成；排查后重新发起。 |
 | `interrupted` | 服务进程中断后留下的运行批次已被超时保护标记为中断；确认没有旧任务仍在执行后重新发起。 |
 
-网页入口不接受凭据、对象列表、`--skip-mapping` 或其他同步参数。CRM 凭据只由服务端环境读取，永不进入浏览器请求、前端状态或前端构建产物。
+网页入口不接受凭据、对象列表或收入映射参数。CRM 凭据只由服务端环境读取，永不进入浏览器请求、前端状态或前端构建产物。
 
 服务端必须配置以下四个环境键（本地使用 `cockpit/.env.local`，部署环境使用服务器私有环境文件）：
 
@@ -110,20 +112,17 @@ CLI 仍可用于运维和定向诊断：
 ```
 npm run sync:crm                                   # 同步默认对象
 npm run sync:crm -- --objects=AccountObj,ProductObj # 只同步指定对象
-npm run sync:crm -- --skip-mapping                  # 只落 CRM 原始对象，不执行收入映射
 ```
 
 单个对象失败不中断整体，失败原因写入 `crm_sync_run.error_message`，退出码为 1。
 
-网页手动同步固定使用 `DEFAULT_CRM_OBJECTS` 并始终执行收入映射；`--objects` 与 `--skip-mapping` 仅保留给 CLI，不接受浏览器输入。对象同步阶段只更新对象计数与当前对象，整体批次必须等收入映射结束后才写入 `success` / `partial` / `failed` 和 `finished_at`，避免映射尚未完成时误显示为已结束。
+网页手动同步固定使用 `DEFAULT_CRM_OBJECTS`；CLI 可用 `--objects` 缩小测试范围。两个入口都在代码中固定 `skipMapping: true`，不存在可由浏览器、命令参数或部署环境开启的收入映射开关。对象同步结束后写入 `success` / `partial` / `failed` 和 `finished_at`。
 
 并发与重启保护：进程内已有任务时始终拒绝重复启动；服务重启后，数据库中未结束且启动未满 30 分钟的 `running` 批次继续阻止新任务。达到 30 分钟后，服务会在同一数据库事务内把所有遗留 `running` 批次标记为 `interrupted`，再创建新批次，既避免立即重复拉取，也避免状态永久卡在运行中。
 
-## 收入口径（fact_revenue_order）
+## 收入口径设计（当前禁用）
 
-CRM 自 **2026-08-01** 起成为收入口径来源；此前数据仍以 Excel 导入为准，映射不回溯。
-
-切换日暂定 8 月而非 7 月：7 月库内是 CRM 配置阶段的测试数据（合计 ¥414,000，仅 1 名销售、4 份合同归属部门填成空编制的业务运营部），若驱动看板，6 月 ¥3,036,398 到 7 月 ¥414,000 会显示成断崖式下跌。上线后收入完整时，把 `CRM_REVENUE_CUTOVER_DATE` 改成实际切换日即可，其余逻辑无需改动。
+以下映射逻辑仅保留为未来设计参考，当前所有生产入口均禁用。CRM 测试数据曾试映射后已回滚；收入始终由 Excel 导入维护。正式启用前必须验证真实 CRM 数据完整性、归属、金额和退款口径，再通过显式代码变更开放，不采用自动日期切换。
 
 - **以回款确认收入**：收入行来自 `PaymentObj`，不使用合同签约额。已签约但未回款的合同不计入收入。
 - **金额取含税** `PaymentObj.amount`。注意 `payment_amount` 恒为 `0.00`，不可使用；销售合同侧则相反，金额在自定义字段 `amount__c`，标准字段 `amount` 多为空。

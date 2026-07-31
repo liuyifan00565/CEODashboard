@@ -1,3 +1,9 @@
+<!-- Update time: 2026-07-30 CST | Update content: Archived — the daily-correction page and its API were removed on 2026-07-30. Kept as the historical spec of that page. -->
+
+> **已归档（2026-07-30）**：「系统管理 → 日数据修正」页面、`/api/maintenance/daily-data*` 接口和过期修正清理定时器已删除，本文描述的工作台口径不再是现行实现。
+>
+> 仍然生效的部分：日级变更台账（`business_daily_change_set` / `_item` / `_request`、`business_daily_record_head`、`business_daily_dataset_state`）由各专项导入继续维护，导入会登记行级 head、推进数据集版本并把被覆盖的历史修正标记为 superseded；全量数据管理的清空预览仍统计并失效这些历史记录。现行边界见 [`../data-maintenance-responsibility-boundaries.md`](../data-maintenance-responsibility-boundaries.md)。
+
 <!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table while preserving external compute facts and the external_compute_new_customer opening slice. -->
 <!-- Update time: 2026-07-20 CST | Update content: Restrict daily correction to super administrators and clarify its authority relationship with future targets, full Excel snapshots, and permanent clear. -->
 <!-- Update time: 2026-07-20 CST | Update content: Move daily correction into System Management and hide internal row provenance from the operational worksheet while retaining server-side audit evidence. -->

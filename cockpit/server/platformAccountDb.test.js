@@ -112,6 +112,38 @@ test('treats level 0 as "all versions" rather than a filter', () => {
   assert.equal(buildPlatformAccountQuery({ level: 0 }).where, '');
 });
 
+test('turning off a free version excludes that level outright', () => {
+  const { where, params } = buildPlatformAccountQuery({ excludeLevels: '2' });
+  assert.equal(where, 'WHERE level NOT IN (?)');
+  assert.deepEqual(params, [2]);
+
+  const both = buildPlatformAccountQuery({ excludeLevels: [2, 5] });
+  assert.equal(both.where, 'WHERE level NOT IN (?, ?)');
+  assert.deepEqual(both.params, [2, 5]);
+});
+
+// 两档都开着是默认视图，不加条件。
+test('keeping both free versions on adds no condition', () => {
+  assert.equal(buildPlatformAccountQuery({ excludeLevels: '' }).where, '');
+  assert.equal(buildPlatformAccountQuery({ excludeLevels: [] }).where, '');
+});
+
+// 只有试用版和免费版可以被整档关掉，别的等级传进来必须落空。
+test('refuses to exclude any level outside the free-tier whitelist', () => {
+  assert.equal(buildPlatformAccountQuery({ excludeLevels: '3,4,abc' }).where, '');
+  const { where, params } = buildPlatformAccountQuery({ excludeLevels: '5,7' });
+  assert.equal(where, 'WHERE level NOT IN (?)');
+  assert.deepEqual(params, [5]);
+});
+
+// 版本下拉与免费版本开关是两个独立条件：选中试用版又把试用版关掉就是空结果，
+// 与「状态全不勾选返回空列表」同一个口径，任何一边都不做静默覆盖。
+test('the version dropdown and the free-tier switch stack instead of overriding', () => {
+  const { where, params } = buildPlatformAccountQuery({ level: '2', excludeLevels: '2' });
+  assert.equal(where, 'WHERE level = ? AND level NOT IN (?)');
+  assert.deepEqual(params, [2, 2]);
+});
+
 test('maps a stored row onto the shape the customer table renders', () => {
   const row = mapPlatformAccountRow({
     account_id: 6118,

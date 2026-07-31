@@ -19,7 +19,7 @@
 
 该能力是**超级管理员灾难恢复工具**，采用既有备份恢复源、逐表差异预览和选择性事务恢复，不是日常纠错入口，不采用按日期删除，也不建立新的业务月快照。
 
-数据库按天持续写入且看板从原始事实数据计算时，整月回退会连同正确数据一起丢失。单日或少量录入错误应使用[日数据精确修正](./daily-data-correction.md)；只有整批经营数据严重损坏时，才允许恢复到上月月末。
+数据库按天持续写入且看板从原始事实数据计算时，整月回退会连同正确数据一起丢失。单日或少量录入错误应重新导入对应来源工作簿（日数据修正页已于 2026-07-30 下线）；只有整批经营数据严重损坏时，才允许恢复到上月月末。
 
 恢复点固定为上一个北京时间自然月结束后的独占边界。例如回退 2026 年 7 月发生的业务改动时，恢复点是：
 
@@ -50,8 +50,8 @@ cutoff_exclusive   = 2026-07-01 00:00:00.000000 Asia/Shanghai
 业务回退白名单固定为：
 
 ```text
-fact_presale_trial_extension     fact_presale_trial_assignment
-fact_presale_trial_behavior      fact_customer_refund
+fact_presale_trial_assignment    fact_presale_trial_behavior
+fact_customer_refund
 fact_revenue_order               fact_revenue_channel_monthly
 fact_revenue_monthly_override    fact_renewal_daily
 fact_version_sales_daily         fact_opening_account_daily（仅业务切片）

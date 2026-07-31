@@ -45,9 +45,11 @@ test('requires compute sync, presale lifecycle, customer fields, and account sys
     REQUIRED_INDEXES.dim_customer_alias.uq_dim_customer_alias_normalized_name.parts,
     ['column:normalized_name'],
   );
-  assert.ok(REQUIRED_COLUMNS.dim_user.includes('staff_id'));
-  assert.deepEqual(REQUIRED_INDEXES.dim_user.uq_dim_user_staff_id.parts, ['column:staff_id']);
-  assert.ok(REQUIRED_FOREIGN_KEYS.some((foreignKey) => (
+  // 账号「关联人员」已下线：dim_user 只保留可见页面清单，不再有指向 dim_staff 的唯一列。
+  assert.ok(REQUIRED_COLUMNS.dim_user.includes('visible_pages'));
+  assert.ok(!REQUIRED_COLUMNS.dim_user.includes('staff_id'));
+  assert.equal(REQUIRED_INDEXES.dim_user, undefined);
+  assert.ok(!REQUIRED_FOREIGN_KEYS.some((foreignKey) => (
     foreignKey.join('.') === 'dim_user.staff_id.dim_staff.staff_id'
   )));
 });
@@ -90,7 +92,7 @@ test('turns a missing migration table into an actionable error', async () => {
 test('structure check rejects a complete migration ledger with a missing runtime column', async () => {
   const requiredColumns = {
     dim_role: ['role_key', 'can_write_business_data', 'can_access_maintenance', 'can_manage_accounts', 'can_bulk_import', 'can_clear_data'],
-    dim_user: ['user_id', 'username', 'password_hash', 'display_name', 'staff_id', 'role', 'is_enabled', 'must_change_password', 'password_changed_at', 'created_at', 'updated_at'],
+    dim_user: ['user_id', 'username', 'password_hash', 'display_name', 'visible_pages', 'role', 'is_enabled', 'must_change_password', 'password_changed_at', 'created_at', 'updated_at'],
     admin_audit_log: ['audit_id', 'actor_user_id', 'target_user_id', 'action_type', 'status', 'target_type', 'target_id', 'metadata_json', 'error_summary', 'created_at'],
     fact_presale_trial: ['trial_id', 'trial_code', 'account_opened_date', 'purchased_version_id', 'actual_deal_amount_yuan'],
     fact_presale_trial_behavior: ['behavior_id', 'trial_id', 'behavior_type', 'behavior_at'],

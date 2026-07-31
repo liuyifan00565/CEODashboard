@@ -40,6 +40,8 @@
   --line-2:rgba(255,255,255,.13);
   --glass-cell:rgba(255,255,255,.045);
   --glass-cell-hover:rgba(255,255,255,.075);
+  --table-header-overlay:rgba(0,0,0,.16);
+  --table-sticky-overlay:rgba(0,0,0,.14);
   --glass-shadow:0 18px 54px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.08);
   --glass-blur:blur(18px) saturate(115%);
   --txt:#F8FAFC;
@@ -53,6 +55,10 @@
   --down-rgb:214,83,110;
   --good-rgb:59,174,110;
   --warn-rgb:214,83,110;
+  /* 健康分中间两档（消耗偏慢/消耗很少）：暗色 48% 透明即可分辨；
+     亮色在下方主题块覆写成混白加深——48% 透明叠白底只有 2.0/2.5:1，低于非文本 3:1。 */
+  --hs-good-soft:color-mix(in srgb, var(--good) 48%, transparent);
+  --hs-warn-soft:color-mix(in srgb, var(--warn) 48%, transparent);
   --semantic-warning-rgb:224,164,92;
   --bar-track:rgba(255,255,255,.10);
   --bar-track-border:rgba(255,255,255,.12);
@@ -117,6 +123,127 @@
   --ai-chip-hover:rgba(255,255,255,.08);
   color-scheme:var(--color-scheme-value);
 }
+:root[data-theme="midnight"]{
+  --color-scheme-value:dark;
+  /* 午夜玻璃版：深海军蓝近黑底，叠极柔和的蓝紫环境光给毛玻璃提供模糊素材；
+     蓝紫罗兰做主色，卡片是带蓝调的半透明浮层，语义色沿用深色主题（绿/玫红/琥珀/天蓝）。 */
+  --bg:#0A0C13;
+  --accent-start:#7C6CF0;
+  --accent-mid:#8B7CF6;
+  --accent-end:#6D5AE8;
+  --accent-line:#C7BFFF;
+  --accent-gradient-x:#8B7CF6;
+  --accent-gradient-y:#8B7CF6;
+  --semantic-risk:#D6536E;
+  --semantic-goal:#E0A45C;
+  --semantic-warning:#E0A45C;
+  --semantic-capacity:#38BDF8;
+  --semantic-success-muted:#52B788;
+  --chart-cyan:#2E9BDE;
+  --chart-actual-bar-top:#8B7CF6;
+  --chart-actual-bar-bottom:#8B7CF6;
+  --chart-target-bar:rgba(199,207,255,.13);
+  --chart-rate-line:#C7BFFF;
+  --chart-risk-point:#D6536E;
+  --chart-goal-line:#E0A45C;
+  --brand-purple:#7C6CF0;
+  --brand-purple-2:#8B7CF6;
+  --brand-purple-3:#6D5AE8;
+  --brand-lavender:#C7BFFF;
+  --brand-mist:#F1F4FA;
+  --brand-ice:#38BDF8;
+  --accent-gold:#E0A45C;
+  --accent-gold-soft:#EDC08A;
+  --dashboard-card-bg:rgba(151,163,255,.055);
+  --dashboard-card-border:rgba(163,175,222,.13);
+  --card-hover-border:rgba(199,191,255,.42);
+  --dashboard-card-shadow:0 20px 52px rgba(4,6,12,.5), inset 0 1px 0 rgba(255,255,255,.07);
+  --dashboard-card-blur:blur(22px) saturate(135%);
+  --panel:rgba(151,163,255,.05);
+  --panel-2:rgba(151,163,255,.075);
+  --line:rgba(163,175,222,.09);
+  --line-2:rgba(163,175,222,.15);
+  --glass-cell:rgba(151,163,255,.05);
+  --glass-cell-hover:rgba(151,163,255,.09);
+  --table-header-overlay:rgba(151,163,255,.13);
+  --table-sticky-overlay:rgba(151,163,255,.09);
+  --glass-shadow:0 20px 52px rgba(4,6,12,.46), inset 0 1px 0 rgba(255,255,255,.07);
+  --glass-blur:blur(22px) saturate(135%);
+  --txt:#F1F4FA;
+  --muted:#9AA5BC;
+  --faint:rgba(154,165,188,.62);
+  --up:#3BAE6E;
+  --down:#D6536E;
+  --good:#3BAE6E;
+  --warn:#D6536E;
+  --up-rgb:59,174,110;
+  --down-rgb:214,83,110;
+  --good-rgb:59,174,110;
+  --warn-rgb:214,83,110;
+  --semantic-warning-rgb:224,164,92;
+  --bar-track:rgba(199,207,255,.10);
+  --bar-track-border:rgba(199,207,255,.12);
+  --bar-good:#7C6CF0;
+  --bar-good-glow:none;
+  --bar-warn:#D6536E;
+  --bar-warn-glow:none;
+  --bar-gold:#C9822E;
+  --bar-gold-glow:none;
+  --bg-base-1:#0C0F18;
+  --bg-base-2:#0A0C13;
+  --bg-base-3:#07090F;
+  --bg-radial-a:rgba(124,108,240,.10);
+  --bg-radial-b:rgba(56,120,246,.08);
+  --bg-radial-c:rgba(124,108,240,.06);
+  --bg-radial-d:rgba(56,182,246,.04);
+  --bg-fog:rgba(93,104,255,.05);
+  --bg-vignette:radial-gradient(120% 90% at 50% 50%,transparent 58%,rgba(3,5,10,.5) 100%);
+  --bg-grid-line:transparent;
+  --bg-dot:transparent;
+  --bg-noise-opacity:.3;
+  --brand-dot-shadow:0 0 10px rgba(139,124,246,.55);
+  --control-hover:rgba(139,124,246,.12);
+  --theme-toggle-icon:#C7BFFF;
+  --theme-toggle-hover:rgba(139,124,246,.12);
+  --focus-outline:rgba(139,124,246,.42);
+  --control-solid:#7C6CF0;
+  --control-solid-text:#FFFFFF;
+  --chart-text:#F1F4FA;
+  --chart-muted:#9AA5BC;
+  --chart-grid:rgba(199,207,255,.08);
+  --chart-axis:rgba(199,207,255,.24);
+  --chart-bar:#8B7CF6;
+  --chart-bar-current:#8B7CF6;
+  --chart-bar-muted:rgba(139,124,246,.28);
+  --chart-bar-faint:rgba(199,207,255,.13);
+  --chart-bar-faint-current:rgba(139,124,246,.16);
+  --chart-tooltip-bg:rgba(15,17,28,.92);
+  --chart-tooltip-border:rgba(199,207,255,.14);
+  --overlay-bg:rgba(11,13,21,.93);
+  --select-trigger-bg:rgba(151,163,255,.07);
+  --select-trigger-hover-bg:rgba(151,163,255,.10);
+  --select-border:rgba(163,175,222,.16);
+  --select-border-active:rgba(199,191,255,.4);
+  --select-panel-bg:rgba(17,20,32,.94);
+  --select-option-hover-bg:rgba(151,163,255,.09);
+  --select-option-selected-bg:rgba(139,124,246,.16);
+  --select-option-selected-border:rgba(199,191,255,.2);
+  --select-trigger-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 8px 22px rgba(4,6,12,.26);
+  --select-panel-shadow:0 18px 48px rgba(4,6,12,.5),inset 0 1px 0 rgba(255,255,255,.07);
+  --chart-pointer:rgba(139,124,246,.08);
+  --chart-point-border:#0A0C13;
+  --progress-mid:#8B7CF6;
+  --progress-gold:#E0A45C;
+  --ai-card-bg:#10131D;
+  --ai-orb-text:#F1F4FA;
+  --ai-ring-text:rgba(241,244,250,.84);
+  --ai-label-text:#F1F4FA;
+  --ai-ring-shadow:0 0 8px rgba(3,5,10,.8);
+  --ai-label-shadow:0 1px 3px rgba(3,5,10,.8);
+  --ai-chip-bg:rgba(151,163,255,.07);
+  --ai-chip-hover:rgba(151,163,255,.10);
+  color-scheme:var(--color-scheme-value);
+}
 :root[data-theme="light"]{
   --color-scheme-value:light;
   /* 极简平面风（浅色）：纸白纯色底，白卡 + 深墨描边；品牌紫主色，语义绿/玫红按浅底加深。 */
@@ -132,6 +259,8 @@
   --line-2:rgba(17,24,39,.14);
   --glass-cell:rgba(255,255,255,.62);
   --glass-cell-hover:rgba(109,58,227,.07);
+  --table-header-overlay:rgba(0,0,0,.16);
+  --table-sticky-overlay:rgba(0,0,0,.14);
   --glass-shadow:0 14px 34px rgba(15,23,42,.08), inset 0 1px 0 rgba(255,255,255,.72);
   --glass-blur:blur(16px) saturate(112%);
   --txt:#111827;
@@ -171,6 +300,10 @@
   --down-rgb:190,18,60;
   --good-rgb:21,128,61;
   --warn-rgb:190,18,60;
+  /* 健康分中间两档亮色覆写：混白加深到 ≈3.4:1 / 3.6:1（非文本 3:1 达标），
+     且两档亮度拉开（色盲可分）。good 曾配 72% 只有 ≈2.5:1——没过线别声称过线。 */
+  --hs-good-soft:color-mix(in srgb, var(--good) 80%, white);
+  --hs-warn-soft:color-mix(in srgb, var(--warn) 70%, white);
   --semantic-warning-rgb:138,90,16;
   --bar-track:rgba(17,24,39,.10);
   --bar-track-border:rgba(17,24,39,.12);

@@ -108,6 +108,7 @@
 
 .cc-refresh,
 .cc-status-filter,
+.cc-level-filter,
 .cc-columns__panel button,
 .cc-search button,
 .cc-state button,
@@ -178,7 +179,7 @@
   display: grid;
   grid-template-columns:
     minmax(130px, .7fr) minmax(130px, .8fr) minmax(120px, .6fr)
-    max-content minmax(240px, 1.4fr) max-content;
+    max-content max-content minmax(240px, 1.4fr) max-content;
   gap: 10px;
   /* 每个面板都有 backdrop-filter，各自形成层叠上下文，后面的兄弟节点默认盖住前面的。
      显示列面板悬浮在筛选栏之外，必须把整条筛选栏抬到表格面板之上，否则会被卡片挡住。 */
@@ -194,14 +195,16 @@
   gap: 8px;
 }
 
-/* 状态筛选与其他筛选项一样是「标签 + 控件」两行结构。 */
-.cc-statuses {
+/* 状态筛选与其他筛选项一样是「标签 + 控件」两行结构。免费版本开关同构，共用这套布局。 */
+.cc-statuses,
+.cc-versions {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
 
-.cc-statuses > div {
+.cc-statuses > div,
+.cc-versions > div {
   display: flex;
   gap: 6px;
 }
@@ -209,18 +212,21 @@
 /* 三个按钮的颜色直接沿用表格里状态徽章的语义色：
    正常绿、已停用中性、已过期玫红，筛选器和表格不会各用一套配色。
    未选中时只保留描边和灰字，选中时才上色并铺一层同色底。 */
-.cc-status-filter {
+.cc-status-filter,
+.cc-level-filter {
   color: var(--muted);
   background: transparent;
   border-color: var(--line-2);
   font-weight: 650;
 }
 
-.cc-status-filter:hover {
+.cc-status-filter:hover,
+.cc-level-filter:hover {
   border-color: var(--select-border-active);
 }
 
-.cc-status-filter--on {
+.cc-status-filter--on,
+.cc-level-filter--on {
   color: var(--tone);
   border-color: color-mix(in srgb, var(--tone) 42%, transparent);
   background: color-mix(in srgb, var(--tone) 12%, transparent);
@@ -235,6 +241,15 @@
 }
 
 .cc-status-filter--neutral {
+  --tone: var(--muted);
+}
+
+/* 两档免费版本的开关沿用表格里版本徽章的颜色：试用版取品牌冰蓝，免费版走中性灰。 */
+.cc-level-filter--trial {
+  --tone: var(--brand-ice);
+}
+
+.cc-level-filter--free {
   --tone: var(--muted);
 }
 
@@ -256,7 +271,8 @@
 }
 
 .cc-filters__columns > span,
-.cc-statuses > span {
+.cc-statuses > span,
+.cc-versions > span {
   color: var(--muted);
   font-size: 12px;
 }
@@ -324,7 +340,7 @@
   z-index: 2;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line-2);
-  background: linear-gradient(rgba(0, 0, 0, .16), rgba(0, 0, 0, .16)), var(--bg);
+  background: linear-gradient(var(--table-header-overlay), var(--table-header-overlay)), var(--bg);
 }
 
 .cc-table-scroll {
@@ -357,7 +373,7 @@
   top: 0;
   z-index: 3;
   color: var(--muted);
-  background: linear-gradient(rgba(0, 0, 0, .16), rgba(0, 0, 0, .16)), var(--bg);
+  background: linear-gradient(var(--table-header-overlay), var(--table-header-overlay)), var(--bg);
   font-weight: 650;
 }
 
@@ -404,7 +420,7 @@
   z-index: 2;
   min-width: 190px;
   max-width: 220px;
-  background: linear-gradient(rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)), var(--bg);
+  background: linear-gradient(var(--table-sticky-overlay), var(--table-sticky-overlay)), var(--bg);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -414,7 +430,7 @@
 .cc-table-scroll tbody tr:hover .cc-sticky {
   background:
     linear-gradient(var(--glass-cell-hover), var(--glass-cell-hover)),
-    linear-gradient(rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)),
+    linear-gradient(var(--table-sticky-overlay), var(--table-sticky-overlay)),
     var(--bg);
 }
 
@@ -645,7 +661,8 @@
 
   /* 单列布局下按钮撑满整行，留一个居左的小按钮会显得像没对齐。 */
   .cc-filters__refresh > button,
-  .cc-statuses > div > button {
+  .cc-statuses > div > button,
+  .cc-versions > div > button {
     flex: 1;
   }
 

@@ -5,7 +5,7 @@ import test from 'node:test';
 const controlUrl = new URL('./CrmSyncControl.jsx', import.meta.url);
 const controlExists = existsSync(controlUrl);
 const controlSource = controlExists ? readFileSync(controlUrl, 'utf8') : '';
-const maintenanceCss = readFileSync(new URL('./MaintenancePage.css', import.meta.url), 'utf8');
+const crmCss = readFileSync(new URL('./CrmSyncControl.css', import.meta.url), 'utf8');
 
 test('renders the CRM sync control only for the exact super-admin role', () => {
   assert.equal(controlExists, true, 'CrmSyncControl.jsx must exist');
@@ -16,8 +16,9 @@ test('renders the CRM sync control only for the exact super-admin role', () => {
 
 test('opens an accessible confirmation for the fixed server-side CRM scope', () => {
   assert.match(controlSource, /<button[\s\S]*?onClick=\{openConfirmation\}[\s\S]*?>[\s\S]*?从 CRM 同步/);
-  assert.match(controlSource, /<AccessibleDialog[\s\S]*?open=\{confirmationOpen\}[\s\S]*?title="确认从 CRM 同步数据"/);
-  assert.match(controlSource, /将同步 23 类已授权对象，并按 2026-08-01 起的 CRM 回款规则更新收入数据。/);
+  assert.match(controlSource, /<AccessibleDialog[\s\S]*?open=\{confirmationOpen\}[\s\S]*?title="确认同步 CRM 测试数据"/);
+  assert.match(controlSource, /将同步 23 类已授权对象到 CRM 测试表，不会更新经营收入。/);
+  assert.match(controlSource, /经营收入继续以 Excel 导入为唯一来源/);
   assert.match(controlSource, /onClick=\{closeConfirmation\}[\s\S]*?>取消<\/button>/);
   assert.match(controlSource, /onClick=\{confirmStart\}[\s\S]*?>[\s\S]*?确认同步/);
   assert.doesNotMatch(controlSource, /startCrmSync|fetchCrmSyncStatus|credentials|object selection/);
@@ -52,7 +53,7 @@ test('distinguishes all terminal outcomes and forwards only data-changing comple
 });
 
 test('uses maintenance tokens, responsive wrapping, and reduced-motion handling', () => {
-  const crmCss = maintenanceCss.match(/\.mnt-crm-sync\s*\{[\s\S]*$/)?.[0] ?? '';
+  assert.match(controlSource, /import '\.\/CrmSyncControl\.css';/);
   for (const token of [
     '--panel-2',
     '--line',

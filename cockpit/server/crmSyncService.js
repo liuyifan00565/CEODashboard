@@ -439,7 +439,9 @@ export function createCrmSyncService(dependencies = {}) {
         const task = executeCrmSync({
           actorUserId: actorUserId ?? null,
           objects: DEFAULT_CRM_OBJECTS,
-          skipMapping: false,
+          // CRM is still a test dataset. Revenue remains Excel-owned until a
+          // separate production cutover explicitly changes this server path.
+          skipMapping: true,
           config,
           initialStatus: runningStatus,
           onProgress: async (status) => {

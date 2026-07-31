@@ -13,6 +13,7 @@
 import { createDbConnection, queryRows } from './db.js';
 import { buildResourceHealth, percentValue } from './computeApi.js';
 import { loadComputeHealthPage } from './computeHealthDb.js';
+import { loadComputeHealthComparison } from './computeHealthSnapshot.js';
 
 function num(value, fallback = 0) {
   const parsed = Number(value);
@@ -222,6 +223,9 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
     const openingByMetric = new Map(openingRows.map((row) => [row.metric, row.value]));
     const agg = resourceAggRows[0];
     const computeSyncStatus = assessComputeDbReadiness({ sourceState, overview }, { now });
+    const computeHealthComparison = await loadComputeHealthComparison(connection, {
+      asOfDate: customerRows.integrity?.anchorDate,
+    });
 
     return {
       computeSyncStatus,
@@ -265,6 +269,7 @@ export async function loadComputeDbSnapshot({ now = new Date() } = {}) {
       // 否则点分档下钻时前 20 名客户会被静默漏掉。
       computeCustomerRows: customerRows.rows,
       computeHealthIntegrity: customerRows.integrity,
+      computeHealthComparison,
       computeResourceHealth: agg
         ? buildResourceHealth({
           deduct: num(agg.platform_deduct),

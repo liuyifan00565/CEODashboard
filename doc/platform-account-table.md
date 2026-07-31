@@ -1,3 +1,7 @@
+<!-- Update time: 2026-07-31 CST | Update content: Stop writing derived opening facts; require nightly D-1 level snapshots and retry partial account-stage failures for conversion tracking. -->
+<!-- Update time: 2026-07-31 CST | Update content: Added exact daily compute-health snapshots and previous-month comparable-date rules. -->
+<!-- Update time: 2026-07-31 CST | Update content: Documented the combined deployment rebuild control for platform accounts, daily snapshots, openings, and conversion detection. -->
+<!-- Update time: 2026-07-30 CST | Update content: /api/current-customers accepts excludeLevels (whitelisted to 试用版 / 免费版) for the 免费版本 switch. -->
 <!-- Update time: 2026-07-30 CST | Update content: Opening cards group by the account's level at opening (reconstructed from conversion events) instead of its level today, so a trial that later converts no longer rewrites its opening month. -->
 <!-- Update time: 2026-07-29 CST | Update content: Openings fact table is now derived from opened_at in this dimension, replacing the decaying board new_customer_num. -->
 <!-- Update time: 2026-07-29 CST | Update content: 上游口径由 token 改为积分（points = 旧值/5），列类型改 numeric，阈值同步缩小，术语统一为积分。 -->
@@ -191,6 +195,30 @@ Each day costs one full pagination pass (~29 requests, ~1–2 min), so a month i
 date replaces it rather than doubling it. The nightly job writes D-1 automatically; `--skip-daily` omits it and
 `--daily-date=YYYY-MM-DD` overrides which day is written.
 
+## Daily health-score snapshot (`fact_compute_health_daily`)
+
+The customer health headline is calculated from current account state plus rolling 7/30/180-day usage windows.
+`fact_platform_account_daily` can reconstruct the usage windows, but it deliberately does not retain historical
+balances. A customer's balance can also change through recharge or renewal, so today's balance must never be used
+to fabricate an old weighted score.
+
+After the normal platform-account sync has committed both `dim_platform_account` and the D-1 daily usage rows, the
+same scoring engine used by the page writes one aggregate row to `fact_compute_health_daily`:
+
+- `stat_date`: the health-window anchor date, not the server clock;
+- `power_weighted_score`: the displayed weighted score;
+- `scored_count` and `weighted_balance_points`: audit totals for the score denominator;
+- `score_version`: incremented whenever the scoring formula, thresholds, or denominator semantics change;
+- `computed_at`: last successful calculation time.
+
+The write is idempotent for a date. It is skipped when the rolling 30-day window is incomplete, when no customer is
+scoreable, or when the score has no positive balance weight. Historical daily-usage backfills do **not** create
+health rows because they would still be using today's account balance.
+
+The UI's `较上月同期` baseline uses the same calendar day in the previous month. When that day does not exist, it
+uses the previous month's last day (`2026-07-31 → 2026-06-30`, leap years included). The comparison is returned only
+when that exact date exists with the current `score_version`; otherwise the comparison row is completely hidden.
+
 ## Customer identity (`customer_id`)
 
 `dim_platform_account.customer_id` links an account to the contract customer master, resolved by
@@ -202,96 +230,24 @@ It currently links **148 of 5,741 accounts**, matching the snapshot table's coun
 place; it does not improve match rate, which is still capped around 46% of contract customers by name matching
 alone.
 
-## Openings (`fact_opening_account_daily`)
+## Excluded opening facts
 
-The dashboard's 开户 cards are derived from this table, not from the compute board.
-`rebuildOpeningDailyFromAccounts` runs inside the same transaction as the dimension rebuild and
-regroups every account by `opened_at::date` and its **level at opening** into three
-`opening_metric_type` values:
-
-```text
-platform_opening_trial      level 2
-platform_opening_official   levels 3, 4, 6, 7, 8, 9, 10, 11
-platform_opening_other      个人版 (1), 免费版 (5), unknown
-```
-
-### Level at opening, not level today (changed 2026-07-30)
-
-Grouping by the account's *current* level made the rebuild rewrite its own history. An account opened
-as a trial in March that converted in June was, from the next nightly run onward, counted in March's
-新增正式版 — and March's 新增试用版 dropped by one. A month's opening numbers changed every night as
-its trials converted, so a figure read yesterday was not the figure there today.
-
-The opening level is now reconstructed from the conversion events in `conversionEvents.js`: an
-account with a conversion dated **after** its `opened_at` was on a trial when it opened, so it counts
-as 新增试用版 on its opening day and stays there. A conversion dated on the opening day itself does
-not count — opening and paying the same day is a 正式版 opening. Accounts with no conversion event
-keep their current level.
-
-Measured on the live database (old grouping → new):
-
-```text
-2026-03   trial 150 → 152   official 95 → 93
-2026-04   trial 157 → 162   official 102 → 97
-2026-05   trial 177 → 192   official 98 → 83
-2026-06   trial 134 → 159   official 118 → 93
-```
-
-**Residual, deliberately not corrected:** conversions from before the level history began
-(`fact_account_level_daily` starts 2026-07-27) that the presale table does not record are invisible,
-so those accounts stay classified by their current level. They are wrong but now *stable*, which was
-the point; there is no upstream source to reconstruct them from (see `current-customer-dashboard.md`).
-
-Two other things can still move a historical opening count, both out of scope here: an account
-deleted upstream leaves the dimension and stops being counted, and an `opened_at` corrected upstream
-moves its row to another day.
-
-The whole external slice is deleted and re-inserted each run, so history self-heals and there is no
-window the sync cannot cover. Rows stop at Beijing **D-1**: the fact tables hold completed days only,
-and `computeDb` reads `MAX(stat_date)` as "yesterday", so writing today would hand it a half day that
-is still growing. Verified after the 2026-07-29 backfill: the table sums to **5,743**, exactly the
-number of accounts whose `opened_at` is on or before D-1, and history now reaches back to
-**2024-08-13** instead of 2025-02-01.
-
-### Why the board's `new_customer_num` was abandoned
-
-`getCustomerBoardList.new_customer_num` was probed against 23 historical days and equals, on every
-one of them, **the accounts opened that day whose `expires_at` is still in the future at query
-time** — a stock metric, not a flow metric. Competing explanations fail: `status = 1` mismatches on 3
-of those days, and "consumed something that day" is not close on any of them.
-
-So the same day returns a smaller number the later it is asked:
-
-| day | value when stored | API on 2026-07-29 | accounts actually opened |
-| --- | --- | --- | --- |
-| 2026-07-13 | 12 | **4** | 14 |
-| 2026-07-27 | 13 | 12 | 13 |
-| 2026-06-22 | 16 | 12 | 21 |
-
-Trials last 7–14 days and are ~2/3 of all openings, so a day's count collapses about two weeks
-later. The old sync rewrote only the current month, freezing each month at its month-end decay —
-2026-06 was stored as 129 against 258 accounts genuinely opened. The decay landed hardest on exactly
-the tier the cards now report separately.
-
-`dim_platform_account` holds only accounts that still exist upstream, so a deleted account
-disappears from opening history. That is accepted: no local table ever recorded deleted accounts.
-
-### Legacy rows
-
-`external_compute_new_customer` is no longer written. The `15_算力开户回补` Excel sheet still
-produces rows of that type — it existed to patch the window the old sync could not reach, which no
-longer exists — and the nightly rebuild replaces them. The type stays in
-`EXTERNAL_OPENING_METRIC_TYPES` so clear / rollback / import keep classifying it as external rather
-than as business Excel data.
+Platform account synchronization does not insert, update, rebuild, or delete
+`fact_opening_account_daily`. In particular it does not generate
+`platform_opening_trial`, `platform_opening_official`, or `platform_opening_other` rows.
+Historical rows with those types remain identifiable for rollback and cleanup compatibility, but they are not a
+nightly synchronization output.
 
 ## Consumers
 
 `GET /api/current-customers` (`server/platformAccountDb.js`) reads this table — the 当前客户 page no longer proxies
 the upstream API on page load. The request contract is `page`, `pageSize`, `searchField`, `query`, `level`,
-`sortField`, `sortDir`, `statuses` → `{ rows, total, page, pageSize, fetchedAt, refreshedAt }`, so
+`sortField`, `sortDir`, `statuses`, `excludeLevels` → `{ rows, total, page, pageSize, fetchedAt, refreshedAt }`, so
 `fetchedAt` reports `MAX(synced_at)` rather than request time and the page header reads 数据截至 instead of 实时读取.
 Search fields and sort fields are whitelisted server-side (`SEARCH_COLUMNS` / `SORT_COLUMNS`); an unknown value
-falls back to nickname search and 开通时间降序 rather than being interpolated into SQL.
+falls back to nickname search and 开通时间降序 rather than being interpolated into SQL. `excludeLevels` drops whole
+levels via `level NOT IN (…)` but only accepts `EXCLUDABLE_LEVELS` (`[2, 5]` — 试用版 and 免费版), so no paid tier
+can be hidden through the query string; see `current-customer-dashboard.md` for the 免费版本 switch that sends it.
 
 `sortField` / `sortDir` replaced the older `sortType` 1–10 enum when the page moved to click-to-sort headers — see
 `current-customer-dashboard.md` for the header behaviour, the 较前日 sort expression and the blank-text handling.
@@ -316,19 +272,26 @@ npm run sync:platform-accounts
 
 The table is a mirror of the upstream account list with no local edits, so each run rebuilds it inside one
 transaction under the business write lock; accounts deleted upstream disappear. A full run pages three passes —
-the account list (~58 requests), the 30-day board (~29), and the lifetime board (~29) — and takes several minutes,
-with the lifetime pass dominating.
+the account list, the 30-day board, and the lifetime board. At the current 2,000-row page size, roughly 5,700
+accounts normally require three pages per pass; the lifetime aggregation remains the slowest stage (about 45 seconds
+in the recorded upstream check).
 
 `runScheduledComputeSync` (daily 06:00 Beijing) runs this immediately after the compute fact tables, so the
-当前客户 page and the 积分 page refresh from the same nightly job. A platform-account failure is caught and returned
-as `platformAccountError` instead of rolling back the compute load that already succeeded.
+当前客户 page and the 积分 page refresh from the same nightly job. Completion requires both the compute-period marker
+and the D-1 `fact_account_level_daily` partition. A platform-account failure does not roll back compute facts that
+already committed, but it does mark the nightly job incomplete and triggers the single 30-minute retry.
+
+The same combined job is available after deployment at **系统管理 → 全量数据管理 → 积分、客户与转化同步**.
+It refreshes this dimension, `fact_platform_account_daily`, `fact_account_level_daily`, and conversion detection
+after the level snapshot is committed. It does not write opening facts. There is intentionally no
+separate conversion button: conversion detection consumes these stored adjacent-day level snapshots rather than a
+third upstream API, and a newly deployed system cannot infer historical conversion dates that were never packaged.
 
 ### Incremental refresh
 
 `POST /api/current-customers/refresh` (`refreshPlatformAccounts`) is the 刷新新客户 button's backend. Measured
-2026-07-28 against the live upstream: a full sync costs **~633s** (58 list pages at ~1.08s, 29 board pages at
-~3.5s, 29 lifetime pages at **~16.2s** — the lifetime pass alone is 469s), which cannot sit behind a click. The
-incremental path costs **~1.5s**.
+2026-07-28 against the live upstream, the incremental path costs about **1.5 seconds**. The full sync still performs
+multiple account, current-window, lifetime-window, and daily-usage passes, so it remains a background/nightly task.
 
 It works because `get-list` `sort_type=1` is 开通时间降序: page 1 is the 100 most recently opened accounts.
 `newestOpenedAt` reads `MAX(opened_at)` as a watermark, then `loadPlatformAccountListPages` walks pages until a

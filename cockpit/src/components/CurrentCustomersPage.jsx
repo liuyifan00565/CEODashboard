@@ -56,6 +56,13 @@ function statusMeta(status) {
 // 筛选按钮和表格里的状态徽章共用 statusMeta，颜色与文案不会各说各的。
 const STATUS_FILTERS = [1, 0, 3].map((value) => ({ value, ...statusMeta(value) }));
 
+// 两档不付费的版本，默认都在列表里，关掉后整档从查询里排除。
+// tone 与表格里的版本徽章（cc-level--trial / cc-level--free）取同一个颜色。
+const FREE_LEVEL_FILTERS = [
+  { value: 2, label: '试用版', tone: 'trial' },
+  { value: 5, label: '免费版', tone: 'free' },
+];
+
 // 环比百分比由上游直接给出（day_change）。上游已停供「前日用量」，本地无法再自行计算。
 function usageChange(row) {
   const value = row.dayChangePct;
@@ -153,7 +160,7 @@ const COLUMNS = [
   {
     key: 'usage30Days',
     label: '本月用量',
-    title: '本月 1 日至昨日的累计消耗，与积分用量分析页口径一致',
+    title: '本月 1 日至昨日的累计消耗，与积分用量页口径一致',
     className: 'cc-number',
     render: (row) => number(row.usage30Days),
   },
@@ -277,6 +284,7 @@ export default function CurrentCustomersPage() {
     sortField: 'openedAt',
     sortDir: 'desc',
     statuses: STATUS_FILTERS.map((option) => option.value),
+    excludedLevels: [],
   });
   const [draftQuery, setDraftQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -323,7 +331,7 @@ export default function CurrentCustomersPage() {
         setState((current) => ({
           ...current,
           status: 'error',
-          error: error.message || '当前客户加载失败',
+          error: error.message || '客户概览加载失败',
         }));
       });
 
@@ -398,6 +406,19 @@ export default function CurrentCustomersPage() {
     }));
   }, []);
 
+  // 关掉一档就把它加入排除名单；顺序固定，来回切换不会换一个请求参数排列。
+  const toggleFreeLevel = useCallback((value) => {
+    setPage(1);
+    setFilters((current) => ({
+      ...current,
+      excludedLevels: FREE_LEVEL_FILTERS
+        .map((option) => option.value)
+        .filter((option) => (option === value
+          ? !current.excludedLevels.includes(value)
+          : current.excludedLevels.includes(option))),
+    }));
+  }, []);
+
   const persistColumns = useCallback((next) => {
     setColumnPreferences(next);
     if (typeof window !== 'undefined') {
@@ -418,7 +439,7 @@ export default function CurrentCustomersPage() {
   const shownColumns = useMemo(() => visibleColumns(COLUMNS, columnPreferences), [columnPreferences]);
 
   return (
-    <section className="cc-page" aria-label="当前客户看板">
+    <section className="cc-page" aria-label="客户概览看板">
       <div className="cc-kpi-grid">
         <SummaryCard label="符合条件客户" value={number(state.total)} note="上游接口总数" />
         <SummaryCard label="本页正常客户" value={number(pageMetrics.active)} note={`本页 ${state.rows.length} 条`} />
@@ -456,6 +477,25 @@ export default function CurrentCustomersPage() {
             onToggle={toggleColumn}
             onReset={() => persistColumns({})}
           />
+        </div>
+        <div className="cc-versions">
+          <span title="关掉后列表与上方统计都不再包含该版本客户">免费版本</span>
+          <div>
+            {FREE_LEVEL_FILTERS.map((option) => {
+              const on = !filters.excludedLevels.includes(option.value);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`cc-level-filter cc-level-filter--${option.tone}${on ? ' cc-level-filter--on' : ''}`}
+                  onClick={() => toggleFreeLevel(option.value)}
+                  aria-pressed={on}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <div className="cc-statuses">
           <span>状态</span>
@@ -512,13 +552,13 @@ export default function CurrentCustomersPage() {
 
       {state.status === 'error' ? (
         <div className="cc-state cc-state--error" role="alert">
-          <strong>当前客户加载失败</strong>
+          <strong>客户概览加载失败</strong>
           <span>{state.error}</span>
           <button type="button" onClick={() => setRefreshKey((value) => value + 1)}>重试</button>
         </div>
       ) : (
         <div className="cc-table-panel" aria-busy={state.status === 'loading'}>
-          {showLoading && <div className="cc-loading">正在读取当前客户…</div>}
+          {showLoading && <div className="cc-loading">正在读取客户概览…</div>}
           <div className="cc-table-scroll">
             <table>
               <thead>

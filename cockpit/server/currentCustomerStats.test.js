@@ -5,6 +5,7 @@ import {
   UNASSIGNED_CHANNEL_KEY,
   readCurrentTrialChannelCounts,
   readMonthlyCurrentCustomerDeals,
+  readTrialCohortsByOpenedMonth,
 } from './currentCustomerStats.js';
 
 function stubConnection(rowsBySqlFragment) {
@@ -67,7 +68,7 @@ test('当前试用分布统计全部月份中状态正常且快照日未到期�
   assert.deepEqual(observedParams, ['2026-07-28', 2, '2026-07-28']);
 });
 
-test('成交明细按成交事件的成交日期读取，渠道解析不到即待归属', async () => {
+test('成交明细按成交事件的成交日期读取，售前显式渠道优先于销售代称', async () => {
   let observedSql = '';
   let observedParams = [];
   const connection = stubConnection({
@@ -75,8 +76,8 @@ test('成交明细按成交事件的成交日期读取，渠道解析不到即�
       observedSql = sql;
       observedParams = params;
       return [
-        { account_id: 'A1', deal_date: '2026-07-05', to_level: 9, sales_manager: '雪姐', nick_name: '张三', company_name: '甲公司' },
-        { account_id: 'A2', deal_date: '2026-07-08', to_level: 6, sales_manager: '陈总', nick_name: '', company_name: '乙公司' },
+        { account_id: 'A1', deal_date: '2026-07-05', to_level: 9, source_channel_key: null, sales_manager: '雪姐', nick_name: '张三', company_name: '甲公司' },
+        { account_id: 'A2', deal_date: '2026-07-08', to_level: 6, source_channel_key: 'agent', sales_manager: '陈总', nick_name: '', company_name: '乙公司' },
       ];
     },
   });
@@ -92,12 +93,13 @@ test('成交明细按成交事件的成交日期读取，渠道解析不到即�
   assert.match(observedSql, /fact_presale_trial/, '售前人工成交日期补 2026-07 之前的历史');
   assert.match(observedSql, /e\.deal_date >= \?/, '按成交日期而不是开通时间圈定月份');
   assert.doesNotMatch(observedSql, /p\.opened_at\s*>=/, '开通时间不得再参与月份筛选');
+  assert.match(observedSql, /channel\.channel_key AS source_channel_key/, '售前明细的显式渠道随成交事件带出');
   assert.deepEqual(observedParams, ['2026-07-01', '2026-07-28']);
   assert.equal(deals[0].channelKey, 'east', '代称表补上后立刻按新映射归属');
   assert.equal(deals[0].dealDate, '2026-07-05');
   assert.equal(deals[0].versionKey, 'level-9');
   assert.equal(deals[0].versionName, '启航版');
-  assert.equal(deals[1].channelKey, UNASSIGNED_CHANNEL_KEY, '解析不到时不回落历史猜测渠道');
+  assert.equal(deals[1].channelKey, 'agent', '售前明细已明确渠道时不再被平台代称降为待归属');
   assert.equal(deals[1].versionName, '卓越版');
   assert.equal(deals[1].customerName, '乙公司', '账号名为空时回落公司名');
 });
@@ -124,4 +126,40 @@ test('同一账号在自动识别和售前表都有成交时只算一次，且�
   );
   assert.match(observedSql, /DISTINCT ON \(account_id\)/, '一个账号只保留最早一次成交');
   assert.match(observedSql, /data_origin, ''\) <> 'local_seed'/, '本地验收种子不进成交口径');
+});
+
+test('账号按开通月份归队并拆四段：在试谓词与试用分布一致，旧月份在前', async () => {
+  let observedSql = '';
+  let observedParams = [];
+  const connection = stubConnection({
+    'to_char(p.opened_at': (params, sql) => {
+      observedSql = sql;
+      observedParams = params;
+      return [
+        { opened_month: '2025-08', still_trial: 85, won: 0, lapsed: 201, official_unknown: 94 },
+        { opened_month: '2026-07', still_trial: 74, won: 3, lapsed: 53, official_unknown: 72 },
+      ];
+    },
+  });
+
+  const months = await readTrialCohortsByOpenedMonth(connection, { snapshotDate: '2026-07-28' });
+
+  assert.deepEqual(months, [
+    { monthKey: '2025-08', stillTrial: 85, won: 0, lapsed: 201, officialUnknown: 94 },
+    { monthKey: '2026-07', stillTrial: 74, won: 3, lapsed: 53, officialUnknown: 72 },
+  ]);
+  // 在试那一段与 readCurrentTrialChannelCounts 完全同一组谓词，否则各月之和不等于顶部 KPI
+  assert.match(observedSql, /l\.level = \?/);
+  assert.match(observedSql, /p\.expires_at >= \?/);
+  assert.match(observedSql, /p\.status = 1/);
+  assert.match(observedSql, /ORDER BY to_char\(p\.opened_at, 'YYYY-MM'\)/, '旧月份在前，前端据此把最近月份画在最右');
+  // 已成交按**开通月**归队，靠 LEFT JOIN 成交事件判定，不按 deal_date 换月
+  assert.match(observedSql, /LEFT JOIN conv c ON c\.account_id = p\.account_id/);
+  assert.doesNotMatch(observedSql, /deal_date >=/, '成交日期只用来判定有没有成交，不参与归月');
+  assert.deepEqual(observedParams, [2, '2026-07-28', 2, '2026-07-28', '2026-07-28']);
+});
+
+test('没有快照日时按月分组返回空数组，不查库', async () => {
+  const connection = stubConnection({});
+  assert.deepEqual(await readTrialCohortsByOpenedMonth(connection, { snapshotDate: '' }), []);
 });

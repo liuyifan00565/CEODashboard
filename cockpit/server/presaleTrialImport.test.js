@@ -85,7 +85,8 @@ test('presale main import upserts by customer+start date with an auto-generated 
   assert.deepEqual(result, { written: 1, skipped: 0, errors: [] });
   assert.match(insert.sql, /ON CONFLICT \(trial_code\) DO UPDATE SET/);
   assert.match(insert.sql, /data_origin = 'maintenance_import'/);
-  assert.match(insert.sql, /current_expiry_date = EXCLUDED\.base_expiry_date \+ \(fact_presale_trial\.total_extension_days \* INTERVAL '1 day'\)/);
+  // 延期下线后到期日只有一个来源：导入的原始到期日，不再叠加累计延期天数。
+  assert.match(insert.sql, /current_expiry_date = EXCLUDED\.base_expiry_date,/);
   assert.match(insert.sql, /customer_id/);
   // 试用编码由系统按 customer_id|开始日期 稳定生成，不再来自模板。
   assert.match(String(insert.params[0]), /^trial-[0-9a-f]{24}$/);
@@ -151,7 +152,8 @@ test('presale lifecycle import accepts D0 facts and a future base/current expiry
   assert.deepEqual(result, { written: 1, skipped: 0, errors: [] });
   assert.equal(insert.params[10], '2026-07-20');
   assert.deepEqual(insert.params.slice(11, 13), ['2026-08-31', '2026-08-31']);
-  assert.match(insert.sql, /current_expiry_date = EXCLUDED\.base_expiry_date \+ \(fact_presale_trial\.total_extension_days \* INTERVAL '1 day'\)/);
+  // 延期下线后到期日只有一个来源：导入的原始到期日，不再叠加累计延期天数。
+  assert.match(insert.sql, /current_expiry_date = EXCLUDED\.base_expiry_date,/);
 });
 
 test('maintenance framework rejects every future presale actual field before opening a connection', async (t) => {

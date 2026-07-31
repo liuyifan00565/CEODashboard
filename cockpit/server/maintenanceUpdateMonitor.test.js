@@ -28,36 +28,69 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
     now: new Date('2026-07-14T02:00:00Z'),
   });
 
-  assert.deepEqual(snapshot.groups.map(({ key, name, structureLabel }) => ({ key, name, structureLabel })), [
-    { key: 'revenue', name: '日级经营回款', structureLabel: '事实表 · 日级数据' },
-    { key: 'companyRevenue', name: '公司月度回款', structureLabel: '事实表 · 月度数据' },
-    { key: 'revenueOrder', name: '回款订单', structureLabel: '事实表 · 日级数据' },
-    { key: 'target', name: '目标数据', structureLabel: '业务表 · 月度数据' },
-    { key: 'cost', name: '渠道及人力成本', structureLabel: '2 张业务表 · 月度数据' },
-    { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据' },
-    { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据' },
-    { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据' },
-    { key: 'computeSync', name: '积分同步数据', structureLabel: '2 张事实表 · 日级数据' },
-    { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据' },
-    { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据' },
-    { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · 生命周期数据' },
-    { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · 生命周期数据' },
-    { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · 生命周期数据' },
-    { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 生命周期数据' },
+  assert.deepEqual(snapshot.groups.map(({ key, name }) => ({ key, name })), [
+    { key: 'revenue', name: '日级经营回款' },
+    { key: 'companyRevenue', name: '公司月度回款' },
+    { key: 'revenueOrder', name: '回款订单' },
+    { key: 'target', name: '目标数据' },
+    { key: 'cost', name: '渠道及人力成本' },
+    { key: 'versionSales', name: '版本销售' },
+    { key: 'renewal', name: '续费数据' },
+    { key: 'computeSync', name: '积分用量同步' },
+    { key: 'platformAccounts', name: '客户账号与转化识别' },
+    { key: 'crmTest', name: 'CRM 测试数据' },
+    { key: 'delivery', name: '交付订单' },
+    { key: 'deliveryTarget', name: '交付目标' },
+    { key: 'presaleTrial', name: '售前试用主记录' },
+    { key: 'presaleBehavior', name: '售前试用行为' },
+    { key: 'presaleAssignment', name: '售前人员归属' },
   ]);
 
   const calledTables = new Set(connection.calls.map((call) => call.table));
-  assert.equal(calledTables.size, 18);
-  assert.equal(calledTables.has('fact_revenue_monthly_override'), false);
+  assert.equal(calledTables.has('fact_compute_usage_daily'), true);
+  assert.equal(calledTables.has('fact_platform_account_daily'), true);
+  assert.equal(calledTables.has('fact_account_level_daily'), true);
+  assert.equal(calledTables.has('crm_object_record'), true);
+  assert.equal(calledTables.has('crm_object_schema'), true);
+  assert.equal(calledTables.has('crm_sync_run'), true);
   assert.equal(calledTables.has('fact_sales_member_monthly'), false);
+  assert.deepEqual(
+    [...new Set(snapshot.groups.map((group) => group.updateLabel))].sort(),
+    ['同步', '导入', '成本', '测试', '目标'].sort(),
+  );
+  assert.equal(snapshot.groups.every((group) => [...group.updateLabel].length === 2), true);
+  assert.deepEqual(
+    snapshot.groups.find((group) => group.key === 'platformAccounts').tables,
+    [
+      'fact_platform_account_daily',
+      'fact_account_level_daily',
+      'dim_platform_account',
+      'fact_current_customer_deal',
+      'fact_opening_account_daily',
+    ],
+  );
+  const crmTest = snapshot.groups.find((group) => group.key === 'crmTest');
+  assert.deepEqual(
+    {
+      updateTarget: crmTest.updateTarget,
+      updateLabel: crmTest.updateLabel,
+      syncKey: crmTest.syncKey,
+    },
+    {
+      updateTarget: '',
+      updateLabel: '测试',
+      syncKey: 'crm_test',
+    },
+  );
 });
 
-test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source', async () => {
+test('buildUpdateMonitorSnapshot uses required sources for status while counting optional cost rows', async () => {
   const connection = makeConnection({
-    biz_channel_cost_monthly: { latest_value: '2026-07', row_count: 3 },
-    biz_labor_cost_monthly: { latest_value: '2026-06', row_count: 4 },
+    biz_channel_cost_monthly: { latest_value: '2026-07', row_count: 3, expected_count: 1 },
+    biz_labor_cost_monthly: { latest_value: '2026-06', row_count: 4, expected_count: 0 },
     fact_compute_usage_daily: { latest_value: '2026-07-14', row_count: 10 },
-    fact_platform_account_daily: { latest_value: null, row_count: 0 },
+    fact_platform_account_daily: { latest_value: '2026-07-14', row_count: 10 },
+    fact_account_level_daily: { latest_value: null, row_count: 0 },
   });
 
   const snapshot = await buildUpdateMonitorSnapshot(connection, {
@@ -65,23 +98,38 @@ test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source
     now: new Date('2026-07-14T02:00:00Z'),
   });
   const cost = snapshot.groups.find((group) => group.key === 'cost');
-  const compute = snapshot.groups.find((group) => group.key === 'computeSync');
+  const platform = snapshot.groups.find((group) => group.key === 'platformAccounts');
 
   assert.equal(cost.rowCount, 7);
+  assert.equal(cost.latestValue, '2026-07');
+  assert.equal(cost.status, 'current_month');
+  assert.equal(platform.rowCount, 10);
+  assert.equal(platform.latestValue, '');
+  assert.equal(platform.status, 'empty');
+  const levelSnapshotCall = connection.calls.find((call) => call.table === 'fact_account_level_daily');
+  assert.match(levelSnapshotCall.sql, /MAX\(stat_date\)/);
+});
+
+test('empty optional department labor data does not erase valid channel costs', async () => {
+  const snapshot = await buildUpdateMonitorSnapshot(makeConnection({
+    biz_channel_cost_monthly: { latest_value: '2026-06', row_count: 8, expected_count: 0 },
+    biz_labor_cost_monthly: { latest_value: null, row_count: 0, expected_count: 0 },
+  }), {
+    year: 2026,
+    now: new Date('2026-07-14T02:00:00Z'),
+  });
+  const cost = snapshot.groups.find((group) => group.key === 'cost');
+
+  assert.equal(cost.rowCount, 8);
   assert.equal(cost.latestValue, '2026-06');
   assert.equal(cost.status, 'stale');
-  assert.equal(compute.rowCount, 10);
-  assert.equal(compute.latestValue, '');
-  assert.equal(compute.status, 'empty');
-  const customerSnapshotCall = connection.calls.find((call) => call.table === 'fact_platform_account_daily');
-  assert.match(customerSnapshotCall.sql, /MAX\(stat_date\)/);
 });
 
 test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', async () => {
   const connection = makeConnection({
     v_revenue_gross_canonical: { latest_value: '2026-07-13', row_count: 12, source_kind: 'daily' },
     biz_target_monthly: { latest_value: '2026-12', row_count: 4, expected_count: 1 },
-    fact_opening_account_daily: { latest_value: '2026-07-12', row_count: 8 },
+    fact_version_sales_daily: { latest_value: '2026-07-12', row_count: 8 },
     fact_presale_trial: { latest_value: null, row_count: 0 },
     fact_renewal_daily: Object.assign(new Error('table missing'), { code: 'ER_NO_SUCH_TABLE' }),
   });
@@ -98,7 +146,7 @@ test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', a
   assert.equal(snapshot.groups.find((group) => group.key === 'revenue').status, 'updated');
   assert.equal(snapshot.groups.find((group) => group.key === 'target').status, 'current_month');
   assert.equal(snapshot.groups.find((group) => group.key === 'revenue').sourceKind, 'daily');
-  assert.equal(snapshot.groups.find((group) => group.key === 'opening').status, 'stale');
+  assert.equal(snapshot.groups.find((group) => group.key === 'versionSales').status, 'stale');
   assert.equal(snapshot.expectedDailyDate, '2026-07-13');
   assert.equal(snapshot.groups.find((group) => group.key === 'presaleTrial').status, 'empty');
   assert.equal(snapshot.groups.find((group) => group.key === 'delivery').table, 'fact_delivery_order');
@@ -115,7 +163,7 @@ test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', a
 test('daily freshness accepts yesterday as complete and measures lag from D-1', async () => {
   const snapshot = await buildUpdateMonitorSnapshot(makeConnection({
     v_revenue_gross_canonical: { latest_value: '2026-07-13', row_count: 12 },
-    fact_opening_account_daily: { latest_value: '2026-07-12', row_count: 8 },
+    fact_version_sales_daily: { latest_value: '2026-07-12', row_count: 8 },
     fact_presale_trial: { latest_value: '2026-07-14', row_count: 1 },
   }), {
     year: 2026,
@@ -124,8 +172,8 @@ test('daily freshness accepts yesterday as complete and measures lag from D-1', 
 
   assert.equal(snapshot.groups.find((group) => group.key === 'revenue').status, 'updated');
   assert.equal(snapshot.groups.find((group) => group.key === 'revenue').statusLabel, '已更新至 D-1');
-  assert.equal(snapshot.groups.find((group) => group.key === 'opening').status, 'stale');
-  assert.equal(snapshot.groups.find((group) => group.key === 'opening').lagDays, 1);
+  assert.equal(snapshot.groups.find((group) => group.key === 'versionSales').status, 'stale');
+  assert.equal(snapshot.groups.find((group) => group.key === 'versionSales').lagDays, 1);
   assert.equal(snapshot.groups.find((group) => group.key === 'presaleTrial').status, 'updated');
   assert.equal(snapshot.groups.find((group) => group.key === 'presaleTrial').statusLabel, '同步正常');
 });
@@ -148,7 +196,7 @@ test('D0 and future actual rows are anomalies instead of updated data', async ()
   const snapshot = await buildUpdateMonitorSnapshot(makeConnection({
     v_revenue_gross_canonical: { latest_value: '2026-07-13', row_count: 12 },
     __revenueAhead: { ahead_count: 2 },
-    fact_opening_account_daily: { latest_value: '2026-07-14', row_count: 8 },
+    fact_version_sales_daily: { latest_value: '2026-07-14', row_count: 8 },
   }), {
     year: 2026,
     now: new Date('2026-07-14T02:00:00Z'),
@@ -156,7 +204,7 @@ test('D0 and future actual rows are anomalies instead of updated data', async ()
 
   assert.equal(snapshot.groups.find((group) => group.key === 'revenue').status, 'ahead');
   assert.equal(snapshot.groups.find((group) => group.key === 'revenue').aheadCount, 2);
-  assert.equal(snapshot.groups.find((group) => group.key === 'opening').status, 'ahead');
+  assert.equal(snapshot.groups.find((group) => group.key === 'versionSales').status, 'ahead');
   assert.equal(snapshot.summary.ahead, 2);
 });
 
@@ -204,13 +252,13 @@ test('future years are not due unless actual rows already exist', async () => {
     now: new Date('2026-07-14T02:00:00Z'),
   });
   const aheadSnapshot = await buildUpdateMonitorSnapshot(makeConnection({
-    fact_opening_account_daily: { latest_value: '2027-01-02', row_count: 1 },
+    fact_version_sales_daily: { latest_value: '2027-01-02', row_count: 1 },
   }), {
     year: 2027,
     now: new Date('2026-07-14T02:00:00Z'),
   });
 
   assert.equal(emptySnapshot.groups.find((group) => group.key === 'target').status, 'not_due');
-  assert.equal(emptySnapshot.groups.find((group) => group.key === 'opening').status, 'not_due');
-  assert.equal(aheadSnapshot.groups.find((group) => group.key === 'opening').status, 'ahead');
+  assert.equal(emptySnapshot.groups.find((group) => group.key === 'versionSales').status, 'not_due');
+  assert.equal(aheadSnapshot.groups.find((group) => group.key === 'versionSales').status, 'ahead');
 });

@@ -69,6 +69,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260716_compute_customer_snapshot_level_key',
     '20260728_platform_account',
     '20260728_platform_account_refresh',
+    '20260731_compute_health_daily',
     '20260716_presale_trial_lifecycle',
     '20260717_presale_trial_customer_fields',
     '20260717_account_system',
@@ -84,6 +85,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260724_crm_manual_sync_progress',
     '20260728_current_customer_snapshot',
     '20260728_sales_roster_channels',
+    '20260731_presale_conversion_identity_channels',
     '20260720_daily_data_correction',
     '20260721_drop_dead_tables',
     '20260721_drop_legacy_compute_tables',
@@ -94,6 +96,10 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260728_reconcile_account_level_history',
     '20260729_compute_points_unit',
     '20260729_retire_upstream_dropped_fields',
+    '20260730_account_page_access',
+    '20260730_custom_role',
+    '20260731_drop_trial_extension',
+    '20260731_drop_ai_user_profile',
   ]);
 });
 
@@ -147,8 +153,9 @@ test('local empty-volume initialization records every required schema phase', ()
   for (const table of ['fact_revenue_order', 'fact_customer_refund', 'fact_presale_trial']) {
     assert.match(fullInitSource, new RegExp(`CREATE TABLE public\\.${table}[\\s\\S]*?customer_id bigint`));
   }
-  // 账号与人员绑定
-  assert.match(fullInitSource, /uq_dim_user_staff_id/);
+  // 账号可见页面（替代已下线的账号-人员绑定）
+  assert.match(fullInitSource, /CREATE TABLE public\.dim_user[\s\S]*?visible_pages text/);
+  assert.doesNotMatch(fullInitSource, /uq_dim_user_staff_id/);
   // 日级事实业务键唯一索引（Postgres 下为表名前缀的表达式唯一索引）
   assert.match(fullInitSource, /fact_revenue_daily_uq_fact_revenue_daily_business_key/);
   assert.match(fullInitSource, /fact_opening_account_daily_uq_fact_opening_daily_business_key/);
@@ -179,6 +186,20 @@ test('sales roster migration and full seed keep the exact-name channel mapping t
   assert.match(fullInitSource, /\('刘炳钦', 'online'\)/);
   assert.match(fullInitSource, /\('南棠', 'agent'\)/);
   assert.match(fullInitSource, /销售花名册 2026-07-28/);
+});
+
+test('presale conversion repair keeps explicit customer aliases in a required migration', () => {
+  const version = '20260731_presale_conversion_identity_channels';
+  const migration = MIGRATION_MANIFEST.find((entry) => entry.version === version);
+  assert.ok(migration, 'presale conversion repair migration should be registered');
+  assert.equal(migration.phase, 'customer');
+  assert.equal(migration.required, true);
+
+  const migrationSource = readFileSync(path.join(repositoryRoot, migration.sourceFile), 'utf8');
+  assert.match(migrationSource, /广水乐尧纺织有限公司-主账号/);
+  assert.match(migrationSource, /杭州市第一人民医院&福客/);
+  assert.match(migrationSource, /UPDATE dim_platform_account AS account/);
+  assert.match(fullInitSource, new RegExp(version));
 });
 
 test('full PostgreSQL seed keeps one newline convention so COPY blocks remain importable', () => {

@@ -97,8 +97,10 @@ export default function Sidebar({
   const visiblePhase = transitionState.transitionKey === transitionKey ? transitionState.phase : 'leaving';
   const sections = groupItemsBySection(visibleItems);
   const accountInitial = accountLabel.trim().charAt(0) || '用';
-  const nextTheme = theme === 'light' ? 'dark' : 'light';
-  const themeLabel = theme === 'light' ? '切换到深色主题' : '切换到浅色主题';
+  const nextTheme = theme === 'dark' ? 'midnight' : theme === 'midnight' ? 'light' : 'dark';
+  const themeLabel = theme === 'dark' ? '切换到午夜玻璃主题' : theme === 'midnight' ? '切换到浅色主题' : '切换到深色主题';
+  const themeIcon = theme === 'dark' ? 'moonStars' : theme === 'midnight' ? 'sun' : 'moon';
+  const themeIconModifier = theme === 'dark' ? 'midnight' : theme === 'midnight' ? 'sun' : 'moon';
 
   return (
     <GlassSurface
@@ -143,12 +145,12 @@ export default function Sidebar({
             {onThemeChange ? (
               <button
                 type="button"
-                className={`sb-account-theme sb-account-theme--${theme === 'light' ? 'moon' : 'sun'}`}
+                className={`sb-account-theme sb-account-theme--${themeIconModifier}`}
                 onClick={() => onThemeChange(nextTheme)}
                 aria-label={themeLabel}
                 title={themeLabel}
               >
-                <AppIcon name={theme === 'light' ? 'moon' : 'sun'} size={15} />
+                <AppIcon name={themeIcon} size={15} />
               </button>
             ) : (
               <span className="sb-account-avatar" aria-hidden="true">{accountInitial}</span>

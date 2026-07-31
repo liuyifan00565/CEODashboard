@@ -1,9 +1,7 @@
 /*
- 更新时间: 2026-07-29 CST
- 更新内容: 开户日报外部口径改为账号列表 opened_at，并按版本拆成三组。
- 说明: fact_opening_account_daily 同时存 Excel 导入行（opening_metric_type 为空）
-       和外部同步行。EXTERNAL_OPENING_METRIC_TYPES 是外部行的类型集合，
-       导入替换 / 清空 / 回滚都靠它把两者分开。
+ 更新时间: 2026-07-31 CST
+ 更新内容: 手工开户（Excel `23_开户日报`）和平台开户日报同步均已下线。
+ 说明: EXTERNAL_OPENING_METRIC_TYPES 仅用于回滚和清理流程识别历史外部行。
 */
 
 export const OPENING_TRIAL_TYPE = 'platform_opening_trial';
@@ -13,8 +11,7 @@ export const OPENING_OTHER_TYPE = 'platform_opening_other';
 /**
  * 旧的算力看板口径。已不再写入，但 `15_算力开户回补` Sheet 仍会产生这种行，
  * 且清空/回滚要继续把它当外部行处理，因此保留在集合里。
- * 该 Sheet 原本用于补同步接口覆盖不到的历史窗口；账号列表口径不存在这个缺口，
- * 每晚重建会连同这些行一起替换。
+ * 该 Sheet 原本用于补同步接口覆盖不到的历史窗口；同步已经下线，常量仅保留历史兼容。
  */
 export const LEGACY_OPENING_TYPE = 'external_compute_new_customer';
 
@@ -45,10 +42,4 @@ export function openingMetricTypeSql(levelExpr = 'level') {
       WHEN ${levelExpr} IN (${OFFICIAL_LEVELS.join(', ')}) THEN '${OPENING_OFFICIAL_TYPE}'
       ELSE '${OPENING_OTHER_TYPE}'
     END`;
-}
-
-/** 「非外部同步行」条件，用于把 Excel 导入行与外部行分开。 */
-export function excludeExternalOpeningsSql(column = 'opening_metric_type') {
-  const placeholders = EXTERNAL_OPENING_METRIC_TYPES.map(() => '?').join(', ');
-  return `${column} IS NULL OR ${column} NOT IN (${placeholders})`;
 }

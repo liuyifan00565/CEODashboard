@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-31 CST
+// 更新内容: 积分客户分页合并统一按 accountId → userId → phone 识别账号，避免重复或空手机号互相覆盖。
 // 更新时间: 2026-07-20 16:56:00 CST
 // 更新内容: 经营总览侧栏隐藏全量用户管理入口，保留页面与数据能力。
 // 更新时间: 2026-07-20 09:55:00 CST
@@ -476,7 +478,7 @@ let LIVE_REVENUE_ORDER_ROWS = [];
 let LIVE_OPENING_DETAIL_ROWS = [];
 let LIVE_VERSION_DETAIL_ROWS = [];
 
-// ===== 积分用量分析（参考原积分看板，积分单位为点，趋势单位为万点）=====
+// ===== 积分用量（参考原积分看板，积分单位为点，趋势单位为万点）=====
 export const COMPUTE_OVERVIEW = {
   totalCapacity: 2650773741,
   addedCapacity: 449249887,
@@ -699,10 +701,29 @@ export function getComputeCustomerRows() {
   return [...COMPUTE_CUSTOMER_ROWS].sort((a, b) => b.usage - a.usage);
 }
 
-let COMPUTE_CUSTOMER_INDEX = new Map(COMPUTE_CUSTOMER_ROWS.map((row, index) => [row.phone, index]));
+function computeCustomerIdentityKey(row) {
+  const candidates = [
+    ['accountId', row?.accountId],
+    ['userId', row?.userId],
+    ['phone', row?.phone],
+  ];
+  const match = candidates.find(([, value]) => String(value ?? '').trim());
+  return match ? `${match[0]}:${String(match[1]).trim()}` : '';
+}
+
+function buildComputeCustomerIndex() {
+  const indexByIdentity = new Map();
+  COMPUTE_CUSTOMER_ROWS.forEach((row, index) => {
+    const identity = computeCustomerIdentityKey(row);
+    if (identity) indexByIdentity.set(identity, index);
+  });
+  return indexByIdentity;
+}
+
+let COMPUTE_CUSTOMER_INDEX = buildComputeCustomerIndex();
 
 function reindexComputeCustomerRows() {
-  COMPUTE_CUSTOMER_INDEX = new Map(COMPUTE_CUSTOMER_ROWS.map((row, index) => [row.phone, index]));
+  COMPUTE_CUSTOMER_INDEX = buildComputeCustomerIndex();
 }
 
 export function getComputeResourceHealth() {
@@ -1136,9 +1157,9 @@ export function getDeliveryCollaborationSummary() {
 // 侧边菜单
 export const MENU = [
   { key: 'overview', name: '经营总览', channelKey: 'all' },
-  { key: 'compute', name: '积分用量分析', channelKey: 'all' },
-  { key: 'delivery', name: '售前与试用', channelKey: 'all', icon: 'delivery' },
-  { key: 'current-customers', name: '当前客户', channelKey: 'all', icon: 'accounts' },
+  { key: 'compute', name: '积分用量', channelKey: 'all' },
+  { key: 'delivery', name: '试用转化', channelKey: 'all', icon: 'delivery' },
+  { key: 'current-customers', name: '客户概览', channelKey: 'all', icon: 'accounts' },
 ];
 
 // 数据维护侧栏扁平化：不再按"数据状态/主数据/计划/业务事实"细分小组（一组一两项太碎），
@@ -1149,7 +1170,6 @@ export const MAINTENANCE_MENU = [
   { key: 'channel-maintenance', name: '渠道维护', icon: 'target' },
   { key: 'target-maintenance', name: '目标与预期', icon: 'target' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
-  { key: 'customer-workbook-maintenance', name: '客户数据导入', icon: 'accounts' },
   { key: 'presale-trial-maintenance', name: '试用数据导入', icon: 'delivery' },
   // 正式交付维护：按改造计划暂时隐藏入口（页面实现、路由与存盘全部保留），
   // 等正式交付看板建设时去掉 hidden 即可恢复显示。
@@ -1361,13 +1381,11 @@ export const CHANNEL_MAINTENANCE_SOURCES = [
 
 export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
   const meta = {
-    'daily-data-correction': { title: '日数据修正', scope: '六类日级经营数据', saveText: '预览并保存' },
-    'update-monitor-maintenance': { title: '数据更新看板', scope: '每日到数状态', saveText: '只读' },
+    'update-monitor-maintenance': { title: '数据更新看板', scope: '数据状态与更新入口', saveText: '按组更新' },
     'target-maintenance': { title: '目标与预期', scope: '所有部门 / 未来月份', saveText: '保存目标与预期' },
     'cost-maintenance': { title: '成本维护', scope: '渠道投入 / 人力 / 收入调整', saveText: '保存成本' },
     'org-maintenance': { title: '组织与人员', scope: '部门 / 人员编码 / 业务角色', saveText: '保存组织' },
     'channel-maintenance': { title: '渠道维护', scope: '卫瓴线索来源字典', saveText: '保存渠道' },
-    'customer-workbook-maintenance': { title: '客户数据导入', scope: '按客户名导入回款 / 试用转正 / 退款', saveText: 'Excel 导入' },
     'presale-trial-maintenance': { title: '试用数据导入', scope: '按客户名称导入试用 / 行为 / 人员归属', saveText: 'Excel 导入' },
     'delivery-maintenance': { title: '正式交付维护', scope: '交付订单 / 工程师月目标', saveText: '保存交付数据' },
   };
@@ -1576,6 +1594,9 @@ export function applyDashboardDataSnapshot(snapshot) {
   if (snapshot.computeHealthIntegrity) {
     COMPUTE_HEALTH_INTEGRITY = snapshot.computeHealthIntegrity;
   }
+  if (Object.prototype.hasOwnProperty.call(snapshot, 'computeHealthComparison')) {
+    COMPUTE_HEALTH_COMPARISON = snapshot.computeHealthComparison ?? null;
+  }
   if (Array.isArray(snapshot.computeCustomerRows)) {
     replaceArray(COMPUTE_CUSTOMER_ROWS, snapshot.computeCustomerRows);
     reindexComputeCustomerRows();
@@ -1602,6 +1623,7 @@ export function applyBusinessDashboardSnapshot(snapshot) {
     'computeCustomerRows',
     'computeResourceHealth',
     'computeHealthIntegrity',
+    'computeHealthComparison',
   ].forEach((key) => delete businessSnapshot[key]);
 
   return applyDashboardDataSnapshot(businessSnapshot);
@@ -1620,6 +1642,7 @@ export function applyComputeDashboardSnapshot(snapshot) {
     // computeHealthIntegrity 漏了一次，后果是健康分拿不到观察窗天数、
     // 消化率分母塌成 quota/365、92% 的客户消化维被顶满、加权分虚高 12 分。
     computeHealthIntegrity: snapshot?.computeHealthIntegrity,
+    computeHealthComparison: snapshot?.computeHealthComparison ?? null,
   };
 
   return applyDashboardDataSnapshot(computeSnapshot);
@@ -1628,21 +1651,27 @@ export function applyComputeDashboardSnapshot(snapshot) {
 // 日表窗口的完整性与观察窗天数。健康分要用它决定「今天」是哪天、
 // 以及消化率的分母按几天折算——写死会在生产库回填不足时静默算错。
 let COMPUTE_HEALTH_INTEGRITY = null;
+let COMPUTE_HEALTH_COMPARISON = null;
 
 export function getComputeHealthIntegrity() {
   return COMPUTE_HEALTH_INTEGRITY;
+}
+
+export function getComputeHealthComparison() {
+  return COMPUTE_HEALTH_COMPARISON;
 }
 
 export function appendComputeCustomerRows(rows = []) {
   if (!Array.isArray(rows) || !rows.length) return COMPUTE_CUSTOMER_ROWS.length;
 
   rows.forEach((row) => {
-    const existingIndex = COMPUTE_CUSTOMER_INDEX.get(row.phone);
+    const identity = computeCustomerIdentityKey(row);
+    const existingIndex = identity ? COMPUTE_CUSTOMER_INDEX.get(identity) : undefined;
     if (existingIndex !== undefined) {
       COMPUTE_CUSTOMER_ROWS[existingIndex] = row;
     } else {
       COMPUTE_CUSTOMER_ROWS.push(row);
-      COMPUTE_CUSTOMER_INDEX.set(row.phone, COMPUTE_CUSTOMER_ROWS.length - 1);
+      if (identity) COMPUTE_CUSTOMER_INDEX.set(identity, COMPUTE_CUSTOMER_ROWS.length - 1);
     }
   });
 

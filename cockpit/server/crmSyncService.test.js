@@ -6,7 +6,7 @@ import {
   createCrmSyncService,
   executeCrmSync,
 } from './crmSyncService.js';
-import { DEFAULT_CRM_OBJECTS, syncFxiaokeObjects } from './fxiaokeSync.js';
+import { DEFAULT_CRM_OBJECTS } from './fxiaokeSync.js';
 
 const CONFIG = {
   domain: 'open.example.com',
@@ -227,12 +227,13 @@ test('missing CRM config reports only missing environment key names', async () =
   });
 });
 
-test('web service syncs exactly DEFAULT_CRM_OBJECTS and maps revenue after a partial object sync', async () => {
+test('web service syncs exactly DEFAULT_CRM_OBJECTS without mapping test data into revenue', async () => {
   const events = [];
   const done = deferred();
   const deps = dependencies({
     syncObjects: async (connection, session, objects, options) => {
       events.push(['sync', objects, options.runId]);
+      done.resolve();
       return {
         runId: options.runId,
         status: 'partial',
@@ -242,7 +243,6 @@ test('web service syncs exactly DEFAULT_CRM_OBJECTS and maps revenue after a par
     },
     mapRevenue: async () => {
       events.push(['map']);
-      done.resolve();
       return { mapped: 2, skipped: [], unmappedDepartments: [] };
     },
   });
@@ -250,10 +250,11 @@ test('web service syncs exactly DEFAULT_CRM_OBJECTS and maps revenue after a par
 
   await service.start({ actorUserId: 7 });
   await done.promise;
+  await new Promise((resolve) => setImmediate(resolve));
 
   assert.deepEqual(events[0][1], DEFAULT_CRM_OBJECTS);
   assert.equal(events[0][1], DEFAULT_CRM_OBJECTS);
-  assert.deepEqual(events.map(([name]) => name), ['sync', 'map']);
+  assert.deepEqual(events.map(([name]) => name), ['sync']);
 });
 
 test('mapping failure finalizes the persisted run as failed', async () => {
@@ -604,11 +605,11 @@ test('all expired running rows are atomically interrupted before a new run is in
   gate.resolve({ runId: 101, status: 'success', recordCount: 0, results: [] });
 });
 
-test('persisted run stays running through mapping and blocks a separate service instance', async () => {
+test('persisted run stays running through test-object sync and blocks a separate service instance', async () => {
   const state = createDbState();
   const dbs = [];
-  const mappingStarted = deferred();
-  const mappingGate = deferred();
+  const objectSyncStarted = deferred();
+  const objectSyncGate = deferred();
   const deps = dependencies({
     createConnection: async () => {
       const db = createFakeDb({ state });
@@ -624,17 +625,17 @@ test('persisted run stays running through mapping and blocks a separate service 
           : { errorCode: 0, data: { total: 0, dataList: [] } }),
       }),
     }),
-    syncObjects: syncFxiaokeObjects,
-    mapRevenue: async () => {
-      mappingStarted.resolve();
-      return mappingGate.promise;
+    syncObjects: async (connection, session, objects, { runId }) => {
+      objectSyncStarted.resolve();
+      await objectSyncGate.promise;
+      return { runId, status: 'success', recordCount: 0, results: [] };
     },
   });
   const firstService = createCrmSyncService(deps);
   const secondService = createCrmSyncService(deps);
 
   const started = await firstService.start({ actorUserId: 10 });
-  await mappingStarted.promise;
+  await objectSyncStarted.promise;
 
   const persisted = state.rows.find((row) => row.run_id === started.runId);
   assert.equal(persisted.status, 'running');
@@ -644,7 +645,7 @@ test('persisted run stays running through mapping and blocks a separate service 
     (error) => error.code === 'CRM_SYNC_CONFLICT',
   );
 
-  mappingGate.resolve({ mapped: 0, skipped: [], unmappedDepartments: [] });
+  objectSyncGate.resolve();
   await new Promise((resolve) => setImmediate(resolve));
 });
 

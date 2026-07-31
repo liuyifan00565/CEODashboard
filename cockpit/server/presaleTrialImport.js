@@ -335,18 +335,18 @@ export async function persistPresaleTrials(connection, rows, { operationalCutoff
         INSERT INTO fact_presale_trial (
           trial_code, customer_code, customer_name, customer_id, channel_id, config_owner_id,
           account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
-          trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
+          trial_start_date, base_expiry_date, current_expiry_date,
           first_login_at, initialization_completed_at, product_sync_completed_at,
           script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at,
           actual_deal_amount_yuan, status, data_origin
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'maintenance_import')
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'maintenance_import')
         ON CONFLICT (trial_code) DO UPDATE SET
           customer_code = EXCLUDED.customer_code, customer_name = EXCLUDED.customer_name, customer_id = EXCLUDED.customer_id,
           channel_id = EXCLUDED.channel_id, config_owner_id = EXCLUDED.config_owner_id,
           account_opened_date = EXCLUDED.account_opened_date, expected_version_id = EXCLUDED.expected_version_id,
           purchased_version_id = EXCLUDED.purchased_version_id, expected_price_yuan = EXCLUDED.expected_price_yuan,
           trial_start_date = EXCLUDED.trial_start_date, base_expiry_date = EXCLUDED.base_expiry_date,
-          current_expiry_date = EXCLUDED.base_expiry_date + (fact_presale_trial.total_extension_days * INTERVAL '1 day'),
+          current_expiry_date = EXCLUDED.base_expiry_date,
           first_login_at = EXCLUDED.first_login_at, initialization_completed_at = EXCLUDED.initialization_completed_at,
           product_sync_completed_at = EXCLUDED.product_sync_completed_at,
           script_supplement_completed_at = EXCLUDED.script_supplement_completed_at,

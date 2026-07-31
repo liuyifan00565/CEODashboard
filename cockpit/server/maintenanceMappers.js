@@ -272,6 +272,10 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
   });
 
   const deptRollupCache = new Map();
+  const directTargetSeries = (deptId, metric) => {
+    const direct = targetByDept.get(deptId) || {};
+    return ALL_MONTH_KEYS.map((mk) => Number(direct[mk]?.[metric] || 0));
+  };
   function departmentRollup(deptId) {
     if (deptRollupCache.has(deptId)) return deptRollupCache.get(deptId);
     const directTarget = targetByDept.get(deptId) || {};
@@ -282,8 +286,10 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
     const metricRollup = (metric, source) => ALL_MONTH_KEYS.map((mk, idx) => {
       if (source === 'target') {
         const childSum = childRollups.reduce((sum, child) => sum + child[metric === 'amount' ? 'target' : metric === 'openings' ? 'targetOpenings' : 'targetOrders'][idx], 0);
-        if (childSum !== 0) return childSum;
-        return directTarget[mk] != null ? Number(directTarget[mk][metric] || 0) : 0;
+        const direct = directTarget[mk];
+        const hasDirectTarget = direct != null
+          && (Number(direct.amount) !== 0 || Number(direct.openings) !== 0 || Number(direct.orders) !== 0);
+        return hasDirectTarget ? Number(direct[metric] || 0) : childSum;
       }
       const staffSum = members.reduce((sum, st) => sum + Number(actualByStaff.get(st.staff_id)?.[mk]?.[metric] || 0), 0);
       const childField = metric === 'amount' ? 'actual' : metric === 'openings' ? 'actualOpenings' : 'actualOrders';
@@ -376,11 +382,11 @@ export function buildTargetSnapshot({ departments = [], staff = [], targets = []
       name: d.department_name,
       role: '组织合计',
       periods: buildTargetPeriods(
-        rollup.target,
+        directTargetSeries(d.department_id, 'amount'),
         rollup.actual,
-        rollup.targetOpenings,
+        directTargetSeries(d.department_id, 'openings'),
         rollup.actualOpenings,
-        rollup.targetOrders,
+        directTargetSeries(d.department_id, 'orders'),
         rollup.actualOrders,
       ),
     });

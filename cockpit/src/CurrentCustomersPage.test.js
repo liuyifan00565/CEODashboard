@@ -11,7 +11,7 @@ const serverSource = readFileSync(new URL('../server.js', import.meta.url), 'utf
 const viteSource = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
 
 test('adds current customers as a separate lazy dashboard page', () => {
-  assert.match(menuSource, /\{ key: 'current-customers', name: '当前客户', channelKey: 'all', icon: 'accounts' \}/);
+  assert.match(menuSource, /\{ key: 'current-customers', name: '客户概览', channelKey: 'all', icon: 'accounts' \}/);
   assert.match(appSource, /const loadCurrentCustomersPageChunk = \(\) => import\('\.\/components\/CurrentCustomersPage'\);/);
   assert.match(appSource, /const CurrentCustomersPage = lazy\(loadCurrentCustomersPageChunk\);/);
   assert.match(appSource, /const isCurrentCustomersPage = activeMenu === 'current-customers';/);
@@ -64,6 +64,25 @@ test('keeps dropdowns, search input, and compact buttons aligned', () => {
 test('keeps the column picker rows on one line despite the filter-bar label rule', () => {
   assert.match(pageCss, /\.cc-columns__panel ul label\s*\{[\s\S]*?display:\s*flex;[\s\S]*?align-items:\s*center;/);
   assert.doesNotMatch(pageCss, /\.cc-columns__panel label\s*\{/);
+});
+
+// 免费版本开关排在「显示列」和「状态」之间，并且和状态筛选共用同一套按钮样式，
+// 同一条筛选栏里的两排开关不该长得不一样。
+test('offers a free-tier switch between the column picker and the status filter', () => {
+  assert.match(pageSource, /const FREE_LEVEL_FILTERS = \[\s*\{ value: 2, label: '试用版', tone: 'trial' \},\s*\{ value: 5, label: '免费版', tone: 'free' \},/);
+  assert.match(
+    pageSource,
+    /className="cc-filters__columns"[\s\S]*?className="cc-versions"[\s\S]*?className="cc-statuses"/,
+  );
+  // 默认两档都开着：只有被显式关掉的等级才进 excludedLevels。
+  assert.match(pageSource, /excludedLevels: \[\],/);
+  assert.match(pageSource, /const on = !filters\.excludedLevels\.includes\(option\.value\);/);
+  assert.match(pageCss, /\.cc-status-filter,\s*\.cc-level-filter\s*\{/);
+  assert.match(pageCss, /\.cc-status-filter--on,\s*\.cc-level-filter--on\s*\{/);
+  assert.match(pageCss, /\.cc-statuses,\s*\.cc-versions\s*\{[\s\S]*?display:\s*grid;/);
+  // 开关颜色跟着表格里的版本徽章走，不另起一套配色。
+  assert.match(pageCss, /\.cc-level-filter--trial\s*\{\s*--tone:\s*var\(--brand-ice\);/);
+  assert.match(pageCss, /\.cc-level-filter--free\s*\{\s*--tone:\s*var\(--muted\);/);
 });
 
 test('labels KPI scope so page-only aggregates are not confused with all customers', () => {

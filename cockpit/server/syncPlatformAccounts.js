@@ -1,5 +1,5 @@
-// 更新时间: 2026-07-28 CST
-// 更新内容: 新增账号逐日消耗落库与 --backfill-from/--backfill-to 历史回填。
+// 更新时间: 2026-07-31 CST
+// 更新内容: 普通 D-1 同步完成后保存健康分快照，历史日期与回填不使用当前余额造快照。
 // 更新时间: 2026-07-28 CST
 // 更新内容: 新增平台账号主表同步入口，供 npm run sync:platform-accounts 调用。
 import path from 'node:path';
@@ -15,6 +15,7 @@ import {
   platformAccountConfigFromEnv,
   yesterdayBeijingDate,
 } from './platformAccountSync.js';
+import { persistCurrentComputeHealthSnapshot } from './computeHealthSnapshot.js';
 
 function argValue(name) {
   const prefix = `--${name}=`;
@@ -64,12 +65,17 @@ async function main() {
   try {
     const result = await persistPlatformAccounts(connection, snapshot);
     let daily = null;
+    let computeHealthSnapshot = null;
     if (!hasFlag('skip-daily')) {
-      const statDate = argValue('daily-date') || yesterdayBeijingDate();
+      const currentSnapshotDate = yesterdayBeijingDate();
+      const statDate = argValue('daily-date') || currentSnapshotDate;
       daily = await persistPlatformAccountDaily(
         connection,
         await loadPlatformAccountDaily({ ...config, statDate }),
       );
+      computeHealthSnapshot = statDate === currentSnapshotDate
+        ? await persistCurrentComputeHealthSnapshot(connection)
+        : { status: 'skipped', reason: 'historical-daily-date', statDate };
     }
     console.log(JSON.stringify({
       window: {
@@ -82,6 +88,7 @@ async function main() {
       unmatchedBoardRows: snapshot.unmatchedBoardRows,
       ...result,
       ...(daily ?? {}),
+      computeHealthSnapshot,
     }, null, 2));
   } finally {
     await connection.end();

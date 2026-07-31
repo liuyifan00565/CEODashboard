@@ -57,9 +57,8 @@ import {
   canOpenMaintenancePage,
   canUseSystemManagement,
   getRoleLabel,
-  hasPermission,
+  isPageVisible,
   isSystemPage,
-  PERMISSIONS,
 } from './lib/permissions';
 import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
@@ -70,8 +69,6 @@ const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
 const loadCurrentCustomersPageChunk = () => import('./components/CurrentCustomersPage');
-const loadCustomerWorkbookMaintenancePageChunk = () => import('./components/CustomerWorkbookMaintenancePage');
-const loadDailyDataCorrectionPageChunk = () => import('./components/DailyDataCorrectionPage');
 const loadDeliveryPanelChunk = () => import('./components/DeliveryPanel');
 const loadMaintenancePageChunk = () => import('./components/MaintenancePage');
 const loadAdminDataPageChunk = () => import('./components/AdminDataPage');
@@ -79,8 +76,6 @@ const loadAdminAccountsPageChunk = () => import('./components/AdminAccountsPage'
 const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
 const CurrentCustomersPage = lazy(loadCurrentCustomersPageChunk);
-const CustomerWorkbookMaintenancePage = lazy(loadCustomerWorkbookMaintenancePageChunk);
-const DailyDataCorrectionPage = lazy(loadDailyDataCorrectionPageChunk);
 const DeliveryPanel = lazy(loadDeliveryPanelChunk);
 const MaintenancePage = lazy(loadMaintenancePageChunk);
 const AdminDataPage = lazy(loadAdminDataPageChunk);
@@ -94,6 +89,16 @@ const PANEL_KEYWORDS = {
 
 function makeCompanionCueId(card) {
   return `${card?.key ?? 'card'}-${Date.now()}`;
+}
+
+function firstVisibleDashboardPage(user) {
+  return MENU.find((item) => isPageVisible(user, item.key))?.key ?? '';
+}
+
+function firstOpenableMaintenancePage(user) {
+  return buildMaintenanceMenu(MAINTENANCE_MENU, user).find((item) => item.key !== 'dashboard-home')?.key
+    ?? buildSystemMenu(user).find((item) => item.key !== 'dashboard-home')?.key
+    ?? '';
 }
 
 function formatBusinessAsOfDate(value = '') {
@@ -140,13 +145,12 @@ export default function App() {
     || (analysisMeta.businessMonth ? META.monthLabel : '经营数据');
   const sidebarAccountLabel = authState.user?.displayName || authState.user?.username || '';
   const sidebarAccountRole = getRoleLabel(authState.user?.role);
-  const canUseMaintenance = hasPermission(authState.user, PERMISSIONS.ACCESS_MAINTENANCE);
-  const canWriteBusinessData = hasPermission(authState.user, PERMISSIONS.WRITE_BUSINESS_DATA);
+  const hasVisibleDashboardPage = Boolean(firstVisibleDashboardPage(authState.user));
   const sidebarItems = maintenanceMode
     ? (isSystemPage(activeMaintenanceMenu)
         ? buildSystemMenu(authState.user)
         : buildMaintenanceMenu(MAINTENANCE_MENU, authState.user))
-    : buildDashboardMenu(MENU, authState.user);
+    : buildDashboardMenu(MENU, MAINTENANCE_MENU, authState.user);
   const sidebarActive = maintenanceMode ? activeMaintenanceMenu : activeMenu;
   const sidebarTransitionKey = maintenanceMode ? 'maintenance' : 'dashboard';
   const contentKey = maintenanceMode ? activeMaintenanceMenu : activeMenu;
@@ -195,12 +199,33 @@ export default function App() {
     };
   }, [refreshIdentity]);
 
+  // 可见页面被收回（管理员改了勾选、或角色变了）时把用户带回仍然可见的页面，
+  // 而不是停在一个已经无权打开的空页面上。
   useEffect(() => {
-    if (!maintenanceMode || canOpenMaintenancePage(authState.user, activeMaintenanceMenu)) return;
-    setMaintenanceMode(false);
-    setActiveMenu('overview');
-    setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
-  }, [activeMaintenanceMenu, authState.user, maintenanceMode]);
+    if (authState.status !== 'authenticated') return;
+    if (maintenanceMode) {
+      if (canOpenMaintenancePage(authState.user, activeMaintenanceMenu)) return;
+      const nextMaintenance = firstOpenableMaintenancePage(authState.user);
+      if (nextMaintenance) {
+        setActiveMaintenanceMenu(nextMaintenance);
+        return;
+      }
+      setMaintenanceMode(false);
+      setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
+      return;
+    }
+    if (isPageVisible(authState.user, activeMenu)) return;
+    const nextHome = firstVisibleDashboardPage(authState.user);
+    if (nextHome) {
+      setActiveMenu(nextHome);
+      return;
+    }
+    const fallbackMaintenance = firstOpenableMaintenancePage(authState.user);
+    if (fallbackMaintenance) {
+      setMaintenanceMode(true);
+      setActiveMaintenanceMenu(fallbackMaintenance);
+    }
+  }, [activeMaintenanceMenu, activeMenu, authState.status, authState.user, maintenanceMode]);
 
   useEffect(() => {
     if (authState.status !== 'authenticated' || authState.user?.mustChangePassword === true) return undefined;
@@ -255,8 +280,6 @@ export default function App() {
     if (dashboardDataState.status !== 'ready') return;
     loadComputeUsagePageChunk();
     loadCurrentCustomersPageChunk();
-    loadCustomerWorkbookMaintenancePageChunk();
-    loadDailyDataCorrectionPageChunk();
     loadDeliveryPanelChunk();
     loadMaintenancePageChunk();
   }, [dashboardDataState.status]);
@@ -354,14 +377,16 @@ export default function App() {
 
   function handleSidebarChange(nextMenu) {
     if (nextMenu === 'data-maintenance') {
-      if (!canUseMaintenance) return;
+      const nextMaintenancePage = buildMaintenanceMenu(MAINTENANCE_MENU, authState.user)
+        .find((item) => item.key !== 'dashboard-home')?.key;
+      if (!nextMaintenancePage) return;
       setMaintenanceMode(true);
-      setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
+      setActiveMaintenanceMenu(nextMaintenancePage);
       return;
     }
 
     // 系统管理和数据维护一样，主看板侧栏只露出一个入口，点进去才展开
-    // 当前账号有权使用的全量数据、日数据修正和账户管理页面。
+    // 当前账号有权使用的全量数据和账户管理页面。
     if (nextMenu === 'system-management') {
       if (!canUseSystemManagement(authState.user)) return;
       const nextSystemPage = buildSystemMenu(authState.user)
@@ -383,12 +408,13 @@ export default function App() {
       return;
     }
 
+    if (!isPageVisible(authState.user, nextMenu)) return;
     handleMenuChange(nextMenu);
   }
 
   function handleMaintenanceBack() {
     setMaintenanceMode(false);
-    setActiveMenu('overview');
+    setActiveMenu(firstVisibleDashboardPage(authState.user) || 'overview');
     setActiveMaintenanceMenu(DEFAULT_MAINTENANCE_MENU);
   }
 
@@ -665,15 +691,7 @@ export default function App() {
           <div className="dash-content" ref={gridRef} key={contentKey}>
             <Suspense fallback={null}>
               {isMaintenancePage ? (
-                activeMaintenanceMenu === 'daily-data-correction' ? (
-                  <DailyDataCorrectionPage
-                    onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
-                  />
-                ) : activeMaintenanceMenu === 'customer-workbook-maintenance' ? (
-                  <CustomerWorkbookMaintenancePage
-                    onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
-                  />
-                ) : activeMaintenanceMenu === 'admin-data' ? (
+                activeMaintenanceMenu === 'admin-data' ? (
                   <AdminDataPage
                     user={authState.user}
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
@@ -687,8 +705,15 @@ export default function App() {
                     user={authState.user}
                     onBack={handleMaintenanceBack}
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                    onComputeSyncComplete={handleComputeSyncComplete}
+                    onNavigatePage={handleSidebarChange}
                   />
                 )
+              ) : !hasVisibleDashboardPage ? (
+                <main className="dash-data-state" role="status">
+                  <b>当前账号没有可见页面</b>
+                  <span>请联系超级管理员在「账户管理 · 可见页面」里勾选需要开放的页面。</span>
+                </main>
               ) : isCurrentCustomersPage ? (
                 <CurrentCustomersPage />
               ) : isComputePage ? (
@@ -702,10 +727,9 @@ export default function App() {
               ) : isDeliveryPage ? (
                 <div className="dash-secondary-delivery" data-anim>
                   <SearchResultBorder active={matchesSearchTerm(PANEL_KEYWORDS.delivery, searchTerm)}>
-                    <DeliveryPanel
-                      analysisMonthKey={analysisMeta.businessMonth}
-                      canWriteBusinessData={canWriteBusinessData}
-                    />
+                    {/* 试用转化自己选月份，不跟随全局经营月份：全局月份取「最近有实收的月份」，
+                        7 月还没导收入就会把整页拉回 6 月，而试用链路和收入导入进度无关。 */}
+                    <DeliveryPanel />
                   </SearchResultBorder>
                 </div>
               ) : (

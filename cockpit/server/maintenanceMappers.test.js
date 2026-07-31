@@ -53,6 +53,24 @@ test('buildTargetSnapshot keeps department rows and rolls up staff actuals', () 
   assert.ok(orgTree.userCount >= 1);
 });
 
+test('buildTargetSnapshot keeps parent and child target cells independent while the all summary avoids double counting', () => {
+  const targets = [
+    { year_month: '2026-01', department_id: 1001, staff_id: null, target_amount_yuan: 3000000 },
+    { year_month: '2026-01', department_id: 1002, staff_id: null, target_amount_yuan: 2000000 },
+    { year_month: '2026-01', department_id: 1003, staff_id: null, target_amount_yuan: 1000000 },
+    { year_month: '2026-02', department_id: 1003, staff_id: null, target_amount_yuan: 1200000 },
+  ];
+
+  const { rows } = buildTargetSnapshot({ departments: DEPARTMENTS, staff: STAFF, targets, revenue: [] });
+
+  assert.equal(rows.find((row) => row.id === 'summary-1001').periods.m01.target, 300);
+  assert.equal(rows.find((row) => row.id === 'summary-1002').periods.m01.target, 200);
+  assert.equal(rows.find((row) => row.id === 'summary-1003').periods.m01.target, 100);
+  assert.equal(rows.find((row) => row.id === 'summary-1001').periods.m02.target, 0);
+  assert.equal(rows.find((row) => row.id === 'summary-all').periods.m01.target, 300);
+  assert.equal(rows.find((row) => row.id === 'summary-all').periods.m02.target, 120);
+});
+
 test('buildTargetSnapshot keeps protected empty departments visible with zero totals', () => {
   const departments = [
     { department_id: 3001, department_name: '线上营销部', parent_id: null, is_enabled: 1 },

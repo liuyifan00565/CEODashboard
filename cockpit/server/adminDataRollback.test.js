@@ -31,8 +31,9 @@ test('rollback uses the Beijing calendar month even on the first day', () => {
 });
 
 test('rollback whitelist contains only business facts and targets', () => {
-  assert.equal(BUSINESS_ROLLBACK_TABLES.length, 17);
+  assert.equal(BUSINESS_ROLLBACK_TABLES.length, 16);
   assert.ok(BUSINESS_ROLLBACK_TABLES.includes('fact_presale_trial'));
+  assert.equal(BUSINESS_ROLLBACK_TABLES.includes('fact_presale_trial_extension'), false);
   assert.ok(BUSINESS_ROLLBACK_TABLES.includes('biz_target_monthly'));
   assert.ok(BUSINESS_ROLLBACK_TABLES.includes('fact_opening_account_daily'));
   assert.equal(BUSINESS_ROLLBACK_TABLES.some((table) => table.startsWith('fact_compute_')), false);
@@ -43,11 +44,15 @@ test('rollback whitelist contains only business facts and targets', () => {
 });
 
 test('rollback invalidates only daily datasets whose source tables actually changed', () => {
+  // 开户日报不再有可订正的业务行，因此回滚它不会让任何日级数据集失效。
   assert.deepEqual(rollbackAffectedDailyDatasets([
     { table: 'biz_channel_cost_monthly', total: 5 },
     { table: 'fact_opening_account_daily', total: 2 },
     { table: 'fact_delivery_order', total: 0 },
-  ]), ['opening_daily']);
+  ]), []);
+  assert.deepEqual(rollbackAffectedDailyDatasets([
+    { table: 'fact_delivery_order', total: 4 },
+  ]), ['delivery_order']);
   assert.deepEqual(rollbackAffectedDailyDatasets([
     { table: 'fact_revenue_channel_monthly', total: 1 },
     { table: 'fact_version_sales_daily', total: 3 },

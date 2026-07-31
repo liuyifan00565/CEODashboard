@@ -11,11 +11,7 @@ import {
   countAdminDataWritableRows,
 } from '../src/lib/adminDataWorkbookSchema.js';
 import { CUSTOMER_WORKBOOK_PAYMENT_SHEET } from '../src/lib/businessDataProtection.js';
-import {
-  EXTERNAL_OPENING_METRIC_TYPES,
-  LEGACY_OPENING_TYPE,
-  excludeExternalOpeningsSql,
-} from './openingMetricTypes.js';
+import { LEGACY_OPENING_TYPE } from './openingMetricTypes.js';
 import { SYSTEM_ADMIN_ROLES, verifyPassword } from './auth.js';
 import {
   deleteAdminDataClearScope,
@@ -44,7 +40,6 @@ export const CLEAR_CONFIRMATION_TEXT = ADMIN_DATA_CLEAR_CONFIRMATION;
 export const CLEAR_ALL_CONFIRMATION_TEXT = '清空全部业务数据';
 
 export const IMPORT_REPLACE_SHEET_TABLES = Object.freeze([
-  ['33_试用延期', 'fact_presale_trial_extension'],
   ['32_试用归属', 'fact_presale_trial_assignment'],
   ['31_试用行为', 'fact_presale_trial_behavior'],
   ['30_售前试用', 'fact_presale_trial'],
@@ -53,7 +48,6 @@ export const IMPORT_REPLACE_SHEET_TABLES = Object.freeze([
   ['11_组织实际', 'fact_revenue_monthly_override'],
   ['24_版本销售', 'fact_version_sales_daily'],
   ['25_续费日报', 'fact_renewal_daily'],
-  ['23_开户日报', 'fact_opening_account_daily'],
   ['22_回款日报', 'fact_revenue_daily'],
   ['26_交付订单', 'fact_delivery_order'],
   ['10_组织目标', 'biz_target_monthly'],
@@ -66,7 +60,6 @@ export const IMPORT_REPLACE_TABLES = Object.freeze(IMPORT_REPLACE_SHEET_TABLES.m
 export const ADMIN_DATA_IMPORT_DAILY_DATASETS = Object.freeze([
   'revenue_daily',
   'revenue_order',
-  'opening_daily',
   'version_sales_daily',
   'renewal_daily',
   'delivery_order',
@@ -104,7 +97,6 @@ const IMPORT_PLAN_STATE_SPECS = Object.freeze([
 const CUSTOMER_WORKBOOK_DATA_ORIGIN = 'customer_workbook';
 
 const IMPORT_REPLACE_LABELS = Object.freeze({
-  fact_presale_trial_extension: '试用延期',
   fact_presale_trial_assignment: '试用归属',
   fact_presale_trial_behavior: '试用行为',
   fact_presale_trial: '售前试用',
@@ -113,7 +105,6 @@ const IMPORT_REPLACE_LABELS = Object.freeze({
   fact_revenue_monthly_override: '组织实际',
   fact_version_sales_daily: '版本销售',
   fact_renewal_daily: '续费日报',
-  fact_opening_account_daily: '开户日报',
   fact_revenue_daily: '回款日报',
   fact_delivery_order: '交付订单',
   biz_target_monthly: '组织目标',
@@ -122,17 +113,9 @@ const IMPORT_REPLACE_LABELS = Object.freeze({
 });
 
 const IMPORT_REPLACE_FILTERS = Object.freeze({
-  fact_opening_account_daily: Object.freeze({
-    where: excludeExternalOpeningsSql(),
-    params: EXTERNAL_OPENING_METRIC_TYPES,
-  }),
   fact_revenue_order: Object.freeze({
     where: 'source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL',
     params: Object.freeze([CUSTOMER_WORKBOOK_PAYMENT_SHEET]),
-  }),
-  fact_presale_trial_extension: Object.freeze({
-    where: 'trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?)',
-    params: Object.freeze([CUSTOMER_WORKBOOK_DATA_ORIGIN]),
   }),
   fact_presale_trial_assignment: Object.freeze({
     where: 'trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?)',
@@ -180,7 +163,6 @@ const IMPORT_MANAGED_DIMENSION_SPECS = Object.freeze([
 
 const CLEAR_GROUP_DAILY_DATASETS = Object.freeze({
   revenue: Object.freeze(['revenue_daily', 'revenue_order']),
-  opening: Object.freeze(['opening_daily']),
   versionSales: Object.freeze(['version_sales_daily']),
   renewal: Object.freeze(['renewal_daily']),
   delivery: Object.freeze(['delivery_order']),
@@ -188,7 +170,6 @@ const CLEAR_GROUP_DAILY_DATASETS = Object.freeze({
 
 const CLEAR_ALL_FACT_TABLES = Object.freeze([
   'fact_customer_refund',
-  'fact_presale_trial_extension',
   'fact_presale_trial_assignment',
   'fact_presale_trial_behavior',
   'fact_presale_trial',
@@ -197,7 +178,6 @@ const CLEAR_ALL_FACT_TABLES = Object.freeze([
   'fact_revenue_monthly_override',
   'fact_renewal_daily',
   'fact_version_sales_daily',
-  'fact_opening_account_daily',
   'fact_revenue_daily',
   'fact_delivery_order',
 ]);
@@ -211,7 +191,6 @@ const CLEAR_ALL_BUSINESS_TABLES = Object.freeze([
 
 const CLEAR_ALL_TABLE_LABELS = Object.freeze({
   fact_customer_refund: '客户独立退款',
-  fact_presale_trial_extension: '售前试用延期',
   fact_presale_trial_assignment: '售前试用归属',
   fact_presale_trial_behavior: '售前试用行为',
   fact_presale_trial: '售前试用',
@@ -220,7 +199,6 @@ const CLEAR_ALL_TABLE_LABELS = Object.freeze({
   fact_revenue_monthly_override: '组织月度实际覆盖',
   fact_renewal_daily: '续费日报',
   fact_version_sales_daily: '版本销售日报',
-  fact_opening_account_daily: '开户日报（不含外部积分开户）',
   fact_revenue_daily: '回款日报',
   fact_delivery_order: '交付订单',
   biz_delivery_target_monthly: '交付目标',
@@ -249,6 +227,9 @@ const CLEAR_ALL_EXTERNAL_COMPUTE_TABLES = Object.freeze([
   'fact_compute_usage_daily',
   'dim_platform_account',
   'fact_platform_account_daily',
+  // 开户日报现在完全由平台同步维护（每晚按 dim_platform_account 重建），
+  // 不再有 Excel 手工行，因此归入外部积分事实数据一并保留。
+  'fact_opening_account_daily',
 ]);
 
 const CLEAR_ALL_PRESERVED_TABLES = Object.freeze([
@@ -845,20 +826,6 @@ async function insertRevenueFacts(connection, sheets, refs, fileName) {
       ],
     );
   }
-  for (const row of sheets['23_开户日报']) {
-    await connection.execute(
-      `INSERT INTO fact_opening_account_daily
-         (stat_date, channel_id, staff_id, opening_count, opening_metric_type)
-       VALUES (?, ?, ?, ?, ?)`,
-      [
-        row.stat_date,
-        refs.channels.get(row.channel_key) ?? null,
-        refs.staff.get(row.staff_code) ?? null,
-        row.opening_count,
-        row.opening_metric_type,
-      ],
-    );
-  }
   for (const row of sheets['24_版本销售']) {
     await connection.execute(
       `INSERT INTO fact_version_sales_daily
@@ -920,11 +887,11 @@ async function insertPresaleFacts(connection, sheets, refs) {
       `INSERT INTO fact_presale_trial
          (trial_code, customer_code, customer_name, customer_id, channel_id, config_owner_id,
           account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
-          trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
+          trial_start_date, base_expiry_date, current_expiry_date,
           first_login_at, initialization_completed_at, product_sync_completed_at,
           script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at,
           actual_deal_amount_yuan, status, data_origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         row.trial_code,
         row.customer_code,
@@ -939,7 +906,6 @@ async function insertPresaleFacts(connection, sheets, refs) {
         row.trial_start_date,
         row.base_expiry_date,
         row.current_expiry_date,
-        row.total_extension_days,
         row.first_login_at,
         row.initialization_completed_at,
         row.product_sync_completed_at,
@@ -975,26 +941,6 @@ async function insertPresaleFacts(connection, sheets, refs) {
         row.assigned_at,
         row.ended_at,
         row.created_by,
-      ],
-    );
-  }
-  for (const row of sheets['33_试用延期']) {
-    await connection.execute(
-      `INSERT INTO fact_presale_trial_extension
-         (trial_id, additional_days, previous_expiry_date, new_expiry_date, reason,
-          requested_by, approved_by, created_by, request_key, approved_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        trials.get(row.trial_code),
-        row.additional_days,
-        row.previous_expiry_date,
-        row.new_expiry_date,
-        row.reason,
-        row.requested_by,
-        row.approved_by,
-        row.created_by,
-        row.request_key,
-        row.approved_at,
       ],
     );
   }
@@ -1405,12 +1351,6 @@ async function listClearAllDatabaseTables(connection) {
   return rows.map((row) => row.table_name).filter(Boolean);
 }
 
-function clearAllCountFilter(table) {
-  return table === 'fact_opening_account_daily'
-    ? { sql: ` WHERE ${excludeExternalOpeningsSql()}`, params: [...EXTERNAL_OPENING_METRIC_TYPES] }
-    : { sql: '', params: [] };
-}
-
 function normalizedClearAllRowCount(value) {
   const count = Number(value || 0);
   if (!Number.isSafeInteger(count) || count < 0) {
@@ -1439,11 +1379,9 @@ async function buildClearAllPreview(connection, {
   for (const table of clearAllTableNames()) {
     let rows = 0;
     if (existingTables.has(table)) {
-      const filter = clearAllCountFilter(table);
       const countRows = await queryRows(
         connection,
-        `SELECT COUNT(*) AS row_count FROM ${table}${filter.sql}`,
-        filter.params,
+        `SELECT COUNT(*) AS row_count FROM ${table}`,
       );
       rows = normalizedClearAllRowCount(countRows[0]?.row_count);
     }
@@ -1559,11 +1497,7 @@ export async function clearAllAdminData({
       .map((item) => item.table));
     const cleared = [];
     for (const table of tableOrder) {
-      const sql = table === 'fact_opening_account_daily'
-        ? `DELETE FROM ${table} WHERE ${excludeExternalOpeningsSql()}`
-        : `DELETE FROM ${table}`;
-      const params = table === 'fact_opening_account_daily' ? [...EXTERNAL_OPENING_METRIC_TYPES] : [];
-      const [result] = await connection.execute(sql, params);
+      const [result] = await connection.execute(`DELETE FROM ${table}`, []);
       cleared.push({ table, rows: Number(result?.affectedRows || 0) });
     }
     const totalRows = cleared.reduce((sum, item) => sum + item.rows, 0);

@@ -9,7 +9,7 @@ import {
 } from './maintenanceMappers.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
 import { chinaReportingDate } from './reportingCutoff.js';
-import { CEO_RESTRICTED_MAINTENANCE_PAGES } from '../src/lib/permissions.js';
+import { canSeePage } from './auth.js';
 
 function sendJson(res, status, payload) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -38,10 +38,10 @@ export function reportingRangeForYear(year, now = Date.now()) {
 
 async function readTarget(connection, year, now = Date.now()) {
   const reportingRange = reportingRangeForYear(year, now);
-  const [departments, staff, targets, revenue, openingFacts, orderFacts, actualWritePolicy, financeTotals, detailTotals] = await Promise.all([
+  const [departments, staff, targets, revenue, openingFacts, orderFacts, actualWritePolicy] = await Promise.all([
     queryRows(connection, 'SELECT department_id, department_name, parent_id, is_enabled FROM dim_department'),
     queryRows(connection, 'SELECT staff_id, staff_name, department_id, is_sales, is_delivery, is_success, is_enabled, external_bi_user_id FROM dim_staff WHERE is_sales = 1 AND department_id IS NOT NULL AND is_enabled = 1'),
-    queryRows(connection, 'SELECT year_month, department_id, staff_id, target_amount_yuan, target_opening_count, target_order_count FROM v_target_monthly_effective WHERE year_month LIKE ?', [`${year}-%`]),
+    queryRows(connection, 'SELECT year_month, department_id, staff_id, target_amount_yuan, target_opening_count, target_order_count FROM biz_target_monthly WHERE staff_id IS NULL AND year_month LIKE ?', [`${year}-%`]),
     queryRows(connection, `
       SELECT to_char(r.stat_date, 'YYYY-MM') AS ym,
              r.source_kind,
@@ -114,26 +114,6 @@ async function readTarget(connection, year, now = Date.now()) {
       GROUP BY ym, COALESCE(o.department_id, channel_department.department_id, channel_department_alias.department_id, staff.department_id), o.staff_id
     `, [reportingRange.start, reportingRange.endExclusive]),
     getRevenueActualWritePolicy(connection, year),
-    // 财务对账基准：公司月度业绩导入的财务确认总额（record_level='total'），只对账、不覆盖明细。
-    queryRows(connection, `
-      SELECT year_month AS ym, ROUND(SUM(gross_amount_yuan), 2) AS finance_total_yuan
-      FROM fact_revenue_channel_monthly
-      WHERE record_level = 'total' AND year_month LIKE ?
-      GROUP BY year_month
-      ORDER BY year_month
-    `, [`${year}-%`]),
-    // 已登记回款明细：订单明细 + 日报事实的逐笔登记合计（不含部门月度手填），用于计算待解释差额。
-    queryRows(connection, `
-      SELECT to_char(t.stat_date, 'YYYY-MM') AS ym, ROUND(SUM(t.amount_yuan), 2) AS detail_total_yuan
-      FROM (
-        SELECT stat_date, sales_amount_yuan AS amount_yuan FROM fact_revenue_order
-        WHERE stat_date >= ? AND stat_date < ?
-        UNION ALL
-        SELECT stat_date, recovered_amount_yuan FROM fact_revenue_daily
-        WHERE stat_date >= ? AND stat_date < ? AND order_type <> 'manual_department'
-      ) t
-      GROUP BY to_char(t.stat_date, 'YYYY-MM')
-    `, [reportingRange.start, reportingRange.endExclusive, reportingRange.start, reportingRange.endExclusive]),
   ]);
   const hasCanonicalOrderRevenue = revenue.some((row) => row.source_kind === 'order');
   const normalizedRevenue = revenue.map((row) => ({
@@ -146,18 +126,6 @@ async function readTarget(connection, year, now = Date.now()) {
     ...row,
     amt: hasCanonicalOrderRevenue ? row.amt : 0,
   }));
-  // 财务确认总额 − 已登记回款明细 = 待解释差额；只在导入过财务总额的月份产出对账行。
-  const detailByMonth = new Map(detailTotals.map((row) => [row.ym, Number(row.detail_total_yuan) || 0]));
-  const financeReconciliation = financeTotals.map((row) => {
-    const financeTotalYuan = Number(row.finance_total_yuan) || 0;
-    const detailTotalYuan = detailByMonth.get(row.ym) ?? 0;
-    return {
-      yearMonth: row.ym,
-      financeTotalYuan,
-      detailTotalYuan,
-      gapYuan: Math.round((financeTotalYuan - detailTotalYuan) * 100) / 100,
-    };
-  });
   return {
     ...buildTargetSnapshot({
       departments,
@@ -167,7 +135,6 @@ async function readTarget(connection, year, now = Date.now()) {
     }),
     actualWritePolicy,
     reportingDate: chinaReportingDate(now),
-    financeReconciliation,
   };
 }
 
@@ -276,7 +243,7 @@ async function readChannel(connection) {
 }
 
 async function readPresaleTrialMaintenance(connection) {
-  const [trialRows, behaviorRows, assignmentRows, extensionRows] = await Promise.all([
+  const [trialRows, behaviorRows, assignmentRows] = await Promise.all([
     queryRows(connection, `
       SELECT COUNT(*) AS row_count,
              SUM(CASE WHEN data_origin <> 'local_seed' THEN 1 ELSE 0 END) AS business_count,
@@ -296,12 +263,6 @@ async function readPresaleTrialMaintenance(connection) {
       JOIN fact_presale_trial trial ON trial.trial_id = assignment.trial_id
       WHERE trial.data_origin <> 'local_seed'
     `),
-    queryRows(connection, `
-      SELECT COUNT(*) AS row_count, MAX(extension.created_at) AS latest_value
-      FROM fact_presale_trial_extension extension
-      JOIN fact_presale_trial trial ON trial.trial_id = extension.trial_id
-      WHERE trial.data_origin <> 'local_seed'
-    `),
   ]);
   const main = trialRows[0] || {};
   const countRow = (key, name, table, row) => ({
@@ -318,7 +279,6 @@ async function readPresaleTrialMaintenance(connection) {
       countRow('trials', '试用主记录（全部）', 'fact_presale_trial', main),
       countRow('behaviors', '真实试用行为', 'fact_presale_trial_behavior', behaviorRows[0]),
       countRow('assignments', '真实人员归属', 'fact_presale_trial_assignment', assignmentRows[0]),
-      countRow('extensions', '真实延期流水', 'fact_presale_trial_extension', extensionRows[0]),
     ],
   };
 }
@@ -344,9 +304,9 @@ export async function handleMaintenanceDataRequest(req, res) {
     sendJson(res, 400, { error: `未配置的维护页：${page || '(空)'}` });
     return;
   }
-  // CEO 是经营视角：主数据与业务导入页在菜单隐藏之外，数据接口同样拒绝，防止绕过前端直连。
-  if (req.user?.role === 'ceo' && CEO_RESTRICTED_MAINTENANCE_PAGES.includes(page)) {
-    sendJson(res, 403, { error: 'CEO 账号无权访问该维护页' });
+  // 页面门禁：菜单隐藏之外，数据接口同样拒绝未勾选的页面，防止绕过前端直连。
+  if (!canSeePage(req.user, page)) {
+    sendJson(res, 403, { error: '当前账号无该维护页的访问权限' });
     return;
   }
 

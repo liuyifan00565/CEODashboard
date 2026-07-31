@@ -342,7 +342,7 @@ test('multi-import rejects an invalid worksheet before writing any valid workshe
       },
     ],
   }))]);
-  req.user = { username: 'admin' };
+  req.user = { username: 'admin', visiblePages: ['target-maintenance', 'unknown-maintenance'] };
   const response = { status: 0, payload: null };
   const res = {
     writeHead(status) { response.status = status; },

@@ -1,3 +1,14 @@
+更新时间: 2026-07-31 CST
+更新内容: 对齐运行库与空卷种子结构。删除孤儿表 `ai_user_profile`（直接建在运行库、无迁移脚本、全仓库零引用）；
+          修正 `docker/db-init-pg/ceo_dashboard_full.sql` 里两处与迁移链不一致的残留——移除已被
+          `20260728_drop_superseded_compute_tables` 下线的 `fact_compute_usage_range_period`，并把
+          `fact_current_customer_deal.detected_at` 改回 `20260728_reconcile_account_level_history` 定义的 `synced_at`。
+          两处的台账行都已存在，迁移不会重跑，因此只能在种子文件里直接修。
+          现空卷种子含 50 张表、6 个视图，与运行库结构逐列一致。
+
+更新时间: 2026-07-31 CST
+更新内容: 目标维护读取各部门原始月度目标以支持父子部门分别填写；全年输入保留已有月份并只向空白月份分配余额，经营汇总继续用 v_target_monthly_effective 避免重复。
+
 更新时间: 2026-07-22 CST
 更新内容: 数据库由 MySQL 8.4 迁移到 PostgreSQL 17（`pgvector/pgvector:pg17` 镜像，向量能力留给后续 RAG 层，当前未使用）；空卷种子改为 `docker/db-init-pg/ceo_dashboard_full.sql`，结构基线为 `scripts/postgres/baseline.sql`，自增主键改为 identity，备份改用 `pg_dump`，验收 SQL 转为 Postgres 方言。
 
@@ -81,13 +92,13 @@
 ## 数据库聚合视图
 
 - `v_department_closure`：组织后代到祖先的闭包关系，包含组织自身。
-- `v_target_monthly_effective`：只保留部门级月度目标；同月父、子组织都有目标时，父组织目标覆盖其所有后代目标——但仅限父行有实际内容（金额、开户目标、订单目标任一非 0）；全 0 的父组织行视同未设目标，不遮蔽子组织（2026-07-17 起，避免空的公司级行让渠道目标保存后回显 0）。目标维护汇总和经营总览目标只读该视图，避免父子目标重复累加。
+- `v_target_monthly_effective`：只保留部门级月度目标；同月父、子组织都有目标时，父组织目标覆盖其所有后代目标——但仅限父行有实际内容（金额、开户目标、订单目标任一非 0）；全 0 的父组织行视同未设目标，不遮蔽子组织。经营总览和目标维护的「所有组织」汇总遵循该有效口径，避免父子目标重复累加；目标维护的部门输入行则读取 `biz_target_monthly` 原始部门记录，使父、子部门各自保存的 12 个月目标都能独立回显。
 - `v_revenue_monthly_effective_override`：过滤掉已被上级覆盖的子组织月度覆盖值。
 - `v_revenue_company_monthly_allocated`：先汇总每月 `total` 权威毛回款和退款，再按 `channel` 原始占比分配到渠道；`structure` 明确排除在权威总额与分摊权重之外。各渠道保留两位小数，按 `channel_id` 排序的最后一个渠道承接尾差，因此渠道合计与 total 精确相等。某指标的渠道权重合计为 0 时优先借用另一指标的渠道占比，两项权重都为 0 时由最后一渠道承接该指标总额。total 没有渠道行时一律生成 `channel_id/department_id = NULL` 的“未归属”记录；即使毛回款和退款都是 0，也作为显式事实保留并参与年度选源。
 - `v_revenue_gross_canonical`：按自然年选择唯一毛回款源。该年存在有效公司月度分摊时，整年只使用公司月度源；否则该年存在 `stat_date` 非空的真实订单时，整年只使用订单 `sales_amount_yuan`；否则使用日报与有效部门月度覆盖。
 - `v_revenue_refund_canonical`：按“月 + 渠道”优先读取成本表中非 `NULL` 的人工退款；成本行存在但退款为 `NULL` 仍回退当前自然年已选收入源。公司月度源使用分摊退款，订单源按月渠道聚合退款，日报源没有导入退款兜底。
 
-目标维护、成本维护和经营总览只能从 `v_revenue_gross_canonical` 读取毛回款，并从 `v_revenue_refund_canonical` 读取退款；维护页和看板的目标聚合只读取 `v_target_monthly_effective`。目标维护的金额、开户数、订单数均按组织树汇总并可独立保存；但公司月度或真实订单一旦成为该自然年权威源，实际完成覆盖在页面、保存接口和 Excel 导入三层均禁止写入，避免“保存成功但看板不变”。实际完成的保存和导入还必须满足 `year_month <= D-1 所属报告月`，未来月份只允许维护目标计划。人员级目标不再导入、查询或展示；迁移会删除历史人员目标行，并从数据库删除废弃的 `fact_sales_member_monthly`，运行时、初始化和清除链路均不再引用它。
+目标维护、成本维护和经营总览只能从 `v_revenue_gross_canonical` 读取毛回款，并从 `v_revenue_refund_canonical` 读取退款；看板和公司合计的目标聚合读取 `v_target_monthly_effective`，目标维护部门输入行读取 `biz_target_monthly` 的原始部门记录。目标维护的金额、开户数、订单数均按组织树汇总并可独立保存；但公司月度或真实订单一旦成为该自然年权威源，实际完成覆盖在页面、保存接口和 Excel 导入三层均禁止写入，避免“保存成功但看板不变”。实际完成的保存和导入还必须满足 `year_month <= D-1 所属报告月`，未来月份只允许维护目标计划。人员级目标不再导入、查询或展示；迁移会删除历史人员目标行，并从数据库删除废弃的 `fact_sales_member_monthly`，运行时、初始化和清除链路均不再引用它。
 
 公司月度和真实订单事实表都保留自身退款用于导入审计与未维护月份兜底；两类收入导入不再写入 `biz_channel_cost_monthly`，因此不会覆盖人工退款。成本维护即使填写为 `0` 也表示明确覆盖，不能回退到导入退款。首次迁移会把旧结构中无法区分语义的默认零值转成 `NULL`；迁移版本登记后重复执行不会清除新录入的明确零值。
 
@@ -143,7 +154,7 @@
 
 ## 迁移与回滚
 
-现有数据卷在 `cockpit` 目录执行 `npm run db:migrate`；阿里云生产环境在交付包目录执行 `bash update.sh /opt/ceodashboard`。两条路径共用 `cockpit/server/migration-manifest.tsv`，按“基础表 → 完整性 → runtime → 经营维护 → 积分唯一键 → 售前 → account”执行，并用 `schema_migrations` 跳过已完成版本。交付脚本在查询版本前先创建迁移台账，因此可直接升级没有台账的旧卷。空数据卷由 `docker/db-init-pg/ceo_dashboard_full.sql`（`pg_dump` 导出，含 42 张表、6 个视图与全量数据）建立主结构，再由本地 init 或交付 manifest 补齐增量结构。`scripts/migrations/*.sql` 与 manifest 中的建表脚本均为迁移到 Postgres 之前的 MySQL 历史文件；Postgres 库以 `scripts/postgres/baseline.sql` 为结构基线并沿用原有 `schema_migrations` 版本记录，因此在已迁移的库上执行 `npm run db:migrate` 不会再执行这些历史脚本。下列迁移记录的是历史结构演进过程：
+现有数据卷在 `cockpit` 目录执行 `npm run db:migrate`；阿里云生产环境在交付包目录执行 `bash update.sh /opt/ceodashboard`。两条路径共用 `cockpit/server/migration-manifest.tsv`，按“基础表 → 完整性 → runtime → 经营维护 → 积分唯一键 → 售前 → account”执行，并用 `schema_migrations` 跳过已完成版本。交付脚本在查询版本前先创建迁移台账，因此可直接升级没有台账的旧卷。空数据卷由 `docker/db-init-pg/ceo_dashboard_full.sql`（`pg_dump` 导出，含 50 张表、6 个视图与全量数据）建立主结构，再由本地 init 或交付 manifest 补齐增量结构。`scripts/migrations/*.sql` 与 manifest 中的建表脚本均为迁移到 Postgres 之前的 MySQL 历史文件；Postgres 库以 `scripts/postgres/baseline.sql` 为结构基线并沿用原有 `schema_migrations` 版本记录，因此在已迁移的库上执行 `npm run db:migrate` 不会再执行这些历史脚本。下列迁移记录的是历史结构演进过程：
 
 1. 补齐日报组织与实际开户字段。
 2. 将历史 `manual_department` 行按“同部门同月最新 ID”迁入覆盖表，再从日报事实表删除旧汇总行。

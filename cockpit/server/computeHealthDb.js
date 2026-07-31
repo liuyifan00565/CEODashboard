@@ -57,7 +57,17 @@ const HEALTH_ROW_SELECT = `
       SUM(f.deduct_points) FILTER (WHERE f.stat_date > a.d - $ANOMALY) AS sum_anomaly,
       SUM(f.deduct_points)                                             AS sum_digest,
       SUM(f.deduct_points * f.deduct_points)
-        FILTER (WHERE f.stat_date > a.d - $ANOMALY)                    AS sumsq_anomaly
+        FILTER (WHERE f.stat_date > a.d - $ANOMALY)                    AS sumsq_anomaly,
+      -- 试用版判档要的两个量，正式版用不上。
+      -- 活跃天数：缺行代表当天零消耗，所以只能数「有行且 deduct > 0」的天，
+      -- 与 last_used 的口径一致（同一个 deduct_points > 0）。
+      COUNT(*) FILTER (
+        WHERE f.stat_date > a.d - $SHORT AND f.deduct_points > 0)      AS active_days_short,
+      -- 前一个等长窗口（d−14, d−7]，用来比「这周比上周多还是少」。
+      -- 两个窗口必须等长且不重叠，否则比值没有意义。
+      SUM(f.deduct_points) FILTER (
+        WHERE f.stat_date > a.d - $SHORT * 2 AND f.stat_date <= a.d - $SHORT)
+                                                                       AS sum_prev_short
     FROM fact_platform_account_daily f
     CROSS JOIN anchor a
     WHERE f.stat_date > a.d - $DIGEST AND f.stat_date <= a.d
@@ -91,6 +101,8 @@ const HEALTH_ROW_SELECT = `
     COALESCE(g.sum_anomaly, 0)          AS "usageAnomaly",
     COALESCE(g.sum_digest, 0)           AS "usageDigest",
     COALESCE(g.sumsq_anomaly, 0)        AS "usageAnomalySq",
+    COALESCE(g.active_days_short, 0)    AS "activeDaysShort",
+    COALESCE(g.sum_prev_short, 0)       AS "usagePrevShort",
     lu.d                                AS "lastUsedDate"
   FROM dim_platform_account p
   LEFT JOIN dim_compute_level l ON l.level = p.level
@@ -161,6 +173,9 @@ export function mapHealthRow(row, windows = HEALTH_WINDOWS) {
     usageShort: short,
     usageAnomaly: anomaly,
     usageDigest: num(row.usageDigest),
+    // 试用分档用：近 7 日活跃天数，以及前一个 7 日窗口的消耗。
+    activeDaysShort: num(row.activeDaysShort),
+    usagePrevShort: num(row.usagePrevShort),
     // 短窗即近 7 日、长窗即近 30 日，引擎里的 daily7 / daily30 直接读这两个别名，
     // 不再单独跑一遍同窗口的聚合。
     usageRecent: short,
@@ -241,16 +256,23 @@ export async function loadComputeHealthPage({ page = 1, pageSize = 500, windows 
 export async function loadComputeHealthRows({ windows = HEALTH_WINDOWS } = {}) {
   const connection = await createDbConnection();
   try {
-    const [rows, integrity] = await Promise.all([
-      queryRows(connection, bindWindows(HEALTH_ROW_SELECT, windows)),
-      loadHealthWindowIntegrity(connection, windows),
-    ]);
-    return {
-      rows: rows.map((row) => mapHealthRow(row, windows)),
-      integrity,
-      windows,
-    };
+    return await loadComputeHealthRowsFromConnection(connection, { windows });
   } finally {
     await connection.end();
   }
+}
+
+export async function loadComputeHealthRowsFromConnection(
+  connection,
+  { windows = HEALTH_WINDOWS } = {},
+) {
+  const [rows, integrity] = await Promise.all([
+    queryRows(connection, bindWindows(HEALTH_ROW_SELECT, windows)),
+    loadHealthWindowIntegrity(connection, windows),
+  ]);
+  return {
+    rows: rows.map((row) => mapHealthRow(row, windows)),
+    integrity,
+    windows,
+  };
 }

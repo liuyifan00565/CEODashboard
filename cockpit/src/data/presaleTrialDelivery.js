@@ -56,6 +56,14 @@ const COMPARISON_DEFINITIONS = Object.freeze({
 
 const COMPARISON_KEYS = Object.freeze(Object.keys(COMPARISON_DEFINITIONS));
 
+// 这些指标只由售前 Excel 明细算出：所选月没导入时它们是 0，而 0 会被读成「一个都没转化」。
+// urgentRisk 不在其中——它统计的是有效到期日落在本月的试用，来源是更早月份导入的行，
+// 本月没导入照样是真数（本地库 7 月的 30 个超期就来自 6 月导入的试用）。
+// 成交版本占比也不在其中：它走 conversionEvents 的跃迁日，不依赖本月有没有导入。
+export const MONTH_IMPORT_DEPENDENT_KEYS = Object.freeze([
+  'newTrials', 'convertedCustomers', 'conversionRate', 'expectedAmountWan', 'averageTrialDays',
+]);
+
 function roundToOne(value) {
   return Math.round((Number(value) + Number.EPSILON) * 10) / 10;
 }
@@ -121,16 +129,9 @@ function eventOccurredBy(value, asOfDate) {
   return Boolean(value && String(value) <= endOfDate(asOfDate));
 }
 
-function getExtensionDaysAsOf(trial, asOfDate) {
-  return (trial.extensions || []).reduce((sum, extension) => (
-    eventOccurredBy(extension.approvedAt, asOfDate)
-      ? sum + Number(extension.additionalDays || 0)
-      : sum
-  ), 0);
-}
-
-function getEffectiveExpiryDate(trial, asOfDate) {
-  return addDays(trial.baseExpiryDate, getExtensionDaysAsOf(trial, asOfDate));
+// 试用延期功能下线后到期日只有一个来源：导入维护的原始到期日。
+function getEffectiveExpiryDate(trial) {
+  return trial.baseExpiryDate;
 }
 
 function resolveAssignment(trial, asOfValue) {
@@ -202,8 +203,7 @@ function isForecastEligible(trial, monthKey, asOfDate) {
 function enrichTrial(trial, asOfDate, monthKey) {
   const enriched = {
     ...trial,
-    effectiveExpiryDate: getEffectiveExpiryDate(trial, asOfDate),
-    extensionDaysAsOf: getExtensionDaysAsOf(trial, asOfDate),
+    effectiveExpiryDate: getEffectiveExpiryDate(trial),
     owner: resolveAssignment(trial, asOfDate),
     isOpen: isOpenAsOf(trial, asOfDate),
     isWon: isWonAsOf(trial, asOfDate),
@@ -340,6 +340,224 @@ export function buildConversionCohorts({
 // 任何进度点的转化率都是 0，画出来是一条恒零线，反而会被读成「转化率为零」。
 // 结论：这个业务没有早期信号，只能等队列成熟——因此月份选择器必须能回溯足够远。
 
+// 队列视角：一个 x 位置 = 一个开通月 = 同一批账号，柱子的分段就是这批账号今天的去向。
+// 转化率因此是这根柱自己的算术（已成交 ÷ 柱高），读者不用跨月对照，也不用相信图例。
+// 上一版把「按开通月的在试」和「按成交月的成交」并排画在一条月份轴上，同一个刻度对两根柱
+// 是两个时间基准，而且那条转化率线的分母根本没画出来，除不出图上的数——本文件不再这样做。
+const OPENED_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+// 队列的成交窗口：最早一笔成交不会早于开通后约 20 天（试用期跑不完就不会付款），
+// 最晚一笔按试用期 30 天 + 7 天宽限再留余量，取 60 天。
+const COHORT_CONVERSION_START_DAYS = 20;
+const COHORT_CONVERSION_WINDOW_DAYS = 60;
+
+// 分母小于这个数就不给转化率：2025 年多数月只剩 1–10 个可判定账号，一笔成交能把率甩动 10pp。
+const MIN_RATE_DENOMINATOR = 20;
+
+/**
+ * 队列的成交窗口与成交追踪窗口的关系，决定这根柱的成交率能不能画。
+ * 判的是**成交窗口**不是开通月：4 月开通的队列在 5 月成交，早晚要看 5 月追没追到。
+ * - preTracking：成交窗口起点早于追踪起点，早期成交没记下，全掉进「正式版·无成交记录」。
+ * - postTracking：整个成交窗口都在追踪终点之后，一笔都还观察不到。
+ *   这两种算出来都是假的 0%，不给点——但原因相反，tooltip 必须分开说。
+ * - accruing：窗口起点在追踪区间内但还没走完，队列仍在继续成交，当前值是下限，画空心点。
+ * - covered：窗口完整落在追踪区间内，实心点。
+ */
+export function resolveCohortCoverage(monthKey, { start, end } = {}) {
+  if (!start || !end) return 'preTracking';
+  const windowStart = addDays(`${monthKey}-01`, COHORT_CONVERSION_START_DAYS);
+  const windowEnd = addDays(monthEndDate(monthKey), COHORT_CONVERSION_WINDOW_DAYS);
+  if (windowStart < start) return 'preTracking';
+  if (windowStart > end) return 'postTracking';
+  if (windowEnd > end) return 'accruing';
+  return 'covered';
+}
+
+/**
+ * 两张图共用的月份轴：从最早有数据的月排到最晚，中间一个月都不跳。
+ * 各自只保留「有数据的月」会让两张图的刻度错位——本地 2024-10/11 队列图没有账号、
+ * 月度图有分母，两张图叠在一起就对不上同一根柱。空月补零，不隐藏。
+ */
+export function monthKeyRange(fromMonthKey, toMonthKey) {
+  if (!OPENED_MONTH_PATTERN.test(fromMonthKey || '') || !OPENED_MONTH_PATTERN.test(toMonthKey || '')) return [];
+  const months = [];
+  let [year, month] = fromMonthKey.split('-').map(Number);
+  while (`${year}-${String(month).padStart(2, '0')}` <= toMonthKey) {
+    months.push(`${year}-${String(month).padStart(2, '0')}`);
+    month += 1;
+    if (month > 12) { month = 1; year += 1; }
+  }
+  return months;
+}
+
+export function buildAccountTrialCohorts(
+  cohortsByMonth,
+  snapshotDate,
+  selectedMonthKey,
+  dealTrackingRange = {},
+  axisMonths = null,
+) {
+  const byMonth = new Map((cohortsByMonth || [])
+    .filter((row) => OPENED_MONTH_PATTERN.test(String(row.monthKey)))
+    .map((row) => [String(row.monthKey), row]));
+  const keys = axisMonths?.length
+    ? axisMonths
+    : [...byMonth.keys()].sort((left, right) => left.localeCompare(right));
+
+  const months = keys
+    .map((monthKey) => {
+      const row = byMonth.get(monthKey) || {};
+      const stillTrial = Number(row.stillTrial || 0);
+      const won = Number(row.won || 0);
+      const lapsed = Number(row.lapsed || 0);
+      const officialUnknown = Number(row.officialUnknown || 0);
+      // 分母只认去向已知的三段。把「正式版·无成交记录」并进分母会低估（里面混着从没试用过的
+      // 直签），并进分子会高估（当前正式版 1516 个，查得到跃迁日的只有 51 个）——所以它单独
+      // 成一段，只用来给出转化率的下界。
+      const knownCohort = stillTrial + won + lapsed;
+      const coverage = resolveCohortCoverage(monthKey, dealTrackingRange);
+      const ratable = (coverage === 'covered' || coverage === 'accruing')
+        && knownCohort >= MIN_RATE_DENOMINATOR;
+      return {
+        monthKey,
+        stillTrial,
+        won,
+        lapsed,
+        officialUnknown,
+        knownCohort,
+        coverage,
+        conversionRate: ratable ? calculateConversionRate(won, knownCohort) : null,
+        conversionRateLow: ratable ? calculateConversionRate(won, knownCohort + officialUnknown) : null,
+      };
+    })
+    .map((row) => ({
+      ...row,
+      monthLabel: toMonthLabel(row.monthKey),
+      isSelected: row.monthKey === selectedMonthKey,
+    }));
+
+  return {
+    source: 'account',
+    totalCustomers: months.reduce((sum, row) => sum + row.stillTrial, 0),
+    totalKnownDeals: months.reduce((sum, row) => sum + row.won, 0),
+    totalUnknown: months.reduce((sum, row) => sum + row.officialUnknown, 0),
+    dealTrackingRange: { start: dealTrackingRange?.start || '', end: dealTrackingRange?.end || '' },
+    months,
+    snapshotDate: snapshotDate || '',
+  };
+}
+
+// 账龄分档，从新到旧；图上自下而上按这个顺序堆叠。
+export const TRIAL_AGE_BANDS = Object.freeze([
+  { key: 'new', label: '本月新开' },
+  { key: 'd60', label: '开通 0-2 月' },
+  { key: 'd180', label: '开通 2-6 月' },
+  { key: 'old', label: '开通 6 月以上' },
+]);
+
+/**
+ * 月度成交率的覆盖判定。这里比队列图简单：分子分母都按成交月归月，
+ * 直接看该月与成交追踪窗口的关系即可，不用推算成交窗口。
+ * - untracked：整月都在追踪窗口之外，一笔都观察不到。
+ * - partial：与窗口有交集但没被完整覆盖，当月成交数是下限，画空心点。
+ * - covered：整月落在窗口内，实心点。
+ */
+export function resolveMonthCoverage(monthKey, { start, end } = {}) {
+  if (!start || !end) return 'untracked';
+  const monthStart = `${monthKey}-01`;
+  const monthEnd = monthEndDate(monthKey);
+  if (monthEnd < start || monthStart > end) return 'untracked';
+  return monthStart >= start && monthEnd <= end ? 'covered' : 'partial';
+}
+
+/**
+ * 月度成交率：`当月成交 ÷ 当月所有可能发生的成交`，全部按成交月归月。
+ *
+ * 分母是「该月内任一时刻是试用账号的账号」（成交的算到成交前那一段），因此**分子必然是
+ * 分母的子集**，图上柱高与成交数能直接相除。分母不按账龄收窄——收窄就破坏子集关系——而是
+ * 按账龄摊成四段：本地 2026-06 的 1296 个可能成交里有 991 个开通超半年、成交率 0.1%，
+ * 把新开试用真实的 15–18% 摊薄成 4.0%。摊开之后「卖得差」和「囤了太多死试用」才分得开。
+ */
+export function buildMonthlyConversionRate(
+  poolRows = [],
+  { selectedMonthKey, dealTrackingRange = {}, axisMonths = null } = {},
+) {
+  const byMonth = new Map();
+  for (const row of poolRows || []) {
+    const monthKey = String(row.monthKey);
+    if (!OPENED_MONTH_PATTERN.test(monthKey)) continue;
+    if (!byMonth.has(monthKey)) byMonth.set(monthKey, { monthKey, bands: {}, pool: 0, deals: 0 });
+    const month = byMonth.get(monthKey);
+    const pool = Number(row.poolCount || 0);
+    const deals = Number(row.dealCount || 0);
+    month.bands[String(row.ageBand)] = { pool, deals };
+    month.pool += pool;
+    month.deals += deals;
+  }
+
+  // 与队列图共用月份轴，空月补零：两张图上下叠着看，刻度必须一根对一根。
+  const keys = axisMonths?.length
+    ? axisMonths
+    : [...byMonth.keys()].sort((left, right) => left.localeCompare(right));
+
+  const months = keys
+    .map((monthKey) => byMonth.get(monthKey) || { monthKey, bands: {}, pool: 0, deals: 0 })
+    .map((row) => {
+      const coverage = resolveMonthCoverage(row.monthKey, dealTrackingRange);
+      const ratable = coverage !== 'untracked' && row.pool >= MIN_RATE_DENOMINATOR;
+      return {
+        ...row,
+        // 每档都补齐，缺档在图上要画成 0 而不是断层。
+        bands: Object.fromEntries(TRIAL_AGE_BANDS.map((band) => [
+          band.key,
+          row.bands[band.key] || { pool: 0, deals: 0 },
+        ])),
+        coverage,
+        conversionRate: ratable ? calculateConversionRate(row.deals, row.pool) : null,
+        // 全量口径留一份：账龄筛选之后 pool/deals 会变小，tooltip 仍要说清被排除掉多少。
+        poolAll: row.pool,
+        dealsAll: row.deals,
+        monthLabel: toMonthLabel(row.monthKey),
+        isSelected: row.monthKey === selectedMonthKey,
+      };
+    });
+
+  return {
+    months,
+    totalDeals: months.reduce((sum, row) => sum + row.deals, 0),
+    dealTrackingRange: { start: dealTrackingRange?.start || '', end: dealTrackingRange?.end || '' },
+  };
+}
+
+/**
+ * 按试用账龄筛选分母，成交率跟着只算被选中的档。
+ *
+ * 分子分母**同时**按同一组档筛选，子集关系因此原样保住：勾掉「开通 6 月以上」，
+ * 那一档的 991 个可能成交和它自己的 1 笔成交一起离开，不是只砍分母把率抬上去。
+ * 本地 2026-06：全选 52/1296 = 4.0%，去掉 6 月以上 51/305 = 16.7%——
+ * 这两个数都对，差别在于问的是「所有在试账号」还是「还算新鲜的那批」。
+ *
+ * 分母变小之后 MIN_RATE_DENOMINATOR 照常生效：只勾「开通 2-6 月」时本地 6 月分母只有 12，
+ * 一笔成交就能把率甩到 25%，这种月份不给率。
+ */
+export function applyAgeBandFilter(months = [], selectedKeys = null) {
+  const allKeys = TRIAL_AGE_BANDS.map((band) => band.key);
+  const keys = selectedKeys?.length ? allKeys.filter((key) => selectedKeys.includes(key)) : allKeys;
+  return (months || []).map((row) => {
+    const pool = keys.reduce((sum, key) => sum + (row.bands?.[key]?.pool || 0), 0);
+    const deals = keys.reduce((sum, key) => sum + (row.bands?.[key]?.deals || 0), 0);
+    const ratable = row.coverage !== 'untracked' && pool >= MIN_RATE_DENOMINATOR;
+    return {
+      ...row,
+      pool,
+      deals,
+      selectedAgeBands: keys,
+      isAllAgeBands: keys.length === allKeys.length,
+      conversionRate: ratable ? calculateConversionRate(deals, pool) : null,
+    };
+  });
+}
+
 // 存量视角：截止统计日累计开过多少试用账号，现在分别落在哪个状态。
 // 与队列视角对账：累计转正 = Σ 各月队列的累计成交。
 export function buildTrialInventory({ trials = [], asOfDate }) {
@@ -355,6 +573,7 @@ export function buildTrialInventory({ trials = [], asOfDate }) {
   )).length;
   const startMonths = members.map((trial) => monthKeyOf(trial.trialStartDate)).sort();
   return {
+    source: 'presale',
     totalCustomers: members.length,
     activeCustomers: openMembers.length - overdueCustomers,
     overdueCustomers,
@@ -578,7 +797,6 @@ export function buildPresaleTrialSnapshot({
   previousMetrics = {},
   source = 'mysql',
   containsSeedData = false,
-  canExtend = false,
   monthOptions = PRESALE_TRIAL_MONTH_OPTIONS,
   currentCustomer = null,
 }) {
@@ -618,7 +836,7 @@ export function buildPresaleTrialSnapshot({
   const purchasedVersionCatalog = buildDynamicCatalog(versions, preparedTrials, 'purchasedVersionKey', 'purchasedVersionName');
   const selectedCohortMembers = cohortMembersOfMonth(preparedTrials, monthKey, asOfDate);
   const versionFunnel = buildVersionFunnel({ members: selectedCohortMembers, versionCatalog, asOfDate });
-  const trialInventory = buildTrialInventory({ trials: preparedTrials, asOfDate });
+  const presaleTrialInventory = buildTrialInventory({ trials: preparedTrials, asOfDate });
   const pricedForecastTrials = forecastTrials.filter((trial) => trial.expectedVersionKey && versionPrice(trial, versionByKey) > 0);
   const monthlyExpiryTrials = operationalTrials.filter((trial) => monthKeyOf(trial.effectiveExpiryDate) === monthKey);
   const nearDeadlineTrials = monthlyExpiryTrials.filter((trial) => trial.riskState === 'near');
@@ -638,10 +856,61 @@ export function buildPresaleTrialSnapshot({
   const currentMonthActiveTrials = currentTrials.filter((trial) => monthKeyOf(trial.trialStartDate) === monthKey);
   const historicalCarryover = currentTrials.length - currentMonthActiveTrials.length;
   const newTrials = uniqueByCustomer(preparedTrials.filter((trial) => monthKeyOf(trial.trialStartDate) === monthKey)).length;
+
+  // 「当前试用」这一族改用平台账号快照；尚未产生快照（功能刚上线）才沿用手工导入口径。
+  // 售前 Excel 明细只覆盖导入过的月份，某个月没上传 KPI 就掉成 0，而库里其实还有几百个在试账号：
+  // 本地库 7 月按明细算是 0，账号维表同一天有 554 个未过期试用账号。
+  // 账号口径不随月份选择器变化，取的是「此刻还活着的试用账号」，与下方分布环图同源。
+  const usesCurrentCustomerSnapshot = Boolean(currentCustomer?.available);
+  const snapshotTrialTotal = usesCurrentCustomerSnapshot
+    ? (currentCustomer.trialChannelCounts || []).reduce((sum, row) => sum + Number(row.count || 0), 0)
+    : 0;
+  // 两张图共用一条月份轴，中间不跳月：它们上下叠着看，刻度必须一根对一根。
+  // 各自只保留有数据的月会错位——本地 2024-10/11 队列图没有账号、月度图有分母。
+  const chartAxisMonths = usesCurrentCustomerSnapshot
+    ? (() => {
+      const keys = [
+        ...(currentCustomer.trialCohortsByMonth || []).map((row) => String(row.monthKey)),
+        ...(currentCustomer.monthlyConversionPool || []).map((row) => String(row.monthKey)),
+      ].filter((key) => OPENED_MONTH_PATTERN.test(key)).sort();
+      return keys.length ? monthKeyRange(keys[0], keys[keys.length - 1]) : [];
+    })()
+    : [];
+  const accountTrialInventory = usesCurrentCustomerSnapshot
+    ? buildAccountTrialCohorts(
+      currentCustomer.trialCohortsByMonth,
+      currentCustomer.snapshotDate,
+      monthKey,
+      currentCustomer.dealTrackingRange,
+      chartAxisMonths,
+    )
+    : null;
+  // 队列图按开通月，这张按成交月——两条轴含义不同，所以是两张图，不是一张图上两组系列。
+  const monthlyConversionRate = usesCurrentCustomerSnapshot
+    ? buildMonthlyConversionRate(currentCustomer.monthlyConversionPool, {
+      selectedMonthKey: monthKey,
+      dealTrackingRange: currentCustomer.dealTrackingRange,
+      axisMonths: chartAxisMonths,
+    })
+    : null;
+  // 所选月开通数从同一份按月明细里取，不再单独查库，两处不可能对不上。
+  const snapshotTrialOpenedInMonth = accountTrialInventory
+    ? (accountTrialInventory.months.find((row) => row.monthKey === monthKey)?.stillTrial || 0)
+    : 0;
+
+  // 该月的售前 Excel 是否导入过：既没有本月开始的试用，也没有本月成交，就是没导入。
+  // 这种情况下转化率/预计金额/平均周期显示 0 会被读成「一个都没转化」，必须把「没有数据」
+  // 和「数据是 0」分开——本地库 7 月就是没导入，不是当月一个都没转。
+  const hasPresaleDetailForMonth = newTrials > 0 || wonThisMonth.length > 0;
+  // 在试构成图跟着走账号口径，各月之和恒等于顶部 KPI；没有快照才回退售前明细的四段存量条。
+  const trialInventory = accountTrialInventory || presaleTrialInventory;
+
   const kpis = {
-    currentTrials: currentTrials.length,
-    currentMonthActiveTrials: currentMonthActiveTrials.length,
-    historicalCarryover,
+    currentTrials: usesCurrentCustomerSnapshot ? snapshotTrialTotal : currentTrials.length,
+    currentMonthActiveTrials: usesCurrentCustomerSnapshot ? snapshotTrialOpenedInMonth : currentMonthActiveTrials.length,
+    historicalCarryover: usesCurrentCustomerSnapshot
+      ? snapshotTrialTotal - snapshotTrialOpenedInMonth
+      : historicalCarryover,
     newTrials,
     convertedCustomers: wonThisMonth.length,
     // 试用转化率改为「本月开始的试用队列 / 开始后 30 天内成交」，历史池口径降为对照。
@@ -704,7 +973,6 @@ export function buildPresaleTrialSnapshot({
   });
 
   // 每日快照可用时，两张饼图改用自动同步口径；尚未产生快照（功能刚上线）则继续沿用手工导入口径。
-  const usesCurrentCustomerSnapshot = Boolean(currentCustomer?.available);
   const distribution = usesCurrentCustomerSnapshot
     ? applyCurrentTrialCounts(baseDistribution, currentCustomer.trialChannelCounts)
     : baseDistribution;
@@ -853,7 +1121,7 @@ export function buildPresaleTrialSnapshot({
     return [channel.key, staffRows];
   }));
 
-  const extensionCandidates = operationalTrials.map((trial) => ({
+  const expiryWatchlist = operationalTrials.map((trial) => ({
     id: trial.id,
     customerName: trial.customerName,
     channelKey: trial.channelKey,
@@ -867,9 +1135,6 @@ export function buildPresaleTrialSnapshot({
       : '试用版',
     baseExpiryDate: trial.baseExpiryDate,
     expiryDate: trial.effectiveExpiryDate,
-    extensionDays: trial.extensionDaysAsOf,
-    // 只数统计日前已批准的延期，7 月批的延期不能出现在 6 月回看里。
-    extensionCount: (trial.extensions || []).filter((extension) => eventOccurredBy(extension.approvedAt, asOfDate)).length,
     daysRemaining: differenceInDays(asOfDate, trial.effectiveExpiryDate),
     riskState: trial.riskState,
     forecastEligible: isForecastEligible(trial, monthKey, asOfDate),
@@ -878,7 +1143,6 @@ export function buildPresaleTrialSnapshot({
   return {
     source,
     containsSeedData,
-    canExtend,
     hasData: preparedTrials.length > 0,
     monthKey,
     monthLabel,
@@ -897,6 +1161,13 @@ export function buildPresaleTrialSnapshot({
       conversionRate: previousCohort?.conversionRate || 0,
     }),
     conversionTrend,
+    // 有账号快照就画按开通月的队列去向柱；没有快照才回退到售前明细的队列趋势。
+    accountConversionTrend: accountTrialInventory?.months || null,
+    accountKnownDealTotal: accountTrialInventory?.totalKnownDeals ?? 0,
+    accountUnknownTotal: accountTrialInventory?.totalUnknown ?? 0,
+    accountDealTrackingRange: accountTrialInventory?.dealTrackingRange || null,
+    // 按成交月的月度成交率：分子分母同月同源，分子是分母的子集。
+    monthlyConversionRate: monthlyConversionRate?.months || null,
     trialInventory,
     versionFunnel,
     versionFunnelByChannel,
@@ -905,6 +1176,7 @@ export function buildPresaleTrialSnapshot({
     conversionVersionBreakdownByChannel,
     usesCurrentCustomerSnapshot,
     currentCustomerSnapshotDate: usesCurrentCustomerSnapshot ? currentCustomer.snapshotDate : '',
+    hasPresaleDetailForMonth,
     currentCustomerDealCount: currentCustomerDeals ? currentCustomerDeals.length : 0,
     // 成交客户明细：跟随环图同一批成交事实。快照口径用 level 级版本 key，
     // 手工口径用购买版本 key，保证点环图版本能筛到同一批客户。
@@ -928,7 +1200,7 @@ export function buildPresaleTrialSnapshot({
           openedAt: trial.accountOpenedDate || '',
         })),
     staffLoadsByChannel,
-    extensionCandidates,
+    expiryWatchlist,
     trials: preparedTrials,
     unassignedOwners: operationalTrials.filter((trial) => !trial.owner).length,
     capacityLimit: DELIVERY_CAPACITY_LIMIT,
@@ -989,7 +1261,6 @@ export async function loadPresaleTrialDashboard(monthKey = DEFAULT_PRESALE_TRIAL
     asOfDate: payload.previousAsOfDate,
     monthLabel: payload.previousMonthLabel,
     previousMonthLabel: toMonthLabel(previousMonthKey(payload.previousMonthKey)),
-    canExtend: false,
     previousMetrics: {},
     // 上月快照用于环比基线；快照口径只覆盖两张饼图，不参与环比，这里显式关掉避免误用本月快照。
     currentCustomer: null,
@@ -1013,23 +1284,27 @@ export function buildComparisonSeries(monthlyComparison = []) {
   const previous = monthlyComparison[monthlyComparison.length - 2];
   return COMPARISON_KEYS.map((key) => {
     const definition = COMPARISON_DEFINITIONS[key];
+    // 依赖本月导入的指标，在没导入的月份上不给数也不给环比结论：否则「7 月未导入」会被
+    // 算成「转化率恶化 19.8pp」「新增试用下降 100%」，把一次没上传说成业务崩了。
+    const dependsOnImport = MONTH_IMPORT_DEPENDENT_KEYS.includes(key);
+    const hasValue = (month) => !dependsOnImport || month?.hasPresaleDetail !== false;
     const current = Number(latest.metrics?.[key] || 0);
     const prior = Number(previous?.metrics?.[key] || 0);
+    const comparable = hasValue(latest) && hasValue(previous);
     return {
       key,
       label: definition.label,
-      points: monthlyComparison.map((month) => {
-        const value = Number(month.metrics?.[key] || 0);
-        return {
-          monthKey: month.monthKey,
-          monthLabel: month.monthLabel,
-          value,
-          label: formatMetricValue(value, definition),
-        };
-      }),
-      currentRaw: current,
-      previousRaw: prior,
-      ...formatComparisonChange(key, current, prior),
+      points: monthlyComparison.map((month) => ({
+        monthKey: month.monthKey,
+        monthLabel: month.monthLabel,
+        value: hasValue(month) ? Number(month.metrics?.[key] || 0) : null,
+        label: hasValue(month) ? formatMetricValue(Number(month.metrics?.[key] || 0), definition) : '未导入',
+      })),
+      currentRaw: comparable ? current : null,
+      previousRaw: comparable ? prior : null,
+      ...(comparable
+        ? formatComparisonChange(key, current, prior)
+        : { changeLabel: '—', status: '未导入', statusTone: 'neutral' }),
     };
   });
 }
@@ -1047,13 +1322,13 @@ function buildMonthlyComparison(payload, snapshot) {
       asOfDate: resolveHistoricalAsOfDate(key, snapshot.asOfDate),
       monthLabel: toMonthLabel(key),
       previousMonthLabel: toMonthLabel(previousMonthKey(key)),
-      canExtend: false,
       previousMetrics: {},
     });
     return {
       monthKey: key,
       monthLabel: toMonthLabel(key),
       isSelected,
+      hasPresaleDetail: monthSnapshot.hasPresaleDetailForMonth,
       metrics: {
         ...toComparisonMetrics(monthSnapshot.kpis),
         conversionRate: cohortRateByMonth.get(key) || 0,
@@ -1079,16 +1354,3 @@ export async function loadPresaleConversionTrend(monthKey = DEFAULT_PRESALE_TRIA
   });
 }
 
-function createRequestKey() {
-  if (globalThis.crypto?.randomUUID) return `trial-extension:${globalThis.crypto.randomUUID()}`;
-  return `trial-extension:${Date.now()}:${Math.random().toString(36).slice(2, 12)}`;
-}
-
-export async function saveTrialExtension({ trialId, additionalDays, reason = '', requestKey = createRequestKey() }, fetchImpl = globalThis.fetch) {
-  if (typeof fetchImpl !== 'function') throw new Error('当前环境不支持保存试用延期。');
-  return fetchJson(fetchImpl, '/api/presale-trial-extensions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ trialId, additionalDays, reason, requestKey }),
-  });
-}

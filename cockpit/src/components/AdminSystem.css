@@ -518,6 +518,14 @@
   line-height: 1.45;
 }
 
+/* 页面级提示直接挂在 .adm-page 下，没有卡片内边距托着，默认会贴在容器最左边，
+   比卡片里的任何文字都靠左。这里对齐到表格首列文字，而不是卡片内边缘：
+   .adm-surface 的 14px + .adm-table 单元格的 10px = 24px。
+   用子选择器限定：对话框和卡片内部的 .adm-message 不受影响。 */
+.adm-page > .adm-message {
+  padding: 0 24px;
+}
+
 .adm-message--error,
 .adm-message--expired,
 .adm-message--unknown {
@@ -527,6 +535,46 @@
 .adm-message--success,
 .adm-message--ready {
   color: var(--good);
+}
+
+.adm-message--partial {
+  color: var(--semantic-warning);
+}
+
+.adm-api-sync {
+  display: grid;
+  gap: 14px;
+}
+
+.adm-data-boundary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.adm-data-boundary > div,
+.adm-api-sync__control {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass-cell);
+}
+
+.adm-data-boundary strong {
+  color: var(--txt);
+  font-size: 12px;
+}
+
+.adm-data-boundary p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.adm-api-sync > .mnt-crm-sync {
+  margin-bottom: 0;
 }
 
 .adm-table-shell {
@@ -562,7 +610,7 @@
   position: sticky;
   z-index: 2;
   top: 0;
-  background: rgba(0,0,0,.16);
+  background: var(--table-header-overlay);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   color: var(--muted);
@@ -1042,7 +1090,8 @@
 
 .adm-dialog {
   position: fixed;
-  z-index: 100;
+  /* 按打开顺序叠放：后打开的弹窗在上（--adm-dialog-z 由 AccessibleDialog 按弹窗栈深度写入）。 */
+  z-index: var(--adm-dialog-z, 100);
   inset: 0;
   display: grid;
   place-items: center;
@@ -1164,6 +1213,10 @@
 }
 
 @media (max-width: 760px) {
+  .adm-data-boundary {
+    grid-template-columns: 1fr;
+  }
+
   .adm-responsibility-note {
     grid-template-columns: 1fr;
     gap: 4px;
@@ -1346,4 +1399,57 @@
 .adm-totp__copy:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--focus-outline);
+}
+
+/* 账户管理 · 可见页面勾选弹窗 */
+.adm-page-access {
+  display: grid;
+  gap: 14px;
+}
+
+.adm-page-access__group {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--glass-cell);
+}
+
+.adm-page-access__group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--txt);
+}
+
+.adm-page-access__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 12px;
+}
+
+.adm-page-access__grid .adm-check input:disabled + * ,
+.adm-page-access__grid .adm-check:has(input:disabled) {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.adm-page-access__granted {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--glass-cell);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.adm-page-access__granted strong {
+  font-size: 12px;
+  color: var(--txt);
 }

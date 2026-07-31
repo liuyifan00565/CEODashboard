@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-30 CST | Update content: The CEO role no longer exists; only super_admin can configure TOTP. -->
 <!-- Update time: 2026-07-24 CST | Update content: Security hardening — session tokens hashed at rest (sha256), TOTP device secrets encrypted at rest (AES-256-GCM via AUTH_SECRET_KEY, lazy migration), TOTP replay prevention (last_used_step), and password-login rate limiting (auth_login_throttle). -->
 <!-- Update time: 2026-07-24 CST | Update content: Per-device model — each bound device has its own secret, managed in a table (add/confirm/delete); master switch pauses login enforcement without deleting devices; login accepts any confirmed device's code. -->
 <!-- Update time: 2026-07-24 CST | Update content: Document super-admin TOTP two-factor auth: enrollment-based enforcement, login challenge, lockout, tables, and endpoints. -->
@@ -8,7 +9,7 @@
 
 ## 适用范围与模型
 
-- **仅 `super_admin` 角色**可以配置两步验证。CEO 及其他角色不在本功能范围内。
+- **仅 `super_admin` 角色**可以配置两步验证。管理员、员工与自定义角色不在本功能范围内。
 - **按设备管理**：一个账号可绑定多台设备（如经理、CEO 各自的手机），**每台设备各有独立密钥**。登录时输入任一已确认设备的动态码即可通过；某台设备手机丢失时，其他设备仍可登录。
 - **删除即吊销**：删除某台设备会删除其密钥，该设备的动态码立即失效，不影响其他设备。
 - **主开关**：`dim_user_totp.is_enabled` 控制登录是否强制两步验证。停用只是暂停登录校验，**保留已绑定设备**，可随时重新启用；这与「删除设备（吊销）」是两回事。

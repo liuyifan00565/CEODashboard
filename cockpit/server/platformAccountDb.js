@@ -1,5 +1,6 @@
-// 更新时间: 2026-07-28 CST
-// 更新内容: 当前客户页改为直读 dim_platform_account，不再逐页代理外部接口。
+// 更新时间: 2026-07-30 CST
+// 更新内容: 新增 excludeLevels 参数，支持整档关掉试用版、免费版。
+//          当前客户页改为直读 dim_platform_account，不再逐页代理外部接口。
 //          新增 /api/current-customers/refresh 增量刷新入口，并把全量同步时间与增量刷新时间
 //          拆成 syncedAt / refreshedAt 两个字段返回。
 import { createDbConnection, queryRows } from './db.js';
@@ -78,6 +79,19 @@ function normalizeStatuses(statuses) {
   return [...new Set(picked)];
 }
 
+// 可以整档关掉的免费版本等级：2 试用版、5 免费版。
+// 只开放这两档，别的等级不接受排除——付费客户不该被一个 query 参数从列表里抹掉。
+export const EXCLUDABLE_LEVELS = Object.freeze([2, 5]);
+
+function normalizeExcludedLevels(levels) {
+  if (levels == null) return [];
+  const raw = Array.isArray(levels) ? levels : String(levels).split(',');
+  const picked = raw
+    .map((value) => Number.parseInt(value, 10))
+    .filter((value) => EXCLUDABLE_LEVELS.includes(value));
+  return [...new Set(picked)];
+}
+
 function positiveInt(value, fallback) {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -99,6 +113,7 @@ export function buildPlatformAccountQuery({
   sortField = DEFAULT_SORT_FIELD,
   sortDir = 'desc',
   statuses = null,
+  excludeLevels = null,
 } = {}) {
   const conditions = [];
   const params = [];
@@ -128,6 +143,14 @@ export function buildPlatformAccountQuery({
   }
   // 三个全选时不加条件：万一上游冒出 0/1/3 之外的新状态值，默认视图仍然看得到，
   // 只有用户主动收窄筛选时才会被排除。
+
+  // 关掉的免费版本按等级整档排除，和上面的「版本」下拉是两个独立条件：
+  // 下拉选中试用版又把试用版关掉，结果就是空列表，与状态全不勾选同一个口径。
+  const excludedLevels = normalizeExcludedLevels(excludeLevels);
+  if (excludedLevels.length) {
+    conditions.push(`level NOT IN (${excludedLevels.map(() => '?').join(', ')})`);
+    params.push(...excludedLevels);
+  }
 
   const column = SORT_COLUMNS[sortField] ?? SORT_COLUMNS[DEFAULT_SORT_FIELD];
   const direction = String(sortDir).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
@@ -242,6 +265,7 @@ export async function handleCurrentCustomersRequest(req, res) {
       sortField: requestUrl.searchParams.get('sortField'),
       sortDir: requestUrl.searchParams.get('sortDir'),
       statuses: requestUrl.searchParams.get('statuses'),
+      excludeLevels: requestUrl.searchParams.get('excludeLevels'),
     });
 
     if (!result.total && !result.syncedAt) {

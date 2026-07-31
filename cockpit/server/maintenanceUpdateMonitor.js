@@ -1,27 +1,47 @@
 import { queryRows } from './db.js';
 
+const adminDataImport = { updateTarget: 'admin-data', updateLabel: '导入' };
+const targetMaintenance = { updateTarget: 'target-maintenance', updateLabel: '目标' };
+const costMaintenance = { updateTarget: 'cost-maintenance', updateLabel: '成本' };
+const presaleMaintenance = { updateTarget: 'presale-trial-maintenance', updateLabel: '导入' };
+const platformSync = { syncKey: 'platform', updateLabel: '同步' };
+const crmTestSync = { syncKey: 'crm_test', updateLabel: '测试' };
+
 const DATA_GROUPS = [
-  { key: 'revenue', name: '日级经营回款', structureLabel: '事实表 · 日级数据', type: 'daily', canonicalRevenue: true, sources: [{ table: 'fact_revenue_daily', dateColumn: 'stat_date' }] },
-  { key: 'companyRevenue', name: '公司月度回款', structureLabel: '事实表 · 月度数据', type: 'monthly', sources: [{ table: 'fact_revenue_channel_monthly', dateColumn: 'year_month' }] },
-  { key: 'revenueOrder', name: '回款订单', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_revenue_order', dateColumn: 'stat_date' }] },
-  { key: 'target', name: '目标数据', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_target_monthly', dateColumn: 'year_month' }] },
-  { key: 'cost', name: '渠道及人力成本', structureLabel: '2 张业务表 · 月度数据', type: 'monthly', sources: [
+  { key: 'revenue', name: '日级经营回款', type: 'daily', canonicalRevenue: true, sources: [{ table: 'fact_revenue_daily', dateColumn: 'stat_date' }], relatedTables: ['fact_revenue_monthly_override', 'fact_customer_refund'], ...adminDataImport },
+  { key: 'companyRevenue', name: '公司月度回款', type: 'monthly', sources: [{ table: 'fact_revenue_channel_monthly', dateColumn: 'year_month' }], ...adminDataImport },
+  { key: 'revenueOrder', name: '回款订单', type: 'daily', sources: [{ table: 'fact_revenue_order', dateColumn: 'stat_date' }], ...adminDataImport },
+  { key: 'target', name: '目标数据', type: 'monthly', sources: [{ table: 'biz_target_monthly', dateColumn: 'year_month' }], ...targetMaintenance },
+  { key: 'cost', name: '渠道及人力成本', type: 'monthly', sources: [
     { table: 'biz_channel_cost_monthly', dateColumn: 'year_month' },
-    { table: 'biz_labor_cost_monthly', dateColumn: 'year_month' },
-  ] },
-  { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_opening_account_daily', dateColumn: 'stat_date' }] },
-  { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_version_sales_daily', dateColumn: 'stat_date' }] },
-  { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_renewal_daily', dateColumn: 'stat_date' }] },
-  { key: 'computeSync', name: '积分同步数据', structureLabel: '2 张事实表 · 日级数据', type: 'daily', sources: [
+    { table: 'biz_labor_cost_monthly', dateColumn: 'year_month', optional: true },
+  ], ...costMaintenance },
+  { key: 'versionSales', name: '版本销售', type: 'daily', sources: [{ table: 'fact_version_sales_daily', dateColumn: 'stat_date' }], ...adminDataImport },
+  { key: 'renewal', name: '续费数据', type: 'daily', sources: [{ table: 'fact_renewal_daily', dateColumn: 'stat_date' }], ...adminDataImport },
+  { key: 'computeSync', name: '积分用量同步', type: 'daily', sources: [
     { table: 'fact_compute_usage_daily', dateColumn: 'stat_date' },
+  ], relatedTables: [
+    'fact_compute_platform_period',
+    'fact_compute_customer_summary_period',
+  ], ...platformSync },
+  { key: 'platformAccounts', name: '客户账号与转化识别', type: 'daily', sources: [
     { table: 'fact_platform_account_daily', dateColumn: 'stat_date' },
-  ] },
-  { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据', type: 'daily', sources: [{ table: 'fact_delivery_order', dateColumn: 'delivery_date' }] },
-  { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据', type: 'monthly', sources: [{ table: 'biz_delivery_target_monthly', dateColumn: 'year_month' }] },
-  { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial', dateColumn: 'updated_at', seedFilter: "data_origin <> 'local_seed'" }] },
-  { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_behavior', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
-  { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_assignment', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
-  { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 生命周期数据', type: 'freshness', sources: [{ table: 'fact_presale_trial_extension', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }] },
+    { table: 'fact_account_level_daily', dateColumn: 'stat_date' },
+  ], relatedTables: [
+    'dim_platform_account',
+    'fact_current_customer_deal',
+    'fact_opening_account_daily',
+  ], ...platformSync },
+  { key: 'crmTest', name: 'CRM 测试数据', type: 'freshness', sources: [
+    { table: 'crm_object_record', dateColumn: 'synced_at' },
+    { table: 'crm_object_schema', dateColumn: 'captured_at' },
+    { table: 'crm_sync_run', dateColumn: 'finished_at' },
+  ], ...crmTestSync },
+  { key: 'delivery', name: '交付订单', type: 'daily', sources: [{ table: 'fact_delivery_order', dateColumn: 'delivery_date' }], ...adminDataImport },
+  { key: 'deliveryTarget', name: '交付目标', type: 'monthly', sources: [{ table: 'biz_delivery_target_monthly', dateColumn: 'year_month' }], ...adminDataImport },
+  { key: 'presaleTrial', name: '售前试用主记录', type: 'freshness', sources: [{ table: 'fact_presale_trial', dateColumn: 'updated_at', seedFilter: "data_origin <> 'local_seed'" }], ...presaleMaintenance },
+  { key: 'presaleBehavior', name: '售前试用行为', type: 'freshness', sources: [{ table: 'fact_presale_trial_behavior', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }], ...presaleMaintenance },
+  { key: 'presaleAssignment', name: '售前人员归属', type: 'freshness', sources: [{ table: 'fact_presale_trial_assignment', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }], ...presaleMaintenance },
 ];
 
 const STATUS_LABELS = {
@@ -226,7 +246,10 @@ function mapGroupStatus({ group, latestValue, rowCount, expectedCount, aheadCoun
 }
 
 async function buildGroupSnapshot(connection, group, { year, expectation, today }) {
-  const tables = group.sources.map((source) => source.table);
+  const tables = [...new Set([
+    ...group.sources.map((source) => source.table),
+    ...(group.relatedTables ?? []),
+  ])];
   try {
     const rows = group.canonicalRevenue
       ? [await readCanonicalRevenueGroup(connection, expectation)]
@@ -235,22 +258,24 @@ async function buildGroupSnapshot(connection, group, { year, expectation, today 
           ? readMonthlySource(connection, source, year, expectation)
           : readDailySource(connection, source, expectation)
       )));
-    const sourceSnapshots = rows.map((row) => ({
+    const sourceSnapshots = rows.map((row, index) => ({
       latestValue: row.latest_value ? String(row.latest_value).slice(0, group.type === 'monthly' ? 7 : 10) : '',
       rowCount: Number(row.row_count || 0),
       expectedCount: Number(row.expected_count || 0),
       aheadCount: Number(row.ahead_count || 0),
+      optional: group.sources[index]?.optional === true,
     }));
-    const hasEmptySource = sourceSnapshots.some((source) => !source.rowCount || !source.latestValue);
+    const requiredSources = sourceSnapshots.filter((source) => !source.optional);
+    const hasEmptySource = requiredSources.some((source) => !source.rowCount || !source.latestValue);
     const rowCount = sourceSnapshots.reduce((sum, source) => sum + source.rowCount, 0);
     const latestValue = hasEmptySource
       ? ''
-      : sourceSnapshots.map((source) => source.latestValue).sort()[0];
+      : requiredSources.map((source) => source.latestValue).sort()[0];
     const hasMissingExpectedSource = group.type === 'monthly'
-      && sourceSnapshots.some((source) => source.expectedCount === 0);
+      && requiredSources.some((source) => source.expectedCount === 0);
     const expectedCount = hasMissingExpectedSource
       ? 0
-      : sourceSnapshots.reduce((sum, source) => sum + source.expectedCount, 0);
+      : requiredSources.reduce((sum, source) => sum + source.expectedCount, 0);
     const aheadCount = sourceSnapshots.reduce((sum, source) => sum + source.aheadCount, 0);
     const sourceKind = rows.map((row) => row.source_kind).filter(Boolean).join(',');
     const status = mapGroupStatus({
@@ -265,7 +290,6 @@ async function buildGroupSnapshot(connection, group, { year, expectation, today 
     return {
       key: group.key,
       name: group.name,
-      structureLabel: group.structureLabel,
       table: tables.join(', '),
       tables,
       type: group.type,
@@ -274,13 +298,15 @@ async function buildGroupSnapshot(connection, group, { year, expectation, today 
       expectedCount,
       aheadCount,
       sourceKind: String(sourceKind),
+      updateTarget: group.updateTarget ?? '',
+      updateLabel: group.updateLabel,
+      syncKey: group.syncKey ?? '',
       ...status,
     };
   } catch (err) {
     return {
       key: group.key,
       name: group.name,
-      structureLabel: group.structureLabel,
       table: tables.join(', '),
       tables,
       type: group.type,
@@ -290,6 +316,9 @@ async function buildGroupSnapshot(connection, group, { year, expectation, today 
       statusLabel: STATUS_LABELS.error,
       lagDays: null,
       error: err.message,
+      updateTarget: group.updateTarget ?? '',
+      updateLabel: group.updateLabel,
+      syncKey: group.syncKey ?? '',
     };
   }
 }

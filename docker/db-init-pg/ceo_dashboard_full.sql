@@ -26,7 +26,6 @@ ALTER TABLE IF EXISTS ONLY public.fact_presale_trial DROP CONSTRAINT IF EXISTS f
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial DROP CONSTRAINT IF EXISTS fk_presale_trial_purchased_version;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial DROP CONSTRAINT IF EXISTS fk_presale_trial_owner;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial DROP CONSTRAINT IF EXISTS fk_presale_trial_channel;
-ALTER TABLE IF EXISTS ONLY public.fact_presale_trial_extension DROP CONSTRAINT IF EXISTS fk_presale_extension_trial;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial_behavior DROP CONSTRAINT IF EXISTS fk_presale_behavior_trial;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial_assignment DROP CONSTRAINT IF EXISTS fk_presale_assignment_trial;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial_assignment DROP CONSTRAINT IF EXISTS fk_presale_assignment_staff;
@@ -50,7 +49,6 @@ ALTER TABLE IF EXISTS ONLY public.fact_opening_account_daily DROP CONSTRAINT IF 
 ALTER TABLE IF EXISTS ONLY public.fact_opening_account_daily DROP CONSTRAINT IF EXISTS fk_fact_opening_account_daily_channel_id;
 ALTER TABLE IF EXISTS ONLY public.fact_delivery_order DROP CONSTRAINT IF EXISTS fk_fact_delivery_order_engineer_id;
 ALTER TABLE IF EXISTS ONLY public.fact_customer_refund DROP CONSTRAINT IF EXISTS fk_fact_customer_refund_customer;
-ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS fk_dim_user_staff;
 ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS fk_dim_user_role;
 ALTER TABLE IF EXISTS ONLY public.dim_staff DROP CONSTRAINT IF EXISTS fk_dim_staff_department_id;
 ALTER TABLE IF EXISTS ONLY public.dim_department DROP CONSTRAINT IF EXISTS fk_dim_department_parent_id;
@@ -124,7 +122,6 @@ DROP INDEX IF EXISTS public.fact_presale_trial_idx_presale_trial_customer_id;
 DROP INDEX IF EXISTS public.fact_presale_trial_idx_presale_trial_customer;
 DROP INDEX IF EXISTS public.fact_presale_trial_idx_presale_trial_channel_start;
 DROP INDEX IF EXISTS public.fact_presale_trial_fk_presale_trial_version;
-DROP INDEX IF EXISTS public.fact_presale_trial_extension_idx_presale_extension_trial_time;
 DROP INDEX IF EXISTS public.fact_presale_trial_behavior_idx_presale_behavior_time_trial;
 DROP INDEX IF EXISTS public.fact_presale_trial_assignment_idx_presale_assignment_staff_time;
 DROP INDEX IF EXISTS public.fact_presale_trial_assignment_idx_channel_time;
@@ -200,8 +197,6 @@ ALTER TABLE IF EXISTS ONLY public.fact_renewal_daily DROP CONSTRAINT IF EXISTS f
 ALTER TABLE IF EXISTS ONLY public.fact_renewal_daily DROP CONSTRAINT IF EXISTS fact_renewal_daily_pkey;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial DROP CONSTRAINT IF EXISTS fact_presale_trial_uk_presale_trial_code;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial DROP CONSTRAINT IF EXISTS fact_presale_trial_pkey;
-ALTER TABLE IF EXISTS ONLY public.fact_presale_trial_extension DROP CONSTRAINT IF EXISTS fact_presale_trial_extension_uk_presale_extension_request;
-ALTER TABLE IF EXISTS ONLY public.fact_presale_trial_extension DROP CONSTRAINT IF EXISTS fact_presale_trial_extension_pkey;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial_behavior DROP CONSTRAINT IF EXISTS fact_presale_trial_behavior_uk_presale_behavior_event;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial_behavior DROP CONSTRAINT IF EXISTS fact_presale_trial_behavior_pkey;
 ALTER TABLE IF EXISTS ONLY public.fact_presale_trial_assignment DROP CONSTRAINT IF EXISTS fact_presale_trial_assignment_uk_presale_assignment_event;
@@ -216,9 +211,9 @@ ALTER TABLE IF EXISTS ONLY public.fact_customer_refund DROP CONSTRAINT IF EXISTS
 ALTER TABLE IF EXISTS ONLY public.fact_compute_usage_daily DROP CONSTRAINT IF EXISTS fact_compute_usage_daily_uniq_stat_date;
 ALTER TABLE IF EXISTS ONLY public.fact_compute_usage_daily DROP CONSTRAINT IF EXISTS fact_compute_usage_daily_pkey;
 ALTER TABLE IF EXISTS ONLY public.fact_compute_platform_period DROP CONSTRAINT IF EXISTS fact_compute_platform_period_pkey;
+ALTER TABLE IF EXISTS ONLY public.fact_compute_health_daily DROP CONSTRAINT IF EXISTS fact_compute_health_daily_pkey;
 ALTER TABLE IF EXISTS ONLY public.fact_compute_customer_summary_period DROP CONSTRAINT IF EXISTS fact_compute_customer_summary_period_pkey;
 ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS dim_user_uq_user_username;
-ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS dim_user_uq_dim_user_staff_id;
 ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS dim_user_pkey;
 ALTER TABLE IF EXISTS ONLY public.dim_staff DROP CONSTRAINT IF EXISTS dim_staff_uq_dim_staff_code;
 ALTER TABLE IF EXISTS ONLY public.dim_staff DROP CONSTRAINT IF EXISTS dim_staff_pkey;
@@ -269,7 +264,6 @@ DROP TABLE IF EXISTS public.fact_revenue_monthly_override;
 DROP TABLE IF EXISTS public.fact_revenue_daily;
 DROP TABLE IF EXISTS public.fact_revenue_channel_monthly;
 DROP TABLE IF EXISTS public.fact_renewal_daily;
-DROP TABLE IF EXISTS public.fact_presale_trial_extension;
 DROP TABLE IF EXISTS public.fact_presale_trial_behavior;
 DROP TABLE IF EXISTS public.fact_presale_trial_assignment;
 DROP TABLE IF EXISTS public.fact_presale_trial;
@@ -278,6 +272,7 @@ DROP TABLE IF EXISTS public.fact_delivery_order;
 DROP TABLE IF EXISTS public.fact_customer_refund;
 DROP TABLE IF EXISTS public.fact_compute_usage_daily;
 DROP TABLE IF EXISTS public.fact_compute_platform_period;
+DROP TABLE IF EXISTS public.fact_compute_health_daily;
 DROP TABLE IF EXISTS public.fact_compute_customer_summary_period;
 DROP TABLE IF EXISTS public.dim_user;
 DROP TABLE IF EXISTS public.dim_staff;
@@ -919,8 +914,8 @@ CREATE TABLE public.dim_user (
     username character varying(64) NOT NULL,
     password_hash character varying(255) NOT NULL,
     display_name character varying(64) NOT NULL,
-    staff_id bigint,
     role character varying(32) DEFAULT 'employee'::character varying NOT NULL,
+    visible_pages text,
     is_enabled smallint DEFAULT 1 NOT NULL,
     must_change_password smallint DEFAULT 1 NOT NULL,
     password_changed_at timestamp(0) without time zone DEFAULT NULL::timestamp without time zone,
@@ -960,6 +955,24 @@ CREATE TABLE public.fact_compute_customer_summary_period (
     video_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
     voc_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
     synced_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: fact_compute_health_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fact_compute_health_daily (
+    stat_date date NOT NULL,
+    power_weighted_score smallint NOT NULL,
+    scored_count integer NOT NULL,
+    weighted_balance_points bigint NOT NULL,
+    score_version integer NOT NULL,
+    computed_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT fact_compute_health_daily_score_range CHECK (((power_weighted_score >= 0) AND (power_weighted_score <= 100))),
+    CONSTRAINT fact_compute_health_daily_scored_count_nonnegative CHECK ((scored_count >= 0)),
+    CONSTRAINT fact_compute_health_daily_weight_nonnegative CHECK ((weighted_balance_points >= 0)),
+    CONSTRAINT fact_compute_health_daily_version_positive CHECK ((score_version > 0))
 );
 
 
@@ -1017,19 +1030,6 @@ ALTER TABLE public.fact_compute_usage_daily ALTER COLUMN id ADD GENERATED BY DEF
 
 
 --
--- Name: fact_compute_usage_range_period; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.fact_compute_usage_range_period (
-    start_time bigint NOT NULL,
-    end_time bigint NOT NULL,
-    usage_range character varying(100) NOT NULL,
-    customer_count integer DEFAULT 0 NOT NULL,
-    synced_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
-);
-
-
---
 -- Name: fact_current_customer_deal; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1044,7 +1044,7 @@ CREATE TABLE public.fact_current_customer_deal (
     sales_manager character varying(80) DEFAULT NULL::character varying,
     channel_key character varying(50) DEFAULT NULL::character varying,
     customer_id bigint,
-    detected_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    synced_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -1197,7 +1197,6 @@ CREATE TABLE public.fact_presale_trial (
     trial_start_date date NOT NULL,
     base_expiry_date date NOT NULL,
     current_expiry_date date NOT NULL,
-    total_extension_days integer DEFAULT 0 NOT NULL,
     first_login_at timestamp(0) without time zone DEFAULT NULL::timestamp without time zone,
     initialization_completed_at timestamp(0) without time zone DEFAULT NULL::timestamp without time zone,
     product_sync_completed_at timestamp(0) without time zone DEFAULT NULL::timestamp without time zone,
@@ -1212,7 +1211,6 @@ CREATE TABLE public.fact_presale_trial (
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT chk_presale_trial_dates CHECK ((current_expiry_date >= base_expiry_date)),
-    CONSTRAINT chk_presale_trial_extension_days CHECK ((total_extension_days >= 0)),
     CONSTRAINT chk_presale_trial_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'completed'::character varying, 'won'::character varying, 'lost'::character varying, 'cancelled'::character varying])::text[])))
 );
 
@@ -1269,42 +1267,6 @@ CREATE TABLE public.fact_presale_trial_behavior (
 
 ALTER TABLE public.fact_presale_trial_behavior ALTER COLUMN behavior_id ADD GENERATED BY DEFAULT AS IDENTITY (
     SEQUENCE NAME public.fact_presale_trial_behavior_behavior_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-
---
--- Name: fact_presale_trial_extension; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.fact_presale_trial_extension (
-    extension_id bigint NOT NULL,
-    trial_id bigint NOT NULL,
-    additional_days integer NOT NULL,
-    previous_expiry_date date NOT NULL,
-    new_expiry_date date NOT NULL,
-    reason character varying(500) DEFAULT NULL::character varying,
-    requested_by character varying(100) DEFAULT NULL::character varying,
-    approved_by character varying(100) DEFAULT NULL::character varying,
-    created_by character varying(100) DEFAULT NULL::character varying,
-    request_key character varying(80) NOT NULL,
-    approved_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    CONSTRAINT chk_presale_extension_dates CHECK ((new_expiry_date > previous_expiry_date)),
-    CONSTRAINT chk_presale_extension_days CHECK (((additional_days >= 1) AND (additional_days <= 365)))
-);
-
-
---
--- Name: fact_presale_trial_extension_extension_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-ALTER TABLE public.fact_presale_trial_extension ALTER COLUMN extension_id ADD GENERATED BY DEFAULT AS IDENTITY (
-    SEQUENCE NAME public.fact_presale_trial_extension_extension_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -2101,7 +2063,7 @@ COPY public.dim_product_version (version_id, version_key, version_name, standard
 
 COPY public.dim_role (role_key, role_name, can_write_business_data, can_access_maintenance, can_manage_accounts, can_bulk_import, can_clear_data, created_at, updated_at) FROM stdin;
 admin	管理员	1	1	0	0	0	2026-07-15 09:04:30	2026-07-17 09:47:52
-ceo	CEO	1	1	1	1	1	2026-07-22 04:17:25	2026-07-22 04:17:25
+custom	自定义	0	0	0	0	0	2026-07-30 14:00:00	2026-07-30 14:00:00
 employee	员工	0	0	0	0	0	2026-07-17 09:47:52	2026-07-17 09:47:52
 super_admin	超级管理员	1	1	1	1	1	2026-07-17 09:47:52	2026-07-17 09:47:52
 \.
@@ -2119,7 +2081,7 @@ COPY public.dim_staff (staff_id, staff_code, staff_name, department_id, channel_
 -- Data for Name: dim_user; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.dim_user (user_id, username, password_hash, display_name, staff_id, role, is_enabled, must_change_password, password_changed_at, created_at, updated_at) FROM stdin;
+COPY public.dim_user (user_id, username, password_hash, display_name, role, visible_pages, is_enabled, must_change_password, password_changed_at, created_at, updated_at) FROM stdin;
 \.
 
 
@@ -2167,7 +2129,7 @@ COPY public.fact_delivery_order (delivery_order_id, delivery_date, engineer_id, 
 -- Data for Name: fact_presale_trial; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.fact_presale_trial (trial_id, trial_code, customer_code, customer_name, customer_id, channel_id, config_owner_id, account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan, trial_start_date, base_expiry_date, current_expiry_date, total_extension_days, first_login_at, initialization_completed_at, product_sync_completed_at, script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at, actual_deal_amount_yuan, status, data_origin, created_at, updated_at) FROM stdin;
+COPY public.fact_presale_trial (trial_id, trial_code, customer_code, customer_name, customer_id, channel_id, config_owner_id, account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan, trial_start_date, base_expiry_date, current_expiry_date, first_login_at, initialization_completed_at, product_sync_completed_at, script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at, actual_deal_amount_yuan, status, data_origin, created_at, updated_at) FROM stdin;
 \.
 
 
@@ -2176,14 +2138,6 @@ COPY public.fact_presale_trial (trial_id, trial_code, customer_code, customer_na
 --
 
 COPY public.fact_presale_trial_assignment (assignment_id, trial_id, channel_id, staff_id, assigned_at, ended_at, created_by, created_at) FROM stdin;
-\.
-
-
---
--- Data for Name: fact_presale_trial_extension; Type: TABLE DATA; Schema: public; Owner: -
---
-
-COPY public.fact_presale_trial_extension (extension_id, trial_id, additional_days, previous_expiry_date, new_expiry_date, reason, requested_by, approved_by, created_by, request_key, approved_at, created_at) FROM stdin;
 \.
 
 
@@ -2275,6 +2229,12 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260729_retire_upstream_dropped_fields	20260729_retire_upstream_dropped_fields.sql	2026-07-29 09:30:00
 20260728_sales_roster_channels	20260728_sales_roster_channels.sql	2026-07-28 18:00:00
 20260729_revenue_structure_unallocated	20260729_revenue_structure_unallocated.sql	2026-07-29 10:00:00
+20260730_account_page_access	20260730_account_page_access.sql	2026-07-30 10:00:00
+20260730_custom_role	20260730_custom_role.sql	2026-07-30 14:00:00
+20260731_drop_trial_extension	20260731_drop_trial_extension.sql	2026-07-31 12:30:00
+20260731_compute_health_daily	20260731_compute_health_daily.sql	2026-07-31 12:00:00
+20260731_presale_conversion_identity_channels	补齐六月成交客户别名；售前显式渠道优先于平台销售代称	2026-07-31 11:30:00
+20260731_drop_ai_user_profile	20260731_drop_ai_user_profile.sql	2026-07-31 12:00:00
 \.
 
 
@@ -2431,13 +2391,6 @@ SELECT pg_catalog.setval('public.fact_presale_trial_assignment_assignment_id_seq
 --
 
 SELECT pg_catalog.setval('public.fact_presale_trial_behavior_behavior_id_seq', 886, true);
-
-
---
--- Name: fact_presale_trial_extension_extension_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
---
-
-SELECT pg_catalog.setval('public.fact_presale_trial_extension_extension_id_seq', 1, false);
 
 
 --
@@ -2793,14 +2746,6 @@ ALTER TABLE ONLY public.dim_user
 
 
 --
--- Name: dim_user dim_user_uq_dim_user_staff_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dim_user
-    ADD CONSTRAINT dim_user_uq_dim_user_staff_id UNIQUE (staff_id);
-
-
---
 -- Name: dim_user dim_user_uq_user_username; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2814,6 +2759,14 @@ ALTER TABLE ONLY public.dim_user
 
 ALTER TABLE ONLY public.fact_compute_customer_summary_period
     ADD CONSTRAINT fact_compute_customer_summary_period_pkey PRIMARY KEY (start_time, end_time);
+
+
+--
+-- Name: fact_compute_health_daily fact_compute_health_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fact_compute_health_daily
+    ADD CONSTRAINT fact_compute_health_daily_pkey PRIMARY KEY (stat_date);
 
 
 --
@@ -2838,14 +2791,6 @@ ALTER TABLE ONLY public.fact_compute_usage_daily
 
 ALTER TABLE ONLY public.fact_compute_usage_daily
     ADD CONSTRAINT fact_compute_usage_daily_uniq_stat_date UNIQUE (stat_date);
-
-
---
--- Name: fact_compute_usage_range_period fact_compute_usage_range_period_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fact_compute_usage_range_period
-    ADD CONSTRAINT fact_compute_usage_range_period_pkey PRIMARY KEY (start_time, end_time, usage_range);
 
 
 --
@@ -2942,22 +2887,6 @@ ALTER TABLE ONLY public.fact_presale_trial_behavior
 
 ALTER TABLE ONLY public.fact_presale_trial_behavior
     ADD CONSTRAINT fact_presale_trial_behavior_uk_presale_behavior_event UNIQUE (trial_id, behavior_type, behavior_at);
-
-
---
--- Name: fact_presale_trial_extension fact_presale_trial_extension_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fact_presale_trial_extension
-    ADD CONSTRAINT fact_presale_trial_extension_pkey PRIMARY KEY (extension_id);
-
-
---
--- Name: fact_presale_trial_extension fact_presale_trial_extension_uk_presale_extension_request; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fact_presale_trial_extension
-    ADD CONSTRAINT fact_presale_trial_extension_uk_presale_extension_request UNIQUE (request_key);
 
 
 --
@@ -3541,13 +3470,6 @@ CREATE INDEX fact_presale_trial_behavior_idx_presale_behavior_time_trial ON publ
 
 
 --
--- Name: fact_presale_trial_extension_idx_presale_extension_trial_time; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX fact_presale_trial_extension_idx_presale_extension_trial_time ON public.fact_presale_trial_extension USING btree (trial_id, approved_at);
-
-
---
 -- Name: fact_presale_trial_fk_presale_trial_version; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4078,14 +4000,6 @@ ALTER TABLE ONLY public.dim_user
 
 
 --
--- Name: dim_user fk_dim_user_staff; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dim_user
-    ADD CONSTRAINT fk_dim_user_staff FOREIGN KEY (staff_id) REFERENCES public.dim_staff(staff_id) ON UPDATE CASCADE ON DELETE SET NULL;
-
-
---
 -- Name: fact_customer_refund fk_fact_customer_refund_customer; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4267,14 +4181,6 @@ ALTER TABLE ONLY public.fact_presale_trial_assignment
 
 ALTER TABLE ONLY public.fact_presale_trial_behavior
     ADD CONSTRAINT fk_presale_behavior_trial FOREIGN KEY (trial_id) REFERENCES public.fact_presale_trial(trial_id) ON UPDATE CASCADE ON DELETE CASCADE;
-
-
---
--- Name: fact_presale_trial_extension fk_presale_extension_trial; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fact_presale_trial_extension
-    ADD CONSTRAINT fk_presale_extension_trial FOREIGN KEY (trial_id) REFERENCES public.fact_presale_trial(trial_id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --

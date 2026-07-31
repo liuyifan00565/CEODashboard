@@ -1,3 +1,5 @@
+<!-- Update time: 2026-07-31 CST | Update content: Nightly completion now requires the D-1 account-level snapshot and retries account-stage failures so adjacent-day conversion detection is not silently skipped. -->
+<!-- Update time: 2026-07-31 CST | Update content: 历史售前成交优先使用导入渠道，并通过明确客户别名补齐 2026 年 6 月两条账号关联。 -->
 <!-- Update time: 2026-07-29 CST | Update content: 当前试用统计全部月份中状态正常且未过期的账号，无法解析销售归属时继续进入待归属。 -->
 <!-- Update time: 2026-07-28 CST | Update content: 该实现已与 dim_platform_account 模型合并，详见 platform-account-table.md。 -->
 <!-- Update time: 2026-07-28 CST | Update content: 成交版本恢复为环形占比图，按 dim_platform_account.opened_at 统计正式版成交；当前试用只统计未过期账号。 -->
@@ -209,6 +211,7 @@ runCurrentCustomerSync(connection, {now, config, pageSize, ...})
 UNASSIGNED_CHANNEL_KEY = 'unassigned'   // 与前端常量保持一致
 readLatestSnapshotDate(connection)
 readCurrentTrialChannelCounts(connection, {snapshotDate, resolver})
+readCurrentTrialOpenedByMonth(connection, {snapshotDate})
 readMonthlyCurrentCustomerDeals(connection, {snapshotDate, monthStart, asOfDate, resolver})
 readCurrentCustomerDelivery(connection, {monthStart, asOfDate})
 ```
@@ -216,13 +219,20 @@ readCurrentCustomerDelivery(connection, {monthStart, asOfDate})
 三个设计要点：
 
 - **试用分布统计最新 `fact_account_level_daily` 中 `level = 2`、`dim_platform_account.expires_at >= stat_date` 且 `dim_platform_account.status = 1` 的账号**，不限制 `opened_at` 月份；先在库里按 `sales_manager` 聚合（几百行），再在应用层解析渠道，避免把几千行明细拉进内存
-- **本月成交读取 `dim_platform_account`**，筛选 `opened_at` 在月份范围内且 `level IN (3,4,6,7,8,9,10,11)` 的账号，不查询 `fact_current_customer_deal`
+- **按开通月份的明细是上面那批账号的重新分组**：`readCurrentTrialOpenedByMonth` 的谓词必须与 `readCurrentTrialChannelCounts` 逐条一致，只多一层 `GROUP BY to_char(opened_at,'YYYY-MM')`，否则各月之和不等于在试总数；`ORDER BY` 保证旧月份在前，前端据此把最近月份画在最右边
+- **本月成交走 `conversionEvents.readMonthlyConversions`**，按「试用版 → 正式版」的跃迁日归月，不再用账号 `opened_at`
 - **渠道在读取时重新解析**；只认人员表和花名册精确姓名，未确认简称留在「待归属」
 
 `readCurrentCustomerDelivery` 返回：
 
 ```js
-{ available: bool, snapshotDate: 'YYYY-MM-DD', trialChannelCounts: [{channelKey, count}], deals: [...] }
+{
+  available: bool,
+  snapshotDate: 'YYYY-MM-DD',
+  trialChannelCounts: [{channelKey, count}],
+  trialOpenedByMonth: [{monthKey: 'YYYY-MM', count}],  // 旧月份在前
+  deals: [...],
+}
 ```
 
 **尚无任何快照时 `available: false`**，前端据此继续走原有手工导入口径，功能刚上线不会把图清空。
@@ -305,7 +315,17 @@ const distribution = usesCurrentCustomerSnapshot
 - 当前试用用户分布：`当前试用用户渠道构成 · 快照 {日期}`
 - 成交版本占比：`{渠道} · 按当前客户开通时间统计本月成交 N个`；环形图中心显示总数，图例显示各正式版本数量与占比
 
-### 6.3 刻意**不改**的地方
+### 6.3 历史成交渠道与客户身份修复（2026-07-31）
+
+- `fact_presale_trial` 已维护 `channel_id` 的历史成交，渠道构成优先使用这条显式事实；平台
+  `sales_manager` 只用于没有售前渠道事实的自动跃迁事件。这样 `代理-吴总`、`华南直营` 等
+  平台代称不会把已知渠道降为「待归属」。
+- 迁移 `20260731_presale_conversion_identity_channels` 为两条六月成交补充稳定客户别名：
+  `广水乐尧纺织有限公司-主账号`、`杭州市第一人民医院&福客`。平台账号每日整表重建后，
+  `resolveComputeCustomerIds` 会继续从别名表恢复 `customer_id`，不是一次性手改。
+- 修复后六月成交渠道闭合为 52 个：线上 41、代理 7、华南线下 3、华东线下 1，待归属 0。
+
+### 6.4 刻意**不改**的地方
 
 - KPI「完成成交用户」仍走售前手工导入口径。它参与月度环比（`COMPARISON_DEFINITIONS`），换成新口径会让本月与上月跨两种口径比较
 - 环图「按金额」及其下钻 `versionBreakdown` 保持旧口径
