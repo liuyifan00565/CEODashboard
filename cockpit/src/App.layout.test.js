@@ -184,31 +184,19 @@ test('removes the compute page inner title and ratio header block', () => {
   assert.match(computePageCss, /\.cpu-page \{[\s\S]*?margin-top:\s*0;/);
 });
 
-test('keeps only compute usage in the compute trend chart with clear non-fluorescent value labels', () => {
-  // 趋势图（业务 2026-07-30 定）：**主对话消耗画柱，五个增值功能合成一条折线**。
-  // 堆叠柱试过——97% 那段吃掉整根柱子，增值功能在柱顶是看不见的细线；
-  // 单条总量曲线也试过——增值功能干脆从图上消失。现在两种图形、两条纵轴。
-  // 这条断言守的仍是原意：图里只有**用量**，不把总容量叠上来。
-  assert.match(computePageSource, /const TREND_BASE_SERIES_NAME = '主对话消耗';/);
-  assert.match(computePageSource, /const TREND_FEATURE_SERIES_NAME = '增值功能合计';/);
-  const usageTrendSourceEarly = computePageSource.match(/function buildTrendOption[\s\S]*?function buildCapacityTrendOption/)?.[0] ?? '';
-  assert.match(computePageSource, /柱是主对话消耗（左轴）· 折线是 OCR \/ VOC \/ 视频识别等增值功能合计/);
-  // 右轴是放大过的（scale:true），必须把真实体量写进副标——否则一条只占总消耗
-  // 约 2.9% 的线被画成山脊，会被读成「增值功能在剧烈起落」。
-  // 那点抖动几乎全部来自 OCR（实测 CV 59%、极差 9.3 倍，自己的标准差就比合计线还大）。
-  assert.match(computePageSource, /function buildTrendFeatureShare\(trend\)/);
-  assert.match(computePageSource, /只占总消耗 \$\{formatPct\(trendFeatureShare\)\}/);
-  assert.match(computePageSource, /const trendFeatureShare = useMemo\(\(\) => buildTrendFeatureShare\(trend\), \[trend\]\);/);
-  // 悬停只讲被指的那个系列：axis 触发会把当天全部八行摊出来，悬停目标与读到的内容对不上。
-  assert.match(usageTrendSourceEarly, /trigger: 'item',/);
-  assert.doesNotMatch(usageTrendSourceEarly, /trigger: 'axis'/);
-  assert.match(usageTrendSourceEarly, /if \(params\.seriesName === TREND_BASE_SERIES_NAME\)/);
+test('uses total-consumption bars with an apex trend line and a complete breakdown tooltip', () => {
+  // 趋势图（业务 2026-07-31 定）：柱高就是当日全部消耗，曲线连接同一组柱顶。
+  // 悬停一次列出主对话与五个增值功能，不再把增值功能另画成一条放大曲线。
+  assert.match(computePageSource, /const TREND_TOTAL_SERIES_NAME = '全部消耗';/);
+  assert.match(computePageSource, /const TREND_LINE_SERIES_NAME = '消耗趋势';/);
+  const usageTrendSource = computePageSource.match(/function buildTrendOption[\s\S]*?function buildCapacityTrendOption/)?.[0] ?? '';
+  assert.match(computePageSource, /柱为全部消耗 · 柱顶曲线表示变化趋势 · 悬停查看主对话、OCR、VOC 等消耗明细/);
+  assert.doesNotMatch(computePageSource, /function buildTrendFeatureShare\(trend\)/);
+  assert.doesNotMatch(computePageSource, /trendFeatureShare/);
+  assert.match(usageTrendSource, /trigger: 'axis',/);
+  assert.match(usageTrendSource, /axisPointer:\s*\{ type: 'shadow'/);
   assert.doesNotMatch(computePageSource, /同步观察总容量/);
-  assert.match(computePageSource, /itemWidth:\s*18/);
-  assert.match(computePageSource, /itemHeight:\s*12/);
-  assert.match(computePageSource, /itemGap:\s*22/);
-  assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
-  assert.match(computePageSource, /type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
+  assert.match(usageTrendSource, /type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
   // 峰值参考线随「按消耗类型堆叠」一起去掉了：六段柱子上再叠一条峰值线，
   // 标签会和堆叠段的数值挤在一起，读不出来。下面两条 doesNotMatch 保留，
   // 它们守的是「不要荧光描边」这个原意，与图形是单序列还是堆叠无关。
@@ -218,25 +206,19 @@ test('keeps only compute usage in the compute trend chart with clear non-fluores
   assert.doesNotMatch(computePageSource, /完成率%/);
   assert.doesNotMatch(computePageSource, /label:\s*'完成率'/);
   assert.doesNotMatch(computePageSource, /barGap:\s*'-100%'/);
-  const usageTrendSource = computePageSource.match(/function buildTrendOption[\s\S]*?function buildCapacityTrendOption/)?.[0] ?? '';
-  // 柱 = 主对话消耗（左轴，残差 baseData）；折线 = 增值功能合计（**右轴**）。
-  // 右轴是硬要求：两个量级差 30 倍，共轴的话折线必然贴零线；scale:true 同理，
-  // 从 0 起会把只在 2.8–3.6 万之间动的折线压成平线。
-  assert.match(usageTrendSource, /name:\s*TREND_BASE_SERIES_NAME,\s*type:\s*'bar',/);
-  assert.match(usageTrendSource, /data:\s*baseData,/);
-  assert.match(usageTrendSource, /name:\s*TREND_FEATURE_SERIES_NAME,\s*type:\s*'line',\s*yAxisIndex:\s*1,/);
-  assert.match(usageTrendSource, /data:\s*featureData,/);
-  assert.match(usageTrendSource, /const featureData = buckets\.map\(\(point\) => TREND_BREAKDOWN_SERIES\s*\.reduce/);
-  assert.match(usageTrendSource, /name:\s*'增值 万点',\s*scale:\s*true,/);
+  // 柱和线使用同一组 totals、同一纵轴，线因此准确落在每根柱子的顶点。
+  assert.match(usageTrendSource, /name:\s*TREND_TOTAL_SERIES_NAME,\s*type:\s*'bar',/);
+  assert.match(usageTrendSource, /name:\s*TREND_LINE_SERIES_NAME,\s*type:\s*'line',/);
+  assert.equal((usageTrendSource.match(/data:\s*totals,/g) ?? []).length, 2);
+  assert.doesNotMatch(usageTrendSource, /yAxisIndex:\s*1/);
+  assert.doesNotMatch(usageTrendSource, /name:\s*'增值 万点'/);
+  assert.match(usageTrendSource, /yAxis:\s*\{\s*type:\s*'value',\s*name:\s*'万点'/);
   // 六段堆叠已成历史：不许再出现 stack。
   assert.doesNotMatch(usageTrendSource, /stack:\s*'usage'/);
-  // 图例回来了——两个系列各有自己的纵轴，它同时是「哪条对哪轴」的图注，且不可点选关掉。
-  assert.match(usageTrendSource, /data:\s*\[TREND_BASE_SERIES_NAME, TREND_FEATURE_SERIES_NAME\]/);
-  assert.match(computePageSource, /grid: \{ top: 48, left: 10, right: 12, bottom: showSlider \? 44 : 8, containLabel: true \}/);
-  // 悬停里两个系列各用自己的颜色；五个分项只在悬停折线时缩进列在合计下面。
-  assert.match(usageTrendSource, /tooltipRow\(\{ color: usageColor, label: '消耗'/);
-  assert.match(usageTrendSource, /tooltipRow\(\{ color: featureColor, label: '合计'/);
-  assert.match(usageTrendSource, /label: `　\$\{meta\.name\}`/);
+  // 悬停标题报全部消耗，下面逐项列出主对话与五个增值功能。
+  assert.match(usageTrendSource, /tooltipHeader\(`\$\{bucket\?\.range \|\| params\[0\]\?\.axisValue \|\| ''\} 积分用量 \$\{formatWan\(total\)\}`\)/);
+  assert.match(usageTrendSource, /label:\s*'主对话消耗'/);
+  assert.match(usageTrendSource, /label:\s*meta\.name/);
   // 五个增值功能一律全列：按「≥5 点才列」过滤会把回复拦截（7/03 起为 0）与
   // 对话测试（全月 0）静默藏掉，悬停里只剩三项，看的人会以为图里少了两个功能。
   assert.doesNotMatch(usageTrendSource, /\.filter\(\(meta\) => \(meta\.data\[index\] \?\? 0\) >= 0\.0005\)/);
@@ -836,9 +818,8 @@ test('adds a linked full-width compute supply-demand card below usage trend', ()
   assert.match(computePageSource, /const capacityColor = tokens\.semanticCapacity;/);
   assert.match(computePageSource, /capacity:\s*point\.capacity \?\? 0/);
   assert.match(computePageSource, /const buckets = buildChronologicalTrendPoints\(trend\);/);
-  // 三处共用同一个时序化助手：用量趋势图、供需图，以及算副标里那个占比的
-  // buildTrendFeatureShare——三者必须看同一串桶，否则副标的占比和图上的量对不上。
-  assert.equal((computePageSource.match(/const buckets = buildChronologicalTrendPoints\(trend\);/g) ?? []).length, 3);
+  // 两张趋势图共用同一个时序化助手，保证日期顺序一致。
+  assert.equal((computePageSource.match(/const buckets = buildChronologicalTrendPoints\(trend\);/g) ?? []).length, 2);
   assert.match(computePageSource, /function buildChronologicalTrendPoints\(trend\) \{[\s\S]*?return buildTrendPoints\(trend\)\.reverse\(\);[\s\S]*?\}/);
   // 容量线用当日真实值，**不再**按今天的 KPI 反向拉伸整段历史。
   // 旧写法 capacityScale = totalCapacity / trend[0].capacity 会把 2026-07-21 当天

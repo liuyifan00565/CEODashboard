@@ -1,4 +1,6 @@
 // 更新时间: 2026-07-31 CST
+// 更新内容: 积分用量趋势改为全部消耗柱 + 同值柱顶趋势线，悬停恢复主对话与五个增值功能明细。
+// 更新时间: 2026-07-31 CST
 // 更新内容: 健康分增加状态与真实上月同期，四档图例改为户数/冻结双行，优先处理强化为行动入口。
 // 更新时间: 2026-07-31 00:10:00 CST
 // 更新内容: 删除「经营判断」卡（含它独有的四个分群筛选入口与判定阶梯）；
@@ -686,24 +688,14 @@ function getTrendZoomRange(pointCount) {
 }
 
 /**
- * 日度积分用量趋势：**主对话消耗画柱，五个增值功能合成一条折线**。
+ * 日度积分用量趋势：**柱是全部消耗，曲线连接同一组柱顶**。
  *
- * **接口只对五个增值功能给了日度金额，其余约 97% 没有任何分类字段。**
- * 实测 2026-07-28：日消耗 112.2 万点，OCR 1.54 万 + VOC 1.65 万 + 视频 0.04 万
- * + 回复拦截 0 + 对话测试 0 = 3.2 万点，占 2.9%。差额单列「主对话消耗」——
- * 它是残差，不是某个产品功能，名字就只能说到这一步；给残差安功能名等于编数。
- *
- * 曾经把这六项堆成一根柱：97% 那段吃掉整根柱子，五个增值功能在柱顶是几条
- * 看不见的细线，构成读不出来还把趋势切碎了。也试过只画一条总量曲线，
- * 那样增值功能干脆从图上消失、只能靠悬停。
- *
- * 现在分两种图形、**两条纵轴**：柱是主对话消耗（左轴），折线是增值功能合计（右轴）。
- * 两个量级差 30 倍，共用一条轴的话折线必然贴着零线走——右轴让那 3% 有自己的刻度，
- * 增值功能的涨跌才看得出来。轴名与刻度用各自的系列色标出，免得读错刻度。
- * 五个功能各自的日度金额仍在悬停里逐项列出。
+ * 接口只对五个增值功能给了日度金额，其余差额作为「主对话消耗」。
+ * 图形只承担总量与变化趋势，精确构成统一放在一次悬停里，避免把约 3% 的
+ * 增值功能另设放大纵轴后误读成与总量同等规模。
  */
-const TREND_BASE_SERIES_NAME = '主对话消耗';
-const TREND_FEATURE_SERIES_NAME = '增值功能合计';
+const TREND_TOTAL_SERIES_NAME = '全部消耗';
+const TREND_LINE_SERIES_NAME = '消耗趋势';
 // 分类与配色和「积分消耗构成」面板同名同色（server/computeApi.js buildResourceHealth），
 // 同一个词在一页里必须是同一个颜色，否则两处对照时会读成两件事。
 const TREND_BREAKDOWN_SERIES = [
@@ -714,23 +706,6 @@ const TREND_BREAKDOWN_SERIES = [
   { key: 'dialogueTest', name: '对话测试', color: '#C9A96B' },
 ];
 
-/**
- * 增值功能合计占窗口总消耗的比例，写进副标题。
- *
- * 折线走的是放大过的右轴（scale:true，不从 0 起），所以一条实测只占总消耗 2.9%、
- * 上下浮动 ±0.7 个百分点的线，在图上被画成一条山脊。不把真实体量写出来，
- * 读的人会以为增值功能在剧烈起落——实际抖动几乎全部来自 OCR 一项
- * （29 天实测 OCR 变异系数 59%、极差 9.3 倍，它自己的标准差 7,849
- * 比整条合计线的 7,730 还大；corr(OCR, 合计)=0.955，VOC 平滑且轻微抵消）。
- */
-function buildTrendFeatureShare(trend) {
-  const buckets = buildChronologicalTrendPoints(trend);
-  const total = buckets.reduce((sum, point) => sum + (Number(point.usagePoints) || 0), 0);
-  const feature = buckets.reduce((sum, point) => sum + TREND_BREAKDOWN_SERIES
-    .reduce((acc, meta) => acc + (Number(point.breakdown?.[meta.key]) || 0), 0), 0);
-  return total > 0 ? percentOf(feature, total) : 0;
-}
-
 function buildTrendOption({ trend, tokens }) {
   const buckets = buildChronologicalTrendPoints(trend);
   const days = buckets.map((point) => point.label);
@@ -740,8 +715,8 @@ function buildTrendOption({ trend, tokens }) {
   const faint = tokens.chartMuted;
   const line = tokens.chartGrid;
   const usageColor = tokens.chartActualBarBottom;
-  // 增值功能折线的颜色走已登记的 --chart-cyan：与柱的品牌紫拉开，两套主题都有值。
-  const featureColor = tokens.chartCyan;
+  // 趋势线走已登记的 --chart-cyan：与柱的品牌紫拉开，两套主题都有值。
+  const trendLineColor = tokens.chartCyan;
   const usageBarColor = {
     type: 'linear',
     x: 0,
@@ -753,7 +728,6 @@ function buildTrendOption({ trend, tokens }) {
       { offset: 1, color: tokens.chartActualBarBottom },
     ],
   };
-  const usePlainChartText = tokens.theme === 'light';
   // 纵轴单位是万点，但**不取整**：取整会让不足 1 万点的增值功能整条变成 0。
   const toWan = (points) => (Number(points) || 0) / 10000;
   const breakdownData = TREND_BREAKDOWN_SERIES.map((meta) => ({
@@ -768,31 +742,11 @@ function buildTrendOption({ trend, tokens }) {
     return toWan(Math.max(0, (Number(point.usagePoints) || 0) - typed));
   });
   const totals = buckets.map((point) => toWan(point.usagePoints));
-  // 折线是五个增值功能的合计——一条线，各自的金额留在悬停里逐项列。
-  const featureData = buckets.map((point) => TREND_BREAKDOWN_SERIES
-    .reduce((sum, meta) => sum + toWan(point.breakdown?.[meta.key]), 0));
 
   return {
     backgroundColor: 'transparent',
     textStyle: { color: faint, fontFamily: 'inherit' },
-    legend: {
-      top: 0,
-      left: 'center',
-      // 两个系列各有自己的纵轴，图例必须在——它同时是「哪条对哪轴」的图注。
-      selectedMode: false,
-      itemWidth: 18,
-      itemHeight: 12,
-      itemGap: 22,
-      textStyle: {
-        color: txt,
-        fontSize: 13,
-        fontWeight: 700,
-        textShadowColor: usePlainChartText ? 'transparent' : 'rgba(0,0,0,.55)',
-        textShadowBlur: usePlainChartText ? 0 : 8,
-      },
-      data: [TREND_BASE_SERIES_NAME, TREND_FEATURE_SERIES_NAME],
-    },
-    grid: { top: 48, left: 10, right: 12, bottom: showSlider ? 44 : 8, containLabel: true },
+    grid: { top: 28, left: 10, right: 12, bottom: showSlider ? 44 : 8, containLabel: true },
     dataZoom: showSlider ? [
       {
         type: 'inside',
@@ -840,16 +794,11 @@ function buildTrendOption({ trend, tokens }) {
     ] : [],
     tooltip: {
       /**
-       * **trigger: 'item'——悬停哪个系列就只讲那个系列。**
-       *
-       * 曾用 'axis'：鼠标落在哪儿都把当天全部内容摊出来（合计 + 柱 + 折线
-       * + 最多五个分项，一次最多八行）。要看柱的量得从八行里找那一行，
-       * 悬停的目标和读到的内容对不上。
-       *
-       * 现在柱只报主对话消耗，折线只报增值功能合计——外加它自己的五个分项，
-       * 因为那五项就是这条线的构成，图上没有第二个地方能看到它们。
+       * 柱和折线是同一个总量，悬停任意一个都按日期给出一次完整构成。
+       * 标题承担全部消耗，正文只列主对话与五个增值功能，避免同一个总量重复两行。
        */
-      trigger: 'item',
+      trigger: 'axis',
+      axisPointer: { type: 'shadow', shadowStyle: { color: tokens.chartPointer } },
       appendToBody: true,
       confine: true,
       backgroundColor: 'rgba(0,0,0,.72)',
@@ -858,43 +807,27 @@ function buildTrendOption({ trend, tokens }) {
       extraCssText: tooltipExtraCss(),
       textStyle: { color: txt, fontSize: 13 },
       formatter: (params) => {
-        const index = params.dataIndex ?? 0;
+        const index = params[0]?.dataIndex ?? 0;
         const bucket = buckets[index] ?? null;
         const total = totals[index] ?? 0;
-        const day = bucket?.range || params.name || '';
         const share = (value) => (total > 0 ? ` · 占当日 ${formatPct(percentOf(value, total))}` : '');
-
-        if (params.seriesName === TREND_BASE_SERIES_NAME) {
-          const base = baseData[index] ?? 0;
-          return [
-            tooltipHeader(`${day} ${TREND_BASE_SERIES_NAME}`),
-            tooltipRow({ color: usageColor, label: '消耗', value: `${formatWan(base)}${share(base)}` }),
-          ].join('');
-        }
-
-        /**
-         * 五个增值功能**一律全列**（业务 2026-07-30 要求）。
-         *
-         * 此前按「≥5 点才列」过滤，于是回复拦截（2026-07-03 起一直是 0，
-         * 7/01 还有 9,249 点、7/02 有 5,588 点）与对话测试（全月 0）被静默藏掉，
-         * 悬停里只剩 OCR / VOC / 视频三项——看的人会以为图里少了两个功能。
-         * 「这个功能没人用」本身就是结论，不能因为它是 0 就不出现。
-         *
-         * 单位随量级切：formatWan 会把 420 点舍成「0万」，那才是真的在骗人；
-         * 不足 1 万点的项逐位报点数。
-         */
-        const feature = featureData[index] ?? 0;
-        const featureAmount = (wan) => {
+        // 五个增值功能一律全列；0 也是「当前没人用」的业务结论，不能静默隐藏。
+        // 单位随量级切，避免不足 1 万点的项被格式化成「0万」。
+        const formatTrendAmount = (wan) => {
           const points = Math.round(wan * 10000);
           return points >= 10000 ? `${(points / 10000).toFixed(2)} 万点` : `${formatInt(points)} 点`;
         };
         return [
-          tooltipHeader(`${day} ${TREND_FEATURE_SERIES_NAME}`),
-          tooltipRow({ color: featureColor, label: '合计', value: `${formatWan(feature)}${share(feature)}` }),
+          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 积分用量 ${formatWan(total)}`),
+          tooltipRow({
+            color: usageColor,
+            label: '主对话消耗',
+            value: `${formatTrendAmount(baseData[index] ?? 0)}${share(baseData[index] ?? 0)}`,
+          }),
           ...breakdownData.map((meta) => tooltipRow({
             color: meta.color,
-            label: `　${meta.name}`,
-            value: featureAmount(meta.data[index] ?? 0),
+            label: meta.name,
+            value: `${formatTrendAmount(meta.data[index] ?? 0)}${share(meta.data[index] ?? 0)}`,
           })),
         ].join('');
       },
@@ -906,31 +839,18 @@ function buildTrendOption({ trend, tokens }) {
       axisTick: { show: false },
       axisLabel: { color: faint, fontSize: 12, interval: 0, hideOverlap: false, margin: 12 },
     },
-    // 两条轴：左轴给主对话消耗（百万点量级），右轴给增值功能合计（几万点量级）。
-    // 轴名与刻度用各自的系列色，读的人不用猜哪条线归哪个刻度。
-    // 右轴 scale:true——从 0 起会把只在 2.8–3.6 万之间动的折线压成一条平线。
-    yAxis: [
-      {
-        type: 'value',
-        name: '主对话 万点',
-        nameTextStyle: { color: usageColor, fontSize: 12, padding: [0, 0, 0, 8] },
-        axisLabel: { color: faint, fontSize: 12 },
-        splitLine: { lineStyle: { color: line } },
-        axisLine: { show: false },
-      },
-      {
-        type: 'value',
-        name: '增值 万点',
-        scale: true,
-        nameTextStyle: { color: featureColor, fontSize: 12, padding: [0, 8, 0, 0] },
-        axisLabel: { color: featureColor, fontSize: 12 },
-        splitLine: { show: false },
-        axisLine: { show: false },
-      },
-    ],
+    // 柱和线同值、共轴；折线因此准确穿过每根柱子的顶点。
+    yAxis: {
+      type: 'value',
+      name: '万点',
+      nameTextStyle: { color: faint, fontSize: 12, padding: [0, 0, 0, 8] },
+      axisLabel: { color: faint, fontSize: 12 },
+      splitLine: { lineStyle: { color: line } },
+      axisLine: { show: false },
+    },
     series: [
       {
-        name: TREND_BASE_SERIES_NAME,
+        name: TREND_TOTAL_SERIES_NAME,
         type: 'bar',
         barWidth: 22,
         barCategoryGap: '42%',
@@ -938,29 +858,25 @@ function buildTrendOption({ trend, tokens }) {
           color: usageBarColor,
           borderRadius: [4, 4, 0, 0],
         },
-        emphasis: { focus: 'series' },
-        data: baseData,
+        data: totals,
       },
       {
-        name: TREND_FEATURE_SERIES_NAME,
+        name: TREND_LINE_SERIES_NAME,
         type: 'line',
-        yAxisIndex: 1,
         smooth: true,
         symbol: 'circle',
         symbolSize: 7,
         z: 3,
-        lineStyle: { color: featureColor, width: 2.6 },
-        itemStyle: { color: featureColor },
-        emphasis: { focus: 'series' },
-        data: featureData,
+        lineStyle: { color: trendLineColor, width: 2.6 },
+        itemStyle: { color: trendLineColor },
+        data: totals,
       },
     ],
     media: [
       {
         query: { maxWidth: 620 },
         option: {
-          grid: { top: 48, left: 4, right: 4, bottom: showSlider ? 38 : 4, containLabel: true },
-          legend: { left: 0, itemGap: 10, textStyle: { fontSize: 11 } },
+          grid: { top: 28, left: 4, right: 4, bottom: showSlider ? 38 : 4, containLabel: true },
           xAxis: { axisLabel: { interval: 0, hideOverlap: false, fontSize: 11 } },
         },
       },
@@ -2113,7 +2029,6 @@ export default function ComputeUsagePage({
   ];
 
   const trendOption = useMemo(() => buildTrendOption({ trend, tokens }), [trend, tokens]);
-  const trendFeatureShare = useMemo(() => buildTrendFeatureShare(trend), [trend]);
   const capacityTrendOption = useMemo(
     () => buildCapacityTrendOption({ trend, tokens }),
     [trend, tokens]
@@ -2431,9 +2346,7 @@ export default function ComputeUsagePage({
         <Panel
           className="cpu-panel--trend"
           title={`${periodLabel}积分用量趋势`}
-          sub={'柱是主对话消耗（左轴）· 折线是 OCR / VOC / 视频识别等增值功能合计'
-            + `（右轴：只占总消耗 ${formatPct(trendFeatureShare)}，为看清起落单列放大刻度，别按柱的尺度读）`
-            + ' · 悬停柱或线各看自己的量'}
+          sub="柱为全部消耗 · 柱顶曲线表示变化趋势 · 悬停查看主对话、OCR、VOC 等消耗明细"
           active={matchesTerm(SEARCH_KEYWORDS.trend, searchTerm)}
         >
           <div className="cpu-trend-chart">
