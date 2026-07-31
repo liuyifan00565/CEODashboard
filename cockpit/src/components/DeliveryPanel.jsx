@@ -413,17 +413,21 @@ const MONTH_COVERAGE_NOTE = {
   covered: '',
 };
 
-// 月度成交率：一条**成交月**轴，分子分母同月同源。
-// 堆叠柱是分母「本月所有可能发生的成交」按试用账龄摊开，线是把四档合起来的成交率——
-// 柱高就是分母，读者能在图上直接除出线上的数。
+// 月度成交率：一条**成交月**轴，分母、分子、成交率三样放在一起。
 //
-// 分母不按账龄收窄：收窄就会让分子掉到分母外面（实测 6 月 52 笔成交里只有 22 笔的试用
-// 到期日在 6 月）。摊开而不收窄，既保住子集关系，又让「开通 6 月以上」那档的死试用
-// 一眼可见——本地 6 月它占分母 991/1296、成交率 0.1%，把新开试用的 14–18% 摊薄成 4.0%。
+// 分母与分子并排画在同一根**对数**刻度上：52 对 1296 差 25 倍，线性下分子只有 4% 柱高，
+// 根本没法并排比。对数的三个代价必须说清楚：
+// 1. 0 在对数轴上没有位置 —— 当月无成交就留空，不给 0 或 1 假装有值；
+// 2. 柱高不再能相除得出成交率 —— 率只能看那条线；
+// 3. 对数会把 25 倍的差距在视觉上压成不到 2 倍 —— 想读「只成交了极小一部分」要看率线。
+//
+// 试用账龄四档不再画成堆叠柱，只进 tooltip：堆叠是加法、对数不是，段高放到对数轴上
+// 不再与数值成比例，靠上的小段会显得和靠下的大段一样厚。要看构成就 hover。
 function buildMonthlyRateOption({ trend, tokens }) {
   const palette = tokens.theme === 'light' ? CATEGORICAL_LIGHT : CATEGORICAL;
   const labels = trend.map((row) => row.monthKey.slice(2));
   const hasAnyRate = trend.some((row) => row.conversionRate != null);
+  // 只在 tooltip 里用来拆分母的构成，不再作为可见系列。
   const bands = [
     { key: 'new', name: '本月新开', color: palette.violet },
     { key: 'd60', name: '开通 0-2 月', color: palette.cyan },
@@ -444,32 +448,10 @@ function buildMonthlyRateOption({ trend, tokens }) {
     animationEasing: 'cubicOut',
     aria: {
       enabled: true,
-      description: '按成交月份的当月可能成交数（按试用账龄分档）、当月成交数与当月成交率',
+      description: '按成交月份的当月可能成交数、当月成交数（对数刻度并排）与当月成交率',
     },
-    // 上下两格共用同一条成交月轴，各回答一个问题：
-    // 上格线性、按试用账龄堆叠 —— 分母由什么构成（991 个开通超半年的死试用在哪一档）。
-    // 下格对数、分母与分子并排 —— 52 对 1296 差 25 倍，只有对数刻度能把两个量级
-    //   放进同一根刻度里并排比高矮，这是线性图做不到的。
-    //
-    // 账龄堆叠**不能**放到对数格里：堆叠是加法，对数不是，段高不再与数值成比例，
-    // 靠上的小段会显得和靠下的大段一样厚。所以构成留在线性格，比较留在对数格。
-    //
-    // 对数刻度的代价要说清：0 在对数轴上没有位置，当月无成交的月份画不出柱子（留空）；
-    // 而且柱高不再能相除得到成交率——率还是只能看上格那条线。
-    //
-    // left/right 与 PAIRED_TREND_GRID 一致，否则与上方队列图的列对不齐；
-    // containLabel 必须是 false，它会按轴标签宽度收绘图区，下格会被收成 0 高度。
-    grid: [
-      { ...PAIRED_TREND_GRID, bottom: '48%' },
-      {
-        left: PAIRED_TREND_GRID.left,
-        right: PAIRED_TREND_GRID.right,
-        top: '64%',
-        bottom: PAIRED_TREND_GRID.bottom,
-        containLabel: false,
-      },
-    ],
-    axisPointer: { link: [{ xAxisIndex: 'all' }] },
+    // 与队列图共用同一套边距，两张图逐列对齐；containLabel 会按轴标签宽度收绘图区，必须关掉。
+    grid: PAIRED_TREND_GRID,
     legend: {
       top: 0,
       right: 0,
@@ -478,7 +460,7 @@ function buildMonthlyRateOption({ trend, tokens }) {
       itemHeight: 10,
       itemGap: 14,
       textStyle: { color: tokens.muted, fontSize: 11 },
-      data: [...bands.map((band) => band.name), '可能成交合计', '当月成交', '当月成交率'],
+      data: ['可能成交合计', '当月成交', '当月成交率'],
     },
     tooltip: {
       trigger: 'axis',
@@ -500,8 +482,17 @@ function buildMonthlyRateOption({ trend, tokens }) {
         const note = (text) => (
           `<div style="margin-top:7px;color:${tokens.muted};font-size:11px;max-width:230px;line-height:1.5">${text}</div>`
         );
+        const divider = `<div style="margin:7px 0 5px;border-top:1px solid ${tokens.chartTooltipBorder}"></div>`;
         return [
           `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel} 成交</div>`,
+          line('当月成交', `${formatInt(row.deals)}`, palette.magenta),
+          line('可能成交合计', `${formatInt(row.pool)}`, palette.slate),
+          row.conversionRate == null
+            ? ''
+            : line('当月成交率', formatPct(row.conversionRate), palette.magenta),
+          // 账龄构成只在这里出现：图上不画，hover 才展开
+          divider,
+          `<div style="color:${tokens.muted};font-size:11px;margin-bottom:3px">按试用账龄拆分（成交 / 可能）</div>`,
           ...bands.map((band) => {
             const cell = row.bands[band.key] || { pool: 0, deals: 0 };
             const rate = row.conversionRate == null || cell.pool === 0
@@ -509,102 +500,45 @@ function buildMonthlyRateOption({ trend, tokens }) {
               : ` · ${formatPct((cell.deals / cell.pool) * 100)}`;
             return line(band.name, `${formatInt(cell.deals)} / ${formatInt(cell.pool)}${rate}`, band.color);
           }),
-          line('合计', `${formatInt(row.deals)} / ${formatInt(row.pool)}`, tokens.text),
-          row.conversionRate == null
-            ? ''
-            : line('当月成交率', formatPct(row.conversionRate), palette.magenta),
           MONTH_COVERAGE_NOTE[row.coverage] ? note(MONTH_COVERAGE_NOTE[row.coverage]) : '',
         ].join('');
       },
     },
-    xAxis: [
-      {
-        // 上格不重复画月份标签：与下格是同一条轴，标签只在最底下出现一次。
-        gridIndex: 0,
-        type: 'category',
-        data: labels,
-        axisLine: { lineStyle: { color: tokens.chartAxis } },
-        axisTick: { show: false },
-        axisLabel: { show: false },
-      },
-      {
-        gridIndex: 1,
-        type: 'category',
-        data: labels,
-        axisLine: { lineStyle: { color: tokens.chartAxis } },
-        axisTick: { show: false },
-        axisLabel: { color: tokens.muted, fontSize: 10, interval: 0, hideOverlap: true },
-      },
-    ],
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLine: { lineStyle: { color: tokens.chartAxis } },
+      axisTick: { show: false },
+      axisLabel: { color: tokens.muted, fontSize: 10, interval: 0, hideOverlap: true },
+    },
     yAxis: [
       {
-        gridIndex: 0,
-        type: 'value',
-        name: '可能成交',
+        // 对数刻度：1 和 1626 差三个数量级，只有对数能同时装下并排比高矮。
+        // min 固定 1：对数轴没有 0 的位置，也不要让它随数据漂移，否则两根柱的相对高度
+        // 会随月份变化，比出来的东西就不是同一把尺。
+        type: 'log',
+        name: '账号数（对数）',
         nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
-        minInterval: 1,
+        min: 1,
         splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
         axisLabel: { color: tokens.muted, fontSize: 11 },
       },
       {
-        // 不锁 0–100：这条率是「当月成交 ÷ 全部在试」，量级在个位数百分点，
-        // 锁死满量程会把线压成贴着 0 的一条直线。队列图那条是另一个量级，所以那边锁。
+        // 不锁 0–100：这条率量级在个位数百分点，锁死满量程会压成贴着 0 的一条直线。
         // 留 12% 上边距：最高点正好压在顶轴上会被当成图被截断了。
-        gridIndex: 0,
         type: 'value',
         min: 0,
         boundaryGap: [0, '12%'],
         splitLine: { show: false },
         axisLabel: { color: tokens.muted, fontSize: 11, formatter: '{value}%' },
       },
-      {
-        // 下格：对数刻度，分母与分子并排。1 和 1626 差三个数量级，只有对数能同时装下。
-        // min 固定 1：对数轴没有 0 的位置，也不要让它随数据漂移，否则两根柱的相对高度
-        // 会随月份变化，比出来的东西就不是同一把尺。
-        gridIndex: 1,
-        type: 'log',
-        name: '对数刻度',
-        nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
-        min: 1,
-        splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
-        axisLabel: { color: tokens.muted, fontSize: 11 },
-      },
     ],
     series: [
-      ...bands.map((band, index) => ({
-        name: band.name,
-        type: 'bar',
-        stack: 'pool',
-        xAxisIndex: 0,
-        yAxisIndex: 0,
-        barMaxWidth: 26,
-        itemStyle: {
-          color: band.color,
-          borderRadius: index === bands.length - 1 ? [3, 3, 0, 0] : 0,
-        },
-        data: trend.map((row) => row.bands[band.key]?.pool || 0),
-      })),
       {
-        // 与队列图共用品红：两张图上的「成交率」是同一族指标，颜色必须一致。
-        name: '当月成交率',
-        type: 'line',
-        xAxisIndex: 0,
-        yAxisIndex: 1,
-        z: 5,
-        smooth: false,
-        connectNulls: false,
-        lineStyle: { width: 2.4, color: palette.magenta },
-        itemStyle: { color: palette.magenta },
-        data: trend.map(ratePoint),
-        silent: !hasAnyRate,
-      },
-      {
-        // 下格左柱：分母。与右边的分子并排放在同一根对数刻度上，才谈得上「并排比」。
-        // 0 在对数轴上没有位置，给 null 让它留空，不要给 0 或 1 假装有值。
+        // 分母。0 给 null 留空，不能给 0 或 1 假装有值。
         name: '可能成交合计',
         type: 'bar',
-        xAxisIndex: 1,
-        yAxisIndex: 2,
+        yAxisIndex: 0,
         barMaxWidth: 18,
         itemStyle: { color: palette.slate, borderRadius: [2, 2, 0, 0] },
         label: {
@@ -618,12 +552,10 @@ function buildMonthlyRateOption({ trend, tokens }) {
         data: trend.map((row) => (row.pool > 0 ? row.pool : null)),
       },
       {
-        // 下格右柱：分子。同一根对数刻度，因此 52 与 1296 的高度可以直接比。
-        // 代价写在副标题里：对数下柱高不再能相除得出成交率，率只看上格那条线。
+        // 分子。与分母同一根对数刻度，因此两者高度可以直接比。
         name: '当月成交',
         type: 'bar',
-        xAxisIndex: 1,
-        yAxisIndex: 2,
+        yAxisIndex: 0,
         barMaxWidth: 18,
         itemStyle: { color: palette.magenta, borderRadius: [2, 2, 0, 0] },
         label: {
@@ -636,6 +568,20 @@ function buildMonthlyRateOption({ trend, tokens }) {
           formatter: ({ value }) => (Number(value) > 0 ? formatInt(value) : ''),
         },
         data: trend.map((row) => (row.deals > 0 ? row.deals : null)),
+      },
+      {
+        // 与队列图共用品红：两张图上的「成交率」是同一族指标，颜色必须一致。
+        // 对数柱高相除得不到这条线，率只能从这里读。
+        name: '当月成交率',
+        type: 'line',
+        yAxisIndex: 1,
+        z: 5,
+        smooth: false,
+        connectNulls: false,
+        lineStyle: { width: 2.4, color: palette.magenta },
+        itemStyle: { color: palette.magenta },
+        data: trend.map(ratePoint),
+        silent: !hasAnyRate,
       },
     ],
   };
@@ -1487,9 +1433,9 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--conversion-trend"
               title="月度成交率（按成交月份）"
-              subtitle={`柱高 = 当月所有可能发生的成交（该月内任一时刻是试用账号的账号，成交的算到成交前那一段），按试用账龄分四档 · 下格把分母与分子并排放在**对数刻度**上：52 与 1296 差 25 倍，只有对数能同时装下两个量级并排比高矮 · 对数的代价：0 在轴上没有位置（当月无成交则留空），柱高也不再能相除得出成交率，率只看上格那条线 · 账龄堆叠留在上格线性刻度，堆叠是加法、对数不是，段高放对数上不再与数值成比例 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给点，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
+              subtitle={`可能成交 = 该月内任一时刻是试用账号的账号（成交的算到成交前那一段），与当月成交并排画在对数刻度上——两者差 25 倍，线性下并排比不了 · 对数的代价：0 在轴上没有位置（当月无成交则留空），柱高也不能相除得出成交率（率看那条线），而且对数会把 25 倍的差距在视觉上压成不到 2 倍 · 按试用账龄的拆分不画在图上，hover 展开 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给率，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
             >
-              <div className="dlv-trend-chart dlv-trend-chart--split">
+              <div className="dlv-trend-chart">
                 <EChart option={monthlyRateOption} style={{ height: '100%' }} />
               </div>
             </Panel>
