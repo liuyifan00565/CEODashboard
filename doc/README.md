@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-31 CST | Update content: Added the authoritative customer-health and conversion-renewal population, scoring, and two-card layout reference. -->
 <!-- Update time: 2026-07-31 CST | Update content: Documented exact daily customer-health snapshots in the platform-account reference. -->
 <!-- Update time: 2026-07-30 CST | Update content: Added the trial-version behavior tier reference. -->
 <!-- Update time: 2026-07-30 CST | Update content: Archived the daily-correction reference after the page was removed; account governance now covers per-account visible pages. -->
@@ -23,6 +24,7 @@ Documents directly under this directory describe the current application, data c
 - `compute-points-schema.md`: compute points data model.
 - `compute-api-integration.md`: external compute API integration.
 - `compute-trial-health.md`: trial-version behavior tiers — active days and week-over-week usage only, no quota or achievement ratio.
+- `compute-renewal-opportunity.md`: authoritative mutual-exclusion rules for formal health, trial conversion, expired renewal, and formal accounts awaiting activation; renewal-opportunity heuristic and two-card layout.
 - `current-customer-dashboard.md`: current-customer page data source, filters, fields, dashboard behavior, and the trial-to-paid deal pipeline.
 - `platform-account-table.md`: `dim_platform_account` + account/level/health daily facts, join key, usage window semantics, exact health comparisons, backfill, and sync.
 - `crm-fxiaoke-integration.md`: Fxiaoke CRM authentication convention, landing schema, and synced objects.

@@ -1,5 +1,5 @@
 /* 更新时间: 2026-07-31 CST
-   更新内容: 健康分图例改为双行，强化优先处理入口，并让大屏整卡舒展地落进首屏。 */
+   更新内容: 将客户健康分与客户转化续约做成两张同级卡片，三阶段区域用留白和分隔线组织。 */
 /* 更新时间: 2026-07-31 00:10:00 CST
    更新内容: 删除 .cpu-command 全家（经营判断卡）约 160 行死样式，含其亮色覆写与三处媒体查询。 */
 /* 更新时间: 2026-07-30 23:20:00 CST
@@ -1347,14 +1347,13 @@
   color: var(--warn);
 }
 
-/* 图例文本从 bands 左边界起笔，与「消耗户数」对齐；色标绝对定位到文字左侧，
-   不再把第一列文字向右顶 10px。每档按「户数 / 到期冻结」上下两行扫描。 */
+/* 图例默认只呈现档名与户数；冻结额由单档 hover / focus 渐进披露。 */
 .cpu-hs-bands__chip {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-content: start;
-  gap: 4px;
+  gap: 0;
   width: 100%;
   min-width: 0;
   padding: 6px 6px 6px 0;
@@ -1388,12 +1387,34 @@
   border-radius: 3px;
 }
 
-.cpu-hs-bands__primary,
-.cpu-hs-bands__secondary {
+.cpu-hs-bands__primary {
   display: flex;
   align-items: baseline;
   gap: 5px;
   min-width: 0;
+}
+
+.cpu-hs-bands__secondary {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  width: 100%;
+  max-width: 100%;
+  max-height: 0;
+  min-width: 0;
+  margin-top: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: max-height .2s ease, margin-top .2s ease, opacity .16s ease, transform .2s ease;
+}
+
+.cpu-hs-bands__chip:hover .cpu-hs-bands__secondary,
+.cpu-hs-bands__chip:focus-visible .cpu-hs-bands__secondary {
+  max-height: 22px;
+  margin-top: 4px;
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .cpu-hs-bands__primary > span,
@@ -1420,82 +1441,173 @@
   font-weight: 650;
 }
 
-/* 试用版七档（业务 2026-07-30 定：与停放段各占一整行，不并两列）。
-   七个档位是可点下钻入口，做成与停放 chips 同族的胶囊：同 8px 圆角、
-   同 --line-2 描边、同 hover/按下反馈，一眼看得出「这一排能点」。 */
-.cpu-hs-trial__grid {
+/* ---------- 客户转化与续约 ---------- */
+
+/* 三条经营路径属于同一张顶级卡片；内部只靠留白与分隔线组织，不再套子卡。 */
+.cpu-cr {
+  display: grid;
+  min-width: 0;
+}
+
+.cpu-cr__partial {
+  margin: 0 0 10px;
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cpu-cr__section {
+  display: grid;
+  grid-template-columns: minmax(245px, .38fr) minmax(0, 1.62fr);
+  align-items: start;
+  gap: 12px 24px;
+  min-width: 0;
+  padding: 16px 0;
+}
+
+.cpu-cr__section:first-of-type {
+  padding-top: 2px;
+}
+
+.cpu-cr__section + .cpu-cr__section {
+  border-top: 1px solid var(--line);
+}
+
+.cpu-cr__heading {
   display: flex;
-  flex: 1;
   flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 7px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-cr__title {
+  color: var(--txt);
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cpu-hs-bands__secondary b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cpu-cr__heading > b {
+  color: var(--txt);
+  font-size: 20px;
+  font-weight: 840;
+  line-height: 1;
+}
+
+.cpu-cr__heading > span:last-child {
+  line-height: 1.5;
+}
+
+.cpu-cr__choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-/* 色调走 chip 左缘的一道 3px 竖条，不用浮在文字前的 8px 方点：
-   七档只有三种颜色（两绿两黄三红），七个方点在 8px 上分不出绿1/绿2，
-   等于加了噪音没加信息；做成左缘竖条后同色相邻自然连成一段，
-   反倒把「合格 / 有救 / 凉了」三组读出来了。手法与「先做谁」的警示条同源。 */
-.cpu-hs-trial__item {
+/* 左缘色条只表达好 / 观察 / 风险三种语义，文字承担具体档位身份。 */
+.cpu-cr-choice,
+.cpu-cr-activation {
   display: inline-flex;
   align-items: baseline;
   gap: 7px;
   min-width: 0;
-  padding: 5px 10px 5px 12px;
+  padding: 6px 10px 6px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: transparent;
-  box-shadow: inset 3px 0 0 var(--cpu-trial-tone, var(--line-2));
   cursor: pointer;
   font: inherit;
   white-space: nowrap;
-  transition: border-color .18s ease, background .18s ease;
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
 }
 
-/* 三组之间加一档间隔，好/有救/凉了看得出是三段。 */
-.cpu-hs-trial__item--group {
+.cpu-cr-choice {
+  box-shadow: inset 3px 0 0 var(--cpu-choice-tone, var(--line-2));
+}
+
+.cpu-cr-choice--group {
   margin-left: 14px;
 }
 
-.cpu-hs-trial__item:hover {
+.cpu-cr-choice:hover,
+.cpu-cr-activation:hover {
   border-color: var(--card-hover-border);
   background: var(--glass-cell-hover);
 }
 
-.cpu-hs-trial__item--active {
+.cpu-cr-choice--active,
+.cpu-cr-activation--active {
   border-color: var(--faint);
   background: var(--glass-cell-hover);
 }
 
-.cpu-hs-trial__item:focus-visible {
+.cpu-cr-choice:focus-visible,
+.cpu-cr-activation:focus-visible {
   outline: none;
-  box-shadow: inset 3px 0 0 var(--cpu-trial-tone, var(--line-2)), 0 0 0 2px var(--focus-outline);
+  box-shadow: inset 3px 0 0 var(--cpu-choice-tone, var(--line-2)), 0 0 0 2px var(--focus-outline);
 }
 
-/* 与分档图例计数同档（15px/820）：试用版自己标着「不并入健康分」，
-   计数却曾用 19px——比核心图例还大，层级与重要性倒挂。 */
-.cpu-hs-trial__item b {
+.cpu-cr-choice b,
+.cpu-cr-activation b {
   color: var(--txt);
   font-size: 15px;
   font-weight: 820;
   font-variant-numeric: tabular-nums;
 }
 
-.cpu-hs-trial__item span {
+.cpu-cr-choice span,
+.cpu-cr-activation span {
   color: var(--txt);
   font-size: 13px;
   font-weight: 700;
-  white-space: nowrap;
+}
+
+.cpu-cr-choice em,
+.cpu-cr-activation em {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-cr__note {
+  grid-column: 2;
+  margin: -2px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.cpu-cr-activation {
+  justify-self: start;
+  box-shadow: inset 3px 0 0 var(--line-2);
+}
+
+.cpu-cr-activation i {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
 }
 
 
-/* 优先处理降为分布下方的一行操作：保留筛选能力，但不再用独立卡片抢主指标。 */
+/* 优先处理默认只显示标题和客户数；冻结额、门槛和下钻动作按需展开。 */
 .cpu-hs-focus {
   display: grid;
-  grid-template-columns: auto auto auto minmax(220px, 1fr) auto;
-  grid-template-areas:
-    'title figure money note action';
-  align-items: center;
-  gap: 8px 14px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 0;
   grid-area: focus;
   align-self: start;
   width: 100%;
@@ -1508,6 +1620,7 @@
   cursor: pointer;
   text-align: left;
   min-width: 0;
+  transition: background .18s ease, box-shadow .18s ease;
 }
 
 .cpu-hs-focus:hover {
@@ -1525,8 +1638,14 @@
   box-shadow: inset 3px 0 0 var(--warn), 0 0 0 2px var(--focus-outline);
 }
 
+.cpu-hs-focus__summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
 .cpu-hs-focus__title {
-  grid-area: title;
   color: var(--txt);
   font-size: 12px;
   font-weight: 720;
@@ -1535,7 +1654,6 @@
 
 .cpu-hs-focus__figure {
   display: flex;
-  grid-area: figure;
   align-items: baseline;
   gap: 5px;
 }
@@ -1556,8 +1674,30 @@
   font-weight: 600;
 }
 
+.cpu-hs-focus__details {
+  display: grid;
+  grid-template-columns: auto minmax(220px, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  width: 100%;
+  max-height: 0;
+  min-width: 0;
+  margin-top: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: max-height .2s ease, margin-top .2s ease, opacity .16s ease, transform .2s ease;
+}
+
+.cpu-hs-focus:hover .cpu-hs-focus__details,
+.cpu-hs-focus:focus-visible .cpu-hs-focus__details {
+  max-height: 160px;
+  margin-top: 8px;
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .cpu-hs-focus__note {
-  grid-area: note;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.55;
@@ -1567,7 +1707,6 @@
 
 .cpu-hs-focus__money {
   display: flex;
-  grid-area: money;
   align-items: baseline;
   gap: 4px;
   color: var(--muted);
@@ -1585,7 +1724,6 @@
 
 .cpu-hs-focus__action {
   display: flex;
-  grid-area: action;
   align-items: center;
   gap: 7px;
   justify-self: end;
@@ -1608,10 +1746,10 @@
 }
 
 .cpu-hs-fold > summary {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0 10px;
   margin: -4px -8px;
   padding: 4px 8px;
   border-radius: 8px;
@@ -1626,7 +1764,9 @@
 
 .cpu-hs-fold > summary::before {
   content: '';
-  flex: none;
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
   width: 6px;
   height: 6px;
   margin-right: 2px;
@@ -1652,14 +1792,60 @@
 }
 
 /* 与其他分区的 __label 同规格：折叠条也是一个分区标题。 */
+.cpu-hs-fold__primary {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
 .cpu-hs-fold__title {
   color: var(--txt);
   font-size: 13px;
   font-weight: 780;
 }
 
-/* 收起态它是交叉表唯一的合计出口，用 --muted 不用 --faint
-   （--faint 亮色叠白只有 3.15:1，12px 正文不达标）；弱化只给提示语（__hint）。 */
+.cpu-hs-fold__count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cpu-hs-fold__count b {
+  color: var(--txt);
+  font-size: 20px;
+  font-weight: 840;
+  line-height: 1;
+}
+
+.cpu-hs-fold__details {
+  display: flex;
+  grid-column: 2;
+  grid-row: 2;
+  align-items: baseline;
+  flex-wrap: wrap;
+  max-height: 0;
+  min-width: 0;
+  margin-top: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: max-height .2s ease, margin-top .2s ease, opacity .16s ease, transform .2s ease;
+}
+
+.cpu-hs-fold > summary:hover .cpu-hs-fold__details,
+.cpu-hs-fold > summary:focus-visible .cpu-hs-fold__details {
+  max-height: 44px;
+  margin-top: 4px;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* 余额只在渐进展开区里出现；保持 12px 的可读弱层级。 */
 .cpu-hs-fold__note {
   color: var(--muted);
   font-size: 12px;
@@ -1812,6 +1998,16 @@
   margin-top: 3px;
 }
 
+.cpu-table__renewal-opportunity {
+  display: block;
+  margin-top: 4px;
+  color: var(--txt);
+  font-size: 11px;
+  font-weight: 720;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
 .cpu-table__markers i {
   padding: 1px 5px;
   border: 1px solid var(--line);
@@ -1831,63 +2027,6 @@
 .cpu-table__sink {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-/* 停放段压成一行 chips：主数字仍给算力不给家数。
-   与标题同一行（标题在左、chips 顺着往右流）：分两行时这一块高 75px、
-   右边一半是空的；并成一行既压掉高度，又让内容自然铺到右边去。 */
-.cpu-hs-parkedline__chips {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-/* 与图例 chip 同几何（8px 圆角）：同一张卡三套圆角（999/8/7px）收敛。
-   常显边框保留——它没有色点辅助识别，需要边界。 */
-.cpu-hs-parkedline__chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 5px 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--glass-cell);
-  cursor: pointer;
-  font: inherit;
-  white-space: nowrap;
-}
-
-.cpu-hs-parkedline__chip:hover,
-.cpu-hs-parkedline__chip:focus-visible {
-  border-color: var(--line-2);
-  background: var(--glass-cell-hover);
-}
-
-.cpu-hs-parkedline__chip--active {
-  border-color: var(--faint);
-  background: var(--glass-cell-hover);
-}
-
-.cpu-hs-parkedline__chip span {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.cpu-hs-parkedline__chip b {
-  color: var(--txt);
-  font-size: 13px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.cpu-hs-parkedline__chip em {
-  color: var(--faint);
-  font-size: 11px;
-  font-style: normal;
-  font-variant-numeric: tabular-nums;
 }
 
 /* 归因改成小表：三条数据用表比用条诚实（横条的 max(2,pct) 会把 0.8% 与 0.7% 夹平）。
@@ -1914,7 +2053,7 @@
 }
 
 .cpu-hs-reasons thead th:first-child {
-  width: 18%;
+  width: 24%;
 }
 
 .cpu-hs-reasons thead th:nth-child(2) {
@@ -1922,11 +2061,11 @@
 }
 
 .cpu-hs-reasons thead th:nth-child(3) {
-  width: 18%;
+  width: 16%;
 }
 
 .cpu-hs-reasons thead th:nth-child(4) {
-  width: 52%;
+  width: 48%;
 }
 
 .cpu-hs-reasons caption {
@@ -1955,6 +2094,12 @@
   border-bottom: 2px solid var(--line-2);
 }
 
+.cpu-hs-reasons thead th:first-child,
+.cpu-hs-reasons thead th:nth-child(2) {
+  color: var(--muted);
+  font-weight: 780;
+}
+
 /* 首末列表头跟正文同向左对齐——右对齐的「分类」压在左对齐行名上会错开一整列。 */
 .cpu-hs-reasons thead th:first-child,
 .cpu-hs-reasons thead th:last-child {
@@ -1968,6 +2113,19 @@
 .cpu-hs-reasons td b {
   color: var(--txt);
   font-weight: 800;
+}
+
+.cpu-hs-reasons td.cpu-hs-reasons__count b {
+  color: var(--txt);
+  font-size: 15px;
+  font-weight: 840;
+}
+
+.cpu-hs-reasons td.cpu-hs-reasons__frozen,
+.cpu-hs-reasons td.cpu-hs-reasons__frozen b {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .cpu-hs-reasons__zero {
@@ -1998,7 +2156,8 @@
   color: var(--txt);
   cursor: pointer;
   font: inherit;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 800;
 }
 
 .cpu-hs-reasons__name:hover,
@@ -2010,21 +2169,29 @@
 /* td 级选择器把特异性提到 0-2-1：共享规则 .cpu-hs-reasons td（0-1-1）
    曾把类选择器（0-1-0）里的 text-align:left 与 white-space:normal 全部压成
    死声明——建议动作实际右对齐、永不换行，被 auto 布局推到行尾 1500px 外。
-   52% 列宽让富余空间落在可换行的动作列，数字列保持紧凑。 */
+   富余空间仍落在可换行的动作列，数字列保持紧凑。 */
 .cpu-hs-reasons td.cpu-hs-reasons__action {
-  color: var(--txt);
-  font-size: 13px;
-  font-weight: 620;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
   line-height: 1.45;
   text-align: left;
   white-space: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cpu-hs-fold > summary::before,
+  .cpu-hs-bands__secondary,
+  .cpu-hs-focus__details,
+  .cpu-hs-fold__details {
+    transition: none;
+  }
 }
 
 /* 键盘焦点统一走 --focus-outline：这几处此前要么 outline:none 后只剩
    亮色下约 1.04:1 的紫 wash，要么放任 UA 默认圈——一张卡三种焦点行为。 */
 .cpu-hs-bands__chip:focus-visible,
 .cpu-hs-cross__cell:focus-visible,
-.cpu-hs-parkedline__chip:focus-visible,
 .cpu-hs-reasons__name:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--focus-outline);
@@ -2123,7 +2290,7 @@
   }
 
   .cpu-panel--health-score .cpu-hs-bands__chip {
-    gap: 4px;
+    gap: 0;
   }
 
   .cpu-panel--health-score .cpu-hs-bands {
@@ -2198,8 +2365,17 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .cpu-hs-focus {
-    grid-template-columns: auto auto auto minmax(160px, 1fr) auto;
+  .cpu-hs-focus__details {
+    grid-template-columns: auto minmax(160px, 1fr) auto;
+  }
+
+  .cpu-cr__section {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .cpu-cr__note {
+    grid-column: 1;
   }
 }
 
@@ -2208,12 +2384,27 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .cpu-hs-focus {
-    grid-template-columns: auto auto minmax(0, 1fr);
-    grid-template-areas:
-      'title figure action'
-      'money money money'
-      'note note note';
+  .cpu-hs-focus__details {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .cpu-hs-focus__money {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .cpu-hs-focus__action {
+    justify-self: start;
+  }
+
+  .cpu-cr-choice--group {
+    margin-left: 0;
+  }
+
+  .cpu-cr-activation {
+    flex-wrap: wrap;
+    white-space: normal;
   }
 }
 

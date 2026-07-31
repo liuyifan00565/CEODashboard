@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 
 import {
   COMPUTE_HEALTH_CONFIG,
+  COMPUTE_HEALTH_SCORE_VERSION,
   HEALTH_REASONS,
+  RENEWAL_OPPORTUNITY_CONFIG,
   buildComputeHealth,
   buildFestivalCoefficients,
   buildMedianDailyByVersion,
@@ -18,6 +20,8 @@ import {
   resolveDigestRatio,
   resolveFrozenAtExpiry,
   resolveDaysToExpiry,
+  resolveDaysSinceExpiry,
+  resolveRenewalOpportunity,
   resolveTenureDays,
   resolveTenureTier,
   isExpired,
@@ -75,6 +79,14 @@ test('分群：免费版个人版不打分，试用版单列，其余为正式�
   assert.equal(getVersionGroup('个人版'), 'excluded');
   assert.equal(getVersionGroup('试用版'), 'trial');
   assert.equal(getVersionGroup('启航版'), 'formal');
+});
+
+test('健康分口径升级，正式客户的长期未使用原因使用新的可见名称', () => {
+  assert.equal(COMPUTE_HEALTH_SCORE_VERSION, 2);
+  assert.equal(HEALTH_REASONS.expired, '过期续约');
+  assert.equal(HEALTH_REASONS.neverUsed, '正式版未启用');
+  assert.equal(HEALTH_REASONS.deepDormant, '长期未使用');
+  assert.equal(HEALTH_REASONS.churned, '超长期未使用');
 });
 
 test('测试账号与已退客户识别为噪音', () => {
@@ -326,7 +338,7 @@ test('未满一年的客户消化维弃权：刚买的人算力当然还没动',
   assert.ok(slowRookie.frozen > 2e7, '新客户身份不能掩盖 1 亿点烧不掉的事实');
 });
 
-test('从未启用且无充值的客户得 0 分，不靠余额续航白拿分', () => {
+test('正式版未启用且无充值的客户得 0 分，不靠余额续航白拿分', () => {
   const result = scoreCustomerHealth(
     { accountType: '创世版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 2600000, averageReplyRate: 85, lastUsedDate: null },
     makeContext({ medianDailyByVersion: { 创世版: 26000 } })
@@ -370,7 +382,7 @@ test('余额告急是续费触发器不是风险：用得最狠的客户不该�
   assert.ok(burningFast.score >= 75, `用得最狠的客户应落在最好一档，实际 ${burningFast.score}`);
 });
 
-test('归因优先级：从未启用高于沉睡，沉睡再按 180 天分待召回与流失', () => {
+test('归因优先级：正式版未启用优先，长期未使用再按 180 天细分', () => {
   const context = makeContext();
   const neverUsed = scoreCustomerHealth(
     { accountType: '启航版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 360000, lastUsedDate: null },
@@ -500,7 +512,7 @@ test('同版本活跃中位数只统计有消耗客户', () => {
   assert.equal(medians['启航版'], 300);
 });
 
-test('整批汇总：只有正式版进健康分，试用免费版单独计数', () => {
+test('整批汇总：合同有效且已启用的正式版进健康分，试用免费版单独计数', () => {
   const rows = [
     { owner: '甲公司', accountType: '启航版', usageRecent: 7 * 800, usageWindow: 30 * (7 * 800) / 7, balance: 360000, averageReplyRate: 82, lastUsedDate: daysAgo(1), usageTotal: 360000, usageDigest: 360000,},
     { owner: '乙公司', accountType: '卓越版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 1000000, lastUsedDate: daysAgo(120) },
@@ -518,14 +530,13 @@ test('整批汇总：只有正式版进健康分，试用免费版单独计数',
 
   const bandCounts = Object.fromEntries(result.byBand.map((band) => [band.key, band.count]));
   assert.equal(bandCounts.digesting, 1);
-  assert.equal(bandCounts.stuck, 0, '沉睡客户已剥离出分档口径');
+  assert.equal(bandCounts.stuck, 1, '合同有效的长期未使用客户仍属于正式客户健康分');
   // 每一档都必须同时给出人数与金额——只有人数没有金额的档下不了决定。
   result.byBand.forEach((band) => {
     assert.equal(typeof band.balance, 'number', `${band.label} 缺金额`);
     assert.equal(typeof band.frozen, 'number', `${band.label} 缺沉淀`);
   });
-  // 停放区必须作为一行进交叉表：不打分不等于从「哪批人、多少钱」里消失。
-  // 交叉表只放可评分客户。停放客户由下方的停放段承载——
+  // 交叉表只放健康分客户。过期续约与正式版未启用由另一张卡承载——
   // 此前两处画同一批人（433 家 1.79 亿一分不差），重复源必然漂移。
   assert.equal(result.crossTable.length, COMPUTE_HEALTH_CONFIG.bands.length);
   assert.equal(result.crossTable.some((row) => row.key === 'parked'), false);
@@ -535,9 +546,12 @@ test('整批汇总：只有正式版进健康分，试用免费版单独计数',
   // 「健康」不进归因排行——它不需要动作，健康客户数由分档条承担。
   const reasons = result.byReason.map((item) => item.reason);
   assert.equal(reasons.includes(HEALTH_REASONS.healthy), false);
-  // 沉睡的乙公司走剥离段，不进归因排行。归因汇总带上处置人，界面不用再查一次映射表。
-  const dormantSegment = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.deepDormant);
-  assert.equal(dormantSegment.count, 1);
+  // 长期未使用的乙公司仍在正式客户健康归因中，不进入转化续约卡。
+  const dormantReason = result.byReason.find((item) => item.reason === HEALTH_REASONS.deepDormant);
+  assert.equal(dormantReason.count, 1);
+  assert.equal(result.activeFormalRows.length, 2);
+  assert.equal(result.expiredRows.length, 0);
+  assert.equal(result.formalNeverUsedRows.length, 0);
 });
 
 test('归因带具体量化细节，而不是只给一个笼统标签', () => {
@@ -582,7 +596,7 @@ test('归因分组同时给中位与平均，差距大时两个都显示', () =>
     { owner: '丙', accountType: '卓越版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 600, lastUsedDate: daysAgo(900) },
   ];
   const result = buildComputeHealth(rows, { now: NOW });
-  const group = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.churned);
+  const group = result.byReason.find((item) => item.reason === HEALTH_REASONS.churned);
   assert.equal(group.count, 3);
   // 中位 300 天是这组的典型情况；平均被 900 天那条拉到 467 天。
   // 两个都给出来，才看得出这组是被极端值拉偏的。
@@ -626,7 +640,7 @@ test('归因分组超过 20 个成员时覆盖率反映头部集中度', () => {
   assert.ok(group.topShare > 0.9 && group.topShare < 0.92, `实际 ${group.topShare}`);
 });
 
-test('沉睡与从未启用的客户剥离出健康分分母，但仍可查到', () => {
+test('长期未使用留在正式客户健康分，只有正式版未启用被剥离', () => {
   const rows = [
     { owner: '活跃甲', accountType: '启航版', usageRecent: 7 * 800, usageWindow: 30 * (7 * 800) / 7, balance: 360000, averageReplyRate: 82, lastUsedDate: daysAgo(1), usageTotal: 360000, usageDigest: 360000,},
     { owner: '沉睡乙', accountType: '启航版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 360000, lastUsedDate: daysAgo(80) },
@@ -636,32 +650,30 @@ test('沉睡与从未启用的客户剥离出健康分分母，但仍可查到',
   const result = buildComputeHealth(rows, { now: NOW });
 
   assert.equal(result.formalCount, 4);
-  assert.equal(result.parkedCount, 3, '两个沉睡 + 一个从未启用被剥离');
-  assert.equal(result.scoredCount, 1, '只有活跃客户进入健康分口径');
-  // 平均分只看活跃客户；把沉睡的算进来会被拉到 20 分出头，读不出经营含义。
-  assert.ok(result.averageScore >= 75, `活跃客户平均分应保持高位，实际 ${result.averageScore}`);
+  assert.equal(result.parkedCount, 1, '只有正式版未启用从健康分剥离');
+  assert.equal(result.scoredCount, 3, '合同有效且曾使用过的客户全部进入健康分');
+  assert.deepEqual(result.activeFormalRows.map((row) => row.owner), ['活跃甲', '沉睡乙', '沉睡丙']);
+  assert.deepEqual(result.formalNeverUsedRows.map((row) => row.owner), ['从未启用丁']);
 
-  // 分档与归因都不再包含被剥离的两类。
-  assert.equal(result.byBand.reduce((sum, band) => sum + band.count, 0), 1);
-  assert.equal(result.byReason.some((item) => item.reason === HEALTH_REASONS.deepDormant), false);
+  // 长期未使用进入健康分档与行动归因；正式版未启用不进入。
+  assert.equal(result.byBand.reduce((sum, band) => sum + band.count, 0), 3);
+  assert.equal(result.byReason.some((item) => item.reason === HEALTH_REASONS.deepDormant), true);
   assert.equal(result.byReason.some((item) => item.reason === HEALTH_REASONS.neverUsed), false);
 
-  // 剥离不等于消失：单独成段，带数量、余额与处置人。
-  const dormant = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.deepDormant);
-  assert.equal(dormant.count, 2);
-  assert.equal(dormant.balance, 1360000);
+  // 正式版未启用进入转化续约汇总，不与健康分重复。
   const neverUsed = result.parkedSegments.find((item) => item.reason === HEALTH_REASONS.neverUsed);
   assert.equal(neverUsed.count, 1);
+  assert.equal(result.formalNeverUsedCount, 1);
+  assert.equal(result.formalNeverUsedBalance, 100000);
 
   // 明细表仍要查得到这些客户的分数与主因。
   assert.equal(result.rows.length, 4);
   assert.equal(result.rows.find((row) => row.owner === '沉睡丙').health.reason, HEALTH_REASONS.deepDormant);
 });
 
-test('沉睡只当剥离规则，不再占分数权重', () => {
+test('长期未使用只当行动归因，不再占分数权重', () => {
   // 旧结构给沉睡 25 分权重（第二高），实测抹平后对分数排序的贡献只有 0.0006——
-  // 因为它的零分线与剥离门槛同源，超过门槛的人已经不在分母里，
-  // 剩下 91.6% 的客户近 7 天有消耗直接记 0 天拿满分，下半段结构性不可达。
+  // 现在长期未使用客户仍进入健康分，但天数继续只决定行动原因，不重复占分数权重。
   assert.equal(COMPUTE_HEALTH_CONFIG.weights.dormancy, undefined);
   assert.equal(
     COMPUTE_HEALTH_CONFIG.markerScales.dormancy.zero,
@@ -670,24 +682,43 @@ test('沉睡只当剥离规则，不再占分数权重', () => {
   );
 });
 
-test('停放区按金额排序并点名单一大户，不按硬编码顺序', () => {
+test('正式版未启用优先于过期续约，即使合同已过期也不重复归类', () => {
   const rows = [
-    // 沉睡：人少钱多。
-    { owner: '沉睡大户', accountType: '卓越版', usageRecent: 0, usageWindow: 0, balance: 1800000, lastUsedDate: daysAgo(90) },
-    // 流失：人多钱少——旧版面把最大的字给了这一档。
-    ...Array.from({ length: 5 }, (_, index) => ({
-      owner: `流失${index}`, accountType: '旗舰版', usageRecent: 0, usageWindow: 0, balance: 1980, lastUsedDate: daysAgo(300),
-    })),
+    {
+      owner: '未启用且过期', accountType: '卓越版', serviceExpiresAt: isoDaysAhead(-30),
+      usageRecent: 0, usageWindow: 0, usageTotal: 0, usageDigest: 0, balance: 100000, lastUsedDate: null,
+    },
+    {
+      owner: '使用过且过期', accountType: '卓越版', serviceExpiresAt: isoDaysAhead(-30),
+      usageRecent: 0, usageWindow: 0, usageTotal: 50000, usageDigest: 50000, balance: 400000, lastUsedDate: daysAgo(60),
+    },
   ];
   const result = buildComputeHealth(rows, { now: NOW });
-  assert.equal(result.parkedSegments[0].reason, HEALTH_REASONS.deepDormant, '钱最多的排第一');
-  assert.ok(result.parkedSegments[0].balance > result.parkedSegments[1].balance);
-  // 单一客户主导时必须点名，否则会被当成一批人的普遍问题。
-  assert.equal(result.parkedSegments[0].topShare, 1);
-  assert.equal(result.parkedSegments[0].topOwner, '沉睡大户');
+  assert.deepEqual(result.formalNeverUsedRows.map((row) => row.owner), ['未启用且过期']);
+  assert.deepEqual(result.expiredRows.map((row) => row.owner), ['使用过且过期']);
+  assert.equal(result.formalNeverUsedRows[0].health.renewalOpportunity, null);
+  assert.ok(result.expiredRows[0].health.renewalOpportunity);
 });
 
-test('沉睡再按 180 天切成「待召回」与「已流失」，两者动作不同', () => {
+test('缺失到期日不误判过期，仍按是否曾使用划分正式客户与待激活客户', () => {
+  const rows = [
+    {
+      owner: '已使用但无到期日', accountType: '卓越版', serviceExpiresAt: null,
+      usageRecent: 700, usageWindow: 3000, usageTotal: 50000, balance: 400000, lastUsedDate: daysAgo(1),
+    },
+    {
+      owner: '未使用且无到期日', accountType: '卓越版', serviceExpiresAt: null,
+      usageRecent: 0, usageWindow: 0, usageTotal: 0, balance: 100000, lastUsedDate: null,
+    },
+  ];
+  const result = buildComputeHealth(rows, { now: NOW });
+
+  assert.deepEqual(result.activeFormalRows.map((row) => row.owner), ['已使用但无到期日']);
+  assert.deepEqual(result.formalNeverUsedRows.map((row) => row.owner), ['未使用且无到期日']);
+  assert.equal(result.expiredRows.length, 0);
+});
+
+test('长期未使用再按 180 天切成长期与超长期，两者都留在正式客户健康分', () => {
   const context = makeContext();
   const recallable = scoreCustomerHealth(
     { accountType: '卓越版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 400000, lastUsedDate: daysAgo(120) },
@@ -701,33 +732,40 @@ test('沉睡再按 180 天切成「待召回」与「已流失」，两者动作
   assert.equal(recallable.reason, HEALTH_REASONS.deepDormant);
   assert.match(recallable.action, /重点召回/);
   assert.equal(churned.reason, HEALTH_REASONS.churned);
-  assert.match(churned.action, /不投人力/);
-  // 两段都不进健康分分母，但在明细里必须能区分开——人均余额差 3.8 倍，动作完全不同。
-  assert.equal(recallable.scoreable, false);
-  assert.equal(churned.scoreable, false);
+  assert.match(churned.action, /不优先投入/);
+  // 合同仍有效，所以两类都在健康分分母；原因仍可区分以指导不同动作。
+  assert.equal(recallable.scoreable, true);
+  assert.equal(churned.scoreable, true);
   assert.match(recallable.detail, /余额尚有/);
   assert.match(churned.detail, /余额仅剩/);
 });
 
-test('剥离段分四格：过期待续约、待召回、已流失、从未启用', () => {
+test('正式、过期续约、正式版未启用、试用版四组互斥且完整', () => {
   const rows = [
-    { owner: '待召回甲', accountType: '卓越版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 400000, lastUsedDate: daysAgo(90) },
-    { owner: '已流失乙', accountType: '卓越版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 1960, lastUsedDate: daysAgo(300) },
-    { owner: '已流失丙', accountType: '启航版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 1980, lastUsedDate: daysAgo(400) },
-    { owner: '从未启用丁', accountType: '旗舰版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 100000, lastUsedDate: null },
+    { owner: '长期甲', accountType: '卓越版', serviceExpiresAt: isoDaysAhead(90), usageRecent: 0, usageWindow: 0, usageTotal: 1000, balance: 400000, lastUsedDate: daysAgo(90) },
+    { owner: '超长期乙', accountType: '卓越版', serviceExpiresAt: isoDaysAhead(90), usageRecent: 0, usageWindow: 0, usageTotal: 1000, balance: 1960, lastUsedDate: daysAgo(300) },
+    { owner: '过期丙', accountType: '启航版', serviceExpiresAt: isoDaysAhead(-10), usageRecent: 0, usageWindow: 0, usageTotal: 1000, balance: 1980, lastUsedDate: daysAgo(40) },
+    { owner: '未启用丁', accountType: '旗舰版', serviceExpiresAt: isoDaysAhead(-10), usageRecent: 0, usageWindow: 0, usageTotal: 0, balance: 100000, lastUsedDate: null },
+    trialRow({ owner: '试用戊' }),
   ];
   const result = buildComputeHealth(rows, { now: NOW });
 
-  assert.equal(result.parkedSegments.length, 4);
-  assert.equal(result.parkedCount, 4);
-  assert.equal(result.scoredCount, 0);
-  const bySegment = Object.fromEntries(result.parkedSegments.map((item) => [item.reason, item]));
-  assert.equal(bySegment[HEALTH_REASONS.deepDormant].count, 1);
-  assert.equal(bySegment[HEALTH_REASONS.churned].count, 2);
-  assert.equal(bySegment[HEALTH_REASONS.neverUsed].count, 1);
+  assert.deepEqual(result.activeFormalRows.map((row) => row.owner), ['长期甲', '超长期乙']);
+  assert.deepEqual(result.expiredRows.map((row) => row.owner), ['过期丙']);
+  assert.deepEqual(result.formalNeverUsedRows.map((row) => row.owner), ['未启用丁']);
+  assert.deepEqual(result.trialRows.map((row) => row.owner), ['试用戊']);
+  assert.equal(result.scoredCount, 2);
+  assert.equal(result.parkedCount, 2);
+  const allOwners = [
+    ...result.activeFormalRows,
+    ...result.expiredRows,
+    ...result.formalNeverUsedRows,
+    ...result.trialRows,
+  ].map((row) => row.owner);
+  assert.equal(new Set(allOwners).size, rows.length);
 });
 
-test('沉睡门槛为 60 天', () => {
+test('长期未使用门槛为 60 天，但跨过门槛仍可评分', () => {
   const context = makeContext();
   const justUnder = scoreCustomerHealth(
     { accountType: '启航版', usageRecent: 0, usageWindow: 30 * (0) / 7, balance: 360000, lastUsedDate: daysAgo(59) },
@@ -740,7 +778,7 @@ test('沉睡门槛为 60 天', () => {
   assert.notEqual(justUnder.reason, HEALTH_REASONS.deepDormant);
   assert.equal(justUnder.scoreable, true);
   assert.equal(justOver.reason, HEALTH_REASONS.deepDormant);
-  assert.equal(justOver.scoreable, false);
+  assert.equal(justOver.scoreable, true);
 });
 
 // 在试试用夹具：默认开通 40 天、还剩 30 天到期，两个窗口的行为由调用方给。
@@ -871,7 +909,7 @@ test('整批汇总输出试用七档与两个不判档状态，合格率分母�
 
 test('已退款客户按运营备注剔除，不只看客户名', () => {
   // 退款通常写在备注里而不是改客户名。实测 5 个备注写着「已退款」的正式客户
-  // 共 1,234 万点仍留在盘子里，其中一家 457 万点被算进「沉睡待召回」的可召回金额。
+  // 共 1,234 万点仍留在盘子里，其中一家 457 万点曾被算进长期未使用客户的可召回金额。
   const rows = [
     { owner: '正常甲', accountType: '启航版', usageRecent: 7 * 800, usageWindow: 30 * 800, balance: 360000, lastUsedDate: daysAgo(1), usageTotal: 360000, usageDigest: 360000 },
     { owner: '某某公司', accountType: '卓越版', usageRecent: 0, usageWindow: 0, balance: 914626, lastUsedDate: daysAgo(82), opsRemark: '已退款 / 已退款' },
@@ -892,6 +930,15 @@ test('lastUsedDate 为空但有历史消耗的，是停用不是从未启用', (
   );
   assert.equal(stoppedLongAgo.neverUsed, false);
   assert.notEqual(stoppedLongAgo.reason, HEALTH_REASONS.neverUsed);
+
+  const totalLagged = scoreCustomerHealth(
+    {
+      accountType: '旗舰版', usageRecent: 0, usageWindow: 1200, balance: 207274,
+      lastUsedDate: null, usageTotal: 0, usageDigest: 0,
+    },
+    makeContext()
+  );
+  assert.equal(totalLagged.neverUsed, false, '任一使用窗口有记录就不能归为未启用');
 
   // 真正从未用过的仍然判从未启用。
   const trulyNever = scoreCustomerHealth(
@@ -972,6 +1019,44 @@ test('在册不足 30 天弃权；取不到开通日时整维弃权，不再给�
   assert.equal(Math.round(resolveTenureDays({ openedAt: daysAgo(90) }, context)), 90);
 });
 
+test('过期天数按北京时间日历日计算：当天为 0，昨天为 1', () => {
+  const context = makeContext({ now: new Date('2026-07-27T23:59:59+08:00') });
+  assert.equal(resolveDaysSinceExpiry({ serviceExpiresAt: '2026-07-27' }, context), 0);
+  assert.equal(resolveDaysSinceExpiry({ serviceExpiresAt: '2026-07-26' }, context), 1);
+  assert.equal(resolveDaysSinceExpiry({ serviceExpiresAt: '2026-07-28' }, context), -1);
+  // UTC 时间落到北京时间 7 月 27 日，仍应与锚点算同一天。
+  assert.equal(resolveDaysSinceExpiry({ serviceExpiresAt: '2026-07-26T16:30:00Z' }, context), 0);
+  assert.equal(isExpired({ serviceExpiresAt: '2026-07-27' }, context), true);
+  assert.equal(isExpired({ serviceExpiresAt: '2026-07-28' }, context), false);
+});
+
+test('续签机会只在最终分数取整，按 75/45/20 分为高、中、低、极低', () => {
+  const continuous = resolveRenewalOpportunity(50, 2);
+  assert.ok(Math.abs(continuous.recencyScore - 100 * (1 - 2 / 180)) < 1e-9);
+  assert.equal(continuous.score, 74, '不能先把时效分取整，否则该边界会误算成 75');
+
+  assert.equal(resolveRenewalOpportunity(50, 0).tier.key, 'high');
+  assert.equal(resolveRenewalOpportunity(90, 180).tier.key, 'medium');
+  assert.equal(resolveRenewalOpportunity(40, 180).tier.key, 'low');
+  assert.equal(resolveRenewalOpportunity(38, 180).tier.key, 'veryLow');
+  assert.deepEqual(
+    RENEWAL_OPPORTUNITY_CONFIG.tiers.map(({ key, label, action, min, max }) => ({ key, label, action, min, max })),
+    [
+      { key: 'high', label: '高', action: '优先续签', min: 75, max: 100 },
+      { key: 'medium', label: '中', action: '重点争取', min: 45, max: 74 },
+      { key: 'low', label: '低', action: '批量确认', min: 20, max: 44 },
+      { key: 'veryLow', label: '极低', action: '低成本触达', min: 0, max: 19 },
+    ]
+  );
+});
+
+test('续签机会随健康分提高而不降、随过期时间增加而不升，180 天后时效分归零', () => {
+  assert.ok(resolveRenewalOpportunity(80, 30).score > resolveRenewalOpportunity(40, 30).score);
+  assert.ok(resolveRenewalOpportunity(60, 30).score > resolveRenewalOpportunity(60, 120).score);
+  assert.equal(resolveRenewalOpportunity(60, 180).recencyScore, 0);
+  assert.equal(resolveRenewalOpportunity(60, 365).recencyScore, 0);
+});
+
 test('过期客户单独成段，不打分——他们消耗不了，「用得够不够」没有意义', () => {
   const context = makeContext();
   const expired = {
@@ -981,13 +1066,18 @@ test('过期客户单独成段，不打分——他们消耗不了，「用得�
   assert.equal(isExpired(expired, context), true);
 
   const result = scoreCustomerHealth(expired, context);
-  // 过期排在归因优先级最前：合同到期解释了下面所有的沉睡/流失/零消耗状态。
+  // 对已经使用过的客户，合同到期解释了下面所有的长期未使用/零消耗状态。
   assert.equal(result.reason, HEALTH_REASONS.expired);
   assert.equal(result.scoreable, false);
   assert.match(result.action, /销售谈续约/);
   assert.match(result.detail, /余额冻结待续约/);
+  assert.equal(result.daysSinceExpiry, 118);
+  assert.equal(result.renewalOpportunity.score, Math.round(
+    (result.score + 100 * (1 - result.daysSinceExpiry / 180)) / 2
+  ));
+  assert.ok(result.renewalOpportunity.tier.action);
 
-  // 未过期的同样条件客户仍走沉睡口径。
+  // 未过期的同样条件客户仍走长期未使用口径。
   const alive = scoreCustomerHealth({ ...expired, serviceExpiresAt: '2027-03-31' }, context);
   assert.equal(alive.reason, HEALTH_REASONS.deepDormant);
 
@@ -995,43 +1085,62 @@ test('过期客户单独成段，不打分——他们消耗不了，「用得�
   assert.equal(isExpired({ serviceExpiresAt: null }, context), false);
 });
 
-test('过期与流失分开：把过期算成流失等于让销售放掉续约线索', () => {
+test('过期续约与合同有效的超长期未使用分开，分别进入续约与健康汇总', () => {
   const rows = [
     // 过期大户：余额冻结、续费即恢复，是最强的续约筹码。
     { owner: '过期大户', accountType: '卓越版', serviceExpiresAt: '2026-05-31', balance: 1000000, usageRecent: 0, usageWindow: 0, lastUsedDate: daysAgo(300) },
-    // 真流失：合同还在有效期内，人却不用了。
-    { owner: '真流失', accountType: '启航版', serviceExpiresAt: '2027-06-30', balance: 1960, usageRecent: 0, usageWindow: 0, lastUsedDate: daysAgo(300) },
+    // 超长期未使用：合同还在有效期内，人却不用了。
+    { owner: '超长期未使用', accountType: '启航版', serviceExpiresAt: '2027-06-30', balance: 1960, usageRecent: 0, usageWindow: 0, lastUsedDate: daysAgo(300) },
   ];
   const result = buildComputeHealth(rows, { now: NOW });
   const bySegment = Object.fromEntries(result.parkedSegments.map((item) => [item.reason, item]));
   assert.equal(bySegment[HEALTH_REASONS.expired].count, 1);
   assert.equal(bySegment[HEALTH_REASONS.expired].balance, 1000000);
-  assert.equal(bySegment[HEALTH_REASONS.churned].count, 1);
-  // 两段动作相反：一个是销售去谈，一个是别投人力。
+  const dormantReason = result.byReason.find((item) => item.reason === HEALTH_REASONS.churned);
+  assert.equal(dormantReason.count, 1);
+  // 两段动作相反：一个是销售去谈，一个留在健康卡低成本触达。
   assert.match(bySegment[HEALTH_REASONS.expired].action, /续约/);
-  assert.match(bySegment[HEALTH_REASONS.churned].action, /不投人力/);
+  assert.match(dormantReason.action, /不优先投入/);
+  assert.equal(result.expiredCount, 1);
+  assert.equal(result.expiredBalance, 1000000);
+  assert.equal(result.renewalTiers.length, 4);
+  assert.equal(result.renewalTiers.reduce((sum, tier) => sum + tier.count, 0), result.expiredCount);
+  assert.equal(result.renewalTiers.reduce((sum, tier) => sum + tier.balance, 0), result.expiredBalance);
+  assert.deepEqual(
+    result.renewalTiers.map(({ key, action }) => ({ key, action })),
+    [
+      { key: 'high', action: '优先续签' },
+      { key: 'medium', action: '重点争取' },
+      { key: 'low', action: '批量确认' },
+      { key: 'veryLow', action: '低成本触达' },
+    ]
+  );
+  assert.ok(
+    Math.abs(result.byBand.reduce((sum, band) => sum + band.frozenShare, 0) - 1) < 1e-9,
+    '健康分档的冻结占比只以合同有效、已启用正式客户为分母'
+  );
 });
 
-test('分档下钻必须排除已停放客户，否则剥离规则只在数字上生效', () => {
+test('分档下钻只排除过期续约与未启用，长期未使用仍在健康分', () => {
   const rows = [
     { owner: '活跃', accountType: '启航版', usageRecent: 7 * 80, usageWindow: 30 * 80, balance: 359939, lastUsedDate: daysAgo(1), serviceExpiresAt: '2027-06-30' },
     { owner: '已过期', accountType: '启航版', usageRecent: 0, usageWindow: 0, balance: 359939, lastUsedDate: daysAgo(1), serviceExpiresAt: '2026-01-01' },
     { owner: '已沉睡', accountType: '启航版', usageRecent: 0, usageWindow: 0, balance: 359939, lastUsedDate: daysAgo(120), serviceExpiresAt: '2027-06-30' },
   ];
   const result = buildComputeHealth(rows, { now: NOW });
-  // 停放客户照样有 band（明细表要能查到分数），但不进 byBand 的统计。
+  // 过期客户照样有 band（用于计算续签机会），但不进 byBand；长期未使用仍进入。
   const parked = result.rows.filter((row) => !row.health.scoreable);
-  assert.equal(parked.length, 2);
-  parked.forEach((row) => assert.ok(row.health.band, '停放客户仍应有 band，供明细表展示'));
+  assert.equal(parked.length, 1);
+  parked.forEach((row) => assert.ok(row.health.band, '过期客户仍应有 band，供续签机会计算'));
 
   // 页面的分档下钻必须同时判 scoreable，否则 chip 上的数字与表格行数对不上。
   const bandCount = result.byBand.reduce((sum, band) => sum + band.count, 0);
   const naive = result.rows.filter((row) => row.health.band).length;
-  assert.equal(bandCount, 1, 'byBand 只统计可评分客户');
-  assert.equal(naive, 3, '不判 scoreable 会多筛出 2 个已停放客户');
+  assert.equal(bandCount, 2, 'byBand 统计合同有效且已启用的正式客户');
+  assert.equal(naive, 3, '不判 scoreable 会多筛出 1 个过期客户');
 });
 
-test('沉睡天数不可考时给 null，不能把 Infinity 渲染到页面上', () => {
+test('未使用天数不可考时给 null，不能把 Infinity 渲染到页面上', () => {
   // 数据源最早只追到 538 天前，更早停用的客户 lastUsedDate 为空，
   // resolveDormancy 给的是 { days: Infinity }——直接 Math.round 会印出英文 Infinity。
   const result = scoreCustomerHealth(

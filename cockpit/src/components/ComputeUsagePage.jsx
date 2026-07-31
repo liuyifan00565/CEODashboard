@@ -1,7 +1,7 @@
 // 更新时间: 2026-07-31 CST
 // 更新内容: 积分用量趋势改为全部消耗柱 + 同值柱顶趋势线，悬停恢复主对话与五个增值功能明细。
 // 更新时间: 2026-07-31 CST
-// 更新内容: 健康分增加状态与真实上月同期，四档图例改为户数/冻结双行，优先处理强化为行动入口。
+// 更新内容: 将正式客户健康与试用转化、过期续约、正式版待激活拆为两张独立卡片，并补齐互斥下钻。
 // 更新时间: 2026-07-31 00:10:00 CST
 // 更新内容: 删除「经营判断」卡（含它独有的四个分群筛选入口与判定阶梯）；
 //           日度趋势改为主对话消耗柱 + 增值功能合计折线（双纵轴）。
@@ -43,10 +43,9 @@ import {
   getComputeVersionConsumption,
 } from '../data/mock';
 import {
-  COMPUTE_HEALTH_CONFIG, buildComputeHealth, isNoiseAccount, resolveAmountTier, TOP_LIST_SIZE,
+  COMPUTE_HEALTH_CONFIG, buildComputeHealth, isNoiseAccount, resolveAmountTier,
 } from '../lib/computeHealth';
 import { formatComputeHealthComparison } from '../lib/computeHealthComparison';
-import { COLOR } from '../lib/format';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
 
@@ -58,7 +57,8 @@ const SEARCH_KEYWORDS = {
   distribution: ['分布', '用量', '客户占比', '高消耗', '零用量', '激活'],
   // 词表跟着卡上的可见文字走：旧分档名「亚健康/预警」已改为消耗达标系，
   // 搜到旧词会高亮整卡却找不到字，像搜索坏了；新词搜不到又像没收录。
-  healthScore: ['健康分', '健康', '消耗达标', '消耗偏慢', '消耗很少', '几乎没消耗', '沉睡', '断崖', '爬坡', '停放', '先做谁', '冻结', '分档', '余额即将耗尽', '未启用', '充值'],
+  healthScore: ['健康分', '健康', '消耗达标', '消耗偏慢', '消耗很少', '几乎没消耗', '沉睡', '断崖', '爬坡', '先做谁', '冻结', '分档', '余额即将耗尽', '充值'],
+  conversionRenewal: ['客户转化与续约', '试用转化', '试用版', '过期续约', '续签机会', '正式版待激活', '正式版未启用'],
   health: ['构成', 'OCR', 'VOC', '视频', '拦截', '对话测试', '组件消耗'],
   customer: ['客户', '排行', '手机号', '负责人', '平均回复率', '风险', '建议动作', '低余额', '低用量', '高消耗'],
 };
@@ -334,20 +334,52 @@ function buildTrialRowProfile(trial) {
   };
 }
 
-// user_id 是外部平台的稳定主键；旧快照没有该字段时退回手机号。
+function buildRenewalRowProfile(renewalOpportunity) {
+  const tier = renewalOpportunity.tier;
+  return {
+    riskTags: [{
+      label: `续签${tier.label} · ${formatInt(renewalOpportunity.score)}分`,
+      tone: TRIAL_TAG_TONES[tier.tone] ?? 'idle',
+    }],
+    riskTone: TRIAL_ROW_TONES[tier.tone] ?? 'stable',
+    action: tier.action,
+  };
+}
+
+function buildFormalNeverUsedRowProfile() {
+  return {
+    riskTags: [{ label: '正式版未启用', tone: 'idle' }],
+    riskTone: 'stable',
+    action: '排查交付与初始化',
+  };
+}
+
+// account_id 是客户账号稳定主键；旧快照依次退回 user_id、手机号。
 function customerHealthKey(row) {
-  return String(row.userId || row.phone || '');
+  const candidates = [
+    ['accountId', row?.accountId],
+    ['userId', row?.userId],
+    ['phone', row?.phone],
+  ];
+  const match = candidates.find(([, value]) => String(value ?? '').trim());
+  return match ? `${match[0]}:${String(match[1]).trim()}` : '';
 }
 
 function decorateCustomerRow(row, index, healthByKey, trialByKey) {
-  const trial = trialByKey.get(customerHealthKey(row)) ?? null;
+  const key = customerHealthKey(row);
+  const health = healthByKey.get(key) ?? null;
+  const trial = trialByKey.get(key) ?? null;
   return {
     ...row,
     rowKey: row.rowKey ?? `${row.phone}-${index}`,
-    health: healthByKey.get(customerHealthKey(row)) ?? null,
+    health,
     trial,
     ...buildCustomerRiskProfile(row),
     ...(trial ? buildTrialRowProfile(trial) : null),
+    ...(health?.neverUsed ? buildFormalNeverUsedRowProfile() : null),
+    ...(health?.renewalOpportunity && !health.neverUsed
+      ? buildRenewalRowProfile(health.renewalOpportunity)
+      : null),
   };
 }
 
@@ -393,7 +425,7 @@ function filterCustomerRowsByColumnFilters(rows, filters) {
  * 泄漏余额 1.68 亿点，而且按余额排序时它们排在最前（榜首是从未启用的
  * 珠海市连盛 1,550 万点）——同屏的交叉表对同一档给的是 297，页面自相矛盾。
  *
- * 停放客户仍可从交叉表第 5 行与停放卡片触达，不会有人被孤立。
+ * 过期续约与正式版未启用由独立的「客户转化与续约」卡片触达。
  */
 function filterCustomerRowsByBand(rows, bandFilter) {
   if (!bandFilter) return rows;
@@ -414,6 +446,16 @@ function filterCustomerRowsByTrial(rows, trialFilter) {
   return rows.filter((row) => row.trial?.tier?.key === trialFilter);
 }
 
+function filterCustomerRowsByRenewal(rows, renewalFilter) {
+  if (!renewalFilter) return rows;
+  return rows.filter((row) => row.health?.renewalOpportunity?.tier.key === renewalFilter);
+}
+
+function filterCustomerRowsByFormalNeverUsed(rows, formalNeverUsedFilter) {
+  if (!formalNeverUsedFilter) return rows;
+  return rows.filter((row) => Boolean(row.health?.neverUsed));
+}
+
 /**
  * 交叉表下钻：一格 = 一个分档 × 一个到期冻结档。
  *
@@ -424,9 +466,7 @@ function filterCustomerRowsByCross(rows, crossFilter) {
   if (!crossFilter) return rows;
   const { bandKey, tierKey } = crossFilter;
   return rows.filter((row) => {
-    if (!row.health) return false;
-    const parked = !row.health.scoreable;
-    if (bandKey === 'parked' ? !parked : (parked || row.health.band.key !== bandKey)) return false;
+    if (!row.health?.scoreable || row.health.band.key !== bandKey) return false;
     return resolveAmountTier(Number(row.balance) || 0).key === tierKey;
   });
 }
@@ -1254,7 +1294,7 @@ function KpiCard({ label, value, sub, meta, metaTitle, extra, extraTitle, tone, 
       <article className={`cpu-kpi cpu-kpi--${tone}${active ? ' cpu-kpi--match' : ''}`}>
         <span className="cpu-kpi__label">{label}</span>
         <strong className="cpu-kpi__value">{value}</strong>
-        <span className="cpu-kpi__sub">{sub}</span>
+        {sub ? <span className="cpu-kpi__sub">{sub}</span> : null}
         <span className="cpu-kpi__meta" title={metaTitle}>{meta}</span>
         {extra ? <span className="cpu-kpi__extra" title={extraTitle}>{extra}</span> : null}
       </article>
@@ -1283,8 +1323,8 @@ function Panel({ className = '', title, sub, active, animate = true, panelRef = 
 
 function HealthScorePanel({
   health, active, activeReason, onSelectReason, activeBand, onSelectBand, onSelectFocus,
-  activeCross, onSelectCross, activeTrial, onSelectTrial, activeFocus = false,
-  comparison = null, partial = false, loadedCount = 0,
+  activeCross, onSelectCross, activeFocus = false, comparison = null, partial = false,
+  loadedCount = 0,
 }) {
   const scoredCount = health.scoredCount;
   // 交叉表折叠后，合计上到标题行——收起状态不能变成「什么都没有」。
@@ -1295,7 +1335,7 @@ function HealthScorePanel({
     (sum, row) => ({ count: sum.count + row.count, balance: sum.balance + row.balance }),
     { count: 0, balance: 0 }
   );
-  // 「需要单独动作」的分区标题也要有中间档的数字（与已停放/试用版同构），
+  // 「需要单独动作」的分区标题也要有中间档数字；
   // 合计只算表里实际列出的分类——「用量不足」不列，就不能进合计。
   const actionableReasons = health.byReason
     .filter((item) => item.reason !== '用量不足')
@@ -1321,8 +1361,8 @@ function HealthScorePanel({
       className="cpu-panel--health-score"
       title="客户健康分"
       sub={partial
-        ? `⚠ 客户同步未完成，以下基于已加载的 ${formatInt(loadedCount)} 个客户，非全量`
-        : `活跃正式版客户 · 合同过期或超过 ${health.dormancyThresholdDays} 天无消耗的已剥离出分母`}
+        ? `⚠ 客户同步未完成，以下基于已加载的 ${formatInt(loadedCount)} 个客户 · 合同有效、已启用正式版`
+        : '合同有效、已启用的正式版客户 · 长期未使用仍纳入行动分类'}
       active={active}
     >
       <div className="cpu-hs">
@@ -1346,8 +1386,8 @@ function HealthScorePanel({
         </div>
 
         <div className="cpu-hs-bands" aria-label="健康分分档分布">
-          {/* 两条共享同一套分档颜色与点击筛选：上条按户数、下条按到期冻结额，
-              段界的差异直接呈现客户结构与冻结金额结构的差异。 */}
+          {/* 顶部只保留户数分布；冻结额退到各档 chip 的渐进披露，
+              避免同一组档位用两条并列分布争夺注意力。 */}
           <div className="cpu-hs-bands__rows">
             <div className="cpu-hs-bands__row">
               <span className="cpu-hs-bands__row-label">消耗户数</span>
@@ -1360,22 +1400,6 @@ function HealthScorePanel({
                     className={`cpu-hs-bands__seg${activeBand === band.key ? ' cpu-hs-bands__seg--active' : ''}`}
                     style={{ flexGrow: band.count, background: HEALTH_BAND_COLORS[band.key] }}
                     title={`${band.label} ${formatInt(band.count)} 个`}
-                    onClick={() => onSelectBand(band.key)}
-                  />
-                ))}
-              </div>
-            </div>
-            <div className="cpu-hs-bands__row">
-              <span className="cpu-hs-bands__row-label">到期冻结额</span>
-              <div className="cpu-hs-bands__strip" aria-hidden="true">
-                {scoredBands.filter((band) => band.frozen > 0).map((band) => (
-                  <button
-                    type="button"
-                    key={band.key}
-                    tabIndex={-1}
-                    className={`cpu-hs-bands__seg${activeBand === band.key ? ' cpu-hs-bands__seg--active' : ''}`}
-                    style={{ flexGrow: band.frozen, background: HEALTH_BAND_COLORS[band.key] }}
-                    title={`${band.label} · 到期冻结 ${formatInt(band.frozen)} 点`}
                     onClick={() => onSelectBand(band.key)}
                   />
                 ))}
@@ -1401,13 +1425,14 @@ function HealthScorePanel({
                     <span>{band.label}</span>
                     <b>{formatInt(band.count)} <em>家</em></b>
                   </span>
-                  {/* 户数与金额上下排列但保持同一数字层级：条宽按人数，经营优先级看冻结，
-                      两者都不能靠字重暗示谁更重要。 */}
-                  <span className="cpu-hs-bands__secondary">
+                  {/* 冻结额是次级信息：默认收起，单档 hover / focus 时再展开。 */}
+                  <span className="cpu-hs-bands__secondary" aria-hidden="true">
                     <span>到期冻结</span>
                     <b>{formatPoints(band.frozen)}</b>
                   </span>
-                  <span className="cpu-sr-only">，点击筛选该档客户并跳转到明细表</span>
+                  <span className="cpu-sr-only">
+                    ，到期冻结 {formatExactPoints(band.frozen)} 点，点击筛选该档客户并跳转到明细表
+                  </span>
                 </button>
               </li>
             ))}
@@ -1425,8 +1450,7 @@ function HealthScorePanel({
         {/* 先做谁：在宽屏作为顶部右侧行动区，与健康分、结构分布组成三段式首屏。
             它是 toggle（applyCustomerFocusFilter 是 prev=>!prev），所以保留
             aria-pressed 与 --active 按下态。
-            「= 全体到期冻结的」写全分母：按余额理解是 19.5%、按图例之和理解是
-            36.4%，只写「全体的」三种合理读法里两种是错的。 */}
+            占比只以本卡合同有效、已启用的正式客户为分母，不能混入下方转化续约卡。 */}
         {health.focus.count > 0 ? (
           <button
             type="button"
@@ -1434,43 +1458,61 @@ function HealthScorePanel({
             aria-pressed={activeFocus}
             onClick={() => onSelectFocus()}
           >
-            <span className="cpu-hs-focus__title">优先处理</span>
-            <span className="cpu-hs-focus__figure">
-              <b>{formatInt(health.focus.count)}</b>
-              <em>家客户</em>
+            <span className="cpu-hs-focus__summary">
+              <span className="cpu-hs-focus__title">优先处理</span>
+              <span className="cpu-hs-focus__figure">
+                <b>{formatInt(health.focus.count)}</b>
+                <em>家</em>
+              </span>
             </span>
-            <span className="cpu-hs-focus__money">
-              <span>到期冻结</span>
-              <b>{formatPoints(health.focus.frozen)}</b>
-              <em>占全体 {formatPct(health.focus.share * 100)}</em>
+            <span className="cpu-hs-focus__details" aria-hidden="true">
+              <span className="cpu-hs-focus__money">
+                <span>到期冻结</span>
+                <b>{formatPoints(health.focus.frozen)}</b>
+                <em>占正式客户 {formatPct(health.focus.share * 100)}</em>
+              </span>
+              <span className="cpu-hs-focus__note">
+                分数低于 {health.focusScoreBelow} · 到期冻结 {formatPoints(health.focusFrozenAtLeast)}以上
+                {health.focus.nearCount > 0 && (
+                  <>
+                    {' '}· 180 天内到期 {formatInt(health.focus.nearCount)} 家
+                    {' '}· {formatPoints(health.focus.nearFrozen)}
+                  </>
+                )}
+              </span>
+              <span className="cpu-hs-focus__action">
+                查看客户名单 <span aria-hidden="true">→</span>
+              </span>
             </span>
-            <span className="cpu-hs-focus__note">
-              分数低于 {health.focusScoreBelow} · 到期冻结 {formatPoints(health.focusFrozenAtLeast)}以上
-              {health.focus.nearCount > 0 && (
-                <>
-                  {' '}· 180 天内到期 {formatInt(health.focus.nearCount)} 家
-                  {' '}· {formatPoints(health.focus.nearFrozen)}
-                </>
-              )}
-            </span>
-            <span className="cpu-hs-focus__action">
-              查看客户名单 <span aria-hidden="true">→</span>
+            <span className="cpu-sr-only">
+              ，到期冻结 {formatExactPoints(health.focus.frozen)} 点，
+              占正式客户 {formatPct(health.focus.share * 100)}；
+              分数低于 {health.focusScoreBelow}，到期冻结 {formatExactPoints(health.focusFrozenAtLeast)} 点以上
+              {health.focus.nearCount > 0
+                ? `；180 天内到期 ${formatInt(health.focus.nearCount)} 家，${formatExactPoints(health.focus.nearFrozen)} 点`
+                : ''}
+              ，点击筛选并跳转到客户明细
             </span>
           </button>
         ) : null}
       </div>
 
-      {/* 分档 × 积分余额交叉表，**默认折叠**：它是 5 行 × 6 列的下钻网格，
-          摊开来比这张卡其余部分加起来还高，而绝大多数时候只要它的合计。
-          折起来时合计留在标题行上，所以收起状态不是「什么都没有」。
-          停放区仍作为第 5 行进表——不打分不等于从「哪批人、多少算力」里消失。 */}
+      {/* 分档 × 积分余额交叉表，**默认折叠**：默认只显示标题与参与打分客户数，
+          余额和下钻提示在单行 hover / focus 时再出现；点击仍使用原生 details
+          展开 4 行 × 6 列网格。 */}
       <details className="cpu-hs-fold cpu-hs-cross" aria-label="健康分档与积分余额交叉分布">
         <summary>
-          <span className="cpu-hs-fold__title">分档 × 积分余额</span>
-          <span className="cpu-hs-fold__note">
-            参与打分 {formatInt(crossTotal.count)} 家 · 余额 {formatPoints(crossTotal.balance)}
-            {/* 展开后「展开可下钻」自相矛盾，由 CSS 在 [open] 态藏掉，合计保留。 */}
+          <span className="cpu-hs-fold__primary">
+            <span className="cpu-hs-fold__title">分档 × 积分余额</span>
+            <span className="cpu-hs-fold__count">参与打分 <b>{formatInt(crossTotal.count)}</b> 家</span>
+          </span>
+          <span className="cpu-hs-fold__details" aria-hidden="true">
+            <span className="cpu-hs-fold__note">余额 {formatPoints(crossTotal.balance)}</span>
+            {/* 展开后「展开可下钻」自相矛盾，由 CSS 在 [open] 态藏掉。 */}
             <i className="cpu-hs-fold__hint"> · 展开可按档位与余额下钻</i>
+          </span>
+          <span className="cpu-sr-only">
+            ，余额 {formatExactPoints(crossTotal.balance)} 点，点击展开或收起交叉表
           </span>
         </summary>
         <div className="cpu-hs-cross__scroll">
@@ -1536,42 +1578,6 @@ function HealthScorePanel({
         </div>
       </details>
 
-      {/* 停放段压成一行 chips：已流失只占全体冻结 0.64%、从未启用 1.41%，
-          却各占一张 19px 主数字卡，与占 47% 的「几乎没消耗」视觉权重相当，
-          等于教人把注意力平均分配。主数字仍给算力不给家数——那个取舍是对的。
-          chip 字段顺序统一为「标签→家数→金额」——此前金额在前、家数在后，
-          与紧挨着的小标题「452 家 · 3720 万点」读序相反。
-          业务 2026-07-30 定：停放与试用各占一整行，不并两列。 */}
-      <div className="cpu-hs-section cpu-hs-parkedline" aria-label="已停放客户分段">
-        <span className="cpu-hs-section__title">
-          <span className="cpu-hs-section__label">已停放</span>
-          <b className="cpu-hs-section__figure">{formatInt(health.parkedCount)}</b>
-          <span className="cpu-hs-section__sub">
-            家 · {formatPoints(health.parkedSegments.reduce((sum, item) => sum + item.balance, 0))}
-          </span>
-        </span>
-        <div className="cpu-hs-parkedline__chips">
-          {health.parkedSegments.map((segment) => {
-            const selected = activeReason === segment.reason;
-            return (
-              <button
-                type="button"
-                key={segment.reason}
-                className={`cpu-hs-parkedline__chip${selected ? ' cpu-hs-parkedline__chip--active' : ''}`}
-                aria-pressed={selected}
-                title={`${segment.note} · ${segment.action}`}
-                onClick={() => onSelectReason(segment.reason)}
-              >
-                <span>{segment.label === '从未启用' ? '正式版·从未启用' : segment.label}</span>
-                <em>{formatInt(segment.count)} 家</em>
-                <b>{formatPoints(segment.balance)}</b>
-                <span className="cpu-sr-only">，{segment.note}，点击筛选并跳转到明细表</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* 归因排行改成小表，并**剔掉「用量不足」**。
           那一条占该块余额 87.8%、与分档条「消耗很少 + 几乎没消耗」96% 重合，
           而且「为什么不用 — 因为用得不够」是同义反复，派不出活。
@@ -1620,7 +1626,7 @@ function HealthScorePanel({
                         <span className="cpu-sr-only">，点击筛选</span>
                       </button>
                     </th>
-                    <td><b>{formatInt(item.count)}</b></td>
+                    <td className="cpu-hs-reasons__count"><b>{formatInt(item.count)}</b></td>
                     {/* 「余额即将耗尽」的冻结按定义趋零（余额撑不过 7 天，冻结上限就是余额）。
                         风险最高的分类在钱的列挂「0 点」会被读成「没钱可救、放最后」，
                         与「催充值」的动作正好相反——趋零一律显示「—」并把原因说在 title 里。
@@ -1630,7 +1636,7 @@ function HealthScorePanel({
                         不能改成置顶：computeHealth.test.js 锁死了归因排行一律按涉及余额排序。 */}
                     {Math.round(item.frozen) === 0 ? (
                       <td
-                        className="cpu-hs-reasons__zero"
+                        className="cpu-hs-reasons__frozen cpu-hs-reasons__zero"
                         title={item.reason === '余额即将耗尽'
                           ? '余额将烧完，没有可冻结的额度——这一类看客户数'
                           : '按当前速度到期前可全部耗完，无冻结敞口'}
@@ -1638,7 +1644,9 @@ function HealthScorePanel({
                         —
                       </td>
                     ) : (
-                      <td title={`${formatInt(item.frozen)} 点`}><b>{formatPoints(item.frozen)}</b></td>
+                      <td className="cpu-hs-reasons__frozen" title={`${formatInt(item.frozen)} 点`}>
+                        <b>{formatPoints(item.frozen)}</b>
+                      </td>
                     )}
                     <td className="cpu-hs-reasons__action">{item.action}</td>
                   </tr>
@@ -1649,49 +1657,128 @@ function HealthScorePanel({
         </div>
       </div>
 
-      {/* 试用版行为分档（合自 feature/trial-health）：只看在不在用、用量涨没涨，
-          不做额度/达成率——赠额只有两千点上下，烧掉多少不构成商业事实。
-          七档与分档条/归因表同一套下钻交互：点一下筛选并滚到明细表，再点一下取消。
-          观察中/已过期不做入口——它们不判档，筛出来的是「还没轮到判」和「已经不相关」。 */}
-      <div className="cpu-hs-section cpu-hs-trial" aria-label="试用版行为分档">
-        {/* 两个不判档状态收进标题，卡片不再以两行灰字结尾；
-            「为什么不判档」是注脚不是结论，留在 title 里。 */}
-        <span className="cpu-hs-section__title">
-          <span className="cpu-hs-section__label">试用版已判档</span>
-          <b className="cpu-hs-section__figure">{formatInt(health.trialJudgedCount)}</b>
-          <span
-            className="cpu-hs-section__sub"
-            title={'观察中是开通不满 7 天、窗口没走完；已过期是账号已经关了，'
-              + '它的「近 7 日零消耗」是号被关掉而不是客户不想用。两者都不进合格率分母。'}
+    </Panel>
+  );
+}
+
+function ConversionRenewalPanel({
+  health,
+  active,
+  activeTrial,
+  onSelectTrial,
+  activeRenewal,
+  onSelectRenewal,
+  formalNeverUsedActive,
+  onSelectFormalNeverUsed,
+  partial = false,
+  loadedCount = 0,
+}) {
+  return (
+    <Panel
+      className="cpu-panel--conversion-renewal"
+      title="客户转化与续约"
+      sub="试用转化 · 过期续约 · 正式版待激活"
+      active={active}
+    >
+      <div className="cpu-cr">
+        {partial ? (
+          <p className="cpu-cr__partial">
+            ⚠ 客户同步未完成，以下基于已加载的 {formatInt(loadedCount)} 个客户，非全量
+          </p>
+        ) : null}
+
+        <section className="cpu-cr__section cpu-cr__section--trial" aria-labelledby="cpu-trial-conversion-title">
+          <div className="cpu-cr__heading">
+            <span className="cpu-cr__title" id="cpu-trial-conversion-title">试用转化</span>
+            <b>{formatInt(health.trialJudgedCount)}</b>
+            <span
+              title={'观察中是开通不满 7 天、窗口没走完；已过期是账号已经关了，'
+                + '两者都不进合格率分母。'}
+            >
+              个已判档 · 合格 {formatInt(health.trialQualifiedCount)}
+              （{formatPct(health.trialQualifiedRate * 100)}）·{' '}
+              {health.trialStates.map((state) => `${state.label} ${formatInt(state.count)}`).join(' · ')} 不判档
+            </span>
+          </div>
+          <div className="cpu-cr__choices">
+            {health.trialTiers.map((tier, index) => {
+              const selected = activeTrial === tier.key;
+              const groupStart = index > 0 && health.trialTiers[index - 1].tone !== tier.tone;
+              return (
+                <button
+                  type="button"
+                  key={tier.key}
+                  className={`cpu-cr-choice${selected ? ' cpu-cr-choice--active' : ''}`
+                    + `${groupStart ? ' cpu-cr-choice--group' : ''}`}
+                  style={{ '--cpu-choice-tone': TRIAL_TONE_COLORS[tier.tone] }}
+                  aria-pressed={selected}
+                  title={tier.action}
+                  onClick={() => onSelectTrial(tier.key)}
+                >
+                  <b>{formatInt(tier.count)}</b>
+                  <span>{tier.label}</span>
+                  <span className="cpu-sr-only">，{tier.action}，点击筛选并跳转到明细表</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="cpu-cr__section cpu-cr__section--renewal" aria-labelledby="cpu-expired-renewal-title">
+          <div className="cpu-cr__heading">
+            <span className="cpu-cr__title" id="cpu-expired-renewal-title">过期续约</span>
+            <b>{formatInt(health.expiredCount)}</b>
+            <span>家 · 余额 {formatPoints(health.expiredBalance)}</span>
+          </div>
+          <div className="cpu-cr__choices">
+            {health.renewalTiers.map((tier, index) => {
+              const selected = activeRenewal === tier.key;
+              const groupStart = index > 0 && health.renewalTiers[index - 1].tone !== tier.tone;
+              return (
+                <button
+                  type="button"
+                  key={tier.key}
+                  className={`cpu-cr-choice${selected ? ' cpu-cr-choice--active' : ''}`
+                    + `${groupStart ? ' cpu-cr-choice--group' : ''}`}
+                  style={{ '--cpu-choice-tone': TRIAL_TONE_COLORS[tier.tone] }}
+                  aria-pressed={selected}
+                  title={`续签机会分 ${tier.min}–${tier.max} 分 · ${formatInt(tier.count)} 家`
+                    + ` · 余额 ${formatInt(tier.balance)} 点 · ${tier.action}`}
+                  onClick={() => onSelectRenewal(tier.key)}
+                >
+                  <span>{tier.label}</span>
+                  <b>{formatInt(tier.count)} 家</b>
+                  <em>{tier.action}</em>
+                  <span className="cpu-sr-only">，点击筛选并跳转到明细表</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="cpu-cr__note">
+            续签机会分由当前健康分与过期时效综合估算，仅用于经营排序，不代表历史校准概率。
+          </p>
+        </section>
+
+        <section className="cpu-cr__section cpu-cr__section--activation" aria-labelledby="cpu-formal-activation-title">
+          <div className="cpu-cr__heading">
+            <span className="cpu-cr__title" id="cpu-formal-activation-title">正式版待激活</span>
+            <b>{formatInt(health.formalNeverUsedCount)}</b>
+            <span>家 · 余额 {formatPoints(health.formalNeverUsedBalance)}</span>
+          </div>
+          <button
+            type="button"
+            className={`cpu-cr-activation${formalNeverUsedActive ? ' cpu-cr-activation--active' : ''}`}
+            aria-pressed={formalNeverUsedActive}
+            title="正式版没有任何使用记录，排查交付与初始化"
+            onClick={() => onSelectFormalNeverUsed()}
           >
-            个 · 合格 {formatInt(health.trialQualifiedCount)}
-            （{formatPct(health.trialQualifiedRate * 100)}）·{' '}
-            {health.trialStates.map((state) => `${state.label} ${formatInt(state.count)}`).join(' · ')} 不判档
-          </span>
-        </span>
-        <div className="cpu-hs-trial__grid">
-          {health.trialTiers.map((tier, index) => {
-            const selected = activeTrial === tier.key;
-            // 三组之间加一档间隔：色调换了就是新的一组（合格 / 有救 / 凉了）。
-            const groupStart = index > 0 && health.trialTiers[index - 1].tone !== tier.tone;
-            return (
-              <button
-                type="button"
-                key={tier.key}
-                className={`cpu-hs-trial__item${selected ? ' cpu-hs-trial__item--active' : ''}`
-                  + `${groupStart ? ' cpu-hs-trial__item--group' : ''}`}
-                style={{ '--cpu-trial-tone': TRIAL_TONE_COLORS[tier.tone] }}
-                aria-pressed={selected}
-                title={tier.action}
-                onClick={() => onSelectTrial(tier.key)}
-              >
-                <b>{formatInt(tier.count)}</b>
-                <span>{tier.label}</span>
-                <span className="cpu-sr-only">，{tier.action}，点击筛选并跳转到明细表</span>
-              </button>
-            );
-          })}
-        </div>
+            <span>正式版未启用</span>
+            <b>{formatInt(health.formalNeverUsedCount)} 家</b>
+            <em>{formatPoints(health.formalNeverUsedBalance)}</em>
+            <i>排查交付与初始化</i>
+            <span className="cpu-sr-only">，点击筛选并跳转到明细表</span>
+          </button>
+        </section>
       </div>
     </Panel>
   );
@@ -1803,6 +1890,8 @@ export default function ComputeUsagePage({
   const [customerReasonFilter, setCustomerReasonFilter] = useState('');
   const [customerBandFilter, setCustomerBandFilter] = useState('');
   const [customerTrialFilter, setCustomerTrialFilter] = useState('');
+  const [customerRenewalFilter, setCustomerRenewalFilter] = useState('');
+  const [customerFormalNeverUsedFilter, setCustomerFormalNeverUsedFilter] = useState(false);
   const [customerFocusFilter, setCustomerFocusFilter] = useState(false);
   const [customerCrossFilter, setCustomerCrossFilter] = useState(null);
   const [openCustomerColumnFilter, setOpenCustomerColumnFilter] = useState(null);
@@ -1847,13 +1936,21 @@ export default function ComputeUsagePage({
     return Number.isFinite(baselineScore) ? { ...rawHealthComparison, baselineScore } : null;
   }, [health, rawHealthComparison]);
   const healthByKey = useMemo(
-    () => new Map((health?.rows ?? []).map((row) => [customerHealthKey(row), row.health])),
+    () => new Map(
+      (health?.rows ?? [])
+        .map((row) => [customerHealthKey(row), row.health])
+        .filter(([key]) => key)
+    ),
     [health]
   );
   // 试用版的判档结论另挂一张表：它们不在 health.rows（不参与健康分）里，
   // 但明细表要拿它当风险标签与建议动作。
   const trialByKey = useMemo(
-    () => new Map((health?.trialRows ?? []).map((row) => [customerHealthKey(row), row.trial])),
+    () => new Map(
+      (health?.trialRows ?? [])
+        .map((row) => [customerHealthKey(row), row.trial])
+        .filter(([key]) => key)
+    ),
     [health]
   );
   const customerRows = useMemo(
@@ -1931,9 +2028,6 @@ export default function ComputeUsagePage({
        */
       label: '可用积分池',
       value: formatExactPoints(overview.totalCapacity),
-      sub: health
-        ? `与后台看板同源 · 其中已弃用 ${formatPoints(discardedPoints)}（测试号与已退款账号）`
-        : '当前可调度总容量',
       // 净增已移到「新增积分」卡——它是新增 − 消耗，跟那两张卡放一起才读得懂。
       meta: health ? `扣除已弃用后 ${formatPoints(usablePoints)}` : '',
       metaTitle: health
@@ -1959,9 +2053,6 @@ export default function ComputeUsagePage({
        */
       label: '到期冻结',
       value: health ? formatExactPoints(health.totalFrozen) : '—',
-      sub: health
-        ? `占账上 ${formatPct(percentOf(health.totalFrozen, health.totalBalance))} · 按各自剩余合同期逐客户算`
-        : '等待客户同步',
       // 空态要分清是「真没消耗」还是「窗口天数取不到、算不出」——
       // 后者说成「无消耗」是在拿一个错误结论冒充事实。
       meta: burnYears
@@ -1985,7 +2076,6 @@ export default function ComputeUsagePage({
        */
       label: '新增积分',
       value: formatExactPoints(addedPoints),
-      sub: `${consumedWindowLabel}累计新增`,
       meta: `日均 ${formatPoints(Math.round(addedPoints / Math.max(consumedWindowDays, 1)))}`
         + ` · 净增 ${executive.netCapacity >= 0 ? '+' : '−'}${formatPoints(Math.abs(executive.netCapacity))}`,
       metaTitle: `净增 = ${consumedWindowLabel}新增 − 同窗口消耗。`
@@ -1996,7 +2086,6 @@ export default function ComputeUsagePage({
     {
       label: '消耗积分',
       value: formatExactPoints(overview.consumedCapacity),
-      sub: `${consumedWindowLabel}累计消耗`,
       /**
        * meta 用**周聚合**，不用日环比。
        * 原先写「峰值 600万 · 较前期 +4.8%」——那个 +4.8% 是昨天比前天，
@@ -2068,7 +2157,13 @@ export default function ComputeUsagePage({
       filterCustomerRowsByFocus(
         filterCustomerRowsByBand(
           filterCustomerRowsByReason(
-            filterCustomerRowsByTrial(columnFilteredCustomers, customerTrialFilter),
+            filterCustomerRowsByFormalNeverUsed(
+              filterCustomerRowsByRenewal(
+                filterCustomerRowsByTrial(columnFilteredCustomers, customerTrialFilter),
+                customerRenewalFilter
+              ),
+              customerFormalNeverUsedFilter
+            ),
             customerReasonFilter
           ),
           customerBandFilter
@@ -2078,7 +2173,8 @@ export default function ComputeUsagePage({
       ),
       customerCrossFilter
     ),
-    [columnFilteredCustomers, customerTrialFilter, customerReasonFilter,
+    [columnFilteredCustomers, customerTrialFilter, customerRenewalFilter,
+      customerFormalNeverUsedFilter, customerReasonFilter,
       customerBandFilter, customerFocusFilter, customerCrossFilter, health]
   );
   const sortedCustomers = useMemo(
@@ -2105,6 +2201,10 @@ export default function ComputeUsagePage({
     customerTrialFilter
       ? `试用·${health?.trialTiers.find((tier) => tier.key === customerTrialFilter)?.label ?? ''}`
       : '',
+    customerRenewalFilter
+      ? `过期续约·${health?.renewalTiers.find((tier) => tier.key === customerRenewalFilter)?.label ?? ''}`
+      : '',
+    customerFormalNeverUsedFilter ? '正式版未启用' : '',
     customerFocusFilter ? '先做谁' : '',
     // 列筛选（账号类型/销售/客成）此前既不进标签也不被清除——
     // 静默收窄比筛空更糟：分档条写 447，表里只有 42 条，而唯一线索是漏斗图标变色。
@@ -2148,6 +2248,8 @@ export default function ComputeUsagePage({
     setCustomerReasonFilter('');
     setCustomerBandFilter('');
     setCustomerTrialFilter('');
+    setCustomerRenewalFilter('');
+    setCustomerFormalNeverUsedFilter(false);
     setCustomerFocusFilter(false);
     setCustomerCrossFilter(null);
     resetCustomerPage();
@@ -2162,6 +2264,8 @@ export default function ComputeUsagePage({
     setCustomerBandFilter('');
     setCustomerReasonFilter('');
     setCustomerTrialFilter('');
+    setCustomerRenewalFilter('');
+    setCustomerFormalNeverUsedFilter(false);
     setCustomerFocusFilter(false);
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
@@ -2175,6 +2279,8 @@ export default function ComputeUsagePage({
     setCustomerBandFilter(customerBandFilter === nextBand ? '' : nextBand);
     setCustomerReasonFilter('');
     setCustomerTrialFilter('');
+    setCustomerRenewalFilter('');
+    setCustomerFormalNeverUsedFilter(false);
     setCustomerFocusFilter(false);
     setCustomerCrossFilter(null);
     setOpenCustomerColumnFilter(null);
@@ -2189,6 +2295,8 @@ export default function ComputeUsagePage({
     setCustomerReasonFilter(customerReasonFilter === nextReason ? '' : nextReason);
     setCustomerBandFilter('');
     setCustomerTrialFilter('');
+    setCustomerRenewalFilter('');
+    setCustomerFormalNeverUsedFilter(false);
     setCustomerFocusFilter(false);
     setCustomerCrossFilter(null);
     setOpenCustomerColumnFilter(null);
@@ -2209,10 +2317,45 @@ export default function ComputeUsagePage({
     setCustomerTrialFilter(nextTrialFilter);
     setCustomerBandFilter('');
     setCustomerReasonFilter('');
+    setCustomerRenewalFilter('');
+    setCustomerFormalNeverUsedFilter(false);
     setCustomerFocusFilter(false);
     setCustomerCrossFilter(null);
     setOpenCustomerColumnFilter(null);
     if (nextTrialFilter && activeSortField.key === 'health') setCustomerSort('usage-desc');
+    resetCustomerPage();
+    window.requestAnimationFrame?.(() => {
+      customerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function applyCustomerRenewalFilter(nextTier) {
+    const nextRenewalFilter = customerRenewalFilter === nextTier ? '' : nextTier;
+    setCustomerRenewalFilter(nextRenewalFilter);
+    setCustomerFormalNeverUsedFilter(false);
+    setCustomerTrialFilter('');
+    setCustomerBandFilter('');
+    setCustomerReasonFilter('');
+    setCustomerFocusFilter(false);
+    setCustomerCrossFilter(null);
+    setOpenCustomerColumnFilter(null);
+    resetCustomerPage();
+    window.requestAnimationFrame?.(() => {
+      customerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function applyCustomerFormalNeverUsedFilter() {
+    const nextFormalNeverUsedFilter = !customerFormalNeverUsedFilter;
+    setCustomerFormalNeverUsedFilter(nextFormalNeverUsedFilter);
+    setCustomerRenewalFilter('');
+    setCustomerTrialFilter('');
+    setCustomerBandFilter('');
+    setCustomerReasonFilter('');
+    setCustomerFocusFilter(false);
+    setCustomerCrossFilter(null);
+    setOpenCustomerColumnFilter(null);
+    if (nextFormalNeverUsedFilter && activeSortField.key === 'health') setCustomerSort('balance-desc');
     resetCustomerPage();
     window.requestAnimationFrame?.(() => {
       customerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2224,6 +2367,8 @@ export default function ComputeUsagePage({
     setCustomerBandFilter('');
     setCustomerReasonFilter('');
     setCustomerTrialFilter('');
+    setCustomerRenewalFilter('');
+    setCustomerFormalNeverUsedFilter(false);
     setCustomerCrossFilter(null);
     setOpenCustomerColumnFilter(null);
     resetCustomerPage();
@@ -2319,8 +2464,6 @@ export default function ComputeUsagePage({
           activeFocus={customerFocusFilter}
           activeCross={customerCrossFilter}
           onSelectCross={applyCustomerCrossFilter}
-          activeTrial={customerTrialFilter}
-          onSelectTrial={applyCustomerTrialFilter}
           comparison={healthComparison}
         />
       ) : (
@@ -2341,6 +2484,21 @@ export default function ComputeUsagePage({
           )}
         </div>
       )}
+
+      {health && customerSyncState.status !== 'loading' ? (
+        <ConversionRenewalPanel
+          health={health}
+          partial={customerSyncState.status === 'error'}
+          loadedCount={customers.length}
+          active={matchesTerm(SEARCH_KEYWORDS.conversionRenewal, searchTerm)}
+          activeTrial={customerTrialFilter}
+          onSelectTrial={applyCustomerTrialFilter}
+          activeRenewal={customerRenewalFilter}
+          onSelectRenewal={applyCustomerRenewalFilter}
+          formalNeverUsedActive={customerFormalNeverUsedFilter}
+          onSelectFormalNeverUsed={applyCustomerFormalNeverUsedFilter}
+        />
+      ) : null}
 
       <div className="cpu-grid">
         <Panel
@@ -2541,7 +2699,7 @@ export default function ComputeUsagePage({
                   <td>{formatInt(customer.balance)}</td>
                   <td>{formatPct(customer.averageReplyRate)}</td>
                   <td className="cpu-table__score">
-                    {customer.health ? (
+                    {customer.health && !customer.health.neverUsed ? (
                       <span
                         className="cpu-score-chip"
                         style={{ borderColor: HEALTH_BAND_COLORS[customer.health.band.key] }}
@@ -2550,7 +2708,16 @@ export default function ComputeUsagePage({
                         {customer.health.score}
                       </span>
                     ) : '—'}
-                    {customer.health?.markers?.length ? (
+                    {customer.health?.renewalOpportunity ? (
+                      <span
+                        className="cpu-table__renewal-opportunity"
+                        title={`时效分 ${formatInt(customer.health.renewalOpportunity.recencyScore)}`}
+                      >
+                        续签机会分 {formatInt(customer.health.renewalOpportunity.score)}
+                        {' · '}{customer.health.renewalOpportunity.tier.label}
+                      </span>
+                    ) : null}
+                    {customer.health?.markers?.length && !customer.health.neverUsed ? (
                       <span className="cpu-table__markers">
                         {customer.health.markers.map((marker) => (
                           <i key={marker.key} className={marker.renewal ? 'cpu-table__marker--renewal' : ''}>
@@ -2564,9 +2731,11 @@ export default function ComputeUsagePage({
                     className="cpu-table__expiry"
                     title={customer.serviceExpiresAt ? `到期日 ${customer.serviceExpiresAt}` : '无到期日'}
                   >
-                    {customer.health?.daysToExpiry == null
-                      ? '—'
-                      : `${formatInt(customer.health.daysToExpiry)} 天`}
+                    {customer.health?.daysSinceExpiry != null
+                      ? `已过期 ${formatInt(customer.health.daysSinceExpiry)} 天`
+                      : customer.health?.daysToExpiry == null
+                        ? '—'
+                        : `${formatInt(customer.health.daysToExpiry)} 天`}
                   </td>
                   <td className="cpu-table__frozen" title={customer.health ? `${formatInt(customer.health.frozen)} 点` : ''}>
                     {customer.health ? formatPoints(customer.health.frozen) : '—'}
@@ -2574,8 +2743,18 @@ export default function ComputeUsagePage({
                   <td className="cpu-table__reason">
                     {customer.health ? (
                       <>
-                        <span className="cpu-table__reason-head">{customer.health.reason}</span>
-                        <em>{customer.health.detail}</em>
+                        <span className="cpu-table__reason-head">
+                          {customer.health.neverUsed
+                            ? '正式版未启用'
+                            : customer.health.renewalOpportunity ? '过期续约' : customer.health.reason}
+                        </span>
+                        <em>
+                          {customer.health.neverUsed
+                            ? '正式版没有任何使用记录'
+                            : customer.health.renewalOpportunity
+                              ? `合同已过期 ${formatInt(customer.health.daysSinceExpiry)} 天`
+                              : customer.health.detail}
+                        </em>
                         {customer.opsRemark && (
                           <i className="cpu-table__remark" title={customer.opsRemark}>备注：{customer.opsRemark}</i>
                         )}

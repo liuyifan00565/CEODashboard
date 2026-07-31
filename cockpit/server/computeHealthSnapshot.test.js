@@ -49,14 +49,14 @@ test('writes an idempotent snapshot with the current algorithm version', async (
 
   assert.equal(calls.length, 1);
   assert.match(calls[0].sql, /ON CONFLICT \(stat_date\) DO UPDATE/);
-  assert.deepEqual(calls[0].params, ['2026-07-30', 51, 1, 700, 1]);
+  assert.deepEqual(calls[0].params, ['2026-07-30', 51, 1, 700, 2]);
   assert.deepEqual(result, {
     status: 'written',
     statDate: '2026-07-30',
     powerWeightedScore: 51,
     scoredCount: 1,
     weightedBalancePoints: 700,
-    scoreVersion: 1,
+    scoreVersion: 2,
   });
 });
 
@@ -114,24 +114,24 @@ test('returns an exact same-version baseline and no estimated fallback', async (
       return [[{
         baselineDate: '2026-06-30',
         baselineScore: '47',
-        scoreVersion: '1',
+        scoreVersion: '2',
       }], []];
     },
   }, { asOfDate: '2026-07-31' });
 
-  assert.deepEqual(calls[0].params, ['2026-06-30', 1]);
+  assert.deepEqual(calls[0].params, ['2026-06-30', 2]);
   assert.deepEqual(comparison, {
     asOfDate: '2026-07-31',
     baselineDate: '2026-06-30',
     baselineScore: 47,
-    scoreVersion: 1,
+    scoreVersion: 2,
   });
 
   const missing = await loadComputeHealthComparison({
     async execute(_sql, params) {
-      assert.deepEqual(params, ['2026-06-30', 2]);
+      assert.deepEqual(params, ['2026-06-30', 3]);
       return [[], []];
     },
-  }, { asOfDate: '2026-07-31', scoreVersion: 2 });
+  }, { asOfDate: '2026-07-31', scoreVersion: 3 });
   assert.equal(missing, null);
 });

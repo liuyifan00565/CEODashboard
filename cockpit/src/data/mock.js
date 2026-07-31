@@ -1,3 +1,5 @@
+// 更新时间: 2026-07-31 CST
+// 更新内容: 积分客户分页合并统一按 accountId → userId → phone 识别账号，避免重复或空手机号互相覆盖。
 // 更新时间: 2026-07-20 16:56:00 CST
 // 更新内容: 经营总览侧栏隐藏全量用户管理入口，保留页面与数据能力。
 // 更新时间: 2026-07-20 09:55:00 CST
@@ -699,10 +701,29 @@ export function getComputeCustomerRows() {
   return [...COMPUTE_CUSTOMER_ROWS].sort((a, b) => b.usage - a.usage);
 }
 
-let COMPUTE_CUSTOMER_INDEX = new Map(COMPUTE_CUSTOMER_ROWS.map((row, index) => [row.phone, index]));
+function computeCustomerIdentityKey(row) {
+  const candidates = [
+    ['accountId', row?.accountId],
+    ['userId', row?.userId],
+    ['phone', row?.phone],
+  ];
+  const match = candidates.find(([, value]) => String(value ?? '').trim());
+  return match ? `${match[0]}:${String(match[1]).trim()}` : '';
+}
+
+function buildComputeCustomerIndex() {
+  const indexByIdentity = new Map();
+  COMPUTE_CUSTOMER_ROWS.forEach((row, index) => {
+    const identity = computeCustomerIdentityKey(row);
+    if (identity) indexByIdentity.set(identity, index);
+  });
+  return indexByIdentity;
+}
+
+let COMPUTE_CUSTOMER_INDEX = buildComputeCustomerIndex();
 
 function reindexComputeCustomerRows() {
-  COMPUTE_CUSTOMER_INDEX = new Map(COMPUTE_CUSTOMER_ROWS.map((row, index) => [row.phone, index]));
+  COMPUTE_CUSTOMER_INDEX = buildComputeCustomerIndex();
 }
 
 export function getComputeResourceHealth() {
@@ -1644,12 +1665,13 @@ export function appendComputeCustomerRows(rows = []) {
   if (!Array.isArray(rows) || !rows.length) return COMPUTE_CUSTOMER_ROWS.length;
 
   rows.forEach((row) => {
-    const existingIndex = COMPUTE_CUSTOMER_INDEX.get(row.phone);
+    const identity = computeCustomerIdentityKey(row);
+    const existingIndex = identity ? COMPUTE_CUSTOMER_INDEX.get(identity) : undefined;
     if (existingIndex !== undefined) {
       COMPUTE_CUSTOMER_ROWS[existingIndex] = row;
     } else {
       COMPUTE_CUSTOMER_ROWS.push(row);
-      COMPUTE_CUSTOMER_INDEX.set(row.phone, COMPUTE_CUSTOMER_ROWS.length - 1);
+      if (identity) COMPUTE_CUSTOMER_INDEX.set(identity, COMPUTE_CUSTOMER_ROWS.length - 1);
     }
   });
 

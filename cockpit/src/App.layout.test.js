@@ -940,9 +940,11 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.match(computePageSource, /function getCustomerSortState\(sortKey = 'usage-desc'\)/);
   assert.match(computePageSource, /const sortMultiplier = sortDirection === 'asc' \? 1 : -1;/);
   assert.match(computePageSource, /const columnFilteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByColumnFilters\(customerRows, customerColumnFilters\),/);
-  // 列筛选 → 试用七档 → 归因 → 健康分档 →「先做谁」→ 交叉表格子，
-  // 六层依次收窄且互不覆盖。分群那一层随「经营判断」卡一起删了（它是唯一入口）。
-  assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByCross\(\s*filterCustomerRowsByFocus\(\s*filterCustomerRowsByBand\(\s*filterCustomerRowsByReason\(\s*filterCustomerRowsByTrial\(columnFilteredCustomers, customerTrialFilter\),\s*customerReasonFilter\s*\),\s*customerBandFilter\s*\),\s*customerFocusFilter,\s*health\s*\),\s*customerCrossFilter\s*\),/);
+  // 列筛选之后依次应用试用、过期续约、未启用、归因、健康分档、优先处理与交叉格筛选。
+  assert.match(
+    computePageSource,
+    /const filteredCustomers = useMemo\([\s\S]*?filterCustomerRowsByFormalNeverUsed\([\s\S]*?filterCustomerRowsByRenewal\(\s*filterCustomerRowsByTrial\(columnFilteredCustomers, customerTrialFilter\),\s*customerRenewalFilter\s*\),\s*customerFormalNeverUsedFilter/,
+  );
   // 交叉表每一格可点下钻；停放行的沉淀档按余额算，与引擎 crossTable 的 frozenOf 同口径。
   assert.match(computePageSource, /function filterCustomerRowsByCross\(rows,\s*crossFilter\)/);
   assert.match(computePageSource, /onClick=\{\(\) => onSelectCross\(row\.key, cell\.key\)\}/);
@@ -1011,13 +1013,26 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
 });
 
 test('folds the health-score cross table and drops its methodology footnote', () => {
-  // 交叉表默认折叠：5 行 × 6 列的下钻网格摊开比这张卡其余部分加起来还高，
-  // 而多数时候只要它的合计——所以合计上到标题行，折叠态不是「什么都没有」。
+  // 交叉表默认折叠：4 行 × 6 列的下钻网格摊开比这张卡其余部分加起来还高，
+  // 而多数时候只要客户数；余额与下钻提示只在标题行 hover / focus 时出现。
   assert.match(computePageSource, /<details className="cpu-hs-fold cpu-hs-cross"/);
   assert.doesNotMatch(computePageSource, /<details className="cpu-hs-fold cpu-hs-cross"[^>]*\sopen/);
   assert.match(computePageSource, /const crossTotal = health\.crossTable\.reduce\(/);
+  assert.match(
+    computePageSource,
+    /className="cpu-hs-fold__primary"[\s\S]*?cpu-hs-fold__title">分档 × 积分余额[\s\S]*?cpu-hs-fold__count">参与打分 <b>\{formatInt\(crossTotal\.count\)\}<\/b> 家/,
+  );
+  assert.match(computePageSource, /className="cpu-hs-fold__details" aria-hidden="true"/);
   assert.match(computePageSource, /className="cpu-hs-fold__note"/);
+  assert.match(computePageSource, /余额 \{formatExactPoints\(crossTotal\.balance\)\} 点，点击展开或收起交叉表/);
   assert.match(computePageCss, /\.cpu-hs-fold \{/);
+  assert.match(computePageCss, /\.cpu-hs-fold__details \{[\s\S]*?max-height:\s*0;[\s\S]*?opacity:\s*0;[\s\S]*?transition:/);
+  assert.match(
+    computePageCss,
+    /\.cpu-hs-fold > summary:hover \.cpu-hs-fold__details,[\s\S]*?\.cpu-hs-fold > summary:focus-visible \.cpu-hs-fold__details \{[\s\S]*?max-height:\s*44px;[\s\S]*?opacity:\s*1;/,
+  );
+  assert.match(computePageCss, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.cpu-hs-fold__details\s*\{[\s\S]*?transition:\s*none;/);
+  assert.match(computePageCss, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.cpu-hs-fold > summary::before,[\s\S]*?transition:\s*none;/);
   assert.match(computePageCss, /\.cpu-hs-fold\[open\] > summary::before \{[\s\S]*?transform:\s*rotate\(45deg\);/);
   assert.match(computePageCss, /\.cpu-hs-cross__scroll \{[\s\S]*?overflow-x:\s*auto;/);
   // 「健康分只有两个维度…」那段方法论小字已删——它讲的是模型怎么算的，
@@ -1032,32 +1047,31 @@ test('folds the health-score cross table and drops its methodology footnote', ()
   // 每个分区标题自带一个中间档数字，形成 72+ → 20 → 13 三档。
   assert.match(computePageCss, /\.cpu-hs-section__figure \{[\s\S]*?font-size:\s*20px;/);
   assert.match(computePageSource, /className="cpu-hs-section__figure"/);
-  assert.match(computePageSource, /className="cpu-hs-section cpu-hs-parkedline"/);
   assert.match(computePageSource, /className="cpu-hs-section cpu-hs-reasons"/);
-  assert.match(computePageSource, /className="cpu-hs-section cpu-hs-trial"/);
-  // 四档同排；每档按「户数 / 到期冻结」上下两行，色标不再占用文字起点。
+  // 四档同排；默认只显示档名与户数，冻结额保留在单档的渐进披露与读屏文本中。
   assert.match(
     computePageCss,
     /\.cpu-hs-bands__legend \{[\s\S]*?grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/,
   );
   assert.match(
     computePageCss,
-    /\.cpu-hs-bands__chip \{[\s\S]*?position:\s*relative;[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);[\s\S]*?gap:\s*4px;/,
+    /\.cpu-hs-bands__chip \{[\s\S]*?position:\s*relative;[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);[\s\S]*?gap:\s*0;/,
   );
   assert.match(computePageSource, /className="cpu-hs-bands__primary"/);
   assert.match(computePageSource, /className="cpu-hs-bands__secondary"/);
-  assert.match(computePageSource, /<span>到期冻结<\/span>/);
+  assert.match(computePageSource, /className="cpu-hs-bands__secondary" aria-hidden="true"/);
+  assert.match(computePageSource, /到期冻结 \{formatExactPoints\(band\.frozen\)\} 点，点击筛选/);
+  assert.match(computePageCss, /\.cpu-hs-bands__secondary \{[\s\S]*?max-height:\s*0;[\s\S]*?opacity:\s*0;[\s\S]*?transition:/);
+  assert.match(computePageCss, /\.cpu-hs-bands__chip:hover \.cpu-hs-bands__secondary,[\s\S]*?\.cpu-hs-bands__chip:focus-visible \.cpu-hs-bands__secondary \{[\s\S]*?max-height:\s*22px;[\s\S]*?opacity:\s*1;/);
 });
 
-test('health bands split customer counts and expiry freezes into two rows', () => {
+test('health bands keep one count distribution and reveal expiry freeze per chip', () => {
   assert.match(
     computePageSource,
     /cpu-hs-bands__row-label">消耗户数[\s\S]*?flexGrow: band\.count/,
   );
-  assert.match(
-    computePageSource,
-    /cpu-hs-bands__row-label">到期冻结额[\s\S]*?flexGrow: band\.frozen/,
-  );
+  assert.doesNotMatch(computePageSource, /cpu-hs-bands__row-label">到期冻结额/);
+  assert.doesNotMatch(computePageSource, /flexGrow: band\.frozen/);
   assert.match(
     computePageCss,
     /\.cpu-hs-bands__row\s*\{[\s\S]*?grid-template-columns:\s*72px minmax\(0,\s*1fr\);/,
@@ -1075,12 +1089,23 @@ test('health card surfaces the structure contrast, top action and full-width rea
     computePageCss,
     /\.cpu-hs\s*\{[\s\S]*?grid-template-areas:\s*'hero bands'\s*'hero focus';/,
   );
+  assert.match(
+    computePageSource,
+    /className="cpu-hs-focus__summary"[\s\S]*?cpu-hs-focus__title">优先处理[\s\S]*?formatInt\(health\.focus\.count\)[\s\S]*?<em>家<\/em>/,
+  );
+  assert.match(computePageSource, /className="cpu-hs-focus__details" aria-hidden="true"/);
   assert.match(computePageSource, /className="cpu-hs-focus__action"[\s\S]*?查看客户名单/);
+  assert.match(computePageSource, /className="cpu-sr-only"[\s\S]*?到期冻结 \{formatExactPoints\(health\.focus\.frozen\)\} 点/);
   assert.match(
     computePageCss,
     /\.cpu-hs-reasons table\s*\{[\s\S]*?width:\s*100%;[\s\S]*?table-layout:\s*fixed;/,
   );
-  assert.match(computePageCss, /\.cpu-hs-reasons thead th:nth-child\(4\)\s*\{\s*width:\s*52%;/);
+  assert.match(computePageCss, /\.cpu-hs-reasons thead th:nth-child\(4\)\s*\{\s*width:\s*48%;/);
+  assert.match(computePageSource, /className="cpu-hs-reasons__count"/);
+  assert.match(computePageSource, /className="cpu-hs-reasons__frozen/);
+  assert.match(computePageCss, /\.cpu-hs-reasons td\.cpu-hs-reasons__count b \{[\s\S]*?font-size:\s*15px;[\s\S]*?font-weight:\s*840;/);
+  assert.match(computePageCss, /\.cpu-hs-reasons td\.cpu-hs-reasons__frozen,[\s\S]*?color:\s*var\(--faint\);[\s\S]*?font-size:\s*12px;/);
+  assert.match(computePageCss, /\.cpu-hs-reasons td\.cpu-hs-reasons__action \{[\s\S]*?color:\s*var\(--muted\);[\s\S]*?font-size:\s*12px;/);
 });
 
 test('weighted health score remains the only hero while priority treatment is secondary', () => {
@@ -1104,6 +1129,16 @@ test('weighted health score remains the only hero while priority treatment is se
     /\.cpu-hs-focus__figure b\s*\{[\s\S]*?font-size:\s*20px;/,
   );
   assert.match(computePageCss, /\.cpu-hs-focus\s*\{[\s\S]*?border-top:\s*1px solid var\(--line\);[\s\S]*?box-shadow:\s*inset 3px 0 0 var\(--warn\);[\s\S]*?background:\s*var\(--glass-cell\);/);
+  assert.match(computePageCss, /\.cpu-hs-focus__details\s*\{[\s\S]*?max-height:\s*0;[\s\S]*?opacity:\s*0;[\s\S]*?transition:/);
+  assert.match(
+    computePageCss,
+    /\.cpu-hs-focus:hover \.cpu-hs-focus__details,[\s\S]*?\.cpu-hs-focus:focus-visible \.cpu-hs-focus__details\s*\{[\s\S]*?max-height:\s*160px;[\s\S]*?opacity:\s*1;/,
+  );
+  assert.match(
+    computePageCss,
+    /@media \(max-width:\s*760px\)[\s\S]*?\.cpu-hs-focus__details\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/,
+  );
+  assert.match(computePageCss, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.cpu-hs-focus__details,[\s\S]*?\.cpu-hs-fold__details\s*\{[\s\S]*?transition:\s*none;/);
 });
 
 test('trial tiers drill down and drive the trial rows tags in the customer table', () => {
@@ -1132,9 +1167,68 @@ test('trial tiers drill down and drive the trial rows tags in the customer table
   assert.doesNotMatch(computePageSource, /buildTrialRowProfile[\s\S]{0,400}isZeroUsage/);
   assert.match(computePageSource, /const trialByKey = useMemo\(/);
   assert.match(computePageSource, /buildCustomerTableRows\(customers, healthByKey, trialByKey\)/);
-  // 七档做成与停放 chips 同族的可点胶囊，一眼看得出这一排能点。
-  assert.match(computePageCss, /\.cpu-hs-trial__item \{[\s\S]*?cursor:\s*pointer;/);
-  assert.match(computePageCss, /\.cpu-hs-trial__item--active \{/);
+  // 七档在独立的转化续约卡中仍保持明确的可点与选中反馈。
+  assert.match(computePageCss, /\.cpu-cr-choice,[\s\S]*?cursor:\s*pointer;/);
+  assert.match(computePageCss, /\.cpu-cr-choice--active,/);
+});
+
+test('splits active customer health from conversion and renewal into sibling panels', () => {
+  const healthPanelStart = computePageSource.indexOf('function HealthScorePanel');
+  const conversionPanelStart = computePageSource.indexOf('function ConversionRenewalPanel');
+  const nextComponentStart = computePageSource.indexOf('function CustomerColumnHeader');
+  const healthPanelSource = computePageSource.slice(healthPanelStart, conversionPanelStart);
+  const conversionPanelSource = computePageSource.slice(conversionPanelStart, nextComponentStart);
+
+  assert.ok(healthPanelStart >= 0 && conversionPanelStart > healthPanelStart);
+  assert.doesNotMatch(healthPanelSource, /试用转化|过期续约|正式版未启用/);
+  assert.match(healthPanelSource, /title="客户健康分"/);
+  assert.match(healthPanelSource, /合同有效、已启用的正式版客户/);
+  assert.equal((conversionPanelSource.match(/<Panel/g) ?? []).length, 1);
+  assert.match(conversionPanelSource, /title="客户转化与续约"/);
+  assert.match(conversionPanelSource, /sub="试用转化 · 过期续约 · 正式版待激活"/);
+  assert.match(conversionPanelSource, /id="cpu-trial-conversion-title">试用转化/);
+  assert.match(conversionPanelSource, /id="cpu-expired-renewal-title">过期续约/);
+  assert.match(conversionPanelSource, /id="cpu-formal-activation-title">正式版待激活/);
+  assert.match(conversionPanelSource, />正式版未启用</);
+  assert.match(computePageSource, /<HealthScorePanel[\s\S]*?<ConversionRenewalPanel/);
+  assert.match(computePageSource, /conversionRenewal:\s*\['客户转化与续约'/);
+  assert.match(computePageCss, /\.cpu-cr__section \{[\s\S]*?grid-template-columns:/);
+  assert.match(computePageCss, /\.cpu-cr__section \+ \.cpu-cr__section \{\s*border-top:\s*1px solid var\(--line\);/);
+});
+
+test('conversion and renewal filters are mutually exclusive and annotate detail rows', () => {
+  assert.match(computePageSource, /const candidates = \[\s*\['accountId', row\?\.accountId\],\s*\['userId', row\?\.userId\],\s*\['phone', row\?\.phone\],\s*\];/);
+  assert.match(computePageSource, /return match \? `\$\{match\[0\]\}:\$\{String\(match\[1\]\)\.trim\(\)\}` : '';/);
+  assert.equal((computePageSource.match(/\.filter\(\(\[key\]\) => key\)/g) ?? []).length, 2);
+  assert.match(computePageSource, /function filterCustomerRowsByRenewal\(rows,\s*renewalFilter\)/);
+  assert.match(computePageSource, /row\.health\?\.renewalOpportunity\?\.tier\.key === renewalFilter/);
+  assert.doesNotMatch(computePageSource, /全部过期|onSelectRenewal\('all'\)|activeRenewal === 'all'|customerRenewalFilter === 'all'/);
+  assert.match(computePageSource, /function filterCustomerRowsByFormalNeverUsed\(rows,\s*formalNeverUsedFilter\)/);
+  assert.match(computePageSource, /Boolean\(row\.health\?\.neverUsed\)/);
+  assert.match(computePageSource, /function applyCustomerRenewalFilter[\s\S]*?setCustomerFormalNeverUsedFilter\(false\);[\s\S]*?setCustomerTrialFilter\(''\);[\s\S]*?setCustomerBandFilter\(''\);/);
+  assert.match(computePageSource, /function applyCustomerFormalNeverUsedFilter[\s\S]*?setCustomerRenewalFilter\(''\);[\s\S]*?setCustomerTrialFilter\(''\);[\s\S]*?setCustomerBandFilter\(''\);/);
+  assert.match(computePageSource, /function clearCustomerSegmentFilter[\s\S]*?setCustomerRenewalFilter\(''\);[\s\S]*?setCustomerFormalNeverUsedFilter\(false\);/);
+  assert.match(computePageSource, /onSelectRenewal=\{applyCustomerRenewalFilter\}/);
+  assert.match(computePageSource, /onSelectFormalNeverUsed=\{applyCustomerFormalNeverUsedFilter\}/);
+  assert.match(computePageSource, /已过期 \$\{formatInt\(customer\.health\.daysSinceExpiry\)\} 天/);
+  assert.match(computePageSource, /续签机会分 \{formatInt\(customer\.health\.renewalOpportunity\.score\)\}/);
+  assert.match(computePageSource, /customer\.health && !customer\.health\.neverUsed \? \(/);
+  assert.match(computePageSource, /function buildRenewalRowProfile\(renewalOpportunity\)/);
+  assert.match(computePageSource, /function buildFormalNeverUsedRowProfile\(\)/);
+  assert.match(computePageSource, /续签机会分 \$\{tier\.min\}–\$\{tier\.max\} 分[\s\S]*?余额 \$\{formatInt\(tier\.balance\)\} 点/);
+  assert.match(computePageSource, /<span>\{tier\.label\}<\/span>\s*<b>\{formatInt\(tier\.count\)\} 家<\/b>\s*<em>\{tier\.action\}<\/em>/);
+  assert.match(computePageSource, /过期续约·\$\{health\?\.renewalTiers\.find/);
+});
+
+test('removes the two requested KPI subtitles without leaving empty subtitle nodes', () => {
+  assert.doesNotMatch(computePageSource, /与后台看板同源 · 其中已弃用/);
+  assert.doesNotMatch(computePageSource, /占账上 .*按各自剩余合同期逐客户算/);
+  assert.match(computePageSource, /\{sub \? <span className="cpu-kpi__sub">\{sub\}<\/span> : null\}/);
+});
+
+test('removes the cumulative-window subtitles from added and consumed KPI cards', () => {
+  assert.doesNotMatch(computePageSource, /sub:\s*`\$\{consumedWindowLabel\}累计新增`/);
+  assert.doesNotMatch(computePageSource, /sub:\s*`\$\{consumedWindowLabel\}累计消耗`/);
 });
 
 test('second polish pass fixes health-card typography, alignment, layout and a11y', () => {
@@ -1152,9 +1246,9 @@ test('second polish pass fixes health-card typography, alignment, layout and a11
   assert.match(computePageSource, /activeFocus=\{customerFocusFilter\}/);
   assert.match(computePageSource, /aria-pressed=\{activeFocus\}/);
   assert.match(computePageCss, /\.cpu-hs-focus--active \{/);
-  // 业务 2026-07-30 定：已停放与试用版各占一整行，不再并两列。
-  assert.doesNotMatch(computePageSource, /cpu-hs-duo/);
-  assert.doesNotMatch(computePageCss, /\.cpu-hs-duo/);
+  // 转化与续约不再作为健康卡内的并排或嵌套区块。
+  assert.doesNotMatch(computePageSource, /cpu-hs-duo|cpu-hs-parkedline|cpu-hs-trial/);
+  assert.doesNotMatch(computePageCss, /\.cpu-hs-duo|\.cpu-hs-parkedline|\.cpu-hs-trial/);
   // aria-label 会覆盖按钮内容（读屏只剩「筛选并跳转」、数据全丢）——
   // 带可见数据的按钮一律内容命名，动作提示走读屏专用 span。
   assert.doesNotMatch(computePageSource, /aria-label=\{`筛选\$\{band\.label\}客户并跳转到明细表`\}/);
@@ -1172,7 +1266,7 @@ test('second polish pass fixes health-card typography, alignment, layout and a11
   // 图例第二行带「到期冻结」口径前缀——紧邻的交叉表金额是余额，同卡两种口径必须标注。
   assert.match(computePageSource, /<span>到期冻结<\/span>\s*<b>\{formatPoints\(band\.frozen\)\}<\/b>/);
   // 折叠条合计带「参与打分」限定词：crossTable 不含停放段，与 hero 总盘差 3700 万。
-  assert.match(computePageSource, /参与打分 \{formatInt\(crossTotal\.count\)\} 家/);
+  assert.match(computePageSource, /参与打分 <b>\{formatInt\(crossTotal\.count\)\}<\/b> 家/);
 });
 
 test('moves the whole compute customer ranking table upward', () => {
