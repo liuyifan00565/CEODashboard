@@ -755,7 +755,7 @@ export default function App() {
 
                 <div className="dash-overview-kpis" data-anim>
                   <OpeningMetricCards searchTerm={searchTerm} onOpenSecondary={handleOpenCard} />
-                  <ConversionRateCard searchTerm={searchTerm} monthKey={analysisMeta.businessMonth} />
+                  <ConversionRateCard searchTerm={searchTerm} />
                   {financeKpiCards.map((card) => (
                     <ChannelCostSummaryCard
                       searchTerm={searchTerm}

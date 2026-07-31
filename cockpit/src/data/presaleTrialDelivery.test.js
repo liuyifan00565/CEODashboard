@@ -912,14 +912,28 @@ test('conversion rate trend closes history at month end and the selected month a
   assert.deepEqual(trend[2], { monthKey: '2026-07', label: '2026年7月', rate: 0, convertedCustomers: 0, conversionBase: 1 });
 });
 
-test('conversion trend loader reads one month payload and returns six monthly points', async () => {
+test('conversion trend loader uses the account api monthly pool instead of Excel trial rows', async () => {
   const calls = [];
   const fetchImpl = async (url) => {
     calls.push(url);
     return {
       ok: true,
       status: 200,
-      json: async () => ({ monthKey: '2026-07', asOfDate: '2026-07-16', trials: conversionFixture() }),
+      json: async () => ({
+        monthKey: '2026-07',
+        asOfDate: '2026-07-16',
+        trials: conversionFixture(),
+        currentCustomer: {
+          available: true,
+          dealTrackingRange: { start: '2026-02-01', end: '2026-07-16' },
+          monthlyConversionPool: [
+            { monthKey: '2026-06', ageBand: 'new', poolCount: 40, dealCount: 8 },
+            { monthKey: '2026-06', ageBand: 'd60', poolCount: 60, dealCount: 4 },
+            { monthKey: '2026-07', ageBand: 'new', poolCount: 50, dealCount: 10 },
+            { monthKey: '2026-07', ageBand: 'old', poolCount: 150, dealCount: 2 },
+          ],
+        },
+      }),
     };
   };
 
@@ -928,4 +942,22 @@ test('conversion trend loader reads one month payload and returns six monthly po
   assert.equal(trend.length, CONVERSION_TREND_MONTHS);
   assert.equal(trend[trend.length - 1].monthKey, '2026-07');
   assert.equal(trend[0].monthKey, '2026-02');
+  assert.deepEqual(trend.slice(-2), [
+    {
+      monthKey: '2026-06',
+      label: '2026年6月',
+      rate: 12,
+      convertedCustomers: 12,
+      conversionBase: 100,
+      coverage: 'covered',
+    },
+    {
+      monthKey: '2026-07',
+      label: '2026年7月',
+      rate: 6,
+      convertedCustomers: 12,
+      conversionBase: 200,
+      coverage: 'partial',
+    },
+  ]);
 });

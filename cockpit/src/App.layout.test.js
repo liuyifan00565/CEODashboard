@@ -1837,7 +1837,7 @@ test('data-maintenance sidebar 只保留业务维护分组，系统治理独立�
 });
 
 test('renders the conversion rate card ahead of the total-investment card', () => {
-  assert.match(appSource, /<ConversionRateCard searchTerm=\{searchTerm\} monthKey=\{analysisMeta\.businessMonth\} \/>\s*\{financeKpiCards\.map\(\(card\) => \(\s*<ChannelCostSummaryCard/);
+  assert.match(appSource, /<ConversionRateCard searchTerm=\{searchTerm\} \/>\s*\{financeKpiCards\.map\(\(card\) => \(\s*<ChannelCostSummaryCard/);
 });
 
 test('健康分的观察窗天数必须一路传到引擎，中间任何一段漏掉都要被拦住', () => {
