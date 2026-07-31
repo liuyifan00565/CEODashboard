@@ -522,6 +522,9 @@ export function buildMonthlyConversionRate(
         ])),
         coverage,
         conversionRate: ratable ? calculateConversionRate(row.deals, row.pool) : null,
+        // 全量口径留一份：账龄筛选之后 pool/deals 会变小，tooltip 仍要说清被排除掉多少。
+        poolAll: row.pool,
+        dealsAll: row.deals,
         monthLabel: toMonthLabel(row.monthKey),
         isSelected: row.monthKey === selectedMonthKey,
       };
@@ -532,6 +535,35 @@ export function buildMonthlyConversionRate(
     totalDeals: months.reduce((sum, row) => sum + row.deals, 0),
     dealTrackingRange: { start: dealTrackingRange?.start || '', end: dealTrackingRange?.end || '' },
   };
+}
+
+/**
+ * 按试用账龄筛选分母，成交率跟着只算被选中的档。
+ *
+ * 分子分母**同时**按同一组档筛选，子集关系因此原样保住：勾掉「开通 6 月以上」，
+ * 那一档的 991 个可能成交和它自己的 1 笔成交一起离开，不是只砍分母把率抬上去。
+ * 本地 2026-06：全选 52/1296 = 4.0%，去掉 6 月以上 51/305 = 16.7%——
+ * 这两个数都对，差别在于问的是「所有在试账号」还是「还算新鲜的那批」。
+ *
+ * 分母变小之后 MIN_RATE_DENOMINATOR 照常生效：只勾「开通 2-6 月」时本地 6 月分母只有 12，
+ * 一笔成交就能把率甩到 25%，这种月份不给率。
+ */
+export function applyAgeBandFilter(months = [], selectedKeys = null) {
+  const allKeys = TRIAL_AGE_BANDS.map((band) => band.key);
+  const keys = selectedKeys?.length ? allKeys.filter((key) => selectedKeys.includes(key)) : allKeys;
+  return (months || []).map((row) => {
+    const pool = keys.reduce((sum, key) => sum + (row.bands?.[key]?.pool || 0), 0);
+    const deals = keys.reduce((sum, key) => sum + (row.bands?.[key]?.deals || 0), 0);
+    const ratable = row.coverage !== 'untracked' && pool >= MIN_RATE_DENOMINATOR;
+    return {
+      ...row,
+      pool,
+      deals,
+      selectedAgeBands: keys,
+      isAllAgeBands: keys.length === allKeys.length,
+      conversionRate: ratable ? calculateConversionRate(deals, pool) : null,
+    };
+  });
 }
 
 // 存量视角：截止统计日累计开过多少试用账号，现在分别落在哪个状态。

@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   MONTH_IMPORT_DEPENDENT_KEYS,
   UNASSIGNED_CHANNEL_KEY,
+  applyAgeBandFilter,
   buildComparisonSeries,
   applyCurrentTrialCounts,
   buildDealVersionBreakdown,
@@ -446,4 +447,76 @@ test('月度成交率：分子是分母的子集，账龄分档之和等于分�
   assert.equal(byMonth['2026-05'].coverage, 'partial', '窗口只覆盖半个月，画空心点');
   assert.equal(byMonth['2026-07'].coverage, 'untracked');
   assert.equal(byMonth['2026-07'].conversionRate, null, '窗口外不给点，0% 会被读成一个都没成');
+});
+
+test('账龄筛选：分子分母同口径缩小，不是只砍分母把率抬上去', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      dealTrackingRange: { start: '2026-05-20', end: '2026-06-30' },
+      trialChannelCounts: [{ channelKey: 'online', count: 74 }],
+      trialCohortsByMonth: [{ monthKey: '2026-06', stillTrial: 8, won: 27, lapsed: 126, officialUnknown: 91 }],
+      monthlyConversionPool: [
+        { monthKey: '2026-06', ageBand: 'new', poolCount: 152, dealCount: 22 },
+        { monthKey: '2026-06', ageBand: 'd60', poolCount: 141, dealCount: 26 },
+        { monthKey: '2026-06', ageBand: 'd180', poolCount: 12, dealCount: 3 },
+        { monthKey: '2026-06', ageBand: 'old', poolCount: 991, dealCount: 1 },
+      ],
+      deals: [],
+    },
+  });
+
+  const all = applyAgeBandFilter(snapshot.monthlyConversionRate, null);
+  const june = all.find((row) => row.monthKey === '2026-06');
+  assert.equal(june.pool, 1296);
+  assert.equal(june.deals, 52);
+  assert.equal(june.conversionRate, 4, '默认全选就是「所有在试账号」口径');
+  assert.equal(june.isAllAgeBands, true);
+
+  // 勾掉「开通 6 月以上」：991 个可能成交和它自己的那 1 笔成交一起离开
+  const fresh = applyAgeBandFilter(snapshot.monthlyConversionRate, ['new', 'd60', 'd180'])
+    .find((row) => row.monthKey === '2026-06');
+  assert.equal(fresh.pool, 305, '分母去掉 991');
+  assert.equal(fresh.deals, 51, '分子也要去掉那 1 笔，否则就是只砍分母');
+  assert.equal(fresh.conversionRate, 16.7);
+  assert.equal(fresh.isAllAgeBands, false);
+  assert.ok(fresh.deals <= fresh.pool, '分子必须仍落在分母里');
+
+  // 全量口径留着，tooltip 要能说清被排除了多少
+  assert.equal(fresh.poolAll, 1296);
+  assert.equal(fresh.dealsAll, 52);
+  // 四档拆分本身不受筛选影响，hover 仍能看到被排除那档的原始数字
+  assert.equal(fresh.bands.old.pool, 991);
+  assert.equal(fresh.bands.old.deals, 1);
+});
+
+test('账龄筛完分母太小就不给率：一笔成交不该把率甩到 25%', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      dealTrackingRange: { start: '2026-05-20', end: '2026-06-30' },
+      trialChannelCounts: [{ channelKey: 'online', count: 74 }],
+      trialCohortsByMonth: [{ monthKey: '2026-06', stillTrial: 8, won: 27, lapsed: 126, officialUnknown: 0 }],
+      monthlyConversionPool: [
+        { monthKey: '2026-06', ageBand: 'new', poolCount: 152, dealCount: 22 },
+        { monthKey: '2026-06', ageBand: 'd180', poolCount: 12, dealCount: 3 },
+      ],
+      deals: [],
+    },
+  });
+
+  const only = applyAgeBandFilter(snapshot.monthlyConversionRate, ['d180'])
+    .find((row) => row.monthKey === '2026-06');
+  assert.equal(only.pool, 12);
+  assert.equal(only.deals, 3);
+  assert.equal(only.conversionRate, null, '分母只有 12，低于 MIN_RATE_DENOMINATOR 就不给率');
+  // 空数组当成没筛，回落到全选，避免一个都不勾时图整个空掉
+  const empty = applyAgeBandFilter(snapshot.monthlyConversionRate, [])
+    .find((row) => row.monthKey === '2026-06');
+  assert.equal(empty.pool, 164);
+  assert.equal(empty.isAllAgeBands, true);
 });

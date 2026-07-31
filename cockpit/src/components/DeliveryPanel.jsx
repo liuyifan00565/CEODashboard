@@ -7,12 +7,15 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_PRESALE_TRIAL_MONTH,
   PRESALE_TRIAL_MONTH_OPTIONS,
+  TRIAL_AGE_BANDS,
+  applyAgeBandFilter,
   loadPresaleTrialDashboard,
   saveTrialExtension,
 } from '../data/presaleTrialDelivery';
 import { CATEGORICAL, CATEGORICAL_LIGHT, useThemeTokens } from '../lib/theme';
 import EChart from './EChart';
 import GlassSelect from './GlassSelect.jsx';
+import MultiSegmented from './MultiSegmented';
 import Segmented from './Segmented';
 import './DeliveryPanel.css';
 
@@ -20,6 +23,11 @@ const DISTRIBUTION_OPTIONS = [
   { value: 'count', label: '当前用户数' },
   { value: 'amount', label: '本月预计额' },
 ];
+
+// 月度成交率的分母按试用账龄筛：勾掉哪一档，那一档的可能成交与它自己的成交一起离开。
+// 默认全选 —— 默认口径必须是「所有在试账号」，缩小分母得由人主动点，不能悄悄替他决定。
+const AGE_BAND_OPTIONS = TRIAL_AGE_BANDS.map((band) => ({ value: band.key, label: band.label }));
+const ALL_AGE_BAND_KEYS = AGE_BAND_OPTIONS.map((option) => option.value);
 
 const EXTENSION_FILTER_OPTIONS = [
   { value: 'all', label: '全部' },
@@ -423,7 +431,7 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
 //
 // 试用账龄四档不画成堆叠柱，只进 tooltip：这张图是用来比分子分母的，
 // 再叠一层构成会把主对比淹掉。要看构成就 hover。
-function buildMonthlyRateOption({ trend, tokens }) {
+function buildMonthlyRateOption({ trend, tokens, selectedAgeBands = null }) {
   const palette = tokens.theme === 'light' ? CATEGORICAL_LIGHT : CATEGORICAL;
   const labels = trend.map((row) => row.monthKey.slice(2));
   const hasAnyRate = trend.some((row) => row.conversionRate != null);
@@ -435,6 +443,10 @@ function buildMonthlyRateOption({ trend, tokens }) {
     { key: 'd180', name: '开通 2-6 月' },
     { key: 'old', name: '开通 6 月以上' },
   ];
+  // 被勾掉的档仍然列在 tooltip 里，只是标成已排除：看不见被排除了什么，
+  // 就没法判断眼前这个率是从多大的盘子里算出来的。
+  const isBandOn = (key) => !selectedAgeBands?.length || selectedAgeBands.includes(key);
+  const excludedBands = bands.filter((band) => !isBandOn(band.key));
   // 空心点 = 追踪窗口只覆盖了本月一部分，实心点 = 整月都覆盖到。
   const ratePoint = (row) => (row.conversionRate == null ? null : {
     value: row.conversionRate,
@@ -484,7 +496,11 @@ function buildMonthlyRateOption({ trend, tokens }) {
         return [
           `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel} 成交</div>`,
           line('当月成交', `${formatInt(row.deals)}`, palette.magenta),
-          line('可能成交合计', `${formatInt(row.pool)}`, palette.slate),
+          line(
+            excludedBands.length ? '可能成交（已筛账龄）' : '可能成交合计',
+            `${formatInt(row.pool)}`,
+            palette.slate,
+          ),
           row.conversionRate == null
             ? ''
             : line('当月成交率', formatPct(row.conversionRate), palette.magenta),
@@ -497,8 +513,19 @@ function buildMonthlyRateOption({ trend, tokens }) {
               ? ''
               : ` · ${formatPct((cell.deals / cell.pool) * 100)}`;
             // 不上色：账龄已经不画成柱子了，颜色在图上没有对应物，涂了只会让人去找它对应哪一段。
-            return line(band.name, `${formatInt(cell.deals)} / ${formatInt(cell.pool)}${rate}`);
+            const off = !isBandOn(band.key);
+            return line(
+              `${band.name}${off ? '（已排除）' : ''}`,
+              `${formatInt(cell.deals)} / ${formatInt(cell.pool)}${rate}`,
+              off ? tokens.faint : undefined,
+            );
           }),
+          excludedBands.length
+            ? `<div style="margin-top:6px;color:${tokens.muted};font-size:11px">`
+              + `已排除 ${formatInt(row.poolAll - row.pool)} 个可能成交、`
+              + `${formatInt(row.dealsAll - row.deals)} 笔成交`
+              + '</div>'
+            : '',
         ].join('');
       },
     },
@@ -1187,6 +1214,7 @@ export default function DeliveryPanel({
   // 月份由本页自己管：全局经营月份取「最近有实收的月份」，收入没导到本月就会把本页拉回上个月。
   const [monthKey, setMonthKey] = useState(DEFAULT_PRESALE_TRIAL_MONTH);
   const [distributionMetric, setDistributionMetric] = useState('count');
+  const [ageBandKeys, setAgeBandKeys] = useState(ALL_AGE_BAND_KEYS);
   const [distributionChannel, setDistributionChannel] = useState(null);
   const [versionBreakdownOpen, setVersionBreakdownOpen] = useState(false);
   const [conversionChannel, setConversionChannel] = useState('');
@@ -1236,11 +1264,16 @@ export default function DeliveryPanel({
   );
   // 有账号快照就画账号口径的队列趋势；没有才回退售前明细的队列趋势。
   const usesAccountTrend = Boolean(snapshot?.accountConversionTrend?.length);
+  // 账龄筛选只改分母口径，不重新取数：从已经算好的四档里挑，分子分母同时按同一组档筛。
+  const monthlyRateRows = useMemo(
+    () => applyAgeBandFilter(snapshot?.monthlyConversionRate || [], ageBandKeys),
+    [snapshot, ageBandKeys],
+  );
   const monthlyRateOption = useMemo(
-    () => (snapshot?.monthlyConversionRate?.length
-      ? buildMonthlyRateOption({ trend: snapshot.monthlyConversionRate, tokens })
+    () => (monthlyRateRows.length
+      ? buildMonthlyRateOption({ trend: monthlyRateRows, tokens, selectedAgeBands: ageBandKeys })
       : null),
-    [snapshot, tokens],
+    [monthlyRateRows, tokens, ageBandKeys],
   );
   const conversionTrendOption = useMemo(
     () => {
@@ -1424,7 +1457,14 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--conversion-trend"
               title="月度成交率（按成交月份）"
-              subtitle={`可能成交 = 该月内任一时刻是试用账号的账号（成交的算到成交前那一段），与当月成交并排画在同一根从 0 起的线性刻度上，柱高之比就是真实之比 · 分子只占分母 4% 左右，准确数值看柱顶数字与 hover，不要靠柱高去估 · 按试用账龄的拆分不画在图上，hover 展开 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给率，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
+              subtitle={`可能成交 = 该月内任一时刻是试用账号的账号（成交的算到成交前那一段），与当月成交并排画在同一根从 0 起的线性刻度上，柱高之比就是真实之比 · 右上角按试用账龄筛分母，勾掉的档连同它自己的成交一起排除，分子分母同口径 · 按账龄的拆分不画在图上，hover 展开 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给率，空心点表示只覆盖了半个月 · 筛完分母小于 20 的月份也不给率 · 分母不含去向不可还原的账号，是下限`}
+              actions={(
+                <MultiSegmented
+                  options={AGE_BAND_OPTIONS}
+                  value={ageBandKeys}
+                  onChange={setAgeBandKeys}
+                />
+              )}
             >
               <div className="dlv-trend-chart">
                 <EChart option={monthlyRateOption} style={{ height: '100%' }} />
