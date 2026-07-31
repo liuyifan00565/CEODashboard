@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const source = readFileSync(new URL('./MaintenancePage.jsx', import.meta.url), 'utf8');
+const css = readFileSync(new URL('./MaintenancePage.css', import.meta.url), 'utf8');
 const importConfigSource = readFileSync(new URL('../lib/maintenanceImportConfig.js', import.meta.url), 'utf8');
 
 test('target maintenance is revenue-focused: actual is readonly text, only the target is an input', () => {
@@ -44,12 +45,32 @@ test('the org-actual Excel override entry is removed from target maintenance', (
   assert.doesNotMatch(importConfigSource, /label: '组织实际完成导入'/);
 });
 
-test('finance reconciliation compares finance totals with registered detail and stays read-only', () => {
-  // 财务确认总额 − 已登记回款明细 = 待解释差额；财务总额只作对账基准，不提供任何覆盖入口。
-  assert.match(source, /财务确认总额 − 已登记回款明细 = 待解释差额/);
-  assert.match(source, /financeReconciliation: d\.financeReconciliation/);
-  assert.match(source, /本年度尚未导入财务确认总额（公司月度业绩），暂无差额可对账。/);
-  assert.match(source, /已对平/);
+test('target maintenance removes reconciliation and pending-attribution sections', () => {
+  assert.doesNotMatch(source, /mnt-finance-reconcile/);
+  assert.doesNotMatch(source, /financeReconciliation/);
+  assert.doesNotMatch(source, /PendingRevenueDialog/);
+  assert.doesNotMatch(source, /处理待归属/);
+  assert.match(source, /row\.type === 'department' && row\.id !== 'summary-unassigned'/);
+});
+
+test('every real department month has a blank target input and the pill is centered close to the actual row', () => {
+  assert.match(source, /const editable = row\.type === 'department' && \(column\.month \|\| annual\)\s*&& row\.id !== 'summary-all' && row\.id !== 'summary-company-public';/);
+  assert.doesNotMatch(source, /deptIdsWithChildren/);
+  assert.match(source, /value=\{displayValue\}/);
+  assert.match(source, /placeholder="填写"/);
+  assert.match(css, /\.mnt-target-edit-row\s*\{[\s\S]*?grid-template-columns: 28px 118px;[\s\S]*?justify-content: center;[\s\S]*?width: 100%;/);
+  assert.match(css, /\.mnt-target-edit-row \.mnt-target-input-wrap\s*\{[\s\S]*?align-self: center;[\s\S]*?height: 26px;[\s\S]*?box-sizing: border-box;/);
+  assert.match(css, /\.mnt-target-edit-row \.mnt-target-input\s*\{[\s\S]*?align-self: stretch;[\s\S]*?line-height: 1;/);
+  assert.match(css, /\.mnt-target-edit-stack\s*\{[\s\S]*?gap: 5px;/);
+  assert.match(css, /\.mnt-target-edit-stack \.mnt-target-actual-fact\s*\{[\s\S]*?min-height: 18px;/);
+});
+
+test('annual target input preserves filled months and allocates only the blank months', () => {
+  assert.match(source, /const annual = column\.key === 'year';/);
+  assert.match(source, /onAnnualEdit\?\.\(row, value\)/);
+  assert.match(source, /distributeAnnualTargetAcrossBlankMonths\(preservedMonthlyTargets, value\)/);
+  assert.match(source, /previouslyGenerated\.has\(draftKey\) \? 0 : currentValue/);
+  assert.match(source, /保留已填写月份，并把剩余全年目标平均分配到空白月份/);
 });
 
 test('future target months are presented as expectations without editable actual facts', () => {

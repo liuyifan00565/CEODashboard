@@ -647,7 +647,7 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
 test('builds the target and cost maintenance pages from reference matrix content', () => {
   assert.match(maintenancePageSource, /MAINTENANCE_PERIOD_COLUMNS/);
   assert.match(maintenancePageSource, /import \{ fetchMaintenanceData \} from '\.\.\/data\/maintenanceLiveData\.js';/);
-  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy, reportingDate: d\.reportingDate, financeReconciliation: d\.financeReconciliation, onPendingAssigned: handleImported \};/);
+  assert.match(maintenancePageSource, /case 'target-maintenance': return \{ rows: d\.rows, orgTree: d\.orgTree, actualWritePolicy: d\.actualWritePolicy, reportingDate: d\.reportingDate \};/);
   assert.match(maintenancePageSource, /下载模板/);
   assert.match(maintenancePageSource, /Excel导入/);
   assert.match(maintenancePageSource, /保存目标/);
@@ -1719,16 +1719,12 @@ test('uses sales filters followed directly by year month day in the KPI modal', 
   assert.doesNotMatch(kpiModalSource, /value:\s*'all',\s*label:\s*'全部'/);
 });
 
-test('target maintenance rows with sub-departments (e.g. headquarters, offline sales) auto-sum children instead of taking manual input', () => {
-  // 成都福客人工智能(下辖线上/线下/代理)、线下销售部(下辖华南/华东战区)这类有子部门的行，
-  // 服务端 departmentRollup 本来就会算出子部门汇总值；之前前端仍然把这个汇总值当成可编辑
-  // input 的默认值，手填后会存成该部门自己的目标行，按 v_target_monthly_effective 的覆盖
-  // 语义整体遮住子部门的真实数据。改成识别"有子部门"的行，直接复用只读汇总的渲染分支。
-  assert.match(maintenancePageSource, /function collectDeptIdsWithChildren\(node, ids\) \{[\s\S]*?if \(\(node\.children\?\.length \|\| 0\) > 0\) ids\.add\(String\(node\.id\)\);/);
-  assert.match(maintenancePageSource, /function TargetPeriodCell\(\{ row, column, onEdit, actualWritePolicy, deptIdsWithChildren \}\)/);
-  assert.match(maintenancePageSource, /const editable = row\.type === 'department' && column\.month\s*&& row\.id !== 'summary-all' && row\.id !== 'summary-unassigned' && row\.id !== 'summary-company-public'\s*&& !\(deptId && deptIdsWithChildren\?\.has\(deptId\)\);/);
-  assert.match(maintenancePageSource, /const deptIdsWithChildren = useMemo\(\(\) => collectDeptIdsWithChildren\(orgTree, new Set\(\)\), \[orgTree\]\);/);
-  assert.match(maintenancePageSource, /<TargetPeriodCell key=\{column\.key\} row=\{row\} column=\{column\} onEdit=\{handleEdit\} actualWritePolicy=\{actualWritePolicy\} deptIdsWithChildren=\{deptIdsWithChildren\} \/>/);
+test('target maintenance exposes a target input for every real department month', () => {
+  assert.match(maintenancePageSource, /function TargetPeriodCell\(\{ row, column, onEdit, onAnnualEdit, targetDraft \}\)/);
+  assert.match(maintenancePageSource, /const editable = row\.type === 'department' && \(column\.month \|\| annual\)\s*&& row\.id !== 'summary-all' && row\.id !== 'summary-company-public';/);
+  assert.doesNotMatch(maintenancePageSource, /deptIdsWithChildren/);
+  assert.match(maintenancePageSource, /onAnnualEdit=\{handleAnnualEdit\}/);
+  assert.match(maintenancePageSource, /targetDraft=\{targetDraft\}/);
 });
 
 test('data-maintenance sidebar 只保留业务维护分组，系统治理独立到 buildSystemMenu', () => {

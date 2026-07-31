@@ -12,6 +12,7 @@ import { downloadTemplate } from '../lib/excelImport.js';
 import { chinaReportingDateKey } from '../lib/reportingDate.js';
 import { buildTargetPlanningColumns, describeFuturePlanningWindow } from '../lib/targetPlanningPeriod.js';
 import {
+  distributeAnnualTargetAcrossBlankMonths,
   buildTargetSaveRows,
   buildCostSaveRows,
   buildOrgSaveRows,
@@ -21,7 +22,6 @@ import {
   buildChannelGroupSaveRows,
 } from '../lib/maintenanceSaveBuilders.js';
 import MaintenanceImportDialog from './MaintenanceImportDialog.jsx';
-import PendingRevenueDialog from './PendingRevenueDialog.jsx';
 import GlassSelect from './GlassSelect.jsx';
 import CrmSyncControl from './CrmSyncControl.jsx';
 
@@ -185,13 +185,6 @@ function findNestedNodeById(node, selectedId) {
   }
 
   return null;
-}
-
-function collectDeptIdsWithChildren(node, ids) {
-  if (!node) return ids;
-  if ((node.children?.length || 0) > 0) ids.add(String(node.id));
-  node.children?.forEach((child) => collectDeptIdsWithChildren(child, ids));
-  return ids;
 }
 
 function getNestedDescendantIds(rootNode, selectedId) {
@@ -914,6 +907,7 @@ function TargetPeriodHeader({ column }) {
 }
 
 function TargetAmountInput({ label, value, onChange, ariaLabel, disabled = false, title, unit = '万' }) {
+  const displayValue = value == null || Number(value) === 0 ? '' : value;
   return (
     <label className="mnt-target-edit-row">
       <span className="mnt-target-edit-label">{label}</span>
@@ -922,7 +916,8 @@ function TargetAmountInput({ label, value, onChange, ariaLabel, disabled = false
           className="mnt-number-input mnt-target-input"
           type="number"
           min="0"
-          defaultValue={value}
+          value={displayValue}
+          placeholder="填写"
           onChange={(e) => onChange?.(e.target.value)}
           aria-label={ariaLabel}
           disabled={disabled}
@@ -934,18 +929,21 @@ function TargetAmountInput({ label, value, onChange, ariaLabel, disabled = false
   );
 }
 
-function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithChildren }) {
+function TargetPeriodCell({ row, column, onEdit, onAnnualEdit, targetDraft }) {
   const period = row.periods[column.key];
   const future = column.targetPhase === 'future';
-  const deptId = typeof row.id === 'string' && row.id.startsWith('summary-') ? row.id.slice('summary-'.length) : null;
-  // 有下级部门/战区的部门（如"成都福客人工智能"、"线下销售部"）目标/完成改为自动汇总
-  // 子部门数据，不再是可手工填写的独立行——避免手填覆盖后按 v_target_monthly_effective
-  // 的覆盖语义把子部门的真实数据整体遮掉。
-  // summary-unassigned（待归属）与 summary-company-public（公司公共）是只读展示行：
-  // 前者等待人工标注，后者是标注后的公司层面业绩，都不参与目标维护。
-  const editable = row.type === 'department' && column.month
-    && row.id !== 'summary-all' && row.id !== 'summary-unassigned' && row.id !== 'summary-company-public'
-    && !(deptId && deptIdsWithChildren?.has(deptId));
+  const annual = column.key === 'year';
+  const editable = row.type === 'department' && (column.month || annual)
+    && row.id !== 'summary-all' && row.id !== 'summary-company-public';
+  const targetValue = annual
+    ? COST_MONTH_KEYS.reduce((sum, monthKey) => {
+        const draftKey = `${row.id}|${monthKey}|target`;
+        const value = Object.hasOwn(targetDraft, draftKey) ? targetDraft[draftKey] : row.periods[monthKey].target;
+        return sum + (Number(value) || 0);
+      }, 0)
+    : (Object.hasOwn(targetDraft, `${row.id}|${column.key}|target`)
+        ? targetDraft[`${row.id}|${column.key}|target`]
+        : period.target);
 
   return (
     <td
@@ -964,7 +962,7 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
               <div className="mnt-target-readonly-value mnt-target-actual-fact">
                 <span>实际 <strong>—</strong></span>
               </div>
-              <TargetAmountInput label="回款" value={period.target} onChange={(value) => onEdit?.(row.id, column.key, 'target', value)} ariaLabel={`${row.name}${column.label}回款预期`} />
+              <TargetAmountInput label="回款" value={targetValue} onChange={(value) => onEdit?.(row.id, column.key, 'target', value)} ariaLabel={`${row.name}${column.label}回款预期`} />
             </div>
           ) : (
             <div key="occurred-targets" className="mnt-target-edit-stack">
@@ -977,9 +975,12 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
               </div>
               <TargetAmountInput
                 label="目标"
-                value={period.target}
-                onChange={(value) => onEdit?.(row.id, column.key, 'target', value)}
+                value={targetValue}
+                onChange={(value) => annual
+                  ? onAnnualEdit?.(row, value)
+                  : onEdit?.(row.id, column.key, 'target', value)}
                 ariaLabel={`${row.name}${column.label}目标`}
+                title={annual ? '保留已填写月份，并把剩余全年目标平均分配到空白月份' : undefined}
               />
             </div>
           )
@@ -1007,13 +1008,14 @@ function TargetPeriodCell({ row, column, onEdit, actualWritePolicy, deptIdsWithC
   );
 }
 
-const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy, reportingDate, financeReconciliation, onPendingAssigned }, ref) {
+const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDirty, status, rows, orgTree, year, actualWritePolicy, reportingDate }, ref) {
   const [selectedOrg, setSelectedOrg] = useState('all');
   const [selectedTargetRow, setSelectedTargetRow] = useState(null);
-  const [pendingDialogOpen, setPendingDialogOpen] = useState(false);
   const effectiveReportingDate = reportingDate || chinaReportingDateKey();
   const targetScrollPaneRef = useTargetCurrentMonthAlignment(`${year}:${effectiveReportingDate}`);
   const draftRef = useRef({});
+  const annualGeneratedKeysRef = useRef(new Map());
+  const [targetDraft, setTargetDraft] = useState({});
   const targetPeriodColumns = useMemo(() => buildTargetPlanningColumns(
     MAINTENANCE_PERIOD_COLUMNS,
     { selectedYear: year, reportingDate: effectiveReportingDate },
@@ -1023,20 +1025,19 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
     [targetPeriodColumns, year],
   );
   const rowList = useMemo(() => rows ?? EMPTY_ARRAY, [rows]);
-  const deptIdsWithChildren = useMemo(() => collectDeptIdsWithChildren(orgTree, new Set()), [orgTree]);
   const selectedOrgIds = useMemo(
     () => getNestedDescendantIds(orgTree, selectedOrg),
     [orgTree, selectedOrg]
   );
   const visibleTargetRows = useMemo(() => {
     // 目标维护改为部门级：只保留部门行，不再显示人员明细行
-    const deptRows = rowList.filter((row) => row.type === 'department');
+    const deptRows = rowList.filter((row) => row.type === 'department' && row.id !== 'summary-unassigned');
     if (!orgTree || selectedOrg === orgTree.id || selectedOrgIds.size === 0) return deptRows;
     return deptRows.filter((row) => targetRowBelongsToOrg(row, selectedOrgIds));
   }, [orgTree, rowList, selectedOrg, selectedOrgIds]);
   const visibleDeptCount = visibleTargetRows.filter((row) => (
     row.type === 'department' && row.id !== 'summary-all'
-    && row.id !== 'summary-unassigned' && row.id !== 'summary-company-public'
+    && row.id !== 'summary-company-public'
   )).length;
   const selectedTargetRowIndex = visibleTargetRows.findIndex((row) => `target:${row.id}` === selectedTargetRow);
   const actualSourceSummary = actualWritePolicy?.fields
@@ -1050,7 +1051,31 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
   }), [rowList, year]);
 
   function handleEdit(rowId, monthKey, field, value) {
-    draftRef.current[`${rowId}|${monthKey}|${field}`] = Number(value) || 0;
+    const draftKey = `${rowId}|${monthKey}|${field}`;
+    draftRef.current[draftKey] = Number(value) || 0;
+    if (field === 'target') annualGeneratedKeysRef.current.get(rowId)?.delete(draftKey);
+    setTargetDraft({ ...draftRef.current });
+    markDirty();
+  }
+
+  function handleAnnualEdit(row, value) {
+    const previouslyGenerated = annualGeneratedKeysRef.current.get(row.id) ?? new Set();
+    const preservedMonthlyTargets = Object.fromEntries(COST_MONTH_KEYS.map((monthKey) => {
+      const draftKey = `${row.id}|${monthKey}|target`;
+      const currentValue = Object.hasOwn(draftRef.current, draftKey)
+        ? draftRef.current[draftKey]
+        : row.periods[monthKey].target;
+      return [monthKey, previouslyGenerated.has(draftKey) ? 0 : currentValue];
+    }));
+    const distributed = distributeAnnualTargetAcrossBlankMonths(preservedMonthlyTargets, value);
+    const nextGenerated = new Set();
+    COST_MONTH_KEYS.forEach((monthKey) => {
+      const draftKey = `${row.id}|${monthKey}|target`;
+      draftRef.current[draftKey] = distributed[monthKey];
+      if (Number(preservedMonthlyTargets[monthKey]) === 0) nextGenerated.add(draftKey);
+    });
+    annualGeneratedKeysRef.current.set(row.id, nextGenerated);
+    setTargetDraft({ ...draftRef.current });
     markDirty();
   }
 
@@ -1071,33 +1096,6 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
           </div>
           <p><strong>未来目标不会由存量业务数据导入自动生成。</strong>请在这里维护回款目标与未来回款预期；未来月份只维护目标预期；实际数据在业务发生后由事实数据形成。</p>
         </div>
-        <div className="mnt-finance-reconcile" role="note">
-          <div className="mnt-finance-reconcile__head">
-            <strong>财务对账</strong>
-            <span>财务确认总额 − 已登记回款明细 = 待解释差额；财务月度总额只作对账基准，不覆盖人员明细。</span>
-          </div>
-          {(financeReconciliation ?? []).length ? (
-            <table className="mnt-finance-reconcile__table">
-              <thead>
-                <tr><th>月份</th><th>财务确认总额</th><th>已登记明细</th><th>待解释差额</th></tr>
-              </thead>
-              <tbody>
-                {financeReconciliation.map((row) => (
-                  <tr key={row.yearMonth}>
-                    <td>{row.yearMonth}</td>
-                    <td>{formatWan(row.financeTotalYuan / 10000)}</td>
-                    <td>{formatWan(row.detailTotalYuan / 10000)}</td>
-                    <td className={row.gapYuan ? 'mnt-finance-reconcile__gap' : 'mnt-finance-reconcile__even'}>
-                      {row.gapYuan ? formatWan(row.gapYuan / 10000) : '已对平'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="mnt-finance-reconcile__empty">本年度尚未导入财务确认总额（公司月度业绩），暂无差额可对账。</p>
-          )}
-        </div>
         <MatrixShell className="mnt-matrix-wrap--target">
           <div className="mnt-target-matrix">
             <div className="mnt-target-name-pane">
@@ -1113,18 +1111,6 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
                       <td className="mnt-name-cell">
                         <strong>{row.name}</strong>
                         <span>{row.role}</span>
-                        {row.id === 'summary-unassigned' && (
-                          <button
-                            className="mnt-btn mnt-btn--pending-assign"
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setPendingDialogOpen(true);
-                            }}
-                          >
-                            处理待归属
-                          </button>
-                        )}
                       </td>
                     </tr>
                   ))}
@@ -1148,7 +1134,14 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
                   {visibleTargetRows.map((row) => (
                     <tr key={row.id} {...getSelectableRowProps(`target:${row.id}`, selectedTargetRow, setSelectedTargetRow, row.type === 'department' ? 'mnt-row--summary' : '')}>
                       {targetPeriodColumns.map((column) => (
-                        <TargetPeriodCell key={column.key} row={row} column={column} onEdit={handleEdit} actualWritePolicy={actualWritePolicy} deptIdsWithChildren={deptIdsWithChildren} />
+                        <TargetPeriodCell
+                          key={column.key}
+                          row={row}
+                          column={column}
+                          onEdit={handleEdit}
+                          onAnnualEdit={handleAnnualEdit}
+                          targetDraft={targetDraft}
+                        />
                       ))}
                     </tr>
                   ))}
@@ -1158,12 +1151,6 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
           </div>
         </MatrixShell>
       </Panel>
-      <PendingRevenueDialog
-        open={pendingDialogOpen}
-        year={year}
-        onClose={() => setPendingDialogOpen(false)}
-        onAssigned={() => onPendingAssigned?.()}
-      />
     </section>
   );
 });
@@ -2005,7 +1992,7 @@ export default function MaintenancePage({
         onRefreshMonitor: () => setDataVersion((v) => v + 1),
         onDataChanged,
       };
-      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate, financeReconciliation: d.financeReconciliation, onPendingAssigned: handleImported };
+      case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };
       case 'org-maintenance': return { departments: d.departments, users: d.users, performanceYear: d.performanceYear };
       case 'channel-maintenance': return { groups: d.groups, sources: d.sources };
