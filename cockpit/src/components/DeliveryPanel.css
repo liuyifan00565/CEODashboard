@@ -376,6 +376,11 @@
   height: 268px;
 }
 
+/* 月度成交率是上下两格共用一条月份轴，268px 分成两格后上格挤得读不出刻度 */
+.dlv-trend-chart--split {
+  height: 356px;
+}
+
 /* 存量总览条：累计试用用户及其去向 */
 .dlv-inventory {
   min-width: 0;

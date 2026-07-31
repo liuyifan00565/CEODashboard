@@ -4,28 +4,43 @@ import test from 'node:test';
 
 const deliveryPanelSource = readFileSync(new URL('./components/DeliveryPanel.jsx', import.meta.url), 'utf8');
 
-// 「月度成交率」图上的当月成交数只能挂在自己那条不可切换的散点上。
-// 挂在任何一档柱子上，legend 里关掉那一档，数字就跟着消失——而它描述的是整根柱，
-// 跟某一档的显隐无关。这条曾经挂在「本月新开」上，关掉该档数字就没了。
+// 「月度成交率」图分上下两格共用一条成交月轴：上格是分母（可能成交，按试用账龄分档），
+// 下格是分子（当月成交）自己的刻度。分子只占分母柱高 4%，压在同一刻度上读不出月与月的差别，
+// 写成一个数字也只能读单月的值、比不了高矮——所以分子必须是自己一格里的柱子。
 const monthlyRateSource = deliveryPanelSource.slice(
   deliveryPanelSource.indexOf('function buildMonthlyRateOption'),
   deliveryPanelSource.indexOf('function buildConversionTrendOption'),
 );
 
-test('当月成交数挂在独立散点上，不挂在任何一档柱子上', () => {
-  assert.match(monthlyRateSource, /name: '当月成交数',\s*\n\s*type: 'scatter'/);
-  // 四档柱子由 bands.map 生成，那段里不许出现 label
+test('当月成交是下格里独立一套刻度的柱子，不是挂在分母柱上的标签', () => {
+  assert.match(monthlyRateSource, /name: '当月成交',\s*\n\s*type: 'bar'/);
+  assert.match(monthlyRateSource, /xAxisIndex: 1,\s*\n\s*yAxisIndex: 2/, '分子走下格自己的 x/y 轴');
+  assert.match(monthlyRateSource, /data: trend\.map\(\(row\) => row\.deals\)/);
+  // 分母那四档柱子上不许再挂标签：挂谁身上，legend 关掉谁数字就跟着消失
   const bandSeries = monthlyRateSource.slice(
     monthlyRateSource.indexOf('...bands.map('),
     monthlyRateSource.indexOf("name: '当月成交率'"),
   );
-  assert.doesNotMatch(bandSeries, /label:/, '柱子上不能挂标签，否则关掉那一档数字就没了');
+  assert.doesNotMatch(bandSeries, /label:/, '分母柱上不能挂成交数标签');
+  assert.doesNotMatch(monthlyRateSource, /type: 'scatter'/, '不再用隐形散点挂标签');
 });
 
-test('当月成交数不进图例，因此关不掉；数字标在柱顶上方并避开成交率的点', () => {
-  const legendData = monthlyRateSource.match(/data: \[\.\.\.bands\.map\(\(band\) => band\.name\), '当月成交率'\]/);
-  assert.ok(legendData, '图例只列四档与成交率，不列成交数散点');
-  assert.match(monthlyRateSource, /position: 'top'/);
-  // 有成交的月份成交率必然不低，率的点就落在柱顶正上方，不横向让开就必然被压住
-  assert.match(monthlyRateSource, /offset: \[-15, 0\]/);
+test('两格共用一条成交月轴，左右边距与队列图一致才对得齐', () => {
+  // containLabel 会按轴标签宽度收绘图区：一边最大 500、另一边 1800，列就错开了；
+  // 而且下格给了 containLabel 会被收成 0 高度，柱子根本画不出来。
+  assert.match(monthlyRateSource, /\{ \.\.\.PAIRED_TREND_GRID, bottom: '34%' \}/);
+  assert.match(monthlyRateSource, /left: PAIRED_TREND_GRID\.left/);
+  assert.match(monthlyRateSource, /right: PAIRED_TREND_GRID\.right/);
+  assert.match(monthlyRateSource, /containLabel: false/);
+  assert.match(monthlyRateSource, /axisPointer: \{ link: \[\{ xAxisIndex: 'all' \}\] \}/, '两格的十字线要联动');
+  assert.match(deliveryPanelSource, /const PAIRED_TREND_GRID = \{[^}]*containLabel: false[^}]*\}/);
+});
+
+test('当月成交进图例，可以单独关掉；上格只画一次月份标签', () => {
+  assert.match(
+    monthlyRateSource,
+    /data: \[\.\.\.bands\.map\(\(band\) => band\.name\), '当月成交', '当月成交率'\]/,
+  );
+  // 上格与下格是同一条轴，月份标签只在最底下出现一次
+  assert.match(monthlyRateSource, /gridIndex: 0,\s*\n\s*type: 'category',[\s\S]*?axisLabel: \{ show: false \}/);
 });

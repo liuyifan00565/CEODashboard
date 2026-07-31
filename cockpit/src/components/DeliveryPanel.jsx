@@ -447,9 +447,24 @@ function buildMonthlyRateOption({ trend, tokens }) {
       description: '按成交月份的当月可能成交数（按试用账龄分档）、当月成交数与当月成交率',
     },
     // 上下两格共用同一条成交月轴：分母 1296、分子 52，差 25 倍，压在同一个线性刻度上
-    // 分子只占 4% 柱高，根本看不出来。各给一套刻度，两个量级才都读得出。
-    // 两格的 x 含义完全相同（都是成交月），所以对齐堆叠是正当的，不是把两条轴混进一张图。
-    grid: PAIRED_TREND_GRID,
+    // 分子只占 4% 柱高，看不出月与月的差别。各给一套刻度，两个量级才都读得出，
+    // 而且成交数之间能直接比高矮——这是写一个数字做不到的。
+    // 两格 x 含义完全相同（都是成交月），所以上下对齐是正当的，不是把两条轴混进一张图。
+    //
+    // left/right 与 PAIRED_TREND_GRID 一致，否则与上方队列图的列对不齐；
+    // containLabel 必须是 false，它会按轴标签宽度收绘图区，下格会被收成 0 高度。
+    grid: [
+      { ...PAIRED_TREND_GRID, bottom: '34%' },
+      {
+        left: PAIRED_TREND_GRID.left,
+        right: PAIRED_TREND_GRID.right,
+        // 与上格留出空隙：贴太近，下格的轴名会顶到上格 y 轴的 0 刻度上。
+        top: '77%',
+        bottom: PAIRED_TREND_GRID.bottom,
+        containLabel: false,
+      },
+    ],
+    axisPointer: { link: [{ xAxisIndex: 'all' }] },
     legend: {
       top: 0,
       right: 0,
@@ -458,7 +473,7 @@ function buildMonthlyRateOption({ trend, tokens }) {
       itemHeight: 10,
       itemGap: 14,
       textStyle: { color: tokens.muted, fontSize: 11 },
-      data: [...bands.map((band) => band.name), '当月成交率'],
+      data: [...bands.map((band) => band.name), '当月成交', '当月成交率'],
     },
     tooltip: {
       trigger: 'axis',
@@ -497,15 +512,28 @@ function buildMonthlyRateOption({ trend, tokens }) {
         ].join('');
       },
     },
-    xAxis: {
-      type: 'category',
-      data: labels,
-      axisLine: { lineStyle: { color: tokens.chartAxis } },
-      axisTick: { show: false },
-      axisLabel: { color: tokens.muted, fontSize: 10, interval: 0, hideOverlap: true },
-    },
+    xAxis: [
+      {
+        // 上格不重复画月份标签：与下格是同一条轴，标签只在最底下出现一次。
+        gridIndex: 0,
+        type: 'category',
+        data: labels,
+        axisLine: { lineStyle: { color: tokens.chartAxis } },
+        axisTick: { show: false },
+        axisLabel: { show: false },
+      },
+      {
+        gridIndex: 1,
+        type: 'category',
+        data: labels,
+        axisLine: { lineStyle: { color: tokens.chartAxis } },
+        axisTick: { show: false },
+        axisLabel: { color: tokens.muted, fontSize: 10, interval: 0, hideOverlap: true },
+      },
+    ],
     yAxis: [
       {
+        gridIndex: 0,
         type: 'value',
         name: '可能成交',
         nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
@@ -517,11 +545,25 @@ function buildMonthlyRateOption({ trend, tokens }) {
         // 不锁 0–100：这条率是「当月成交 ÷ 全部在试」，量级在个位数百分点，
         // 锁死满量程会把线压成贴着 0 的一条直线。队列图那条是另一个量级，所以那边锁。
         // 留 12% 上边距：最高点正好压在顶轴上会被当成图被截断了。
+        gridIndex: 0,
         type: 'value',
         min: 0,
         boundaryGap: [0, '12%'],
         splitLine: { show: false },
         axisLabel: { color: tokens.muted, fontSize: 11, formatter: '{value}%' },
+      },
+      {
+        // 下格：成交数自己的刻度，这一格是用来比月与月高矮的。
+        // 只留两档刻度线，留 30% 上边距给柱顶的数字。
+        gridIndex: 1,
+        type: 'value',
+        name: '成交数',
+        nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
+        minInterval: 1,
+        splitNumber: 2,
+        boundaryGap: [0, '30%'],
+        splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
+        axisLabel: { color: tokens.muted, fontSize: 11 },
       },
     ],
     series: [
@@ -529,6 +571,7 @@ function buildMonthlyRateOption({ trend, tokens }) {
         name: band.name,
         type: 'bar',
         stack: 'pool',
+        xAxisIndex: 0,
         yAxisIndex: 0,
         barMaxWidth: 26,
         itemStyle: {
@@ -541,6 +584,7 @@ function buildMonthlyRateOption({ trend, tokens }) {
         // 与队列图共用品红：两张图上的「成交率」是同一族指标，颜色必须一致。
         name: '当月成交率',
         type: 'line',
+        xAxisIndex: 0,
         yAxisIndex: 1,
         z: 5,
         smooth: false,
@@ -551,34 +595,25 @@ function buildMonthlyRateOption({ trend, tokens }) {
         silent: !hasAnyRate,
       },
       {
-        // 成交数写在柱顶上方。分子只占柱高 4%，画成一段颜色根本看不出来，写数字才读得到；
-        // 柱高本身是分母，两者一起就是「多少 / 多少」。没有成交的月份不标，一排 0 只是噪声。
-        //
-        // 单独一条不可见的散点来挂这个标签，而不是挂在某一档柱子上：挂谁身上，legend 里
-        // 关掉谁，数字就跟着消失——而它描述的是整根柱，跟某一档的显隐没有关系。
-        // 不写进 legend.data，因此不可切换；点锚在完整分母上，即使关掉几档也照常显示。
-        name: '当月成交数',
-        type: 'scatter',
-        yAxisIndex: 0,
-        symbolSize: 0,
-        silent: true,
-        tooltip: { show: false },
+        // 分子自己一格、自己一套刻度。写成数字只能读单个月的值，读不出月与月的差别；
+        // 画成柱子才比得了高矮——这是这一格存在的全部理由。
+        // 数字仍标在柱顶，省得为了读准确值去估刻度。0 不标，一排 0 只是噪声。
+        name: '当月成交',
+        type: 'bar',
+        xAxisIndex: 1,
+        yAxisIndex: 2,
+        barMaxWidth: 26,
+        itemStyle: { color: palette.magenta, borderRadius: [3, 3, 0, 0] },
         label: {
           show: true,
           position: 'top',
-          distance: 6,
-          // 往左挪半个柱：成交率高的月份，率的点会落在柱顶上方正中间，正好压住这个数字。
-          // 有成交的月份率必然不低，所以这是必撞，不是偶尔撞。
-          offset: [-15, 0],
-          color: palette.magenta,
+          distance: 3,
+          color: tokens.muted,
           fontSize: 10,
           fontWeight: 700,
-          formatter: ({ dataIndex }) => {
-            const row = trend[dataIndex];
-            return row && row.deals > 0 ? formatInt(row.deals) : '';
-          },
+          formatter: ({ value }) => (Number(value) > 0 ? formatInt(value) : ''),
         },
-        data: trend.map((row) => (row.deals > 0 ? row.pool : null)),
+        data: trend.map((row) => row.deals),
       },
     ],
   };
@@ -1430,9 +1465,9 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--conversion-trend"
               title="月度成交率（按成交月份）"
-              subtitle={`柱高 = 当月所有可能发生的成交（该月内任一时刻是试用账号的账号，成交的算到成交前那一段），按试用账龄分四档 · 柱底数字是当月实际成交数，只占柱高 4%，画成一段看不见，写出来才读得到 · 成交率 = 柱底数字 ÷ 柱高 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给点，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
+              subtitle={`柱高 = 当月所有可能发生的成交（该月内任一时刻是试用账号的账号，成交的算到成交前那一段），按试用账龄分四档 · 下格是当月实际成交数，只占上格柱高 4%，压在同一刻度上比不出月与月的高矮，所以自己一格自己一套刻度 · 成交率 = 下格 ÷ 上格 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给点，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
             >
-              <div className="dlv-trend-chart">
+              <div className="dlv-trend-chart dlv-trend-chart--split">
                 <EChart option={monthlyRateOption} style={{ height: '100%' }} />
               </div>
             </Panel>
