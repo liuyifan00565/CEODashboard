@@ -278,9 +278,43 @@ test('成交按开通月归队，不是成交月：一根柱就是一批账号',
   assert.equal(byMonth['2026-04'].won, 6, '成交跟着开通月走，不按 deal_at 换月');
   assert.equal(byMonth['2026-04'].knownCohort, 30, '分母 = 仍在试 + 已成交 + 到期未成交');
   assert.equal(byMonth['2026-04'].officialUnknown, 30, '去向不明单独一段，不进分母');
-  assert.equal(byMonth['2026-06'], undefined, '成交月不再单独造一根柱');
+  // 6 月这根柱照样在（月份轴不跳月），但那笔成交记在 4 月，6 月自己是 0
+  assert.equal(byMonth['2026-06'].won, 0, '成交月不再单独造一根柱');
+  assert.equal(byMonth['2026-06'].knownCohort, 0, '空月补零，不是整根消失');
   assert.equal(snapshot.accountKnownDealTotal, 6);
   assert.equal(snapshot.accountUnknownTotal, 42);
+});
+
+test('两张图共用同一条月份轴：逐月连续，不跳月，也不各自裁剪', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      dealTrackingRange: { start: '2026-05-20', end: '2026-06-30' },
+      trialChannelCounts: [{ channelKey: 'online', count: 74 }],
+      // 队列侧只有 2026-03 和 2026-07：中间 04/05/06 在这张图上没有任何账号
+      trialCohortsByMonth: [
+        { monthKey: '2026-03', stillTrial: 0, won: 0, lapsed: 40, officialUnknown: 5 },
+        { monthKey: '2026-07', stillTrial: 74, won: 0, lapsed: 0, officialUnknown: 0 },
+      ],
+      // 月度侧只有 2026-05 和 2026-06
+      monthlyConversionPool: [
+        { monthKey: '2026-05', ageBand: 'new', poolCount: 191, dealCount: 1 },
+        { monthKey: '2026-06', ageBand: 'old', poolCount: 991, dealCount: 52 },
+      ],
+      deals: [],
+    },
+  });
+
+  const cohortMonths = snapshot.accountConversionTrend.map((row) => row.monthKey);
+  const rateMonths = snapshot.monthlyConversionRate.map((row) => row.monthKey);
+  assert.deepEqual(
+    cohortMonths,
+    ['2026-03', '2026-04', '2026-05', '2026-06', '2026-07'],
+    '从最早到最晚逐月排开，04/05/06 补零而不是跳过',
+  );
+  assert.deepEqual(rateMonths, cohortMonths, '两张图刻度必须一根对一根，否则叠着看会错位');
 });
 
 test('成交率是这根柱自己的算术，下界把去向不明整段算作未成交', () => {

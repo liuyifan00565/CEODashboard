@@ -243,6 +243,12 @@ const COHORT_COVERAGE_NOTE = {
   covered: '',
 };
 
+// 队列图与月度成交率图上下叠着看，两条月份轴必须逐列对齐，所以共用一套固定边距。
+// 不能用 containLabel：它按各自 y 轴标签的宽度收缩绘图区，一边最大 500、另一边 1800，
+// 标签宽度差一截，同一个月份就会错开十来个像素，两张图对不上。
+// left 52 够放到「1,800」，right 46 够放右轴的百分比。
+const PAIRED_TREND_GRID = { top: 34, left: 52, right: 46, bottom: 26, containLabel: false };
+
 // 队列图：一个 x 位置 = 一个开通月 = 同一批账号，四段堆叠就是这批账号今天的去向。
 // 成交率因此是这根柱自己的算术（已成交 ÷ 去向已知三段），读者能在图上除出来。
 //
@@ -277,7 +283,7 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
       enabled: true,
       description: '按开通月份分组的试用队列去向：已成交、仍在试、试用到期未成交、正式版无成交记录，以及该队列的成交率',
     },
-    grid: { top: 34, left: 8, right: 8, bottom: 6, containLabel: true },
+    grid: PAIRED_TREND_GRID,
     legend: {
       top: 0,
       right: 0,
@@ -438,9 +444,12 @@ function buildMonthlyRateOption({ trend, tokens }) {
     animationEasing: 'cubicOut',
     aria: {
       enabled: true,
-      description: '按成交月份的当月可能成交数（按试用账龄分档）与当月成交率',
+      description: '按成交月份的当月可能成交数（按试用账龄分档）、当月成交数与当月成交率',
     },
-    grid: { top: 34, left: 8, right: 8, bottom: 6, containLabel: true },
+    // 上下两格共用同一条成交月轴：分母 1296、分子 52，差 25 倍，压在同一个线性刻度上
+    // 分子只占 4% 柱高，根本看不出来。各给一套刻度，两个量级才都读得出。
+    // 两格的 x 含义完全相同（都是成交月），所以对齐堆叠是正当的，不是把两条轴混进一张图。
+    grid: PAIRED_TREND_GRID,
     legend: {
       top: 0,
       right: 0,
@@ -526,6 +535,25 @@ function buildMonthlyRateOption({ trend, tokens }) {
           color: band.color,
           borderRadius: index === bands.length - 1 ? [3, 3, 0, 0] : 0,
         },
+        // 成交数直接写在柱子底部。分子只占柱高 4%，画成一段颜色根本看不出来，
+        // 写数字才读得到；柱高本身是分母，两者一起就是「多少 / 多少」。
+        // 挂最底下那段而不是柱顶：有成交的月份成交率必然也高，率的点就落在柱顶附近，
+        // 挂柱顶是必撞不是偶尔撞。没有成交的月份不标，一排 0 只是噪声。
+        ...(index === 0 ? {
+          label: {
+            show: true,
+            position: 'insideBottom',
+            // 再抬高一点：成交率接近 0 的月份，率的点贴在轴上，正好压住柱底的数字。
+            distance: 12,
+            color: tokens.chartPointBorder,
+            fontSize: 10,
+            fontWeight: 700,
+            formatter: ({ dataIndex }) => {
+              const row = trend[dataIndex];
+              return row && row.deals > 0 ? formatInt(row.deals) : '';
+            },
+          },
+        } : {}),
         data: trend.map((row) => row.bands[band.key]?.pool || 0),
       })),
       {
@@ -1399,7 +1427,7 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--conversion-trend"
               title="月度成交率（按成交月份）"
-              subtitle={`柱高 = 当月所有可能发生的成交（该月内任一时刻是试用账号的账号，成交的算到成交前那一段），按试用账龄分四档 · 成交率 = 当月成交 ÷ 柱高，分子是分母的子集，图上能直接除 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给点，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
+              subtitle={`柱高 = 当月所有可能发生的成交（该月内任一时刻是试用账号的账号，成交的算到成交前那一段），按试用账龄分四档 · 柱底数字是当月实际成交数，只占柱高 4%，画成一段看不见，写出来才读得到 · 成交率 = 柱底数字 ÷ 柱高 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给点，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
             >
               <div className="dlv-trend-chart">
                 <EChart option={monthlyRateOption} style={{ height: '100%' }} />

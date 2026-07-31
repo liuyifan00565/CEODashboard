@@ -381,10 +381,40 @@ export function resolveCohortCoverage(monthKey, { start, end } = {}) {
   return 'covered';
 }
 
-export function buildAccountTrialCohorts(cohortsByMonth, snapshotDate, selectedMonthKey, dealTrackingRange = {}) {
-  const months = (cohortsByMonth || [])
-    .map((row) => {
-      const monthKey = String(row.monthKey);
+/**
+ * 两张图共用的月份轴：从最早有数据的月排到最晚，中间一个月都不跳。
+ * 各自只保留「有数据的月」会让两张图的刻度错位——本地 2024-10/11 队列图没有账号、
+ * 月度图有分母，两张图叠在一起就对不上同一根柱。空月补零，不隐藏。
+ */
+export function monthKeyRange(fromMonthKey, toMonthKey) {
+  if (!OPENED_MONTH_PATTERN.test(fromMonthKey || '') || !OPENED_MONTH_PATTERN.test(toMonthKey || '')) return [];
+  const months = [];
+  let [year, month] = fromMonthKey.split('-').map(Number);
+  while (`${year}-${String(month).padStart(2, '0')}` <= toMonthKey) {
+    months.push(`${year}-${String(month).padStart(2, '0')}`);
+    month += 1;
+    if (month > 12) { month = 1; year += 1; }
+  }
+  return months;
+}
+
+export function buildAccountTrialCohorts(
+  cohortsByMonth,
+  snapshotDate,
+  selectedMonthKey,
+  dealTrackingRange = {},
+  axisMonths = null,
+) {
+  const byMonth = new Map((cohortsByMonth || [])
+    .filter((row) => OPENED_MONTH_PATTERN.test(String(row.monthKey)))
+    .map((row) => [String(row.monthKey), row]));
+  const keys = axisMonths?.length
+    ? axisMonths
+    : [...byMonth.keys()].sort((left, right) => left.localeCompare(right));
+
+  const months = keys
+    .map((monthKey) => {
+      const row = byMonth.get(monthKey) || {};
       const stillTrial = Number(row.stillTrial || 0);
       const won = Number(row.won || 0);
       const lapsed = Number(row.lapsed || 0);
@@ -408,9 +438,6 @@ export function buildAccountTrialCohorts(cohortsByMonth, snapshotDate, selectedM
         conversionRateLow: ratable ? calculateConversionRate(won, knownCohort + officialUnknown) : null,
       };
     })
-    // 只有「正式版·无成交记录」的月份没有任何试用证据，留着只是噪声。
-    .filter((row) => OPENED_MONTH_PATTERN.test(row.monthKey) && row.knownCohort > 0)
-    .sort((left, right) => left.monthKey.localeCompare(right.monthKey))
     .map((row) => ({
       ...row,
       monthLabel: toMonthLabel(row.monthKey),
@@ -459,7 +486,10 @@ export function resolveMonthCoverage(monthKey, { start, end } = {}) {
  * 按账龄摊成四段：本地 2026-06 的 1296 个可能成交里有 991 个开通超半年、成交率 0.1%，
  * 把新开试用真实的 15–18% 摊薄成 4.0%。摊开之后「卖得差」和「囤了太多死试用」才分得开。
  */
-export function buildMonthlyConversionRate(poolRows = [], { selectedMonthKey, dealTrackingRange = {} } = {}) {
+export function buildMonthlyConversionRate(
+  poolRows = [],
+  { selectedMonthKey, dealTrackingRange = {}, axisMonths = null } = {},
+) {
   const byMonth = new Map();
   for (const row of poolRows || []) {
     const monthKey = String(row.monthKey);
@@ -473,9 +503,13 @@ export function buildMonthlyConversionRate(poolRows = [], { selectedMonthKey, de
     month.deals += deals;
   }
 
-  const months = [...byMonth.values()]
-    .filter((row) => row.pool > 0)
-    .sort((left, right) => left.monthKey.localeCompare(right.monthKey))
+  // 与队列图共用月份轴，空月补零：两张图上下叠着看，刻度必须一根对一根。
+  const keys = axisMonths?.length
+    ? axisMonths
+    : [...byMonth.keys()].sort((left, right) => left.localeCompare(right));
+
+  const months = keys
+    .map((monthKey) => byMonth.get(monthKey) || { monthKey, bands: {}, pool: 0, deals: 0 })
     .map((row) => {
       const coverage = resolveMonthCoverage(row.monthKey, dealTrackingRange);
       const ratable = coverage !== 'untracked' && row.pool >= MIN_RATE_DENOMINATOR;
@@ -808,12 +842,24 @@ export function buildPresaleTrialSnapshot({
   const snapshotTrialTotal = usesCurrentCustomerSnapshot
     ? (currentCustomer.trialChannelCounts || []).reduce((sum, row) => sum + Number(row.count || 0), 0)
     : 0;
+  // 两张图共用一条月份轴，中间不跳月：它们上下叠着看，刻度必须一根对一根。
+  // 各自只保留有数据的月会错位——本地 2024-10/11 队列图没有账号、月度图有分母。
+  const chartAxisMonths = usesCurrentCustomerSnapshot
+    ? (() => {
+      const keys = [
+        ...(currentCustomer.trialCohortsByMonth || []).map((row) => String(row.monthKey)),
+        ...(currentCustomer.monthlyConversionPool || []).map((row) => String(row.monthKey)),
+      ].filter((key) => OPENED_MONTH_PATTERN.test(key)).sort();
+      return keys.length ? monthKeyRange(keys[0], keys[keys.length - 1]) : [];
+    })()
+    : [];
   const accountTrialInventory = usesCurrentCustomerSnapshot
     ? buildAccountTrialCohorts(
       currentCustomer.trialCohortsByMonth,
       currentCustomer.snapshotDate,
       monthKey,
       currentCustomer.dealTrackingRange,
+      chartAxisMonths,
     )
     : null;
   // 队列图按开通月，这张按成交月——两条轴含义不同，所以是两张图，不是一张图上两组系列。
@@ -821,6 +867,7 @@ export function buildPresaleTrialSnapshot({
     ? buildMonthlyConversionRate(currentCustomer.monthlyConversionPool, {
       selectedMonthKey: monthKey,
       dealTrackingRange: currentCustomer.dealTrackingRange,
+      axisMonths: chartAxisMonths,
     })
     : null;
   // 所选月开通数从同一份按月明细里取，不再单独查库，两处不可能对不上。
