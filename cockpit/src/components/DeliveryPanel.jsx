@@ -1345,6 +1345,14 @@ export default function DeliveryPanel({
   const conversionVersionMetricLabel = snapshot?.usesCurrentCustomerSnapshot
     ? '按试用转正式的成交日期统计'
     : '本月成交';
+  const headlineConversion = snapshot?.monthlyConversionRate?.find((row) => row.isSelected) || null;
+  const headlineConversionHelper = headlineConversion
+    ? headlineConversion.coverage === 'untracked'
+      ? '成交追踪未覆盖本月'
+      : `本月成交${formatInt(headlineConversion.deals)}个 ÷ 所有可能成交${formatInt(headlineConversion.pool)}个${
+        headlineConversion.coverage === 'partial' ? ' · 追踪覆盖不完整' : ''
+      }`
+    : '当前客户成交追踪暂无数据';
 
   return (
     <section className="dlv-panel" aria-labelledby="delivery-dashboard-title">
@@ -1378,15 +1386,9 @@ export default function DeliveryPanel({
                 : `历史延续${formatInt(snapshot.kpis.historicalCarryover)} · 本月在试${formatInt(snapshot.kpis.currentMonthActiveTrials)}`}
             />
             <KpiCard
-              label="试用转化率"
-              value={snapshot.hasPresaleDetailForMonth ? formatPct(snapshot.kpis.conversionRate) : '—'}
-              helper={snapshot.hasPresaleDetailForMonth
-                ? `本月开始${formatInt(snapshot.kpis.cohortStartedCustomers)}个 · 到期7天内成交${formatInt(snapshot.kpis.cohortWonCustomers)}个${
-                  snapshot.kpis.cohortLateWonCustomers > 0 ? ` · 另有${formatInt(snapshot.kpis.cohortLateWonCustomers)}个超窗成交` : ''
-                }${
-                  snapshot.kpis.cohortIsMature ? '' : ` · ${formatInt(snapshot.kpis.cohortPendingCustomers)}个试用期未走完`
-                }`
-                : PRESALE_DETAIL_MISSING_HINT}
+              label="月度成交率"
+              value={headlineConversion?.conversionRate == null ? '—' : formatPct(headlineConversion.conversionRate)}
+              helper={headlineConversionHelper}
               tone="good"
             />
             <KpiCard

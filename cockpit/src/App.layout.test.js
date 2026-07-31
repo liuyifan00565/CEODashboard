@@ -1608,6 +1608,9 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   // 「当前在试」和「本月成交」不是同一批客户，同一行并列会被读成转化率。
   assert.match(deliveryPanelSource, /className="dlv-card--conversion"[\s\S]*?成交客户渠道构成[\s\S]*?row\.convertedCustomers[\s\S]*?dlv-conversion-share__bar[\s\S]*?row\.share/);
   assert.doesNotMatch(deliveryPanelSource, /row\.cohortStartedCustomers|row\.poolConversionRate|row\.trialPoolUsers|row\.closedDeals/);
+  assert.match(deliveryPanelSource, /label="月度成交率"/);
+  assert.match(deliveryPanelSource, /headlineConversion\.deals[\s\S]*?headlineConversion\.pool/);
+  assert.doesNotMatch(deliveryPanelSource, /label="试用转化率"[\s\S]*?snapshot\.kpis\.conversionRate/);
   assert.match(deliveryPanelSource, /function buildConversionVersionOption[\s\S]*?name: '成交版本占比'[\s\S]*?type: 'pie'/);
   assert.match(deliveryPanelSource, /id="delivery-conversion-version-card" aria-live="polite"[\s\S]*?conversionVersionOption \?[\s\S]*?dlv-version-share-body[\s\S]*?<EChart option=\{conversionVersionOption\}[\s\S]*?dlv-ring-center[\s\S]*?成交客户[\s\S]*?dlv-version-share-legend[\s\S]*?<EmptyBlock text=\{snapshot\.usesCurrentCustomerSnapshot[\s\S]*?本月暂无试用转正式的成交/);
 
