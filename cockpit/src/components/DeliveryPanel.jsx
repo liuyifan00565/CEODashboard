@@ -535,25 +535,6 @@ function buildMonthlyRateOption({ trend, tokens }) {
           color: band.color,
           borderRadius: index === bands.length - 1 ? [3, 3, 0, 0] : 0,
         },
-        // 成交数直接写在柱子底部。分子只占柱高 4%，画成一段颜色根本看不出来，
-        // 写数字才读得到；柱高本身是分母，两者一起就是「多少 / 多少」。
-        // 挂最底下那段而不是柱顶：有成交的月份成交率必然也高，率的点就落在柱顶附近，
-        // 挂柱顶是必撞不是偶尔撞。没有成交的月份不标，一排 0 只是噪声。
-        ...(index === 0 ? {
-          label: {
-            show: true,
-            position: 'insideBottom',
-            // 再抬高一点：成交率接近 0 的月份，率的点贴在轴上，正好压住柱底的数字。
-            distance: 12,
-            color: tokens.chartPointBorder,
-            fontSize: 10,
-            fontWeight: 700,
-            formatter: ({ dataIndex }) => {
-              const row = trend[dataIndex];
-              return row && row.deals > 0 ? formatInt(row.deals) : '';
-            },
-          },
-        } : {}),
         data: trend.map((row) => row.bands[band.key]?.pool || 0),
       })),
       {
@@ -568,6 +549,36 @@ function buildMonthlyRateOption({ trend, tokens }) {
         itemStyle: { color: palette.magenta },
         data: trend.map(ratePoint),
         silent: !hasAnyRate,
+      },
+      {
+        // 成交数写在柱顶上方。分子只占柱高 4%，画成一段颜色根本看不出来，写数字才读得到；
+        // 柱高本身是分母，两者一起就是「多少 / 多少」。没有成交的月份不标，一排 0 只是噪声。
+        //
+        // 单独一条不可见的散点来挂这个标签，而不是挂在某一档柱子上：挂谁身上，legend 里
+        // 关掉谁，数字就跟着消失——而它描述的是整根柱，跟某一档的显隐没有关系。
+        // 不写进 legend.data，因此不可切换；点锚在完整分母上，即使关掉几档也照常显示。
+        name: '当月成交数',
+        type: 'scatter',
+        yAxisIndex: 0,
+        symbolSize: 0,
+        silent: true,
+        tooltip: { show: false },
+        label: {
+          show: true,
+          position: 'top',
+          distance: 6,
+          // 往左挪半个柱：成交率高的月份，率的点会落在柱顶上方正中间，正好压住这个数字。
+          // 有成交的月份率必然不低，所以这是必撞，不是偶尔撞。
+          offset: [-15, 0],
+          color: palette.magenta,
+          fontSize: 10,
+          fontWeight: 700,
+          formatter: ({ dataIndex }) => {
+            const row = trend[dataIndex];
+            return row && row.deals > 0 ? formatInt(row.deals) : '';
+          },
+        },
+        data: trend.map((row) => (row.deals > 0 ? row.pool : null)),
       },
     ],
   };
