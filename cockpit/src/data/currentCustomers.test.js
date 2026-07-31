@@ -14,6 +14,7 @@ test('loads current customers through the authenticated local proxy', async () =
     sortField: 'usageTotal',
     sortDir: 'asc',
     statuses: [1, 0],
+    excludedLevels: [2],
     fetchImpl: async (url, options) => {
       calls.push({ url, options });
       return {
@@ -41,6 +42,7 @@ test('loads current customers through the authenticated local proxy', async () =
     sortField: 'usageTotal',
     sortDir: 'asc',
     statuses: '1,0',
+    excludeLevels: '2',
   });
   assert.equal(calls[0].options.method, 'GET');
   assert.deepEqual(result.rows, [{ id: '1', owner: '客户甲' }]);

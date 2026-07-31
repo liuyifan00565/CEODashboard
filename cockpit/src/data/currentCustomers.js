@@ -9,6 +9,7 @@ export async function loadCurrentCustomers({
   sortField = 'openedAt',
   sortDir = 'desc',
   statuses = [1, 0, 3],
+  excludedLevels = [],
   signal,
   fetchImpl = fetch,
 } = {}) {
@@ -22,6 +23,8 @@ export async function loadCurrentCustomers({
     sortDir,
     // 全部取消勾选时传空串，服务端据此返回空列表；省略参数则等于「未筛选」。
     statuses: statuses.join(','),
+    // 被关掉的免费版本等级，空串等于两档都保留。
+    excludeLevels: excludedLevels.join(','),
   });
   const response = await fetchImpl(`/api/current-customers?${params}`, {
     method: 'GET',

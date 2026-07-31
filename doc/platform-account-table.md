@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-30 CST | Update content: /api/current-customers accepts excludeLevels (whitelisted to 试用版 / 免费版) for the 免费版本 switch. -->
 <!-- Update time: 2026-07-30 CST | Update content: Opening cards group by the account's level at opening (reconstructed from conversion events) instead of its level today, so a trial that later converts no longer rewrites its opening month. -->
 <!-- Update time: 2026-07-29 CST | Update content: Openings fact table is now derived from opened_at in this dimension, replacing the decaying board new_customer_num. -->
 <!-- Update time: 2026-07-29 CST | Update content: 上游口径由 token 改为积分（points = 旧值/5），列类型改 numeric，阈值同步缩小，术语统一为积分。 -->
@@ -288,10 +289,12 @@ than as business Excel data.
 
 `GET /api/current-customers` (`server/platformAccountDb.js`) reads this table — the 当前客户 page no longer proxies
 the upstream API on page load. The request contract is `page`, `pageSize`, `searchField`, `query`, `level`,
-`sortField`, `sortDir`, `statuses` → `{ rows, total, page, pageSize, fetchedAt, refreshedAt }`, so
+`sortField`, `sortDir`, `statuses`, `excludeLevels` → `{ rows, total, page, pageSize, fetchedAt, refreshedAt }`, so
 `fetchedAt` reports `MAX(synced_at)` rather than request time and the page header reads 数据截至 instead of 实时读取.
 Search fields and sort fields are whitelisted server-side (`SEARCH_COLUMNS` / `SORT_COLUMNS`); an unknown value
-falls back to nickname search and 开通时间降序 rather than being interpolated into SQL.
+falls back to nickname search and 开通时间降序 rather than being interpolated into SQL. `excludeLevels` drops whole
+levels via `level NOT IN (…)` but only accepts `EXCLUDABLE_LEVELS` (`[2, 5]` — 试用版 and 免费版), so no paid tier
+can be hidden through the query string; see `current-customer-dashboard.md` for the 免费版本 switch that sends it.
 
 `sortField` / `sortDir` replaced the older `sortType` 1–10 enum when the page moved to click-to-sort headers — see
 `current-customer-dashboard.md` for the header behaviour, the 较前日 sort expression and the blank-text handling.

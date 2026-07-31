@@ -56,6 +56,13 @@ function statusMeta(status) {
 // 筛选按钮和表格里的状态徽章共用 statusMeta，颜色与文案不会各说各的。
 const STATUS_FILTERS = [1, 0, 3].map((value) => ({ value, ...statusMeta(value) }));
 
+// 两档不付费的版本，默认都在列表里，关掉后整档从查询里排除。
+// tone 与表格里的版本徽章（cc-level--trial / cc-level--free）取同一个颜色。
+const FREE_LEVEL_FILTERS = [
+  { value: 2, label: '试用版', tone: 'trial' },
+  { value: 5, label: '免费版', tone: 'free' },
+];
+
 // 环比百分比由上游直接给出（day_change）。上游已停供「前日用量」，本地无法再自行计算。
 function usageChange(row) {
   const value = row.dayChangePct;
@@ -277,6 +284,7 @@ export default function CurrentCustomersPage() {
     sortField: 'openedAt',
     sortDir: 'desc',
     statuses: STATUS_FILTERS.map((option) => option.value),
+    excludedLevels: [],
   });
   const [draftQuery, setDraftQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -398,6 +406,19 @@ export default function CurrentCustomersPage() {
     }));
   }, []);
 
+  // 关掉一档就把它加入排除名单；顺序固定，来回切换不会换一个请求参数排列。
+  const toggleFreeLevel = useCallback((value) => {
+    setPage(1);
+    setFilters((current) => ({
+      ...current,
+      excludedLevels: FREE_LEVEL_FILTERS
+        .map((option) => option.value)
+        .filter((option) => (option === value
+          ? !current.excludedLevels.includes(value)
+          : current.excludedLevels.includes(option))),
+    }));
+  }, []);
+
   const persistColumns = useCallback((next) => {
     setColumnPreferences(next);
     if (typeof window !== 'undefined') {
@@ -456,6 +477,25 @@ export default function CurrentCustomersPage() {
             onToggle={toggleColumn}
             onReset={() => persistColumns({})}
           />
+        </div>
+        <div className="cc-versions">
+          <span title="关掉后列表与上方统计都不再包含该版本客户">免费版本</span>
+          <div>
+            {FREE_LEVEL_FILTERS.map((option) => {
+              const on = !filters.excludedLevels.includes(option.value);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`cc-level-filter cc-level-filter--${option.tone}${on ? ' cc-level-filter--on' : ''}`}
+                  onClick={() => toggleFreeLevel(option.value)}
+                  aria-pressed={on}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <div className="cc-statuses">
           <span>状态</span>

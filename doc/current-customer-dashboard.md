@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-30 CST | Update content: Added the 免费版本 switch (excludeLevels) that turns 试用版 / 免费版 off wholesale, sitting between 显示列 and 状态 in the filter bar. -->
 <!-- Update time: 2026-07-30 CST | Update content: 成交版本占比 now uses the trial-to-paid conversion date from the detector unioned with presale deal_at, replacing the opened_at rule (47% of measured deals fell in the wrong month); the adjacent channel panel now shows conversion channel composition. -->
 <!-- Update time: 2026-07-29 CST | Update content: Current-trial distribution now counts every opening month while requiring normal status and an unexpired service date; unresolved sales owners remain unassigned. -->
 <!-- Update time: 2026-07-28 CST | Update content: Replaced the sort dropdown with click-to-sort headers (sortField/sortDir), made 累计用量 sortable, and added the three-way status filter. -->
@@ -61,9 +62,19 @@ Server-side behaviour in `buildPlatformAccountQuery`:
 
 The filter uses the upstream `status` flag rather than `expires_at < CURRENT_DATE`. The two nearly agree — of 4,002 rows with `status = 3`, 3,996 also have a past `expires_at` — but the 6 that differ expire *today*. Upstream already flags those expired and the 状态 column renders that same field, so the accepted trade-off is that same-day expiries read as expired up to a day early, rather than having two competing definitions of "expired" on one page.
 
+### Free-tier switch (added 2026-07-30)
+
+免费版本 sits between 显示列 and 状态 and holds two toggle buttons, 试用版 (`level = 2`) and 免费版 (`level = 5`). Both start on, so the initial view is unchanged; turning one off removes that level from the list, from 符合条件客户 and from every 本页 aggregate, because the exclusion runs in the same SQL the page is paged from. Nothing is persisted — the switch resets to "both on" on reload, unlike 显示列, which is the page's only localStorage key.
+
+The buttons share `.cc-status-filter`'s geometry, off/on treatment and the 12% tone wash, and take their tone from the table's version badges (`--brand-ice` for 试用版, `--muted` for 免费版) so filter and table agree.
+
+Server-side, the page sends `excludeLevels` and `buildPlatformAccountQuery` adds `level NOT IN (…)` with the values bound and filtered against `EXCLUDABLE_LEVELS` (`[2, 5]`). No other level can be excluded through the parameter — a paid tier must not be removable from the list by a query string. Empty or absent means both stay on and no condition is added.
+
+`excludeLevels` and the 版本 dropdown stack as two independent conditions rather than one overriding the other. Selecting 试用版 in the dropdown while 试用版 is off yields `level = 2 AND level NOT IN (2)` — an empty list, the same honest-empty behaviour as clearing every status.
+
 ### Layout
 
-The page header bar was removed. The title was redundant with the sidebar (the region keeps its accessible name from `<section aria-label="当前客户看板">`), and its remaining contents moved into the filter card: the button becomes a sixth grid column at the right end, and the freshness line plus the refresh result sit in a full-width caption row (`.cc-filters__status`) directly beneath it. This drops one card and about 78px of vertical space while keeping the button next to its own status text.
+The page header bar was removed. The title was redundant with the sidebar (the region keeps its accessible name from `<section aria-label="当前客户看板">`), and its remaining contents moved into the filter card: the button becomes the last grid column at the right end (the sixth then, the seventh since 免费版本 was added), and the freshness line plus the refresh result sit in a full-width caption row (`.cc-filters__status`) directly beneath it. This drops one card and about 78px of vertical space while keeping the button next to its own status text.
 
 查询 and 刷新新客户 end up adjacent but do very different things — one filters local rows, the other calls upstream. 查询 keeps the brand-violet primary style (`--control-solid`); 刷新新客户 drops to the glass secondary (transparent + `--line-2`) so the hierarchy signals the difference.
 
