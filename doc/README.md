@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-31 CST | Update content: Documented exact daily customer-health snapshots in the platform-account reference. -->
 <!-- Update time: 2026-07-30 CST | Update content: Added the trial-version behavior tier reference. -->
 <!-- Update time: 2026-07-30 CST | Update content: Archived the daily-correction reference after the page was removed; account governance now covers per-account visible pages. -->
 <!-- Update time: 2026-07-28 CST | Update content: Added the merged platform account table reference. -->
@@ -23,7 +24,7 @@ Documents directly under this directory describe the current application, data c
 - `compute-api-integration.md`: external compute API integration.
 - `compute-trial-health.md`: trial-version behavior tiers — active days and week-over-week usage only, no quota or achievement ratio.
 - `current-customer-dashboard.md`: current-customer page data source, filters, fields, dashboard behavior, and the trial-to-paid deal pipeline.
-- `platform-account-table.md`: `dim_platform_account` + `fact_platform_account_daily` + `fact_account_level_daily`, join key, usage window semantics, backfill, and sync.
+- `platform-account-table.md`: `dim_platform_account` + account/level/health daily facts, join key, usage window semantics, exact health comparisons, backfill, and sync.
 - `crm-fxiaoke-integration.md`: Fxiaoke CRM authentication convention, landing schema, and synced objects.
 - `crm-schema/`: generated per-object CRM field reference (no business data; financial option lists redacted).
 - `operating-overview-channel-structure.md`: operating overview channel definitions.

@@ -1040,15 +1040,18 @@ test('folds the health-score cross table and drops its methodology footnote', ()
   assert.match(computePageSource, /className="cpu-hs-section cpu-hs-parkedline"/);
   assert.match(computePageSource, /className="cpu-hs-section cpu-hs-reasons"/);
   assert.match(computePageSource, /className="cpu-hs-section cpu-hs-trial"/);
-  // 四档同排；每档内部三段文字按内容宽紧贴，不再被固定轨道拉开。
+  // 四档同排；每档按「户数 / 到期冻结」上下两行，色标不再占用文字起点。
   assert.match(
     computePageCss,
     /\.cpu-hs-bands__legend \{[\s\S]*?grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/,
   );
   assert.match(
     computePageCss,
-    /\.cpu-hs-bands__chip \{[\s\S]*?grid-template-columns:\s*8px max-content max-content max-content;[\s\S]*?gap:\s*2px;/,
+    /\.cpu-hs-bands__chip \{[\s\S]*?position:\s*relative;[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);[\s\S]*?gap:\s*4px;/,
   );
+  assert.match(computePageSource, /className="cpu-hs-bands__primary"/);
+  assert.match(computePageSource, /className="cpu-hs-bands__secondary"/);
+  assert.match(computePageSource, /<span>到期冻结<\/span>/);
 });
 
 test('health bands split customer counts and expiry freezes into two rows', () => {
@@ -1088,8 +1091,10 @@ test('health card surfaces the structure contrast, top action and full-width rea
 test('weighted health score remains the only hero while priority treatment is secondary', () => {
   assert.match(
     computePageSource,
-    /<div className="cpu-hs__hero">\s*<strong>\{health\.powerWeightedScore\}<\/strong>\s*<span>积分加权健康分<\/span>\s*<\/div>/,
+    /<div className="cpu-hs__hero">\s*<strong>\{health\.powerWeightedScore\}<\/strong>\s*<div className="cpu-hs__hero-meta">[\s\S]*?积分加权健康分[\s\S]*?整体\{weightedBand\.label\}/,
   );
+  assert.match(computePageSource, /较上月同期[\s\S]*?\{comparisonView\.value\}/);
+  assert.match(computePageSource, /comparisonView \? \([\s\S]*?className="cpu-hs__comparison"/);
   assert.doesNotMatch(computePageSource, /cpu-hs__scope|余额大的客户比小客户|按人头算是/);
   assert.match(
     computePageCss,
@@ -1097,13 +1102,13 @@ test('weighted health score remains the only hero while priority treatment is se
   );
   assert.match(
     computePageCss,
-    /\.cpu-hs__hero span\s*\{[\s\S]*?font-size:\s*18px;[\s\S]*?font-weight:\s*800;/,
+    /\.cpu-hs__hero-label\s*\{[\s\S]*?font-size:\s*18px;[\s\S]*?font-weight:\s*800;/,
   );
   assert.match(
     computePageCss,
     /\.cpu-hs-focus__figure b\s*\{[\s\S]*?font-size:\s*20px;/,
   );
-  assert.match(computePageCss, /\.cpu-hs-focus\s*\{[\s\S]*?border-top:\s*1px solid var\(--line\);[\s\S]*?background:\s*transparent;/);
+  assert.match(computePageCss, /\.cpu-hs-focus\s*\{[\s\S]*?border-top:\s*1px solid var\(--line\);[\s\S]*?box-shadow:\s*inset 3px 0 0 var\(--warn\);[\s\S]*?background:\s*var\(--glass-cell\);/);
 });
 
 test('trial tiers drill down and drive the trial rows tags in the customer table', () => {
@@ -1169,8 +1174,8 @@ test('second polish pass fixes health-card typography, alignment, layout and a11
   // 在钱的列挂「0 点」会被读成「没钱可救、放最后」，与「催充值」动作相反。
   // 判零用取整：frozen 是日均除法出来的浮点，===0 会被 0.3 点的碎值绕过。
   assert.match(computePageSource, /Math\.round\(item\.frozen\) === 0 \? \(/);
-  // 图例金额带「冻结」口径前缀——紧邻的交叉表金额是余额，同卡两种口径必须标注。
-  assert.match(computePageSource, /冻结 \{formatPoints\(band\.frozen\)\}/);
+  // 图例第二行带「到期冻结」口径前缀——紧邻的交叉表金额是余额，同卡两种口径必须标注。
+  assert.match(computePageSource, /<span>到期冻结<\/span>\s*<b>\{formatPoints\(band\.frozen\)\}<\/b>/);
   // 折叠条合计带「参与打分」限定词：crossTable 不含停放段，与 hero 总盘差 3700 万。
   assert.match(computePageSource, /参与打分 \{formatInt\(crossTotal\.count\)\} 家/);
 });

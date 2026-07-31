@@ -256,16 +256,23 @@ export async function loadComputeHealthPage({ page = 1, pageSize = 500, windows 
 export async function loadComputeHealthRows({ windows = HEALTH_WINDOWS } = {}) {
   const connection = await createDbConnection();
   try {
-    const [rows, integrity] = await Promise.all([
-      queryRows(connection, bindWindows(HEALTH_ROW_SELECT, windows)),
-      loadHealthWindowIntegrity(connection, windows),
-    ]);
-    return {
-      rows: rows.map((row) => mapHealthRow(row, windows)),
-      integrity,
-      windows,
-    };
+    return await loadComputeHealthRowsFromConnection(connection, { windows });
   } finally {
     await connection.end();
   }
+}
+
+export async function loadComputeHealthRowsFromConnection(
+  connection,
+  { windows = HEALTH_WINDOWS } = {},
+) {
+  const [rows, integrity] = await Promise.all([
+    queryRows(connection, bindWindows(HEALTH_ROW_SELECT, windows)),
+    loadHealthWindowIntegrity(connection, windows),
+  ]);
+  return {
+    rows: rows.map((row) => mapHealthRow(row, windows)),
+    integrity,
+    windows,
+  };
 }

@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-31 CST | Update content: Added exact daily compute-health snapshots and previous-month comparable-date rules. -->
 <!-- Update time: 2026-07-30 CST | Update content: /api/current-customers accepts excludeLevels (whitelisted to 试用版 / 免费版) for the 免费版本 switch. -->
 <!-- Update time: 2026-07-30 CST | Update content: Opening cards group by the account's level at opening (reconstructed from conversion events) instead of its level today, so a trial that later converts no longer rewrites its opening month. -->
 <!-- Update time: 2026-07-29 CST | Update content: Openings fact table is now derived from opened_at in this dimension, replacing the decaying board new_customer_num. -->
@@ -191,6 +192,30 @@ npm run sync:platform-accounts -- --backfill-from=2026-07-01 --backfill-to=2026-
 Each day costs one full pagination pass (~29 requests, ~1–2 min), so a month is roughly 40 minutes. Re-running a
 date replaces it rather than doubling it. The nightly job writes D-1 automatically; `--skip-daily` omits it and
 `--daily-date=YYYY-MM-DD` overrides which day is written.
+
+## Daily health-score snapshot (`fact_compute_health_daily`)
+
+The customer health headline is calculated from current account state plus rolling 7/30/180-day usage windows.
+`fact_platform_account_daily` can reconstruct the usage windows, but it deliberately does not retain historical
+balances. A customer's balance can also change through recharge or renewal, so today's balance must never be used
+to fabricate an old weighted score.
+
+After the normal platform-account sync has committed both `dim_platform_account` and the D-1 daily usage rows, the
+same scoring engine used by the page writes one aggregate row to `fact_compute_health_daily`:
+
+- `stat_date`: the health-window anchor date, not the server clock;
+- `power_weighted_score`: the displayed weighted score;
+- `scored_count` and `weighted_balance_points`: audit totals for the score denominator;
+- `score_version`: incremented whenever the scoring formula, thresholds, or denominator semantics change;
+- `computed_at`: last successful calculation time.
+
+The write is idempotent for a date. It is skipped when the rolling 30-day window is incomplete, when no customer is
+scoreable, or when the score has no positive balance weight. Historical daily-usage backfills do **not** create
+health rows because they would still be using today's account balance.
+
+The UI's `较上月同期` baseline uses the same calendar day in the previous month. When that day does not exist, it
+uses the previous month's last day (`2026-07-31 → 2026-06-30`, leap years included). The comparison is returned only
+when that exact date exists with the current `score_version`; otherwise the comparison row is completely hidden.
 
 ## Customer identity (`customer_id`)
 

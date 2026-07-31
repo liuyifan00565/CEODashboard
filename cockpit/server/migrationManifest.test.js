@@ -69,6 +69,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260716_compute_customer_snapshot_level_key',
     '20260728_platform_account',
     '20260728_platform_account_refresh',
+    '20260731_compute_health_daily',
     '20260716_presale_trial_lifecycle',
     '20260717_presale_trial_customer_fields',
     '20260717_account_system',
