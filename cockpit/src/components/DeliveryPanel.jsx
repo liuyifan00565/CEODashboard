@@ -446,20 +446,25 @@ function buildMonthlyRateOption({ trend, tokens }) {
       enabled: true,
       description: '按成交月份的当月可能成交数（按试用账龄分档）、当月成交数与当月成交率',
     },
-    // 上下两格共用同一条成交月轴：分母 1296、分子 52，差 25 倍，压在同一个线性刻度上
-    // 分子只占 4% 柱高，看不出月与月的差别。各给一套刻度，两个量级才都读得出，
-    // 而且成交数之间能直接比高矮——这是写一个数字做不到的。
-    // 两格 x 含义完全相同（都是成交月），所以上下对齐是正当的，不是把两条轴混进一张图。
+    // 上下两格共用同一条成交月轴，各回答一个问题：
+    // 上格线性、按试用账龄堆叠 —— 分母由什么构成（991 个开通超半年的死试用在哪一档）。
+    // 下格对数、分母与分子并排 —— 52 对 1296 差 25 倍，只有对数刻度能把两个量级
+    //   放进同一根刻度里并排比高矮，这是线性图做不到的。
+    //
+    // 账龄堆叠**不能**放到对数格里：堆叠是加法，对数不是，段高不再与数值成比例，
+    // 靠上的小段会显得和靠下的大段一样厚。所以构成留在线性格，比较留在对数格。
+    //
+    // 对数刻度的代价要说清：0 在对数轴上没有位置，当月无成交的月份画不出柱子（留空）；
+    // 而且柱高不再能相除得到成交率——率还是只能看上格那条线。
     //
     // left/right 与 PAIRED_TREND_GRID 一致，否则与上方队列图的列对不齐；
     // containLabel 必须是 false，它会按轴标签宽度收绘图区，下格会被收成 0 高度。
     grid: [
-      { ...PAIRED_TREND_GRID, bottom: '34%' },
+      { ...PAIRED_TREND_GRID, bottom: '48%' },
       {
         left: PAIRED_TREND_GRID.left,
         right: PAIRED_TREND_GRID.right,
-        // 与上格留出空隙：贴太近，下格的轴名会顶到上格 y 轴的 0 刻度上。
-        top: '77%',
+        top: '64%',
         bottom: PAIRED_TREND_GRID.bottom,
         containLabel: false,
       },
@@ -473,7 +478,7 @@ function buildMonthlyRateOption({ trend, tokens }) {
       itemHeight: 10,
       itemGap: 14,
       textStyle: { color: tokens.muted, fontSize: 11 },
-      data: [...bands.map((band) => band.name), '当月成交', '当月成交率'],
+      data: [...bands.map((band) => band.name), '可能成交合计', '当月成交', '当月成交率'],
     },
     tooltip: {
       trigger: 'axis',
@@ -553,15 +558,14 @@ function buildMonthlyRateOption({ trend, tokens }) {
         axisLabel: { color: tokens.muted, fontSize: 11, formatter: '{value}%' },
       },
       {
-        // 下格：成交数自己的刻度，这一格是用来比月与月高矮的。
-        // 只留两档刻度线，留 30% 上边距给柱顶的数字。
+        // 下格：对数刻度，分母与分子并排。1 和 1626 差三个数量级，只有对数能同时装下。
+        // min 固定 1：对数轴没有 0 的位置，也不要让它随数据漂移，否则两根柱的相对高度
+        // 会随月份变化，比出来的东西就不是同一把尺。
         gridIndex: 1,
-        type: 'value',
-        name: '成交数',
+        type: 'log',
+        name: '对数刻度',
         nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
-        minInterval: 1,
-        splitNumber: 2,
-        boundaryGap: [0, '30%'],
+        min: 1,
         splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
         axisLabel: { color: tokens.muted, fontSize: 11 },
       },
@@ -595,25 +599,43 @@ function buildMonthlyRateOption({ trend, tokens }) {
         silent: !hasAnyRate,
       },
       {
-        // 分子自己一格、自己一套刻度。写成数字只能读单个月的值，读不出月与月的差别；
-        // 画成柱子才比得了高矮——这是这一格存在的全部理由。
-        // 数字仍标在柱顶，省得为了读准确值去估刻度。0 不标，一排 0 只是噪声。
+        // 下格左柱：分母。与右边的分子并排放在同一根对数刻度上，才谈得上「并排比」。
+        // 0 在对数轴上没有位置，给 null 让它留空，不要给 0 或 1 假装有值。
+        name: '可能成交合计',
+        type: 'bar',
+        xAxisIndex: 1,
+        yAxisIndex: 2,
+        barMaxWidth: 18,
+        itemStyle: { color: palette.slate, borderRadius: [2, 2, 0, 0] },
+        label: {
+          show: true,
+          position: 'top',
+          distance: 2,
+          color: tokens.muted,
+          fontSize: 9,
+          formatter: ({ value }) => (Number(value) > 0 ? formatInt(value) : ''),
+        },
+        data: trend.map((row) => (row.pool > 0 ? row.pool : null)),
+      },
+      {
+        // 下格右柱：分子。同一根对数刻度，因此 52 与 1296 的高度可以直接比。
+        // 代价写在副标题里：对数下柱高不再能相除得出成交率，率只看上格那条线。
         name: '当月成交',
         type: 'bar',
         xAxisIndex: 1,
         yAxisIndex: 2,
-        barMaxWidth: 26,
-        itemStyle: { color: palette.magenta, borderRadius: [3, 3, 0, 0] },
+        barMaxWidth: 18,
+        itemStyle: { color: palette.magenta, borderRadius: [2, 2, 0, 0] },
         label: {
           show: true,
           position: 'top',
-          distance: 3,
-          color: tokens.muted,
+          distance: 2,
+          color: palette.magenta,
           fontSize: 10,
           fontWeight: 700,
           formatter: ({ value }) => (Number(value) > 0 ? formatInt(value) : ''),
         },
-        data: trend.map((row) => row.deals),
+        data: trend.map((row) => (row.deals > 0 ? row.deals : null)),
       },
     ],
   };
@@ -1465,7 +1487,7 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--conversion-trend"
               title="月度成交率（按成交月份）"
-              subtitle={`柱高 = 当月所有可能发生的成交（该月内任一时刻是试用账号的账号，成交的算到成交前那一段），按试用账龄分四档 · 下格是当月实际成交数，只占上格柱高 4%，压在同一刻度上比不出月与月的高矮，所以自己一格自己一套刻度 · 成交率 = 下格 ÷ 上格 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给点，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
+              subtitle={`柱高 = 当月所有可能发生的成交（该月内任一时刻是试用账号的账号，成交的算到成交前那一段），按试用账龄分四档 · 下格把分母与分子并排放在**对数刻度**上：52 与 1296 差 25 倍，只有对数能同时装下两个量级并排比高矮 · 对数的代价：0 在轴上没有位置（当月无成交则留空），柱高也不再能相除得出成交率，率只看上格那条线 · 账龄堆叠留在上格线性刻度，堆叠是加法、对数不是，段高放对数上不再与数值成比例 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给点，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
             >
               <div className="dlv-trend-chart dlv-trend-chart--split">
                 <EChart option={monthlyRateOption} style={{ height: '100%' }} />
