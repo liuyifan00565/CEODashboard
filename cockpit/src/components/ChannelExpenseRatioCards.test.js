@@ -74,8 +74,11 @@ test('keeps separate total cost and conversion rate cards after moving channel r
   assert.doesNotMatch(cssRuleBody(cssSource, '.channel-cost-card:hover'), /transform:/);
   // 转化率卡复用开户卡版式（含 sparkline），与相邻卡片保持一致。
   assert.match(conversionRateSource, /className="opening-metric-card conversion-rate-card"/);
+  assert.match(conversionRateSource, /opening-metric-card__title">月度成交率/);
   assert.match(conversionRateSource, /<span className="opening-metric-card__unit">%<\/span>/);
   assert.match(conversionRateSource, /<Sparkline trend=\{trend\} \/>/);
+  assert.match(conversionRateSource, /所有可能成交/);
+  assert.doesNotMatch(conversionRateSource, /\/ 试用池/);
 });
 
 test('lays out two opening cards, total cost and conversion rate as four equal overview columns', () => {

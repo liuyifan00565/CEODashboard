@@ -1198,8 +1198,7 @@ function monthEndDate(monthKey) {
   return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 }
 
-// 近 N 个月月度试用转化率，口径与交付看板一致：当月成交客户 ÷ 当月试用池客户。
-// 历史月截至月末，所选月截至接口给出的 asOfDate（北京时间 D-1）。
+// 售前 Excel 明细的旧试用池趋势，仅保留给无账号快照时的交付页回退口径。
 export function buildConversionRateTrend({ trials = [], monthKey, asOfDate, months = CONVERSION_TREND_MONTHS }) {
   return Array.from({ length: months }, (unused, index) => {
     const key = shiftMonthKey(monthKey, index - months + 1);
@@ -1326,10 +1325,22 @@ function resolveHistoricalAsOfDate(monthKey, currentAsOfDate) {
 export async function loadPresaleConversionTrend(monthKey = DEFAULT_PRESALE_TRIAL_MONTH, fetchImpl = globalThis.fetch) {
   if (typeof fetchImpl !== 'function') throw new Error('当前环境不支持加载售前试用数据库数据。');
   const payload = await fetchJson(fetchImpl, `/api/presale-trials?month=${encodeURIComponent(monthKey)}`);
-  return buildConversionRateTrend({
-    trials: payload.trials,
-    monthKey: payload.monthKey,
-    asOfDate: payload.asOfDate,
-  });
-}
+  if (!payload.currentCustomer?.available) throw new Error('当前客户成交追踪暂无数据');
 
+  const axisMonths = Array.from(
+    { length: CONVERSION_TREND_MONTHS },
+    (unused, index) => shiftMonthKey(payload.monthKey, index - CONVERSION_TREND_MONTHS + 1),
+  );
+  return buildMonthlyConversionRate(payload.currentCustomer.monthlyConversionPool, {
+    selectedMonthKey: payload.monthKey,
+    dealTrackingRange: payload.currentCustomer.dealTrackingRange,
+    axisMonths,
+  }).months.map((row) => ({
+    monthKey: row.monthKey,
+    label: row.monthLabel,
+    rate: row.conversionRate,
+    convertedCustomers: row.deals,
+    conversionBase: row.pool,
+    coverage: row.coverage,
+  }));
+}
