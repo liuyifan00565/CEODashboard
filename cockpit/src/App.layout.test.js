@@ -1501,8 +1501,9 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<TrialInventoryBar[\s\S]*?<ComparisonBand[\s\S]*?每月试用转化趋势[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?成交版本占比[\s\S]*?成交客户渠道构成[\s\S]*?<ExtensionPanel/);
   assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?point\.label[\s\S]*?row\.status[\s\S]*?row\.changeLabel/);
   // 六项共用品牌紫折线并保留月份/数值标签；状态色只留给右上角环比结论
-  assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?<path className="dlv-slope__line"[\s\S]*?dlv-slope__point[\s\S]*?dlv-slope__values/);
-  assert.doesNotMatch(deliveryPanelSource, /comparisonLineColor|COMPARISON_LINE_KEYS|--dlv-slope-line/);
+  assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?<path className="dlv-slope__line"[\s\S]*?dlv-slope__values/);
+  assert.doesNotMatch(deliveryPanelSource, /dlv-slope__point|comparisonLineColor|COMPARISON_LINE_KEYS|--dlv-slope-line/);
+  assert.match(deliveryPanelSource, /plotIndex: index[\s\S]*?row\.points\.length[\s\S]*?pointX\(point\.plotIndex\)/);
   assert.match(deliveryPanelSource, /统一紫色折线看走势，右上角环比看最近一个月的幅度；风险和周期下降为改善/);
   // 存量视角与队列视角必须同时在页面上
   assert.match(deliveryPanelSource, /累计试用用户[\s\S]*?累计转化率/);
@@ -1550,8 +1551,9 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelCss, /\.dlv-slope\s*\{[\s\S]*?grid-template-rows: auto 36px auto;/);
   assert.match(deliveryPanelCss, /\.dlv-slope__line\s*\{[\s\S]*?stroke: var\(--accent-mid\);/);
   assert.match(deliveryPanelCss, /\.dlv-slope__values\s*\{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
-  assert.match(deliveryPanelCss, /\.dlv-slope__line\s*\{[\s\S]*?animation: dlv-slope-draw \.22s ease-out forwards;/);
-  assert.match(deliveryPanelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.dlv-slope__line,[\s\S]*?animation: none;[\s\S]*?stroke-dashoffset: 0;/);
+  assert.match(deliveryPanelCss, /\.dlv-slope__line\s*\{[\s\S]*?stroke-width: 2\.5;[\s\S]*?opacity: 1;[\s\S]*?shape-rendering: geometricPrecision;/);
+  assert.doesNotMatch(deliveryPanelCss, /dlv-slope-draw|stroke-dasharray|stroke-dashoffset/);
+  assert.doesNotMatch(deliveryPanelSource, /pathLength=/);
   assert.match(deliveryPanelCss, /@media \(max-width: 1200px\)[\s\S]*?\.dlv-comparison-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}[\s\S]*?\.dlv-overview-grid,[\s\S]*?\.dlv-execution-grid \{ grid-template-columns: 1fr; \}/);
   assert.match(deliveryPanelCss, /@media \(max-width: 760px\)[\s\S]*?\.dlv-comparison-grid \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); \}[\s\S]*?\.dlv-detail-metrics--conversion \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); \}/);
   assert.match(deliveryPanelCss, /\.dlv-kpi,\s*[\s\S]*?\.dlv-card,\s*[\s\S]*?\.dlv-comparison-band,\s*[\s\S]*?\.dlv-extension-panel\s*\{[\s\S]*?background:\s*var\(--dashboard-card-bg\);[\s\S]*?border:\s*1px solid var\(--dashboard-card-border\);/);

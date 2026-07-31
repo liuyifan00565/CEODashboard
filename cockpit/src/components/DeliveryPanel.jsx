@@ -913,17 +913,19 @@ function TrialInventoryBar({ inventory, asOfDate, tokens }) {
 function ComparisonTrendline({ row }) {
   const tone = safeTone(row.statusTone);
   // value 为 null 表示该月没导入售前明细：不能当成 0 画进折线，否则「没上传」看着就是「掉到 0」。
-  const plottedPoints = row.points.filter((point) => point.value !== null);
+  const plottedPoints = row.points
+    .map((point, index) => ({ ...point, plotIndex: index }))
+    .filter((point) => point.value !== null);
   const values = plottedPoints.map((point) => point.value);
   const max = values.length ? Math.max(...values) : 0;
   const min = values.length ? Math.min(...values) : 0;
   const span = max - min;
   // 全平时压在中线，避免除零把折线甩出画布。
   const pointY = (value) => (span === 0 ? 50 : 82 - ((value - min) / span) * 64);
-  // 只画真实值，但把可用点均匀铺满画布；缺失月份不再把线截在卡片中间。
-  const pointX = (index) => (plottedPoints.length <= 1 ? 50 : 4 + (index / (plottedPoints.length - 1)) * 92);
+  // 只画真实值，并保留它在完整月份轴上的位置；末月缺数据时，折线停在最后一个已知月份。
+  const pointX = (index) => (row.points.length <= 1 ? 50 : 4 + (index / (row.points.length - 1)) * 92);
   const path = plottedPoints
-    .map((point, index) => `${index === 0 ? 'M' : 'L'}${pointX(index)} ${pointY(point.value)}`)
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${pointX(point.plotIndex)} ${pointY(point.value)}`)
     .join(' ');
 
   return (
@@ -940,17 +942,7 @@ function ComparisonTrendline({ row }) {
           </span>
         </figcaption>
         <svg className="dlv-slope__plot" viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="36" aria-hidden="true" focusable="false">
-          <path className="dlv-slope__line" d={path} pathLength="1" vectorEffect="non-scaling-stroke" />
-          {plottedPoints.map((point, index) => (
-            <circle
-              key={point.monthKey}
-              className="dlv-slope__point"
-              cx={pointX(index)}
-              cy={pointY(point.value)}
-              r="3"
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
+          <path className="dlv-slope__line" d={path} vectorEffect="non-scaling-stroke" />
         </svg>
         <div className="dlv-slope__values">
           {row.points.map((point) => (

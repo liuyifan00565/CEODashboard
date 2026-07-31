@@ -296,19 +296,11 @@
 .dlv-slope__line {
   fill: none;
   stroke: var(--accent-mid);
-  stroke-width: 2.2;
+  stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  opacity: .92;
-  animation: dlv-slope-draw .22s ease-out forwards;
-}
-
-.dlv-slope__point {
-  fill: var(--accent-mid);
-  stroke: var(--dashboard-card-bg);
-  stroke-width: 1.4;
+  opacity: 1;
+  shape-rendering: geometricPrecision;
 }
 
 .dlv-slope__values {
@@ -345,10 +337,6 @@
 .dlv-slope__values b {
   color: var(--text);
   font-weight: 680;
-}
-
-@keyframes dlv-slope-draw {
-  to { stroke-dashoffset: 0; }
 }
 
 .dlv-comparison-band .dlv-empty {
@@ -2038,7 +2026,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dlv-slope__line,
   .dlv-version-drawer,
   .dlv-staff-modal__card,
   .dlv-conversion-row,
@@ -2047,6 +2034,4 @@
     animation: none;
     transition: none;
   }
-
-  .dlv-slope__line { stroke-dashoffset: 0; }
 }
