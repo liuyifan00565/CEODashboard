@@ -261,11 +261,13 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
   const labels = trend.map((row) => row.monthKey.slice(2));
   const hasAnyRate = trend.some((row) => row.conversionRate != null);
   const unknownColor = tokens.theme === 'light' ? 'rgba(100,116,139,.16)' : CATEGORICAL.slateFaint;
+  // textColor 与柱子的填充色分开：去向不明那段的填充只有 .16~.18 透明度，涂在柱子上
+  // 刚好读作「没算进去」，但同一个色值拿去写 tooltip 里的数字就糊成一片，根本看不清。
   const segments = [
     { name: '已成交', key: 'won', color: palette.violet },
     { name: '仍在试', key: 'stillTrial', color: palette.cyan },
     { name: '试用到期未成交', key: 'lapsed', color: palette.slate },
-    { name: '正式版·无成交记录', key: 'officialUnknown', color: unknownColor },
+    { name: '正式版·无成交记录', key: 'officialUnknown', color: unknownColor, textColor: palette.slate },
   ];
   // 空心点 = 队列还在成交，实心点 = 观察窗已走完。同一条线上用符号区分，不另开图例。
   const ratePoint = (row) => (row.conversionRate == null ? null : {
@@ -316,7 +318,11 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
         );
         return [
           `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel} 开通的账号</div>`,
-          ...segments.map((segment) => line(segment.name, `${formatInt(row[segment.key])}个`, segment.color)),
+          ...segments.map((segment) => line(
+            segment.name,
+            `${formatInt(row[segment.key])}个`,
+            segment.textColor || segment.color,
+          )),
           line('去向已知合计', `${formatInt(row.knownCohort)}个`, tokens.text),
           row.conversionRate == null
             ? ''
@@ -421,12 +427,13 @@ function buildMonthlyRateOption({ trend, tokens }) {
   const palette = tokens.theme === 'light' ? CATEGORICAL_LIGHT : CATEGORICAL;
   const labels = trend.map((row) => row.monthKey.slice(2));
   const hasAnyRate = trend.some((row) => row.conversionRate != null);
-  // 只在 tooltip 里用来拆分母的构成，不再作为可见系列。
+  // 只在 tooltip 里用来拆分母的构成，不再作为可见系列，因此也不带颜色：
+  // 图上没有对应的柱子，配色只会让人去找它对应哪一段。
   const bands = [
-    { key: 'new', name: '本月新开', color: palette.violet },
-    { key: 'd60', name: '开通 0-2 月', color: palette.cyan },
-    { key: 'd180', name: '开通 2-6 月', color: palette.indigo },
-    { key: 'old', name: '开通 6 月以上', color: palette.slate },
+    { key: 'new', name: '本月新开' },
+    { key: 'd60', name: '开通 0-2 月' },
+    { key: 'd180', name: '开通 2-6 月' },
+    { key: 'old', name: '开通 6 月以上' },
   ];
   // 空心点 = 追踪窗口只覆盖了本月一部分，实心点 = 整月都覆盖到。
   const ratePoint = (row) => (row.conversionRate == null ? null : {
@@ -489,7 +496,8 @@ function buildMonthlyRateOption({ trend, tokens }) {
             const rate = row.conversionRate == null || cell.pool === 0
               ? ''
               : ` · ${formatPct((cell.deals / cell.pool) * 100)}`;
-            return line(band.name, `${formatInt(cell.deals)} / ${formatInt(cell.pool)}${rate}`, band.color);
+            // 不上色：账龄已经不画成柱子了，颜色在图上没有对应物，涂了只会让人去找它对应哪一段。
+            return line(band.name, `${formatInt(cell.deals)} / ${formatInt(cell.pool)}${rate}`);
           }),
         ].join('');
       },
