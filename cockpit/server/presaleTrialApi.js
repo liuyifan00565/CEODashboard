@@ -175,7 +175,7 @@ export function mapPresaleTrialRows({ trialRows, behaviorRows, extensionRows, as
     expectedVersionKey: row.version_key || null,
     expectedVersionName: row.version_name || null,
     expectedPriceWan: Number(row.expected_price_yuan ?? row.standard_price_yuan ?? 0) / 10000,
-    accountOpenedDate: datePart(row.account_opened_date),
+    accountOpenedDate: datePart(row.resolved_opened_date || row.account_opened_date),
     purchasedVersionKey: row.purchased_version_key || null,
     purchasedVersionName: row.purchased_version_name || null,
     trialStartDate: datePart(row.trial_start_date),
@@ -207,12 +207,18 @@ export async function readPresaleTrialPayload(connection, { monthKey, reportingD
              owner.staff_name AS config_owner_name,
              version.version_key, version.version_name, version.standard_price_yuan,
              purchased_version.version_key AS purchased_version_key,
-             purchased_version.version_name AS purchased_version_name
+             purchased_version.version_name AS purchased_version_name,
+             COALESCE(api.api_opened_at::date, t.account_opened_date) AS resolved_opened_date
       FROM fact_presale_trial t
       JOIN dim_channel c ON c.channel_id = t.channel_id
       LEFT JOIN dim_staff owner ON owner.staff_id = t.config_owner_id
       LEFT JOIN dim_product_version version ON version.version_id = t.expected_version_id
       LEFT JOIN dim_product_version purchased_version ON purchased_version.version_id = t.purchased_version_id
+      LEFT JOIN (
+        SELECT nick_name, MIN(opened_at) AS api_opened_at
+        FROM dim_platform_account
+        GROUP BY nick_name
+      ) api ON api.nick_name = t.customer_name
       WHERE t.trial_start_date <= ?
       ORDER BY t.trial_start_date, t.trial_id
     `, [cutoffs.asOfDate]),

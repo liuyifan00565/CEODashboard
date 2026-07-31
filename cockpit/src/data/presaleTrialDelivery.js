@@ -906,6 +906,27 @@ export function buildPresaleTrialSnapshot({
     usesCurrentCustomerSnapshot,
     currentCustomerSnapshotDate: usesCurrentCustomerSnapshot ? currentCustomer.snapshotDate : '',
     currentCustomerDealCount: currentCustomerDeals ? currentCustomerDeals.length : 0,
+    // 成交客户明细：跟随环图同一批成交事实。快照口径用 level 级版本 key，
+    // 手工口径用购买版本 key，保证点环图版本能筛到同一批客户。
+    dealCustomers: usesCurrentCustomerSnapshot
+      ? (currentCustomer.deals || []).map((deal) => ({
+          id: `deal-${deal.accountKey}`,
+          customerName: deal.customerName,
+          channelKey: deal.channelKey,
+          versionKey: deal.versionKey,
+          versionName: deal.versionName,
+          dealAt: deal.dealDate,
+          openedAt: deal.openedAt,
+        }))
+      : wonThisMonth.map((trial) => ({
+          id: `deal-${trial.id}`,
+          customerName: trial.customerName,
+          channelKey: trial.channelKey,
+          versionKey: trial.purchasedVersionKey || 'unselected',
+          versionName: trial.purchasedVersionName || versionByKey.get(trial.purchasedVersionKey)?.name || '未标记版本',
+          dealAt: String(trial.dealAt || '').slice(0, 10),
+          openedAt: trial.accountOpenedDate || '',
+        })),
     staffLoadsByChannel,
     extensionCandidates,
     trials: preparedTrials,

@@ -397,6 +397,7 @@
   min-height: 326px;
 }
 
+
 .dlv-card--stage,
 .dlv-card--conversion {
   min-height: 360px;
@@ -526,15 +527,29 @@
 
 .dlv-version-share-row {
   min-width: 0;
+  width: 100%;
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
   min-height: 43px;
+  padding: 0;
+  border: 0;
   border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
 }
 
 .dlv-version-share-row:last-child { border-bottom: 0; }
+
+.dlv-version-share-row:hover { background: var(--glass-cell-hover); }
+
+.dlv-version-share-row.is-selected {
+  background: color-mix(in srgb, var(--accent-mid) 12%, transparent);
+}
 
 .dlv-version-share-row > span:nth-child(2) {
   overflow: hidden;
@@ -993,6 +1008,54 @@
   text-align: right;
 }
 
+.dlv-ext-tabs {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(185,194,212,.07);
+  border: 1px solid rgba(185,194,212,.14);
+}
+
+.dlv-ext-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease;
+}
+
+.dlv-ext-tab b {
+  font-size: 12px;
+  font-weight: 700;
+  color: inherit;
+  opacity: .8;
+}
+
+.dlv-ext-tab:hover { color: var(--txt); }
+
+.dlv-ext-tab--warn { color: var(--accent-gold-soft); }
+.dlv-ext-tab--risk { color: var(--semantic-risk); }
+.dlv-ext-tab--good { color: var(--semantic-success-muted); }
+
+.dlv-ext-tab.is-selected {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: var(--txt);
+}
+
+.dlv-ext-tab--warn.is-selected { color: var(--accent-gold-soft); }
+.dlv-ext-tab--risk.is-selected { color: var(--semantic-risk); }
+.dlv-ext-tab--good.is-selected { color: var(--semantic-success-muted); }
+.dlv-ext-tab--neutral.is-selected { color: var(--txt); }
+
 .dlv-extension-list {
   min-width: 0;
   max-height: 430px;
@@ -1004,7 +1067,7 @@
 .dlv-extension-row {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(210px, 1.2fr) minmax(150px, .8fr) auto auto auto;
+  grid-template-columns: minmax(160px, 1fr) minmax(190px, 1fr) auto auto auto;
   align-items: center;
   gap: 14px;
   padding: 11px 8px;
@@ -1013,14 +1076,33 @@
 }
 
 .dlv-extension-row--readonly {
-  grid-template-columns: minmax(210px, 1.2fr) minmax(150px, .8fr) auto;
+  grid-template-columns: minmax(160px, 1fr) minmax(190px, 1fr) auto;
 }
 
 .dlv-extension-row:hover { background: var(--glass-cell-hover); }
 
-.dlv-extension-row__identity,
+.dlv-extension-row__identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .dlv-extension-row__date {
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 200px;
+}
+
+.dlv-extension-row__date-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dlv-extension-row__date-cell {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1048,6 +1130,96 @@
 }
 
 .dlv-extension-row__date em { color: var(--accent-mid); }
+
+/* 客户明细容器：试用 / 成交两个列表共用一个大 tab 切换，避免上下翻。 */
+.dlv-detail {
+  margin-top: 18px;
+}
+
+.dlv-detail__switch {
+  display: inline-flex;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(185,194,212,.07);
+  border: 1px solid rgba(185,194,212,.14);
+}
+
+.dlv-detail__mode {
+  padding: 7px 18px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease;
+}
+
+.dlv-detail__mode:hover { color: var(--txt); }
+
+.dlv-detail__mode.is-selected {
+  background: color-mix(in srgb, var(--accent-mid) 18%, transparent);
+  color: var(--txt);
+}
+
+/* 成交客户明细面板：卡片与头部样式复用扩展面板（dlv-extension-panel / dlv-extension-head），行结构独立。 */
+.dlv-deal-list {
+  min-width: 0;
+  max-height: 430px;
+  margin-top: 11px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+
+.dlv-deal-row {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(200px, 1.2fr) minmax(220px, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 11px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dlv-deal-row__identity,
+.dlv-deal-row__date {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dlv-deal-row__date {
+  flex-direction: row;
+  gap: 4px 32px;
+}
+
+.dlv-deal-row__identity b {
+  overflow: hidden;
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 680;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlv-deal-row__identity span {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.dlv-deal-row__date span {
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.dlv-deal-row__date b {
+  color: var(--txt);
+  font-size: 12px;
+  font-weight: 680;
+}
 
 .dlv-extension-control {
   min-height: 31px;

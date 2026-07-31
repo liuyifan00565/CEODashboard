@@ -69,7 +69,8 @@ export async function readMonthlyConversions(connection, { monthStart, asOfDate,
     SELECT e.account_id, e.deal_date, e.to_level,
            COALESCE(p.nick_name, '') AS nick_name,
            COALESCE(p.company_name, '') AS company_name,
-           p.sales_manager
+           p.sales_manager,
+           p.opened_at
     FROM (${FIRST_CONVERSION_PER_ACCOUNT_SQL}) AS e
     LEFT JOIN dim_platform_account p ON p.account_id = e.account_id
     WHERE e.deal_date >= ?
@@ -85,5 +86,6 @@ export async function readMonthlyConversions(connection, { monthStart, asOfDate,
     versionKey: versionKeyOf(row.to_level),
     versionName: versionNameOf(row.to_level),
     customerName: String(row.nick_name || row.company_name || ''),
+    openedAt: String(row.opened_at || '').slice(0, 10) || '',
   }));
 }
