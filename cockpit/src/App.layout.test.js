@@ -184,52 +184,38 @@ test('removes the compute page inner title and ratio header block', () => {
   assert.match(computePageCss, /\.cpu-page \{[\s\S]*?margin-top:\s*0;/);
 });
 
-test('uses total-consumption bars with an apex trend line and a complete breakdown tooltip', () => {
-  // 趋势图（业务 2026-07-31 定）：柱高就是当日全部消耗，曲线连接同一组柱顶。
-  // 悬停一次列出主对话与五个增值功能，不再把增值功能另画成一条放大曲线。
-  assert.match(computePageSource, /const TREND_TOTAL_SERIES_NAME = '全部消耗';/);
-  assert.match(computePageSource, /const TREND_LINE_SERIES_NAME = '消耗趋势';/);
+test('keeps only compute usage in the compute trend chart with clear non-fluorescent value labels', () => {
+  assert.match(computePageSource, /data:\s*\['算力用量'\]/);
+  assert.match(computePageSource, /sub="积分用量"/);
   const usageTrendSource = computePageSource.match(/function buildTrendOption[\s\S]*?function buildCapacityTrendOption/)?.[0] ?? '';
-  assert.match(computePageSource, /柱为全部消耗 · 柱顶曲线表示变化趋势 · 悬停查看主对话、OCR、VOC 等消耗明细/);
-  assert.doesNotMatch(computePageSource, /function buildTrendFeatureShare\(trend\)/);
-  assert.doesNotMatch(computePageSource, /trendFeatureShare/);
-  assert.match(usageTrendSource, /trigger: 'axis',/);
-  assert.match(usageTrendSource, /axisPointer:\s*\{ type: 'shadow'/);
   assert.doesNotMatch(computePageSource, /同步观察总容量/);
+  assert.match(computePageSource, /itemWidth:\s*18/);
+  assert.match(computePageSource, /itemHeight:\s*12/);
+  assert.match(computePageSource, /itemGap:\s*22/);
+  assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
+  assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'bar'/);
   assert.match(usageTrendSource, /type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
-  // 峰值参考线随「按消耗类型堆叠」一起去掉了：六段柱子上再叠一条峰值线，
-  // 标签会和堆叠段的数值挤在一起，读不出来。下面两条 doesNotMatch 保留，
-  // 它们守的是「不要荧光描边」这个原意，与图形是单序列还是堆叠无关。
+  assert.match(computePageSource, /const usagePeakLineColor = tokens\.semanticGoal;/);
+  assert.match(computePageSource, /const usagePeakLabelColor = tokens\.chartText;/);
+  assert.match(computePageSource, /const maxUsage = Math\.max\(\.\.\.usage\);/);
+  assert.match(computePageSource, /const usagePeakLineData = usage\.map\(\(value\) => \(\{/);
+  assert.match(computePageSource, /label:\s*\{[\s\S]*?show:\s*true[\s\S]*?color:\s*usagePeakLabelColor,[\s\S]*?fontWeight:\s*780,[\s\S]*?formatter:\s*\(params\) => formatWan\(params\.value\)[\s\S]*?textBorderColor:\s*usePlainChartText \? 'transparent' : 'rgba\(13,0,22,\.82\)'[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.82\)'/);
   assert.doesNotMatch(computePageSource, /label:\s*value === maxUsage \?/);
-  assert.doesNotMatch(computePageSource, /rgba\(255,74,255/);
+  assert.doesNotMatch(computePageSource, /textShadowColor:\s*'rgba\(255,74,255,\.78\)'/);
+  assert.match(computePageSource, /lineStyle:\s*\{ color: usagePeakLineColor, width: 2\.4[\s\S]*?shadowBlur: 14[\s\S]*?shadowColor: 'rgba\(224,164,92,\.26\)'/);
+  assert.match(computePageSource, /itemStyle:\s*\{[\s\S]*?color:\s*usagePeakLineColor,[\s\S]*?borderColor:\s*'#ffffff'/);
+  assert.match(computePageSource, /barCategoryGap:\s*'42%'/);
   assert.doesNotMatch(computePageSource, /目标用量/);
   assert.doesNotMatch(computePageSource, /完成率%/);
   assert.doesNotMatch(computePageSource, /label:\s*'完成率'/);
   assert.doesNotMatch(computePageSource, /barGap:\s*'-100%'/);
-  // 柱和线使用同一组 totals、同一纵轴，线因此准确落在每根柱子的顶点。
-  assert.match(usageTrendSource, /name:\s*TREND_TOTAL_SERIES_NAME,\s*type:\s*'bar',/);
-  assert.match(usageTrendSource, /name:\s*TREND_LINE_SERIES_NAME,\s*type:\s*'line',/);
-  assert.equal((usageTrendSource.match(/data:\s*totals,/g) ?? []).length, 2);
   assert.doesNotMatch(usageTrendSource, /yAxisIndex:\s*1/);
-  assert.doesNotMatch(usageTrendSource, /name:\s*'增值 万点'/);
-  assert.match(usageTrendSource, /yAxis:\s*\{\s*type:\s*'value',\s*name:\s*'万点'/);
-  // 六段堆叠已成历史：不许再出现 stack。
-  assert.doesNotMatch(usageTrendSource, /stack:\s*'usage'/);
-  // 悬停标题报全部消耗，下面逐项列出主对话与五个增值功能。
-  assert.match(usageTrendSource, /tooltipHeader\(`\$\{bucket\?\.range \|\| params\[0\]\?\.axisValue \|\| ''\} 积分用量 \$\{formatWan\(total\)\}`\)/);
-  assert.match(usageTrendSource, /label:\s*'主对话消耗'/);
-  assert.match(usageTrendSource, /label:\s*meta\.name/);
-  // 五个增值功能一律全列：按「≥5 点才列」过滤会把回复拦截（7/03 起为 0）与
-  // 对话测试（全月 0）静默藏掉，悬停里只剩三项，看的人会以为图里少了两个功能。
-  assert.doesNotMatch(usageTrendSource, /\.filter\(\(meta\) => \(meta\.data\[index\] \?\? 0\) >= 0\.0005\)/);
-  assert.match(usageTrendSource, /\.\.\.breakdownData\.map\(\(meta\) => tooltipRow\(\{/);
-  // 单位随量级切：formatWan 会把 420 点舍成「0万」，不足 1 万点的项要逐位报点数。
-  assert.match(usageTrendSource, /points >= 10000 \? `\$\{\(points \/ 10000\)\.toFixed\(2\)\} 万点` : `\$\{formatInt\(points\)\} 点`/);
   assert.doesNotMatch(computePageSource, /const completionColor = '#f472b6';/);
   assert.doesNotMatch(computePageSource, /#dfff00/);
   assert.doesNotMatch(computePageSource, /#ff4d5f/);
   assert.match(computePageSource, /axisLabel:\s*\{ color: faint, fontSize: 12, interval: 0, hideOverlap: false, margin: 12 \}/);
   assert.match(computePageSource, /xAxis:\s*\{ axisLabel:\s*\{ interval: 0, hideOverlap: false, fontSize: 11 \} \}/);
+  assert.doesNotMatch(computePageSource, /stack:\s*'usage'/);
   assert.doesNotMatch(computePageSource, /name:\s*'总容量'[\s\S]*?type:\s*'line'/);
 });
 
