@@ -348,77 +348,68 @@ export function buildConversionCohorts({
 // 任何进度点的转化率都是 0，画出来是一条恒零线，反而会被读成「转化率为零」。
 // 结论：这个业务没有早期信号，只能等队列成熟——因此月份选择器必须能回溯足够远。
 
-// 一张图上并排两根柱，**两根柱的月份含义不同，不是同一批账号**：
-// 仍在试 —— 按账号**开通月**，快照日还活着的试用账号（各月之和等于顶部「当前试用用户」KPI）；
-// 已知成交 —— 按**成交月**，有成交日期记录的成交（见 buildDealMonthSeries）。
-// 放在同一条月份轴上是为了同时看到「试用存量堆在哪几个月开的」和「成交打在哪个月」，
-// 图例与 tooltip 必须分别写明「开通于本月」「成交于本月」，否则会被读成同一批账号的前后状态。
-//
-// 成交数仍只认有成交日期记录的，是下限不是全量；不用「当前等级是正式版」推算，
-// 那会把从没试用过的直签一起算进来（当前正式版账号 1516 个，有成交日期可查的只有 51 个）。
+// 队列视角：一个 x 位置 = 一个开通月 = 同一批账号，柱子的分段就是这批账号今天的去向。
+// 转化率因此是这根柱自己的算术（已成交 ÷ 柱高），读者不用跨月对照，也不用相信图例。
+// 上一版把「按开通月的在试」和「按成交月的成交」并排画在一条月份轴上，同一个刻度对两根柱
+// 是两个时间基准，而且那条转化率线的分母根本没画出来，除不出图上的数——本文件不再这样做。
 const OPENED_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-// 成交按**成交日期**归月，与「仍在试」按开通月不是同一个时间基准，两者不是同一批账号。
-// 转化率也跟着成交月走：分母是试用窗口跨过该月的售前试用客户（trial_start <= 月末且
-// 有效到期日 >= 月初），全部来自已记录的日期，不做任何推算。
-//
-// 分母走售前明细（289 条）而不是账号快照：快照只有 2026-07-28 一天，历史月份的在试
-// 账号数回溯不了，拿今天的 554 当每个历史月的分母就是把存量漂移当成率变化。
-//
-// 两条不给点的规则，缺一不可：
-// 1. 该月售前明细没覆盖（既没有本月开始的试用、也没有本月成交）—— 本地 2026-07 就是
-//    这种，0% 会被读成「7 月一个都没成」，实际是 7 月的表还没导。
-// 2. 分母小于 MIN_RATE_DENOMINATOR —— 2026-04 及以前每月只有 1–10 个在试，
-//    那是 6 月导入时顺带收进来的几条长试用，一笔成交就能把率甩动 10pp 以上。
+// 队列的成交窗口：最早一笔成交不会早于开通后约 20 天（试用期跑不完就不会付款），
+// 最晚一笔按试用期 30 天 + 7 天宽限再留余量，取 60 天。
+const COHORT_CONVERSION_START_DAYS = 20;
+const COHORT_CONVERSION_WINDOW_DAYS = 60;
+
+// 分母小于这个数就不给转化率：2025 年多数月只剩 1–10 个可判定账号，一笔成交能把率甩动 10pp。
 const MIN_RATE_DENOMINATOR = 20;
 
-export function buildDealMonthSeries({ trials = [], monthKeys = [], asOfDate }) {
-  return monthKeys.map((monthKey) => {
-    const monthStart = `${monthKey}-01`;
-    const monthEnd = monthEndDate(monthKey);
-    const inTrial = uniqueByCustomer(trials.filter((trial) => (
-      trial.trialStartDate
-      && trial.trialStartDate <= monthEnd
-      && (trial.effectiveExpiryDate || getEffectiveExpiryDate(trial, asOfDate)) >= monthStart
-    )));
-    const deals = uniqueByCustomer(trials.filter((trial) => (
-      isConvertedAsOf(trial, asOfDate)
-      && monthKeyOf(trial.dealAt) === monthKey
-      && dateOnly(trial.dealAt) <= asOfDate
-    )));
-    const started = trials.filter((trial) => monthKeyOf(trial.trialStartDate) === monthKey);
-    const hasPresaleDetail = started.length > 0 || deals.length > 0;
-    const ratable = hasPresaleDetail && inTrial.length >= MIN_RATE_DENOMINATOR;
-    return {
-      monthKey,
-      dealsInMonth: deals.length,
-      inTrialDuringMonth: inTrial.length,
-      conversionRate: ratable ? calculateConversionRate(deals.length, inTrial.length) : null,
-    };
-  });
+/**
+ * 队列的成交窗口与成交追踪窗口的关系，决定这根柱的成交率能不能画。
+ * 判的是**成交窗口**不是开通月：4 月开通的队列在 5 月成交，早晚要看 5 月追没追到。
+ * - preTracking：成交窗口起点早于追踪起点，早期成交没记下，全掉进「正式版·无成交记录」。
+ * - postTracking：整个成交窗口都在追踪终点之后，一笔都还观察不到。
+ *   这两种算出来都是假的 0%，不给点——但原因相反，tooltip 必须分开说。
+ * - accruing：窗口起点在追踪区间内但还没走完，队列仍在继续成交，当前值是下限，画空心点。
+ * - covered：窗口完整落在追踪区间内，实心点。
+ */
+export function resolveCohortCoverage(monthKey, { start, end } = {}) {
+  if (!start || !end) return 'preTracking';
+  const windowStart = addDays(`${monthKey}-01`, COHORT_CONVERSION_START_DAYS);
+  const windowEnd = addDays(monthEndDate(monthKey), COHORT_CONVERSION_WINDOW_DAYS);
+  if (windowStart < start) return 'preTracking';
+  if (windowStart > end) return 'postTracking';
+  if (windowEnd > end) return 'accruing';
+  return 'covered';
 }
 
-export function buildAccountTrialCohorts(cohortsByMonth, snapshotDate, selectedMonthKey, dealMonthRows = []) {
-  const dealByMonth = new Map(dealMonthRows.map((row) => [row.monthKey, row]));
-  const stillByMonth = new Map((cohortsByMonth || [])
-    .map((row) => [String(row.monthKey), Number(row.stillTrial || 0)]));
-  const monthKeys = [...new Set([
-    ...stillByMonth.keys(),
-    ...dealMonthRows.filter((row) => row.dealsInMonth > 0).map((row) => row.monthKey),
-  ])].filter((monthKey) => OPENED_MONTH_PATTERN.test(monthKey));
-
-  const months = monthKeys
-    .map((monthKey) => {
-      const deal = dealByMonth.get(monthKey);
+export function buildAccountTrialCohorts(cohortsByMonth, snapshotDate, selectedMonthKey, dealTrackingRange = {}) {
+  const months = (cohortsByMonth || [])
+    .map((row) => {
+      const monthKey = String(row.monthKey);
+      const stillTrial = Number(row.stillTrial || 0);
+      const won = Number(row.won || 0);
+      const lapsed = Number(row.lapsed || 0);
+      const officialUnknown = Number(row.officialUnknown || 0);
+      // 分母只认去向已知的三段。把「正式版·无成交记录」并进分母会低估（里面混着从没试用过的
+      // 直签），并进分子会高估（当前正式版 1516 个，查得到跃迁日的只有 51 个）——所以它单独
+      // 成一段，只用来给出转化率的下界。
+      const knownCohort = stillTrial + won + lapsed;
+      const coverage = resolveCohortCoverage(monthKey, dealTrackingRange);
+      const ratable = (coverage === 'covered' || coverage === 'accruing')
+        && knownCohort >= MIN_RATE_DENOMINATOR;
       return {
         monthKey,
-        stillTrial: stillByMonth.get(monthKey) || 0,
-        dealsInMonth: deal?.dealsInMonth || 0,
-        inTrialDuringMonth: deal?.inTrialDuringMonth || 0,
-        conversionRate: deal?.conversionRate ?? null,
+        stillTrial,
+        won,
+        lapsed,
+        officialUnknown,
+        knownCohort,
+        coverage,
+        conversionRate: ratable ? calculateConversionRate(won, knownCohort) : null,
+        conversionRateLow: ratable ? calculateConversionRate(won, knownCohort + officialUnknown) : null,
       };
     })
-    .filter((row) => row.stillTrial > 0 || row.dealsInMonth > 0)
+    // 只有「正式版·无成交记录」的月份没有任何试用证据，留着只是噪声。
+    .filter((row) => OPENED_MONTH_PATTERN.test(row.monthKey) && row.knownCohort > 0)
     .sort((left, right) => left.monthKey.localeCompare(right.monthKey))
     .map((row) => ({
       ...row,
@@ -429,7 +420,9 @@ export function buildAccountTrialCohorts(cohortsByMonth, snapshotDate, selectedM
   return {
     source: 'account',
     totalCustomers: months.reduce((sum, row) => sum + row.stillTrial, 0),
-    totalKnownDeals: months.reduce((sum, row) => sum + row.dealsInMonth, 0),
+    totalKnownDeals: months.reduce((sum, row) => sum + row.won, 0),
+    totalUnknown: months.reduce((sum, row) => sum + row.officialUnknown, 0),
+    dealTrackingRange: { start: dealTrackingRange?.start || '', end: dealTrackingRange?.end || '' },
     months,
     snapshotDate: snapshotDate || '',
   };
@@ -748,18 +741,7 @@ export function buildPresaleTrialSnapshot({
       currentCustomer.trialCohortsByMonth,
       currentCustomer.snapshotDate,
       monthKey,
-      buildDealMonthSeries({
-        trials: preparedTrials,
-        // 月份轴是「有在试账号的开通月」∪「有成交的成交月」：成交月可能整月没有在试账号
-        // （本地 2026-03 就是），漏掉它那根成交柱会整根消失。
-        monthKeys: [...new Set([
-          ...(currentCustomer.trialCohortsByMonth || []).map((row) => String(row.monthKey)),
-          ...preparedTrials
-            .filter((trial) => isConvertedAsOf(trial, asOfDate) && dateOnly(trial.dealAt) <= asOfDate)
-            .map((trial) => monthKeyOf(trial.dealAt)),
-        ])],
-        asOfDate,
-      }),
+      currentCustomer.dealTrackingRange,
     )
     : null;
   // 所选月开通数从同一份按月明细里取，不再单独查库，两处不可能对不上。
@@ -1034,9 +1016,11 @@ export function buildPresaleTrialSnapshot({
       conversionRate: previousCohort?.conversionRate || 0,
     }),
     conversionTrend,
-    // 有账号快照就画账号口径的两根事实柱；没有快照才回退到售前明细的队列趋势。
+    // 有账号快照就画按开通月的队列去向柱；没有快照才回退到售前明细的队列趋势。
     accountConversionTrend: accountTrialInventory?.months || null,
     accountKnownDealTotal: accountTrialInventory?.totalKnownDeals ?? 0,
+    accountUnknownTotal: accountTrialInventory?.totalUnknown ?? 0,
+    accountDealTrackingRange: accountTrialInventory?.dealTrackingRange || null,
     trialInventory,
     versionFunnel,
     versionFunnelByChannel,

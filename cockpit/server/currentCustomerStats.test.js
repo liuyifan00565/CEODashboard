@@ -128,7 +128,7 @@ test('同一账号在自动识别和售前表都有成交时只算一次，且�
   assert.match(observedSql, /data_origin, ''\) <> 'local_seed'/, '本地验收种子不进成交口径');
 });
 
-test('在试账号按开通月份分组：谓词与试用分布一致，旧月份在前，不含成交数', async () => {
+test('账号按开通月份归队并拆四段：在试谓词与试用分布一致，旧月份在前', async () => {
   let observedSql = '';
   let observedParams = [];
   const connection = stubConnection({
@@ -136,8 +136,8 @@ test('在试账号按开通月份分组：谓词与试用分布一致，旧月�
       observedSql = sql;
       observedParams = params;
       return [
-        { opened_month: '2025-08', still_trial: 85 },
-        { opened_month: '2026-07', still_trial: 74 },
+        { opened_month: '2025-08', still_trial: 85, won: 0, lapsed: 201, official_unknown: 94 },
+        { opened_month: '2026-07', still_trial: 74, won: 3, lapsed: 53, official_unknown: 72 },
       ];
     },
   });
@@ -145,17 +145,18 @@ test('在试账号按开通月份分组：谓词与试用分布一致，旧月�
   const months = await readTrialCohortsByOpenedMonth(connection, { snapshotDate: '2026-07-28' });
 
   assert.deepEqual(months, [
-    { monthKey: '2025-08', stillTrial: 85 },
-    { monthKey: '2026-07', stillTrial: 74 },
+    { monthKey: '2025-08', stillTrial: 85, won: 0, lapsed: 201, officialUnknown: 94 },
+    { monthKey: '2026-07', stillTrial: 74, won: 3, lapsed: 53, officialUnknown: 72 },
   ]);
-  // 与 readCurrentTrialChannelCounts 完全同一组谓词，否则各月之和不等于顶部 KPI
+  // 在试那一段与 readCurrentTrialChannelCounts 完全同一组谓词，否则各月之和不等于顶部 KPI
   assert.match(observedSql, /l\.level = \?/);
   assert.match(observedSql, /p\.expires_at >= \?/);
   assert.match(observedSql, /p\.status = 1/);
   assert.match(observedSql, /ORDER BY to_char\(p\.opened_at, 'YYYY-MM'\)/, '旧月份在前，前端据此把最近月份画在最右');
-  // 成交要按成交日期归月，不能在这里按开通月给数
-  assert.doesNotMatch(observedSql, /deal/i, '成交不从这条查询出');
-  assert.deepEqual(observedParams, ['2026-07-28', 2, '2026-07-28']);
+  // 已成交按**开通月**归队，靠 LEFT JOIN 成交事件判定，不按 deal_date 换月
+  assert.match(observedSql, /LEFT JOIN conv c ON c\.account_id = p\.account_id/);
+  assert.doesNotMatch(observedSql, /deal_date >=/, '成交日期只用来判定有没有成交，不参与归月');
+  assert.deepEqual(observedParams, [2, '2026-07-28', 2, '2026-07-28', '2026-07-28']);
 });
 
 test('没有快照日时按月分组返回空数组，不查库', async () => {

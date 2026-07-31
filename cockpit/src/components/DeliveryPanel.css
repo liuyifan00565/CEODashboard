@@ -231,7 +231,7 @@
 .dlv-slope {
   min-width: 0;
   display: grid;
-  grid-template-rows: auto 30px 15px;
+  grid-template-rows: auto 36px;
   gap: 2px;
   margin: 0;
   color: var(--muted);
@@ -242,16 +242,13 @@
 .dlv-slope--risk { color: var(--semantic-risk); }
 
 .dlv-slope__head,
-.dlv-slope__result,
-.dlv-slope__values,
-.dlv-slope__values span {
+.dlv-slope__result {
   min-width: 0;
   display: flex;
   align-items: center;
 }
 
-.dlv-slope__head,
-.dlv-slope__values {
+.dlv-slope__head {
   justify-content: space-between;
   gap: 8px;
 }
@@ -297,78 +294,19 @@
 }
 
 .dlv-slope__line {
-  stroke: currentColor;
-  stroke-width: 1.5;
+  fill: none;
+  stroke: var(--dlv-slope-line, var(--accent-mid));
+  stroke-width: 2.2;
   stroke-linecap: round;
+  stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  opacity: .72;
+  opacity: .92;
   animation: dlv-slope-draw .22s ease-out forwards;
-}
-
-.dlv-slope__point { vector-effect: non-scaling-stroke; }
-
-.dlv-slope__point--previous {
-  fill: var(--muted);
-  opacity: .52;
-}
-
-.dlv-slope__point--current {
-  fill: var(--txt);
-  stroke: currentColor;
-  stroke-width: 2;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: dlv-slope-point-in .18s ease-out .08s both;
-}
-
-.dlv-slope__values {
-  animation: dlv-slope-values-in .18s ease-out .06s both;
-}
-
-.dlv-slope__values span { gap: 4px; }
-
-.dlv-slope__values em,
-.dlv-slope__values b {
-  overflow: hidden;
-  font-size: 10px;
-  line-height: 1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.dlv-slope__values em {
-  color: var(--faint);
-  font-style: normal;
-}
-
-.dlv-slope__values b {
-  color: var(--txt);
-  font-weight: 720;
-}
-
-/* 4 个月并排：只有最新一个月是重点，其余压成参照色 */
-.dlv-slope__values span b {
-  color: var(--muted);
-  font-weight: 620;
-}
-
-.dlv-slope__values span.is-current b {
-  color: var(--txt);
-  font-weight: 760;
 }
 
 @keyframes dlv-slope-draw {
   to { stroke-dashoffset: 0; }
-}
-
-@keyframes dlv-slope-point-in {
-  from { opacity: 0; transform: scale(.72); }
-}
-
-@keyframes dlv-slope-values-in {
-  from { opacity: 0; transform: translateY(2px); }
 }
 
 .dlv-comparison-band .dlv-empty {
@@ -2059,8 +1997,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dlv-slope__line,
-  .dlv-slope__point--current,
-  .dlv-slope__values,
   .dlv-version-drawer,
   .dlv-staff-modal__card,
   .dlv-conversion-row,

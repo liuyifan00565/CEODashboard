@@ -63,6 +63,14 @@ const VERSION_COLORS_LIGHT = [
   CATEGORICAL_LIGHT.violet, CATEGORICAL_LIGHT.cyan, CATEGORICAL_LIGHT.magenta, CATEGORICAL_LIGHT.amber,
   CATEGORICAL_LIGHT.indigo, CATEGORICAL_LIGHT.blue, CATEGORICAL_LIGHT.slate,
 ];
+const COMPARISON_LINE_KEYS = {
+  newTrials: 'violet',
+  convertedCustomers: 'cyan',
+  conversionRate: 'magenta',
+  expectedAmountWan: 'indigo',
+  urgentRisk: 'amber',
+  averageTrialDays: 'blue',
+};
 
 function isLightTheme(tokens) {
   return tokens?.theme === 'light';
@@ -79,6 +87,11 @@ function channelColor(channelKey, index, tokens) {
 function versionColor(index, tokens) {
   const list = isLightTheme(tokens) ? VERSION_COLORS_LIGHT : VERSION_COLORS;
   return list[index % list.length];
+}
+
+function comparisonLineColor(metricKey, tokens) {
+  const palette = isLightTheme(tokens) ? CATEGORICAL_LIGHT : CATEGORICAL;
+  return palette[COMPARISON_LINE_KEYS[metricKey]] || palette.violet;
 }
 
 const TONE_NAMES = new Set(['good', 'warn', 'risk', 'neutral', 'info', 'primary']);
@@ -237,13 +250,37 @@ function buildConversionVersionOption({ rows, scopeName, tokens }) {
   };
 }
 
-// 账号口径的合并图：一条月份轴上放两根含义不同的柱 + 一条转化率线。
-// 仍在试按**开通月**，已知成交与转化率按**成交月**——不是同一批账号，图例和 tooltip 都要写明。
-// 转化率只在售前明细覆盖到、且分母够大的月份给点（见 buildDealMonthSeries），
-// 其余月份为 null 且 connectNulls: false，断开比连一条假线诚实。
+const COHORT_COVERAGE_NOTE = {
+  preTracking: '这批账号的成交发生在成交追踪开始之前，全部落进「正式版·无成交记录」，算不出成交率',
+  postTracking: '这批账号的试用期还没走完成交追踪的终点，一笔成交都还观察不到，算不出成交率',
+  accruing: '这批账号还在继续成交，成交追踪窗口尚未覆盖完，当前成交率是下限',
+  covered: '',
+};
+
+// 队列图：一个 x 位置 = 一个开通月 = 同一批账号，四段堆叠就是这批账号今天的去向。
+// 成交率因此是这根柱自己的算术（已成交 ÷ 去向已知三段），读者能在图上除出来。
+//
+// 「正式版·无成交记录」单独一段、不进分子也不进分母：里面既有从没试用过的直签，
+// 也有等级历史（2026-07-27 起）和售前 deal_at（2026-05 起）都覆盖不到的旧成交，
+// 现有数据分不开。这一段有多高，成交率的不确定性就有多大——所以再画一条下界虚线
+// （把整段都当成没成交），真值落在两条线之间的带里。
 function buildAccountConversionTrendOption({ trend, tokens }) {
+  const palette = tokens.theme === 'light' ? CATEGORICAL_LIGHT : CATEGORICAL;
   const labels = trend.map((row) => row.monthKey.slice(2));
   const hasAnyRate = trend.some((row) => row.conversionRate != null);
+  const unknownColor = tokens.theme === 'light' ? 'rgba(100,116,139,.16)' : CATEGORICAL.slateFaint;
+  const segments = [
+    { name: '已成交', key: 'won', color: palette.violet },
+    { name: '仍在试', key: 'stillTrial', color: palette.cyan },
+    { name: '试用到期未成交', key: 'lapsed', color: palette.slate },
+    { name: '正式版·无成交记录', key: 'officialUnknown', color: unknownColor },
+  ];
+  // 空心点 = 队列还在成交，实心点 = 观察窗已走完。同一条线上用符号区分，不另开图例。
+  const ratePoint = (row) => (row.conversionRate == null ? null : {
+    value: row.conversionRate,
+    symbol: row.coverage === 'covered' ? 'circle' : 'emptyCircle',
+    symbolSize: row.coverage === 'covered' ? 8 : 9,
+  });
 
   return {
     backgroundColor: 'transparent',
@@ -252,7 +289,7 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
     animationEasing: 'cubicOut',
     aria: {
       enabled: true,
-      description: '按开通月份的仍在试账号数、按成交月份的已知成交数与当月转化率',
+      description: '按开通月份分组的试用队列去向：已成交、仍在试、试用到期未成交、正式版无成交记录，以及该队列的成交率',
     },
     grid: { top: 34, left: 8, right: 8, bottom: 6, containLabel: true },
     legend: {
@@ -263,7 +300,7 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
       itemHeight: 10,
       itemGap: 14,
       textStyle: { color: tokens.muted, fontSize: 11 },
-      data: ['开通于本月·仍在试', '成交于本月', '当月转化率'],
+      data: [...segments.map((segment) => segment.name), '队列成交率'],
     },
     tooltip: {
       trigger: 'axis',
@@ -283,19 +320,23 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
           + `<span>${name}</span><b style="color:${color || tokens.text}">${value}</b></div>`
         );
         const note = (text) => (
-          `<div style="margin-top:7px;color:${tokens.muted};font-size:11px;max-width:210px;line-height:1.5">${text}</div>`
+          `<div style="margin-top:7px;color:${tokens.muted};font-size:11px;max-width:220px;line-height:1.5">${text}</div>`
         );
         return [
-          `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel}</div>`,
-          line('开通于本月·仍在试', `${formatInt(row.stillTrial)}个`, tokens.chartCyan),
-          line('成交于本月', `${formatInt(row.dealsInMonth)}个`, tokens.chartBarCurrent),
+          `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel} 开通的账号</div>`,
+          ...segments.map((segment) => line(segment.name, `${formatInt(row[segment.key])}个`, segment.color)),
+          line('去向已知合计', `${formatInt(row.knownCohort)}个`, tokens.text),
           row.conversionRate == null
             ? ''
-            : line('当月转化率', `${formatPct(row.conversionRate)}（÷ 当月在试 ${formatInt(row.inTrialDuringMonth)}）`, tokens.accentEnd),
-          row.conversionRate == null
-            ? note('本月售前明细未覆盖或在试样本过小，不给转化率')
-            : '',
-          note('两根柱不是同一批账号：左柱按开通月，右柱按成交月'),
+            : line(
+              '队列成交率',
+              `${formatPct(row.conversionRate)}（${formatInt(row.won)} ÷ ${formatInt(row.knownCohort)}）`,
+              palette.magenta,
+            ),
+          row.conversionRateLow == null || row.officialUnknown === 0
+            ? ''
+            : line('下界（去向不明全算未成交）', formatPct(row.conversionRateLow), tokens.muted),
+          COHORT_COVERAGE_NOTE[row.coverage] ? note(COHORT_COVERAGE_NOTE[row.coverage]) : '',
         ].join('');
       },
     },
@@ -325,35 +366,50 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
       },
     ],
     series: [
-      {
-        name: '开通于本月·仍在试',
+      ...segments.map((segment, index) => ({
+        name: segment.name,
         type: 'bar',
+        stack: 'cohort',
         yAxisIndex: 0,
-        barMaxWidth: 18,
-        itemStyle: { color: tokens.chartCyan, borderRadius: [3, 3, 0, 0] },
-        data: trend.map((row) => row.stillTrial),
-      },
-      {
-        name: '成交于本月',
-        type: 'bar',
-        yAxisIndex: 0,
-        barMaxWidth: 18,
-        itemStyle: { color: tokens.chartBarCurrent, borderRadius: [3, 3, 0, 0] },
-        data: trend.map((row) => row.dealsInMonth),
-      },
+        barMaxWidth: 26,
+        itemStyle: {
+          color: segment.color,
+          // 只有最上面一段收圆角，中间段收圆角会在堆叠里割出缝。
+          borderRadius: index === segments.length - 1 ? [3, 3, 0, 0] : 0,
+          // 去向不明那段描虚线边：低透明度的填充在深色底上跟背景糊成一片，
+          // 看着像柱子被截断，而不像「这一段没算进成交率」。
+          ...(segment.key === 'officialUnknown'
+            ? { borderColor: palette.slate, borderWidth: 1, borderType: 'dashed' }
+            : {}),
+        },
+        data: trend.map((row) => row[segment.key]),
+      })),
       {
         // 率线用品红：柱子里已经有一根品牌紫，两者在图例里分不出来。
-        // connectNulls 保持 false —— 没数据的月份必须断开，连起来等于凭空补一段趋势。
-        name: '当月转化率',
+        // connectNulls 保持 false —— 追踪不到的月份必须断开，连起来等于凭空补一段趋势。
+        name: '队列成交率',
+        type: 'line',
+        yAxisIndex: 1,
+        z: 5,
+        smooth: false,
+        connectNulls: false,
+        lineStyle: { width: 2.4, color: palette.magenta },
+        itemStyle: { color: palette.magenta },
+        data: trend.map(ratePoint),
+        silent: !hasAnyRate,
+      },
+      {
+        // 下界：把「正式版·无成交记录」整段都当成没成交。真值在两条线之间。
+        name: '队列成交率下界',
         type: 'line',
         yAxisIndex: 1,
         smooth: false,
         connectNulls: false,
-        symbolSize: 7,
-        lineStyle: { width: 2.4, color: tokens.accentEnd },
-        itemStyle: { color: tokens.accentEnd },
-        data: trend.map((row) => row.conversionRate),
-        silent: !hasAnyRate,
+        symbol: 'none',
+        lineStyle: { width: 1.2, type: 'dashed', color: palette.magenta, opacity: 0.5 },
+        data: trend.map((row) => row.conversionRateLow),
+        tooltip: { show: false },
+        silent: true,
       },
     ],
   };
@@ -685,7 +741,7 @@ function TrialInventoryBar({ inventory, asOfDate, tokens }) {
 }
 
 
-function ComparisonTrendline({ row }) {
+function ComparisonTrendline({ row, tokens }) {
   const tone = safeTone(row.statusTone);
   // value 为 null 表示该月没导入售前明细：不能当成 0 画进折线，否则「没上传」看着就是「掉到 0」。
   const values = row.points.map((point) => point.value).filter((value) => value !== null);
@@ -695,15 +751,22 @@ function ComparisonTrendline({ row }) {
   // 全平时压在中线，避免除零把折线甩出画布。
   const pointY = (value) => (span === 0 ? 50 : 82 - ((value - min) / span) * 64);
   const pointX = (index) => (row.points.length === 1 ? 50 : 4 + (index / (row.points.length - 1)) * 92);
-  const polyline = row.points
-    .map((point, index) => (point.value === null ? null : `${pointX(index)},${pointY(point.value)}`))
-    .filter(Boolean)
-    .join(' ');
+  let startsSegment = true;
+  const path = row.points.map((point, index) => {
+    if (point.value === null) {
+      startsSegment = true;
+      return '';
+    }
+    const command = startsSegment ? 'M' : 'L';
+    startsSegment = false;
+    return `${command}${pointX(index)} ${pointY(point.value)}`;
+  }).join(' ');
 
   return (
     <article className="dlv-comparison-item">
       <figure
         className={`dlv-slope dlv-slope--${tone}`}
+        style={{ '--dlv-slope-line': comparisonLineColor(row.key, tokens) }}
         aria-label={`${row.label}最近${row.points.length}个月：${row.points.map((point) => `${point.monthLabel}${point.label}`).join('，')}`}
       >
         <figcaption className="dlv-slope__head">
@@ -713,46 +776,28 @@ function ComparisonTrendline({ row }) {
             <b>{row.changeLabel}</b>
           </span>
         </figcaption>
-        <svg className="dlv-slope__plot" viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="30" aria-hidden="true" focusable="false">
-          <polyline className="dlv-slope__line" points={polyline} vectorEffect="non-scaling-stroke" />
-          {row.points.map((point, index) => (point.value === null ? null : (
-            <circle
-              key={point.monthKey}
-              className={`dlv-slope__point${index < row.points.length - 1 ? ' dlv-slope__point--previous' : ' dlv-slope__point--current'}`}
-              cx={pointX(index)}
-              cy={pointY(point.value)}
-              r={index === row.points.length - 1 ? 4.5 : 3}
-              vectorEffect="non-scaling-stroke"
-            />
-          )))}
+        <svg className="dlv-slope__plot" viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="36" aria-hidden="true" focusable="false">
+          <path className="dlv-slope__line" d={path} pathLength="1" vectorEffect="non-scaling-stroke" />
         </svg>
-        <div className="dlv-slope__values">
-          {row.points.map((point, index) => (
-            <span key={point.monthKey} className={index === row.points.length - 1 ? 'is-current' : undefined}>
-              <em>{compactMonthLabel(point.monthLabel)}</em>
-              <b>{point.label}</b>
-            </span>
-          ))}
-        </div>
       </figure>
     </article>
   );
 }
 
-function ComparisonBand({ rows, monthLabel }) {
+function ComparisonBand({ rows, monthLabel, tokens }) {
   const monthCount = rows[0]?.points?.length || 0;
   return (
     <section className="dlv-comparison-band" aria-labelledby="delivery-comparison-title">
       <header className="dlv-comparison-head">
         <div>
           <h3 id="delivery-comparison-title">近 {monthCount} 个月交付对比</h3>
-          <p>折线看走势，右上角环比看最近一个月的幅度；风险和周期下降为改善</p>
+          <p>彩色折线看走势，右上角环比看最近一个月的幅度；风险和周期下降为改善</p>
         </div>
         <span className="dlv-period-note">截至 {monthLabel}</span>
       </header>
       {rows.length ? (
         <div className="dlv-comparison-grid">
-          {rows.map((row) => <ComparisonTrendline row={row} key={row.key} />)}
+          {rows.map((row) => <ComparisonTrendline row={row} tokens={tokens} key={row.key} />)}
         </div>
       ) : <EmptyBlock text="该月暂无可比较数据" />}
     </section>
@@ -1183,13 +1228,14 @@ export default function DeliveryPanel({
           <ComparisonBand
             rows={snapshot.comparisonSeries?.length ? snapshot.comparisonSeries : []}
             monthLabel={snapshot.monthLabel}
+            tokens={tokens}
           />
 
           <Panel
             className="dlv-card--conversion-trend"
-            title={usesAccountTrend ? '在试账号与月度成交转化' : '每月试用转化趋势'}
+            title={usesAccountTrend ? '试用队列去向（按开通月份）' : '每月试用转化趋势'}
             subtitle={usesAccountTrend
-              ? `快照 ${snapshot.currentCustomerSnapshotDate} · 左柱按开通月（各月之和等于顶部「当前试用用户」），右柱与转化率按成交月，两者不是同一批账号 · 成交仅 ${formatInt(snapshot.accountKnownDealTotal)} 笔有成交日期记录，售前明细 2026-05 起才维护 · 转化率 = 当月成交 ÷ 当月在试（售前明细口径），未覆盖或样本过小的月份不给点`
+              ? `快照 ${snapshot.currentCustomerSnapshotDate} · 一根柱 = 一批同月开通的账号，四段是它们今天的去向（「仍在试」各月之和等于顶部「当前试用用户」） · 成交率 = 已成交 ÷ 去向已知三段，「正式版·无成交记录」不进分子分母，虚线是把它整段算作未成交的下界 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}（共 ${formatInt(snapshot.accountKnownDealTotal)} 笔），更早的队列不给点，空心点表示仍在继续成交`
               : '按试用开始月份分组，成交只认试用到期后 7 天内（含已批延期）；虚线段的队列尚未走完观察期'}
           >
             {conversionTrendOption ? (

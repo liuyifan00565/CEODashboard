@@ -6,7 +6,8 @@
 */
 import { queryRows } from './db.js';
 import { TRIAL_LEVEL, loadSalesChannelResolver, resolveSalesChannel } from './currentCustomerSync.js';
-import { readMonthlyConversions } from './conversionEvents.js';
+import { CONVERSION_EVENTS_SQL, FIRST_CONVERSION_PER_ACCOUNT_SQL, readMonthlyConversions } from './conversionEvents.js';
+import { OFFICIAL_LEVELS } from './openingMetricTypes.js';
 
 /** 解析不到销售归属时的占位渠道；不并入任何真实渠道，避免把数字算错。 */
 export const UNASSIGNED_CHANNEL_KEY = 'unassigned';
@@ -46,32 +47,63 @@ export async function readCurrentTrialChannelCounts(connection, { snapshotDate, 
 }
 
 /**
- * 仍在试的账号按开通月份汇总，旧月份在前。
- * 谓词必须与 readCurrentTrialChannelCounts 完全一致，否则各月之和不等于顶部
- * 「当前试用用户」KPI。本地库全部在试账号的 opened_at 都非空；真为空也只会少一行。
+ * 账号按**开通月份**归队，每队按当前去向拆成四段，旧月份在前。
+ * 同一个 x 位置只代表一批账号，柱子的分段就是这批账号的去向，转化率是这根柱自己的算术，
+ * 不需要跨月对照——这正是它取代「左柱按开通月 / 右柱按成交月」那张合并图的原因。
  *
- * 这里**只出在试数**，不出成交数：成交要按成交日期归月，而成交日期只在售前明细里，
- * 与转化率的分母（当月在试的售前试用客户）同源，两者一起在前端算，见
- * presaleTrialDelivery.js 的 buildDealMonthSeries。
+ * 四段：
+ * - still_trial 仍在试：谓词必须与 readCurrentTrialChannelCounts 完全一致，否则各月之和
+ *   不等于顶部「当前试用用户」KPI。本地库全部在试账号的 opened_at 都非空。
+ * - won 已成交：有「试用版 → 正式版」跃迁记录的账号，按**开通月**归队（不是成交月）。
+ * - lapsed 试用到期未成交：仍停在试用版且已过期/停用，没有成交记录。
+ * - official_unknown 正式版·无成交记录：当前是正式版但查不到跃迁日。既可能是从没试用过的
+ *   直签，也可能是等级历史（2026-07-27 起）和售前 deal_at（2026-05 起）都覆盖不到的旧成交。
+ *   两者在现有数据里分不开，所以单独画一段，不并进分子也不并进分母——这段有多高，
+ *   转化率的不确定性就有多大。
+ *
+ * 个人版(1)/免费版(5) 且无成交记录的账号从不进试用漏斗，四段都不计。
  */
 export async function readTrialCohortsByOpenedMonth(connection, { snapshotDate }) {
   if (!snapshotDate) return [];
+  const alive = '(p.status = 1 AND COALESCE(p.expires_at >= ?, FALSE))';
   const rows = await queryRows(connection, `
-    SELECT to_char(p.opened_at, 'YYYY-MM') AS opened_month, COUNT(*) AS still_trial
+    WITH conv AS (${FIRST_CONVERSION_PER_ACCOUNT_SQL})
+    SELECT to_char(p.opened_at, 'YYYY-MM') AS opened_month,
+           COUNT(*) FILTER (WHERE c.account_id IS NULL AND l.level = ? AND ${alive}) AS still_trial,
+           COUNT(*) FILTER (WHERE c.account_id IS NOT NULL) AS won,
+           COUNT(*) FILTER (WHERE c.account_id IS NULL AND l.level = ? AND NOT ${alive}) AS lapsed,
+           COUNT(*) FILTER (WHERE c.account_id IS NULL AND l.level IN (${OFFICIAL_LEVELS.join(', ')})) AS official_unknown
     FROM fact_account_level_daily l
     JOIN dim_platform_account p ON p.account_id = l.account_id
+    LEFT JOIN conv c ON c.account_id = p.account_id
     WHERE l.stat_date = ?
-      AND l.level = ?
-      AND p.expires_at >= ?
-      AND p.status = 1
       AND p.opened_at IS NOT NULL
     GROUP BY to_char(p.opened_at, 'YYYY-MM')
     ORDER BY to_char(p.opened_at, 'YYYY-MM')
-  `, [snapshotDate, TRIAL_LEVEL, snapshotDate]);
+  `, [TRIAL_LEVEL, snapshotDate, TRIAL_LEVEL, snapshotDate, snapshotDate]);
   return rows.map((row) => ({
     monthKey: String(row.opened_month),
     stillTrial: Number(row.still_trial || 0),
+    won: Number(row.won || 0),
+    lapsed: Number(row.lapsed || 0),
+    officialUnknown: Number(row.official_unknown || 0),
   }));
+}
+
+/**
+ * 成交跃迁日的覆盖窗口。队列成交率只有在队列的成交窗口落进这个区间时才算得准：
+ * 早于 start 的队列，它们的成交发生在追踪开始之前，全部掉进 official_unknown，
+ * 画出来会是一条假的 0% 线；晚于 end 的队列还在继续成交，当前值只是下限。
+ */
+export async function readDealTrackingRange(connection) {
+  const rows = await queryRows(connection, `
+    SELECT MIN(deal_date) AS start_date, MAX(deal_date) AS end_date
+    FROM (${CONVERSION_EVENTS_SQL}) AS all_events
+  `);
+  return {
+    start: rows[0]?.start_date ? String(rows[0].start_date).slice(0, 10) : '',
+    end: rows[0]?.end_date ? String(rows[0].end_date).slice(0, 10) : '',
+  };
 }
 
 /**
@@ -91,13 +123,21 @@ export async function readMonthlyCurrentCustomerDeals(connection, options) {
 export async function readCurrentCustomerDelivery(connection, { monthStart, asOfDate }) {
   const snapshotDate = await readLatestSnapshotDate(connection);
   if (!snapshotDate) {
-    return { available: false, snapshotDate: '', trialChannelCounts: [], trialCohortsByMonth: [], deals: [] };
+    return {
+      available: false,
+      snapshotDate: '',
+      trialChannelCounts: [],
+      trialCohortsByMonth: [],
+      dealTrackingRange: { start: '', end: '' },
+      deals: [],
+    };
   }
 
   const resolver = await loadSalesChannelResolver(connection);
-  const [trialChannelCounts, trialCohortsByMonth, deals] = await Promise.all([
+  const [trialChannelCounts, trialCohortsByMonth, dealTrackingRange, deals] = await Promise.all([
     readCurrentTrialChannelCounts(connection, { snapshotDate, resolver }),
     readTrialCohortsByOpenedMonth(connection, { snapshotDate }),
+    readDealTrackingRange(connection),
     readMonthlyCurrentCustomerDeals(connection, {
       monthStart,
       asOfDate,
@@ -105,5 +145,5 @@ export async function readCurrentCustomerDelivery(connection, { monthStart, asOf
     }),
   ]);
 
-  return { available: true, snapshotDate, trialChannelCounts, trialCohortsByMonth, deals };
+  return { available: true, snapshotDate, trialChannelCounts, trialCohortsByMonth, dealTrackingRange, deals };
 }

@@ -255,103 +255,86 @@ function trialRow(overrides) {
   };
 }
 
-test('两根柱月份含义不同：仍在试按开通月，成交按成交月', () => {
+const TRACKING = { start: '2026-05-01', end: '2026-09-30' };
+
+test('成交按开通月归队，不是成交月：一根柱就是一批账号', () => {
   const snapshot = buildPresaleTrialSnapshot({
     ...SNAPSHOT_INPUT,
-    trials: [
-      // 2026-04 开通、2026-06 成交：成交必须记在 6 月，不是 4 月
-      trialRow({
-        id: '1',
-        trialStartDate: '2026-04-10',
-        baseExpiryDate: '2026-06-20',
-        currentExpiryDate: '2026-06-20',
-        trialCompletedAt: '2026-06-18 00:00:00',
-        dealAt: '2026-06-18 00:00:00',
-      }),
-    ],
     currentCustomer: {
       available: true,
       snapshotDate: '2026-07-28',
+      dealTrackingRange: TRACKING,
       trialChannelCounts: [{ channelKey: 'online', count: 78 }],
+      // 2026-04 开通的那批里有 6 个成交（成交日期落在 6 月），仍要记在 4 月这根柱上
       trialCohortsByMonth: [
-        { monthKey: '2026-04', stillTrial: 4 },
-        { monthKey: '2026-07', stillTrial: 74 },
+        { monthKey: '2026-04', stillTrial: 4, won: 6, lapsed: 20, officialUnknown: 30 },
+        { monthKey: '2026-07', stillTrial: 74, won: 0, lapsed: 5, officialUnknown: 12 },
       ],
       deals: [],
     },
   });
 
   const byMonth = Object.fromEntries(snapshot.accountConversionTrend.map((row) => [row.monthKey, row]));
-  assert.equal(byMonth['2026-04'].stillTrial, 4);
-  assert.equal(byMonth['2026-04'].dealsInMonth, 0, '4 月开通的那笔成交不能记在 4 月');
-  assert.equal(byMonth['2026-06'].dealsInMonth, 1, '成交按 deal_at 记在 6 月');
-  assert.equal(byMonth['2026-06'].stillTrial, 0, '6 月没有仍在试的账号也要出现，因为当月有成交');
-  assert.equal(snapshot.accountKnownDealTotal, 1);
+  assert.equal(byMonth['2026-04'].won, 6, '成交跟着开通月走，不按 deal_at 换月');
+  assert.equal(byMonth['2026-04'].knownCohort, 30, '分母 = 仍在试 + 已成交 + 到期未成交');
+  assert.equal(byMonth['2026-04'].officialUnknown, 30, '去向不明单独一段，不进分母');
+  assert.equal(byMonth['2026-06'], undefined, '成交月不再单独造一根柱');
+  assert.equal(snapshot.accountKnownDealTotal, 6);
+  assert.equal(snapshot.accountUnknownTotal, 42);
 });
 
-test('转化率按成交月给出，售前未覆盖或样本过小的月份为 null', () => {
-  // 25 条 5 月开始的试用，其中 5 条 5 月内成交；6 月一条都没导入
-  const trials = [];
-  for (let index = 0; index < 25; index += 1) {
-    trials.push(trialRow({
-      id: String(index + 1),
-      trialStartDate: '2026-05-06',
-      baseExpiryDate: '2026-05-28',
-      currentExpiryDate: '2026-05-28',
-      ...(index < 5 ? { trialCompletedAt: '2026-05-20 00:00:00', dealAt: '2026-05-20 00:00:00' } : {}),
-    }));
-  }
+test('成交率是这根柱自己的算术，下界把去向不明整段算作未成交', () => {
   const snapshot = buildPresaleTrialSnapshot({
     ...SNAPSHOT_INPUT,
-    trials,
     currentCustomer: {
       available: true,
       snapshotDate: '2026-07-28',
+      dealTrackingRange: TRACKING,
       trialChannelCounts: [{ channelKey: 'online', count: 74 }],
       trialCohortsByMonth: [
-        { monthKey: '2026-05', stillTrial: 4 },
-        { monthKey: '2026-06', stillTrial: 8 },
-        { monthKey: '2026-07', stillTrial: 74 },
+        { monthKey: '2026-05', stillTrial: 5, won: 5, lapsed: 15, officialUnknown: 25 },
+        { monthKey: '2026-07', stillTrial: 74, won: 0, lapsed: 0, officialUnknown: 0 },
+      ],
+      deals: [],
+    },
+  });
+
+  const may = snapshot.accountConversionTrend.find((row) => row.monthKey === '2026-05');
+  assert.equal(may.conversionRate, 20, '5 ÷ (5+5+15) = 20%，图上除得出来');
+  assert.equal(may.conversionRateLow, 10, '5 ÷ (25+25) = 10%，去向不明全算未成交');
+});
+
+test('成交追踪覆盖不到的队列不给率：假 0% 比断线更容易被读错', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      dealTrackingRange: TRACKING,
+      trialChannelCounts: [{ channelKey: 'online', count: 74 }],
+      trialCohortsByMonth: [
+        // 追踪从 2026-05 才开始，3 月队列的成交发生在那之前，全部掉进去向不明
+        { monthKey: '2026-03', stillTrial: 2, won: 0, lapsed: 40, officialUnknown: 60 },
+        // 成交窗口整段在追踪终点 2026-09-30 之后，一笔都还观察不到
+        { monthKey: '2026-10', stillTrial: 50, won: 0, lapsed: 3, officialUnknown: 9 },
+        // 观察窗（月末 + 60 天）越过追踪终点，仍在继续成交，当前值只是下限
+        { monthKey: '2026-08', stillTrial: 30, won: 3, lapsed: 10, officialUnknown: 5 },
+        // 分母只有 3 个，一笔成交就能甩到 33%
+        { monthKey: '2026-06', stillTrial: 1, won: 1, lapsed: 1, officialUnknown: 0 },
       ],
       deals: [],
     },
   });
 
   const byMonth = Object.fromEntries(snapshot.accountConversionTrend.map((row) => [row.monthKey, row]));
-  // 5 月：25 个在试、5 个成交 → 20%
-  assert.equal(byMonth['2026-05'].inTrialDuringMonth, 25);
-  assert.equal(byMonth['2026-05'].conversionRate, 20);
-  // 6/7 月售前明细一行都没有，0% 会被读成「一个都没成」，必须置空
-  assert.equal(byMonth['2026-06'].conversionRate, null);
-  assert.equal(byMonth['2026-07'].conversionRate, null);
-});
-
-test('在试样本小于阈值时不给转化率：一笔成交不该把率甩到 100%', () => {
-  const snapshot = buildPresaleTrialSnapshot({
-    ...SNAPSHOT_INPUT,
-    trials: [
-      trialRow({
-        id: '1',
-        trialStartDate: '2026-03-02',
-        baseExpiryDate: '2026-03-20',
-        currentExpiryDate: '2026-03-20',
-        trialCompletedAt: '2026-03-18 00:00:00',
-        dealAt: '2026-03-18 00:00:00',
-      }),
-    ],
-    currentCustomer: {
-      available: true,
-      snapshotDate: '2026-07-28',
-      trialChannelCounts: [{ channelKey: 'online', count: 74 }],
-      trialCohortsByMonth: [{ monthKey: '2026-07', stillTrial: 74 }],
-      deals: [],
-    },
-  });
-
-  const march = snapshot.accountConversionTrend.find((row) => row.monthKey === '2026-03');
-  assert.equal(march.dealsInMonth, 1, '成交本身照常显示');
-  assert.equal(march.inTrialDuringMonth, 1);
-  assert.equal(march.conversionRate, null, '分母只有 1 个，不给率');
+  assert.equal(byMonth['2026-03'].coverage, 'preTracking');
+  assert.equal(byMonth['2026-03'].conversionRate, null, '追踪开始前的队列不给点');
+  // 两种「不给点」原因相反，tooltip 文案不同，不能合成一个状态
+  assert.equal(byMonth['2026-10'].coverage, 'postTracking');
+  assert.equal(byMonth['2026-10'].conversionRate, null, '还观察不到的队列也不给点');
+  assert.equal(byMonth['2026-08'].coverage, 'accruing');
+  assert.equal(byMonth['2026-08'].conversionRate, 7, '仍在成交也给点，但标成空心');
+  assert.equal(byMonth['2026-06'].conversionRate, null, '分母小于 20 不给率');
 });
 
 test('没有账号快照时构成图回退售前明细四段，四段之和等于累计', () => {
