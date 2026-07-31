@@ -68,7 +68,7 @@ test('当前试用分布统计全部月份中状态正常且快照日未到期�
   assert.deepEqual(observedParams, ['2026-07-28', 2, '2026-07-28']);
 });
 
-test('成交明细按成交事件的成交日期读取，渠道解析不到即待归属', async () => {
+test('成交明细按成交事件的成交日期读取，售前显式渠道优先于销售代称', async () => {
   let observedSql = '';
   let observedParams = [];
   const connection = stubConnection({
@@ -76,8 +76,8 @@ test('成交明细按成交事件的成交日期读取，渠道解析不到即�
       observedSql = sql;
       observedParams = params;
       return [
-        { account_id: 'A1', deal_date: '2026-07-05', to_level: 9, sales_manager: '雪姐', nick_name: '张三', company_name: '甲公司' },
-        { account_id: 'A2', deal_date: '2026-07-08', to_level: 6, sales_manager: '陈总', nick_name: '', company_name: '乙公司' },
+        { account_id: 'A1', deal_date: '2026-07-05', to_level: 9, source_channel_key: null, sales_manager: '雪姐', nick_name: '张三', company_name: '甲公司' },
+        { account_id: 'A2', deal_date: '2026-07-08', to_level: 6, source_channel_key: 'agent', sales_manager: '陈总', nick_name: '', company_name: '乙公司' },
       ];
     },
   });
@@ -93,12 +93,13 @@ test('成交明细按成交事件的成交日期读取，渠道解析不到即�
   assert.match(observedSql, /fact_presale_trial/, '售前人工成交日期补 2026-07 之前的历史');
   assert.match(observedSql, /e\.deal_date >= \?/, '按成交日期而不是开通时间圈定月份');
   assert.doesNotMatch(observedSql, /p\.opened_at\s*>=/, '开通时间不得再参与月份筛选');
+  assert.match(observedSql, /channel\.channel_key AS source_channel_key/, '售前明细的显式渠道随成交事件带出');
   assert.deepEqual(observedParams, ['2026-07-01', '2026-07-28']);
   assert.equal(deals[0].channelKey, 'east', '代称表补上后立刻按新映射归属');
   assert.equal(deals[0].dealDate, '2026-07-05');
   assert.equal(deals[0].versionKey, 'level-9');
   assert.equal(deals[0].versionName, '启航版');
-  assert.equal(deals[1].channelKey, UNASSIGNED_CHANNEL_KEY, '解析不到时不回落历史猜测渠道');
+  assert.equal(deals[1].channelKey, 'agent', '售前明细已明确渠道时不再被平台代称降为待归属');
   assert.equal(deals[1].versionName, '卓越版');
   assert.equal(deals[1].customerName, '乙公司', '账号名为空时回落公司名');
 });

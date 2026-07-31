@@ -2275,6 +2275,7 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260729_revenue_structure_unallocated	20260729_revenue_structure_unallocated.sql	2026-07-29 10:00:00
 20260730_account_page_access	20260730_account_page_access.sql	2026-07-30 10:00:00
 20260730_custom_role	20260730_custom_role.sql	2026-07-30 14:00:00
+20260731_presale_conversion_identity_channels	补齐六月成交客户别名；售前显式渠道优先于平台销售代称	2026-07-31 11:30:00
 \.
 
 

@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-31 CST | Update content: 历史售前成交优先使用导入渠道，并通过明确客户别名补齐 2026 年 6 月两条账号关联。 -->
 <!-- Update time: 2026-07-29 CST | Update content: 当前试用统计全部月份中状态正常且未过期的账号，无法解析销售归属时继续进入待归属。 -->
 <!-- Update time: 2026-07-28 CST | Update content: 该实现已与 dim_platform_account 模型合并，详见 platform-account-table.md。 -->
 <!-- Update time: 2026-07-28 CST | Update content: 成交版本恢复为环形占比图，按 dim_platform_account.opened_at 统计正式版成交；当前试用只统计未过期账号。 -->
@@ -313,7 +314,17 @@ const distribution = usesCurrentCustomerSnapshot
 - 当前试用用户分布：`当前试用用户渠道构成 · 快照 {日期}`
 - 成交版本占比：`{渠道} · 按当前客户开通时间统计本月成交 N个`；环形图中心显示总数，图例显示各正式版本数量与占比
 
-### 6.3 刻意**不改**的地方
+### 6.3 历史成交渠道与客户身份修复（2026-07-31）
+
+- `fact_presale_trial` 已维护 `channel_id` 的历史成交，渠道构成优先使用这条显式事实；平台
+  `sales_manager` 只用于没有售前渠道事实的自动跃迁事件。这样 `代理-吴总`、`华南直营` 等
+  平台代称不会把已知渠道降为「待归属」。
+- 迁移 `20260731_presale_conversion_identity_channels` 为两条六月成交补充稳定客户别名：
+  `广水乐尧纺织有限公司-主账号`、`杭州市第一人民医院&福客`。平台账号每日整表重建后，
+  `resolveComputeCustomerIds` 会继续从别名表恢复 `customer_id`，不是一次性手改。
+- 修复后六月成交渠道闭合为 52 个：线上 41、代理 7、华南线下 3、华东线下 1，待归属 0。
+
+### 6.4 刻意**不改**的地方
 
 - KPI「完成成交用户」仍走售前手工导入口径。它参与月度环比（`COMPARISON_DEFINITIONS`），换成新口径会让本月与上月跨两种口径比较
 - 环图「按金额」及其下钻 `versionBreakdown` 保持旧口径

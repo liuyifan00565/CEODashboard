@@ -84,6 +84,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260724_crm_manual_sync_progress',
     '20260728_current_customer_snapshot',
     '20260728_sales_roster_channels',
+    '20260731_presale_conversion_identity_channels',
     '20260720_daily_data_correction',
     '20260721_drop_dead_tables',
     '20260721_drop_legacy_compute_tables',
@@ -182,6 +183,20 @@ test('sales roster migration and full seed keep the exact-name channel mapping t
   assert.match(fullInitSource, /\('刘炳钦', 'online'\)/);
   assert.match(fullInitSource, /\('南棠', 'agent'\)/);
   assert.match(fullInitSource, /销售花名册 2026-07-28/);
+});
+
+test('presale conversion repair keeps explicit customer aliases in a required migration', () => {
+  const version = '20260731_presale_conversion_identity_channels';
+  const migration = MIGRATION_MANIFEST.find((entry) => entry.version === version);
+  assert.ok(migration, 'presale conversion repair migration should be registered');
+  assert.equal(migration.phase, 'customer');
+  assert.equal(migration.required, true);
+
+  const migrationSource = readFileSync(path.join(repositoryRoot, migration.sourceFile), 'utf8');
+  assert.match(migrationSource, /广水乐尧纺织有限公司-主账号/);
+  assert.match(migrationSource, /杭州市第一人民医院&福客/);
+  assert.match(migrationSource, /UPDATE dim_platform_account AS account/);
+  assert.match(fullInitSource, new RegExp(version));
 });
 
 test('full PostgreSQL seed keeps one newline convention so COPY blocks remain importable', () => {

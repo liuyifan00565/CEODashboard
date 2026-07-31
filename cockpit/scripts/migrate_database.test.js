@@ -80,6 +80,7 @@ test('uses the shared dependency order and includes account and customer-name mi
       'customer:20260724_crm_manual_sync_progress',
       'customer:20260728_current_customer_snapshot',
       'customer:20260728_sales_roster_channels',
+      'customer:20260731_presale_conversion_identity_channels',
       'daily:20260720_daily_data_correction',
       'cleanup:20260721_drop_dead_tables',
       'cleanup:20260721_drop_legacy_compute_tables',
