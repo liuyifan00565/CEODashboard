@@ -231,7 +231,7 @@
 .dlv-slope {
   min-width: 0;
   display: grid;
-  grid-template-rows: auto 36px;
+  grid-template-rows: auto 36px auto;
   gap: 2px;
   margin: 0;
   color: var(--muted);
@@ -295,7 +295,7 @@
 
 .dlv-slope__line {
   fill: none;
-  stroke: var(--dlv-slope-line, var(--accent-mid));
+  stroke: var(--accent-mid);
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -303,6 +303,48 @@
   stroke-dashoffset: 1;
   opacity: .92;
   animation: dlv-slope-draw .22s ease-out forwards;
+}
+
+.dlv-slope__point {
+  fill: var(--accent-mid);
+  stroke: var(--dashboard-card-bg);
+  stroke-width: 1.4;
+}
+
+.dlv-slope__values {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.dlv-slope__values span {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.dlv-slope__values em,
+.dlv-slope__values b {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 9px;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlv-slope__values em {
+  font-style: normal;
+  font-weight: 540;
+}
+
+.dlv-slope__values b {
+  color: var(--text);
+  font-weight: 680;
 }
 
 @keyframes dlv-slope-draw {

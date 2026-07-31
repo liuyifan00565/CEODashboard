@@ -1500,10 +1500,10 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
 
   assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<TrialInventoryBar[\s\S]*?<ComparisonBand[\s\S]*?每月试用转化趋势[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?成交版本占比[\s\S]*?成交客户渠道构成[\s\S]*?<ExtensionPanel/);
   assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?point\.label[\s\S]*?row\.status[\s\S]*?row\.changeLabel/);
-  // 每项只显示一条固定分类色折线；状态色只留给右上角环比结论
-  assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?comparisonLineColor\(row\.key, tokens\)[\s\S]*?<path className="dlv-slope__line"/);
-  assert.doesNotMatch(deliveryPanelSource, /dlv-slope__point|dlv-slope__values/);
-  assert.match(deliveryPanelSource, /彩色折线看走势，右上角环比看最近一个月的幅度；风险和周期下降为改善/);
+  // 六项共用品牌紫折线并保留月份/数值标签；状态色只留给右上角环比结论
+  assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?<path className="dlv-slope__line"[\s\S]*?dlv-slope__point[\s\S]*?dlv-slope__values/);
+  assert.doesNotMatch(deliveryPanelSource, /comparisonLineColor|COMPARISON_LINE_KEYS|--dlv-slope-line/);
+  assert.match(deliveryPanelSource, /统一紫色折线看走势，右上角环比看最近一个月的幅度；风险和周期下降为改善/);
   // 存量视角与队列视角必须同时在页面上
   assert.match(deliveryPanelSource, /累计试用用户[\s\S]*?累计转化率/);
   assert.doesNotMatch(deliveryPanelSource, /灰底为试用数，填充为其中成交数/);
@@ -1547,7 +1547,9 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelCss, /\.dlv-stage-labels\s*\{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
   assert.match(deliveryPanelCss, /\.dlv-version-drawer\s*\{[\s\S]*?border: 1px solid var\(--line-2\);[\s\S]*?backdrop-filter: var\(--glass-blur\);[\s\S]*?box-shadow: var\(--glass-shadow\);/);
   assert.match(deliveryPanelCss, /\.dlv-comparison-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\);/);
-  assert.match(deliveryPanelCss, /\.dlv-slope\s*\{[\s\S]*?grid-template-rows: auto 36px;/);
+  assert.match(deliveryPanelCss, /\.dlv-slope\s*\{[\s\S]*?grid-template-rows: auto 36px auto;/);
+  assert.match(deliveryPanelCss, /\.dlv-slope__line\s*\{[\s\S]*?stroke: var\(--accent-mid\);/);
+  assert.match(deliveryPanelCss, /\.dlv-slope__values\s*\{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
   assert.match(deliveryPanelCss, /\.dlv-slope__line\s*\{[\s\S]*?animation: dlv-slope-draw \.22s ease-out forwards;/);
   assert.match(deliveryPanelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.dlv-slope__line,[\s\S]*?animation: none;[\s\S]*?stroke-dashoffset: 0;/);
   assert.match(deliveryPanelCss, /@media \(max-width: 1200px\)[\s\S]*?\.dlv-comparison-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}[\s\S]*?\.dlv-overview-grid,[\s\S]*?\.dlv-execution-grid \{ grid-template-columns: 1fr; \}/);

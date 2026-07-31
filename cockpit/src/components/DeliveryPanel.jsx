@@ -63,15 +63,6 @@ const VERSION_COLORS_LIGHT = [
   CATEGORICAL_LIGHT.violet, CATEGORICAL_LIGHT.cyan, CATEGORICAL_LIGHT.magenta, CATEGORICAL_LIGHT.amber,
   CATEGORICAL_LIGHT.indigo, CATEGORICAL_LIGHT.blue, CATEGORICAL_LIGHT.slate,
 ];
-const COMPARISON_LINE_KEYS = {
-  newTrials: 'violet',
-  convertedCustomers: 'cyan',
-  conversionRate: 'magenta',
-  expectedAmountWan: 'indigo',
-  urgentRisk: 'amber',
-  averageTrialDays: 'blue',
-};
-
 function isLightTheme(tokens) {
   return tokens?.theme === 'light';
 }
@@ -87,11 +78,6 @@ function channelColor(channelKey, index, tokens) {
 function versionColor(index, tokens) {
   const list = isLightTheme(tokens) ? VERSION_COLORS_LIGHT : VERSION_COLORS;
   return list[index % list.length];
-}
-
-function comparisonLineColor(metricKey, tokens) {
-  const palette = isLightTheme(tokens) ? CATEGORICAL_LIGHT : CATEGORICAL;
-  return palette[COMPARISON_LINE_KEYS[metricKey]] || palette.violet;
 }
 
 const TONE_NAMES = new Set(['good', 'warn', 'risk', 'neutral', 'info', 'primary']);
@@ -885,32 +871,26 @@ function TrialInventoryBar({ inventory, asOfDate, tokens }) {
 }
 
 
-function ComparisonTrendline({ row, tokens }) {
+function ComparisonTrendline({ row }) {
   const tone = safeTone(row.statusTone);
   // value 为 null 表示该月没导入售前明细：不能当成 0 画进折线，否则「没上传」看着就是「掉到 0」。
-  const values = row.points.map((point) => point.value).filter((value) => value !== null);
+  const plottedPoints = row.points.filter((point) => point.value !== null);
+  const values = plottedPoints.map((point) => point.value);
   const max = values.length ? Math.max(...values) : 0;
   const min = values.length ? Math.min(...values) : 0;
   const span = max - min;
   // 全平时压在中线，避免除零把折线甩出画布。
   const pointY = (value) => (span === 0 ? 50 : 82 - ((value - min) / span) * 64);
-  const pointX = (index) => (row.points.length === 1 ? 50 : 4 + (index / (row.points.length - 1)) * 92);
-  let startsSegment = true;
-  const path = row.points.map((point, index) => {
-    if (point.value === null) {
-      startsSegment = true;
-      return '';
-    }
-    const command = startsSegment ? 'M' : 'L';
-    startsSegment = false;
-    return `${command}${pointX(index)} ${pointY(point.value)}`;
-  }).join(' ');
+  // 只画真实值，但把可用点均匀铺满画布；缺失月份不再把线截在卡片中间。
+  const pointX = (index) => (plottedPoints.length <= 1 ? 50 : 4 + (index / (plottedPoints.length - 1)) * 92);
+  const path = plottedPoints
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${pointX(index)} ${pointY(point.value)}`)
+    .join(' ');
 
   return (
     <article className="dlv-comparison-item">
       <figure
         className={`dlv-slope dlv-slope--${tone}`}
-        style={{ '--dlv-slope-line': comparisonLineColor(row.key, tokens) }}
         aria-label={`${row.label}最近${row.points.length}个月：${row.points.map((point) => `${point.monthLabel}${point.label}`).join('，')}`}
       >
         <figcaption className="dlv-slope__head">
@@ -922,26 +902,44 @@ function ComparisonTrendline({ row, tokens }) {
         </figcaption>
         <svg className="dlv-slope__plot" viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="36" aria-hidden="true" focusable="false">
           <path className="dlv-slope__line" d={path} pathLength="1" vectorEffect="non-scaling-stroke" />
+          {plottedPoints.map((point, index) => (
+            <circle
+              key={point.monthKey}
+              className="dlv-slope__point"
+              cx={pointX(index)}
+              cy={pointY(point.value)}
+              r="3"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
         </svg>
+        <div className="dlv-slope__values">
+          {row.points.map((point) => (
+            <span key={point.monthKey}>
+              <em>{compactMonthLabel(point.monthLabel)}</em>
+              <b>{point.value === null ? '—' : point.label}</b>
+            </span>
+          ))}
+        </div>
       </figure>
     </article>
   );
 }
 
-function ComparisonBand({ rows, monthLabel, tokens }) {
+function ComparisonBand({ rows, monthLabel }) {
   const monthCount = rows[0]?.points?.length || 0;
   return (
     <section className="dlv-comparison-band" aria-labelledby="delivery-comparison-title">
       <header className="dlv-comparison-head">
         <div>
           <h3 id="delivery-comparison-title">近 {monthCount} 个月交付对比</h3>
-          <p>彩色折线看走势，右上角环比看最近一个月的幅度；风险和周期下降为改善</p>
+          <p>统一紫色折线看走势，右上角环比看最近一个月的幅度；风险和周期下降为改善</p>
         </div>
         <span className="dlv-period-note">截至 {monthLabel}</span>
       </header>
       {rows.length ? (
         <div className="dlv-comparison-grid">
-          {rows.map((row) => <ComparisonTrendline row={row} tokens={tokens} key={row.key} />)}
+          {rows.map((row) => <ComparisonTrendline row={row} key={row.key} />)}
         </div>
       ) : <EmptyBlock text="该月暂无可比较数据" />}
     </section>
@@ -1378,7 +1376,6 @@ export default function DeliveryPanel({
           <ComparisonBand
             rows={snapshot.comparisonSeries?.length ? snapshot.comparisonSeries : []}
             monthLabel={snapshot.monthLabel}
-            tokens={tokens}
           />
 
           <Panel
