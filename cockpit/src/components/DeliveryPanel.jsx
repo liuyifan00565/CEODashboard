@@ -28,37 +28,61 @@ const DISTRIBUTION_OPTIONS = [
 const AGE_BAND_OPTIONS = TRIAL_AGE_BANDS.map((band) => ({ value: band.key, label: band.label }));
 const ALL_AGE_BAND_KEYS = AGE_BAND_OPTIONS.map((option) => option.value);
 
+/** 月度成交率图的三条系列，名字必须与 option.series 的 name 逐字一致。 */
+const MONTHLY_SERIES_LEGEND = [
+  { name: '可能成交合计', tone: 'slate' },
+  { name: '当月成交', tone: 'magenta' },
+  { name: '当月成交率', tone: 'magenta' },
+];
+
 /**
- * 账龄开关，长得和 ECharts 图例一样：10px 小方块 + 11px 说明文字，关掉就压暗。
- * 不用 MultiSegmented ——那是一整块玻璃胶囊，杵在扁平图例旁边突兀得很。
+ * 月度成交率图的图例：ECharts 自带图例画在画布里，账龄开关只能放到卡片头部，
+ * 两者一个在画布内一个在画布外，永远排不到同一行。所以关掉自带图例
+ * （`legend.show = false`，但 `legend.selected` 仍然管系列显隐），
+ * 用一行 HTML 把系列开关和账龄开关并排画出来，样式统一。
  *
- * 四个方块都用 slate：这四档全是「可能成交合计」那根柱的一部分，本来就该是同一个颜色。
- * 各给一个颜色会暗示图上有对应的四段，但图上并没有画。
+ * 账龄那组单独框起来并冠以「账龄」：它们筛的是分母口径，和左边三个「显/隐系列」
+ * 不是一回事，混在一排没有分隔会被当成还有四条系列没画出来。
+ * 四个方块同为 slate —— 四档都是「可能成交合计」那根柱的一部分。
  */
-function AgeBandFilter({ value = [], onChange, tokens }) {
-  const swatch = tokens.theme === 'light' ? CATEGORICAL_LIGHT.slate : CATEGORICAL.slate;
-  const toggle = (key) => {
-    const next = value.includes(key) ? value.filter((item) => item !== key) : [...value, key];
-    // 至少留一档，全关掉图就空了
-    if (next.length) onChange?.(next);
+function MonthlyRateLegend({ seriesSelected, onSeriesToggle, ageKeys, onAgeToggle, tokens }) {
+  const palette = tokens.theme === 'light' ? CATEGORICAL_LIGHT : CATEGORICAL;
+  const toneColor = { slate: palette.slate, magenta: palette.magenta };
+  const toggleAge = (key) => {
+    const next = ageKeys.includes(key) ? ageKeys.filter((item) => item !== key) : [...ageKeys, key];
+    // 至少留一档，全关掉分母就空了
+    if (next.length) onAgeToggle?.(next);
   };
+
   return (
-    <div className="dlv-age-filter" role="group" aria-label="按试用账龄筛选分母">
-      {AGE_BAND_OPTIONS.map((option) => {
-        const on = value.includes(option.value);
-        return (
+    <div className="dlv-chart-legend">
+      {MONTHLY_SERIES_LEGEND.map((item) => (
+        <button
+          key={item.name}
+          type="button"
+          className="dlv-chart-legend__btn"
+          aria-pressed={seriesSelected[item.name] !== false}
+          onClick={() => onSeriesToggle?.(item.name)}
+        >
+          <i aria-hidden="true" style={{ background: toneColor[item.tone] }} />
+          {item.name}
+        </button>
+      ))}
+      <span className="dlv-chart-legend__group" role="group" aria-label="按试用账龄筛选分母">
+        <span className="dlv-chart-legend__group-label">账龄</span>
+        {AGE_BAND_OPTIONS.map((option) => (
           <button
             key={option.value}
             type="button"
-            className="dlv-age-filter__btn"
-            aria-pressed={on}
-            onClick={() => toggle(option.value)}
+            className="dlv-chart-legend__btn"
+            aria-pressed={ageKeys.includes(option.value)}
+            onClick={() => toggleAge(option.value)}
           >
-            <i aria-hidden="true" style={{ background: swatch }} />
+            <i aria-hidden="true" style={{ background: palette.slate }} />
             {option.label}
           </button>
-        );
-      })}
+        ))}
+      </span>
     </div>
   );
 }
@@ -465,7 +489,7 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
 //
 // 试用账龄四档不画成堆叠柱，只进 tooltip：这张图是用来比分子分母的，
 // 再叠一层构成会把主对比淹掉。要看构成就 hover。
-function buildMonthlyRateOption({ trend, tokens, selectedAgeBands = null }) {
+function buildMonthlyRateOption({ trend, tokens, selectedAgeBands = null, seriesSelected = {} }) {
   const palette = tokens.theme === 'light' ? CATEGORICAL_LIGHT : CATEGORICAL;
   const labels = trend.map((row) => row.monthKey.slice(2));
   const hasAnyRate = trend.some((row) => row.conversionRate != null);
@@ -497,17 +521,15 @@ function buildMonthlyRateOption({ trend, tokens, selectedAgeBands = null }) {
       enabled: true,
       description: '按成交月份的当月可能成交数、当月成交数（对数刻度并排）与当月成交率',
     },
-    // 与队列图共用同一套边距，两张图逐列对齐；containLabel 会按轴标签宽度收绘图区，必须关掉。
-    grid: PAIRED_TREND_GRID,
+    // 左右与队列图共用同一套边距，两张图逐列对齐；顶部收窄，因为图例挪到画布外面了。
+    // containLabel 会按轴标签宽度收绘图区，必须关掉。
+    grid: { ...PAIRED_TREND_GRID, top: 18 },
+    // 自带图例不画：它在画布里，账龄开关在画布外，两者永远排不到同一行。
+    // 但 legend 组件本身要留着 —— `selected` 仍然是系列显隐的开关，由外面那行 HTML 驱动。
     legend: {
-      top: 0,
-      right: 0,
-      icon: 'roundRect',
-      itemWidth: 10,
-      itemHeight: 10,
-      itemGap: 14,
-      textStyle: { color: tokens.muted, fontSize: 11 },
+      show: false,
       data: ['可能成交合计', '当月成交', '当月成交率'],
+      selected: seriesSelected,
     },
     tooltip: {
       trigger: 'axis',
@@ -1249,6 +1271,8 @@ export default function DeliveryPanel({
   const [monthKey, setMonthKey] = useState(DEFAULT_PRESALE_TRIAL_MONTH);
   const [distributionMetric, setDistributionMetric] = useState('count');
   const [ageBandKeys, setAgeBandKeys] = useState(ALL_AGE_BAND_KEYS);
+  // 系列显隐：只记被关掉的，默认全开。交给 option.legend.selected 生效。
+  const [seriesSelected, setSeriesSelected] = useState({});
   const [distributionChannel, setDistributionChannel] = useState(null);
   const [versionBreakdownOpen, setVersionBreakdownOpen] = useState(false);
   const [conversionChannel, setConversionChannel] = useState('');
@@ -1305,10 +1329,19 @@ export default function DeliveryPanel({
   );
   const monthlyRateOption = useMemo(
     () => (monthlyRateRows.length
-      ? buildMonthlyRateOption({ trend: monthlyRateRows, tokens, selectedAgeBands: ageBandKeys })
+      ? buildMonthlyRateOption({
+        trend: monthlyRateRows,
+        tokens,
+        selectedAgeBands: ageBandKeys,
+        seriesSelected,
+      })
       : null),
-    [monthlyRateRows, tokens, ageBandKeys],
+    [monthlyRateRows, tokens, ageBandKeys, seriesSelected],
   );
+  const toggleMonthlySeries = (name) => setSeriesSelected((current) => ({
+    ...current,
+    [name]: current[name] === false,
+  }));
   const conversionTrendOption = useMemo(
     () => {
       if (snapshot?.accountConversionTrend?.length) {
@@ -1492,10 +1525,14 @@ export default function DeliveryPanel({
               className="dlv-card--conversion-trend"
               title="月度成交率（按成交月份）"
               subtitle={`可能成交 = 该月内任一时刻是试用账号的账号（成交的算到成交前那一段），与当月成交并排画在同一根从 0 起的线性刻度上，柱高之比就是真实之比 · 右上角按试用账龄筛分母，勾掉的档连同它自己的成交一起排除，分子分母同口径 · 按账龄的拆分不画在图上，hover 展开 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给率，空心点表示只覆盖了半个月 · 筛完分母小于 20 的月份也不给率 · 分母不含去向不可还原的账号，是下限`}
-              actions={(
-                <AgeBandFilter value={ageBandKeys} onChange={setAgeBandKeys} tokens={tokens} />
-              )}
             >
+              <MonthlyRateLegend
+                seriesSelected={seriesSelected}
+                onSeriesToggle={toggleMonthlySeries}
+                ageKeys={ageBandKeys}
+                onAgeToggle={setAgeBandKeys}
+                tokens={tokens}
+              />
               <div className="dlv-trend-chart">
                 <EChart option={monthlyRateOption} style={{ height: '100%' }} />
               </div>

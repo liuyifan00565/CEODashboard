@@ -376,15 +376,20 @@
   height: 268px;
 }
 
-/* 账龄开关：刻意长成 ECharts 图例的样子（10px 圆角方块 + 11px 文字 + 14px 间距），
-   就在同一张卡片的图例旁边，样式对不上会很扎眼。关掉的档压暗，与图例禁用态一致。 */
-.dlv-age-filter {
+/* 月度成交率的图例行：ECharts 自带图例画在画布里，账龄开关只能放画布外，
+   两者排不到同一行，所以自带图例关掉，这里用 HTML 把两组开关画成同一排。
+   尺寸照抄 ECharts 图例（10px 圆角方块 + 11px 文字 + 14px 间距），
+   关掉的项压暗，与图例禁用态一致。 */
+.dlv-chart-legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 14px;
+  margin: -4px 0 -6px;
 }
 
-.dlv-age-filter__btn {
+.dlv-chart-legend__btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -395,27 +400,45 @@
   font-size: 11px;
   line-height: 1;
   cursor: pointer;
-  transition: color .18s ease, opacity .18s ease;
+  transition: color .18s ease;
 }
 
-.dlv-age-filter__btn i {
+.dlv-chart-legend__btn i {
   width: 10px;
   height: 10px;
   border-radius: 3px;
   transition: opacity .18s ease;
 }
 
-.dlv-age-filter__btn[aria-pressed='false'] {
+.dlv-chart-legend__btn[aria-pressed='false'] {
   color: var(--faint);
 }
 
-.dlv-age-filter__btn[aria-pressed='false'] i {
+.dlv-chart-legend__btn[aria-pressed='false'] i {
   opacity: .26;
 }
 
-.dlv-age-filter__btn:hover {
+.dlv-chart-legend__btn:hover {
   color: var(--txt);
 }
+
+/* 账龄那组框起来：它筛的是分母口径，跟左边三个「显/隐系列」不是一回事，
+   不分隔会被当成还有四条系列没画。 */
+.dlv-chart-legend__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+}
+
+.dlv-chart-legend__group-label {
+  color: var(--faint);
+  font-size: 10px;
+  letter-spacing: .04em;
+}
+
 
 
 /* 存量总览条：累计试用用户及其去向 */

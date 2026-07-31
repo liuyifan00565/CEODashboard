@@ -4,8 +4,8 @@ import test from 'node:test';
 
 const deliveryPanelSource = readFileSync(new URL('./components/DeliveryPanel.jsx', import.meta.url), 'utf8');
 
-// 「月度成交率」是一张图：分母、分子并排画在对数刻度上，成交率一条线。
-// 试用账龄四档只进 tooltip，不画成可见系列。
+// 「月度成交率」是一张图：分母、分子并排画在同一根从 0 起的线性刻度上，成交率一条线。
+// 试用账龄四档只进 tooltip，不画成可见系列；画布内图例关掉，改由画布外一行 HTML 驱动。
 const monthlyRateSource = deliveryPanelSource.slice(
   deliveryPanelSource.indexOf('function buildMonthlyRateOption'),
   deliveryPanelSource.indexOf('function buildConversionTrendOption'),
@@ -48,8 +48,8 @@ test('只有矮到看不见的分子标数字；分母不标，也不再有 tool
 });
 
 test('试用账龄只出现在 tooltip 里，不画成堆叠柱', () => {
-  // 堆叠是加法、对数不是：段高放到对数轴上不再与数值成比例，靠上的小段会显得和大段一样厚
-  assert.doesNotMatch(monthlyRateSource, /stack: 'pool'/, '账龄不能在对数图上堆叠');
+  // 这张图是用来比分子分母的，再叠一层账龄构成会把主对比淹掉
+  assert.doesNotMatch(monthlyRateSource, /stack: 'pool'/, '账龄不画成堆叠柱');
   assert.doesNotMatch(monthlyRateSource, /\.\.\.bands\.map\(\(band, index\) => \(\{/, '账龄不再生成柱系列');
   // 但拆分必须还在 tooltip 里
   const tooltip = monthlyRateSource.slice(
@@ -60,13 +60,25 @@ test('试用账龄只出现在 tooltip 里，不画成堆叠柱', () => {
   assert.match(tooltip, /\.\.\.bands\.map\(\(band\) => \{/, '四档在 tooltip 里逐档展开');
 });
 
-test('只画一张图，边距与队列图一致才逐列对齐', () => {
-  // containLabel 会按 y 轴标签宽度收绘图区：一边最大 500、另一边 10000，列就错开了
-  assert.match(monthlyRateSource, /grid: PAIRED_TREND_GRID/);
+test('只画一张图，左右边距与队列图一致才逐列对齐', () => {
+  // containLabel 会按 y 轴标签宽度收绘图区：一边最大 500、另一边 1800，列就错开了。
+  // top 可以不同（这张图的图例挪到画布外了），left/right 必须来自同一个常量。
+  assert.match(monthlyRateSource, /grid: \{ \.\.\.PAIRED_TREND_GRID, top: \d+ \}/);
   assert.doesNotMatch(monthlyRateSource, /grid: \[/, '不再是上下两格');
   assert.match(deliveryPanelSource, /const PAIRED_TREND_GRID = \{[^}]*containLabel: false[^}]*\}/);
 });
 
-test('图例只剩三项，都可单独关掉', () => {
-  assert.match(monthlyRateSource, /data: \['可能成交合计', '当月成交', '当月成交率'\]/);
+test('自带图例不画但要留着：selected 仍是系列显隐的开关，由画布外那行 HTML 驱动', () => {
+  const legend = monthlyRateSource.slice(
+    monthlyRateSource.indexOf('legend: {'),
+    monthlyRateSource.indexOf('tooltip: {'),
+  );
+  assert.match(legend, /show: false/, '画布内图例不画，否则与账龄开关排不到同一行');
+  assert.match(legend, /selected: seriesSelected/, 'selected 必须留着，它才是真正的显隐开关');
+  assert.match(legend, /data: \['可能成交合计', '当月成交', '当月成交率'\]/);
+  // 画布外那行 HTML 的名字必须与 series.name 逐字一致，否则点了没反应
+  assert.match(
+    deliveryPanelSource,
+    /const MONTHLY_SERIES_LEGEND = \[\s*\{ name: '可能成交合计'[\s\S]*?\{ name: '当月成交'[\s\S]*?\{ name: '当月成交率'/,
+  );
 });
