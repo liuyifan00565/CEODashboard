@@ -15,7 +15,6 @@ import {
 import { CATEGORICAL, CATEGORICAL_LIGHT, useThemeTokens } from '../lib/theme';
 import EChart from './EChart';
 import GlassSelect from './GlassSelect.jsx';
-import MultiSegmented from './MultiSegmented';
 import Segmented from './Segmented';
 import './DeliveryPanel.css';
 
@@ -28,6 +27,41 @@ const DISTRIBUTION_OPTIONS = [
 // 默认全选 —— 默认口径必须是「所有在试账号」，缩小分母得由人主动点，不能悄悄替他决定。
 const AGE_BAND_OPTIONS = TRIAL_AGE_BANDS.map((band) => ({ value: band.key, label: band.label }));
 const ALL_AGE_BAND_KEYS = AGE_BAND_OPTIONS.map((option) => option.value);
+
+/**
+ * 账龄开关，长得和 ECharts 图例一样：10px 小方块 + 11px 说明文字，关掉就压暗。
+ * 不用 MultiSegmented ——那是一整块玻璃胶囊，杵在扁平图例旁边突兀得很。
+ *
+ * 四个方块都用 slate：这四档全是「可能成交合计」那根柱的一部分，本来就该是同一个颜色。
+ * 各给一个颜色会暗示图上有对应的四段，但图上并没有画。
+ */
+function AgeBandFilter({ value = [], onChange, tokens }) {
+  const swatch = tokens.theme === 'light' ? CATEGORICAL_LIGHT.slate : CATEGORICAL.slate;
+  const toggle = (key) => {
+    const next = value.includes(key) ? value.filter((item) => item !== key) : [...value, key];
+    // 至少留一档，全关掉图就空了
+    if (next.length) onChange?.(next);
+  };
+  return (
+    <div className="dlv-age-filter" role="group" aria-label="按试用账龄筛选分母">
+      {AGE_BAND_OPTIONS.map((option) => {
+        const on = value.includes(option.value);
+        return (
+          <button
+            key={option.value}
+            type="button"
+            className="dlv-age-filter__btn"
+            aria-pressed={on}
+            onClick={() => toggle(option.value)}
+          >
+            <i aria-hidden="true" style={{ background: swatch }} />
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const EXTENSION_FILTER_OPTIONS = [
   { value: 'all', label: '全部' },
@@ -1459,11 +1493,7 @@ export default function DeliveryPanel({
               title="月度成交率（按成交月份）"
               subtitle={`可能成交 = 该月内任一时刻是试用账号的账号（成交的算到成交前那一段），与当月成交并排画在同一根从 0 起的线性刻度上，柱高之比就是真实之比 · 右上角按试用账龄筛分母，勾掉的档连同它自己的成交一起排除，分子分母同口径 · 按账龄的拆分不画在图上，hover 展开 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给率，空心点表示只覆盖了半个月 · 筛完分母小于 20 的月份也不给率 · 分母不含去向不可还原的账号，是下限`}
               actions={(
-                <MultiSegmented
-                  options={AGE_BAND_OPTIONS}
-                  value={ageBandKeys}
-                  onChange={setAgeBandKeys}
-                />
+                <AgeBandFilter value={ageBandKeys} onChange={setAgeBandKeys} tokens={tokens} />
               )}
             >
               <div className="dlv-trend-chart">

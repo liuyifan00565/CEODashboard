@@ -376,6 +376,47 @@
   height: 268px;
 }
 
+/* 账龄开关：刻意长成 ECharts 图例的样子（10px 圆角方块 + 11px 文字 + 14px 间距），
+   就在同一张卡片的图例旁边，样式对不上会很扎眼。关掉的档压暗，与图例禁用态一致。 */
+.dlv-age-filter {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.dlv-age-filter__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color .18s ease, opacity .18s ease;
+}
+
+.dlv-age-filter__btn i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  transition: opacity .18s ease;
+}
+
+.dlv-age-filter__btn[aria-pressed='false'] {
+  color: var(--faint);
+}
+
+.dlv-age-filter__btn[aria-pressed='false'] i {
+  opacity: .26;
+}
+
+.dlv-age-filter__btn:hover {
+  color: var(--txt);
+}
+
 
 /* 存量总览条：累计试用用户及其去向 */
 .dlv-inventory {
