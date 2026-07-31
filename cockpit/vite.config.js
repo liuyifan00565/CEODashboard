@@ -58,7 +58,7 @@ import {
   handleAdminDataRollbackPreviewRequest,
   handleAdminDataRollbackStatusRequest,
 } from './server/adminDataRollback.js'
-import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js'
+import { handlePresaleTrialDataRequest } from './server/presaleTrialApi.js'
 import { handleCurrentCustomersRefreshRequest, handleCurrentCustomersRequest } from './server/platformAccountDb.js'
 import { loadLocalEnv } from './server/env.js'
 import { handleHealthRequest } from './server/health.js'
@@ -128,19 +128,6 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `售前试用数据接口异常：${err.message}` }))
-          })
-        })
-        server.middlewares.use('/api/presale-trial-extensions', (req, res) => {
-          if (req.method !== 'POST') {
-            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
-            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
-            return
-          }
-          requireWriteBusinessData(handlePresaleTrialExtensionRequest)(req, res).catch((err) => {
-            if (!res.headersSent) {
-              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
-            }
-            res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }))
           })
         })
         // 必须排在 /api/current-customers 之前：connect 按前缀顺序匹配，

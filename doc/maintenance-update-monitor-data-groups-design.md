@@ -1,4 +1,5 @@
 <!-- Update time: 2026-07-31 CST | Update content: Treat department labor costs as an optional supplement so an empty supplement table does not erase valid channel-cost status. -->
+<!-- Update time: 2026-07-31 CST | Update content: Retire the trial-extension feature — drop the delivery-panel extend action, POST /api/presale-trial-extensions, workbook sheet 33_试用延期, fact_presale_trial_extension and fact_presale_trial.total_extension_days. Trial expiry now has a single source: the imported base expiry date. -->
 <!-- Update time: 2026-07-31 CST | Update content: Retire manual account-opening data — drop workbook sheet 23_开户日报, the opening clear group, and the opening_daily correction dataset; fact_opening_account_daily is now maintained solely by the nightly platform sync. -->
 <!-- Update time: 2026-07-31 CST | Update content: Shorten row actions to two Chinese characters and remove database-structure subtext from data-group names. -->
 <!-- Update time: 2026-07-31 CST | Update content: Align the monitor with the current PostgreSQL business tables, add per-group actions and a production API update-all action, and isolate CRM as test-only. -->
@@ -10,7 +11,7 @@
 
 更新时间: 2026-07-31 CST
 
-更新内容: 按当前 PostgreSQL 结构整理 16 个业务数据组，并为每组提供平台同步、CRM 测试同步或对应维护入口。“更新全部”只执行正式平台 API；CRM 测试数据不进入经营收入，收入唯一权威来源为 Excel 导入。
+更新内容: 按当前 PostgreSQL 结构整理 15 个业务数据组，并为每组提供平台同步、CRM 测试同步或对应维护入口。“更新全部”只执行正式平台 API；CRM 测试数据不进入经营收入，收入唯一权威来源为 Excel 导入。
 
 ## 目标
 
@@ -48,7 +49,6 @@
 | 售前试用主记录 | 事实表 · Excel | `fact_presale_trial.updated_at` | 售前试用维护 |
 | 售前试用行为 | 事实表 · Excel | `fact_presale_trial_behavior.created_at` | 售前试用维护 |
 | 售前人员归属 | 事实表 · Excel | `fact_presale_trial_assignment.created_at` | 售前试用维护 |
-| 售前延期流水 | 事实表 · 人工维护 | `fact_presale_trial_extension.created_at` | 售前试用维护 |
 
 不单独监控：
 
@@ -91,7 +91,7 @@
 
 ## 测试与验证
 
-- 后端测试覆盖 16 个数据组、当前平台/CRM 结构和更新动作，并确认已删除的旧版兼容表未成为独立数据组。
+- 后端测试覆盖 15 个数据组、当前平台/CRM 结构和更新动作，并确认已删除的旧版兼容表未成为独立数据组。
 - 新增多表数据组测试，覆盖记录数求和、最早最新值、任一表为空、延迟和异常的最差状态合并规则。
 - 保留按年份查询、日级、月度、空数据和异常状态测试。
 - 前端回归测试确认数据组副标题读取后端结构说明，且“数据表”列仍然隐藏。

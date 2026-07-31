@@ -243,7 +243,7 @@ async function readChannel(connection) {
 }
 
 async function readPresaleTrialMaintenance(connection) {
-  const [trialRows, behaviorRows, assignmentRows, extensionRows] = await Promise.all([
+  const [trialRows, behaviorRows, assignmentRows] = await Promise.all([
     queryRows(connection, `
       SELECT COUNT(*) AS row_count,
              SUM(CASE WHEN data_origin <> 'local_seed' THEN 1 ELSE 0 END) AS business_count,
@@ -263,12 +263,6 @@ async function readPresaleTrialMaintenance(connection) {
       JOIN fact_presale_trial trial ON trial.trial_id = assignment.trial_id
       WHERE trial.data_origin <> 'local_seed'
     `),
-    queryRows(connection, `
-      SELECT COUNT(*) AS row_count, MAX(extension.created_at) AS latest_value
-      FROM fact_presale_trial_extension extension
-      JOIN fact_presale_trial trial ON trial.trial_id = extension.trial_id
-      WHERE trial.data_origin <> 'local_seed'
-    `),
   ]);
   const main = trialRows[0] || {};
   const countRow = (key, name, table, row) => ({
@@ -285,7 +279,6 @@ async function readPresaleTrialMaintenance(connection) {
       countRow('trials', '试用主记录（全部）', 'fact_presale_trial', main),
       countRow('behaviors', '真实试用行为', 'fact_presale_trial_behavior', behaviorRows[0]),
       countRow('assignments', '真实人员归属', 'fact_presale_trial_assignment', assignmentRows[0]),
-      countRow('extensions', '真实延期流水', 'fact_presale_trial_extension', extensionRows[0]),
     ],
   };
 }

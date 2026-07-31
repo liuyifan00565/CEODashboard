@@ -39,7 +39,6 @@ const GROUP_SPECS = Object.freeze({
   renewal: [daily('fact_renewal_daily', 'stat_date')],
   delivery: [daily('fact_delivery_order', 'delivery_date')],
   presaleTrial: [
-    presaleChild('fact_presale_trial_extension'),
     presaleChild('fact_presale_trial_assignment'),
     presaleChild('fact_presale_trial_behavior'),
     daily('fact_presale_trial', 'trial_start_date'),

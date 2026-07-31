@@ -31,8 +31,9 @@ test('rollback uses the Beijing calendar month even on the first day', () => {
 });
 
 test('rollback whitelist contains only business facts and targets', () => {
-  assert.equal(BUSINESS_ROLLBACK_TABLES.length, 17);
+  assert.equal(BUSINESS_ROLLBACK_TABLES.length, 16);
   assert.ok(BUSINESS_ROLLBACK_TABLES.includes('fact_presale_trial'));
+  assert.equal(BUSINESS_ROLLBACK_TABLES.includes('fact_presale_trial_extension'), false);
   assert.ok(BUSINESS_ROLLBACK_TABLES.includes('biz_target_monthly'));
   assert.ok(BUSINESS_ROLLBACK_TABLES.includes('fact_opening_account_daily'));
   assert.equal(BUSINESS_ROLLBACK_TABLES.some((table) => table.startsWith('fact_compute_')), false);

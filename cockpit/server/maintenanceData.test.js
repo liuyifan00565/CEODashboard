@@ -74,7 +74,8 @@ test('presale maintenance summary reads the actual lifecycle and child tables', 
   assert.match(source, /FROM fact_presale_trial\r?\n/);
   assert.match(source, /FROM fact_presale_trial_behavior behavior/);
   assert.match(source, /FROM fact_presale_trial_assignment assignment/);
-  assert.match(source, /FROM fact_presale_trial_extension extension/);
+  // 试用延期已下线，维护页不再统计延期流水。
+  assert.doesNotMatch(source, /fact_presale_trial_extension/);
   assert.match(source, /trial\.data_origin <> 'local_seed'/);
 });
 

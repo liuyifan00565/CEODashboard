@@ -68,11 +68,6 @@ const DIMENSIONS = Object.freeze({
 
 const TABLES = Object.freeze([
   {
-    table: 'fact_presale_trial_extension',
-    label: '试用延期流水',
-    mappings: {},
-  },
-  {
     table: 'fact_presale_trial_assignment',
     label: '试用负责人归属',
     mappings: { channel_id: 'channel', staff_id: 'staff' },
@@ -199,7 +194,6 @@ const INSERT_ORDER = Object.freeze([
   'fact_customer_refund',
   'fact_presale_trial_behavior',
   'fact_presale_trial_assignment',
-  'fact_presale_trial_extension',
 ]);
 
 class BusinessRollbackError extends Error {

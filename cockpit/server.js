@@ -56,7 +56,7 @@ import {
   handleAdminDataRollbackPreviewRequest,
   handleAdminDataRollbackStatusRequest,
 } from './server/adminDataRollback.js';
-import { handlePresaleTrialDataRequest, handlePresaleTrialExtensionRequest } from './server/presaleTrialApi.js';
+import { handlePresaleTrialDataRequest } from './server/presaleTrialApi.js';
 import { handleCurrentCustomersRefreshRequest, handleCurrentCustomersRequest } from './server/platformAccountDb.js';
 import { loadLocalEnv } from './server/env.js';
 import { handleHealthRequest } from './server/health.js';
@@ -164,15 +164,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (url.pathname === '/api/presale-trial-extensions' && req.method === 'POST') {
-    requireWriteBusinessData(handlePresaleTrialExtensionRequest)(req, res).catch((err) => {
-      if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      }
-      res.end(JSON.stringify({ error: `试用延期接口异常：${err.message}` }));
-    });
-    return;
-  }
 
   if (url.pathname === '/api/current-customers' && req.method === 'GET') {
     requireAuth(handleCurrentCustomersRequest)(req, res).catch((err) => {

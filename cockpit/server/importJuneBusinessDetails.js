@@ -867,9 +867,9 @@ async function persistTrials(connection, trials, behaviorRows, staffMap, channel
       INSERT INTO fact_presale_trial (
         trial_code, customer_code, customer_name, channel_id, config_owner_id,
         account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
-        trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
+        trial_start_date, base_expiry_date, current_expiry_date,
         trial_completed_at, deal_at, cancelled_at, lost_at, actual_deal_amount_yuan, status, data_origin
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (trial_code) DO UPDATE SET
         customer_code = EXCLUDED.customer_code, customer_name = EXCLUDED.customer_name,
         channel_id = EXCLUDED.channel_id, config_owner_id = EXCLUDED.config_owner_id,

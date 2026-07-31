@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-31 CST | Update content: Retire the trial-extension feature — drop the delivery-panel extend action, POST /api/presale-trial-extensions, workbook sheet 33_试用延期, fact_presale_trial_extension and fact_presale_trial.total_extension_days. Trial expiry now has a single source: the imported base expiry date. -->
 <!-- Update time: 2026-07-31 CST | Update content: Keep CRM test data isolated from revenue, make Excel the sole revenue source, and define production update-all as platform API only. -->
 <!-- Update time: 2026-07-31 CST | Update content: Added the deployment recovery boundary and consolidated external API sync controls in All Data Management. -->
 <!-- Update time: 2026-07-30 CST | Update content: The CEO role is gone; system-level operations are now super_admin or a custom-role account holding the matching page. -->
@@ -28,7 +29,7 @@
 | 数据维护 → 渠道维护 | `admin`、`super_admin` | 当前主数据 | 渠道及线索来源维护 | 被历史事实引用的渠道/来源不得删除 |
 | 数据维护 → 目标与预期 | `admin`、`super_admin` | 当前及未来 | 组织月度回款、开户、订单目标；在既有规则允许时维护历史实际覆盖 | 不修复日级原始事实，不执行系统恢复 |
 | 数据维护 → 成本维护 | `admin`、`super_admin` | 当前及未来配置 | 渠道运营/人力成本，市场部和交付部人力成本，以及独立的收入调整 | 销售部人力为渠道汇总只读；收入调整不并入成本 |
-| 数据维护 → 售前试用生命周期 | `admin`、`super_admin` | 已发生及计划到期日 | 试用主记录、行为、人员归属和延期流水导入 | 不等于正式交付，不写交付订单或工程师目标 |
+| 数据维护 → 售前试用生命周期 | `admin`、`super_admin` | 已发生及计划到期日 | 试用主记录、行为和人员归属导入 | 不等于正式交付，不写交付订单或工程师目标 |
 | 数据维护 → 正式交付维护 | `admin`、`super_admin` | 已发生交付 / 月度计划 | 正式交付订单、工程师月目标；已有交付编码保持只读稳定 | 实绩不能晚于北京时间今天，不维护售前试用生命周期 |
 | 系统管理 → 全量数据管理 → 完整工作簿导入 | `super_admin` / 勾了该页的自定义账号 | 系统快照 | 人员、产品版本及 15 类事实、目标和成本的原子恢复 | 组织、渠道、渠道来源只读引用；不覆盖外部积分事实或开户受保护切片 |
 | 系统管理 → 全量数据管理 → 外部 API 重建 | 有业务数据写权限的账号；CRM 严格限 `super_admin` | 部署后的当前状态 | 积分与平台账号整批同步；CRM 23 类测试对象隔离同步 | 不重建历史转化日期、任何经营收入事实、主数据、目标、成本、权限和系统配置 |

@@ -1,3 +1,4 @@
+<!-- 更新时间: 2026-07-31 CST；更新内容: 试用延期功能下线——移除交付看板延期入口、POST /api/presale-trial-extensions、工作簿 33_试用延期、fact_presale_trial_extension 与 fact_presale_trial.total_extension_days；到期日只剩导入维护的原始到期日一个来源。 -->
 <!-- 更新时间: 2026-07-31 CST；更新内容: 月度成交率图的「当月成交」柱由品红改为品牌紫，与率线区分——分子柱永远贴着轴，率低的月份率的点也贴着轴，同色时线糊进柱子里看不见；率线另加 z:6 与 chartPointBorder 描边。确立跨图配色：紫 = 成交，品红 = 成交率。 -->
 <!-- 更新时间: 2026-07-31 CST；更新内容: 账龄开关与系列图例合并成画布外的一行（MonthlyRateLegend）：ECharts 自带图例画在画布里、账龄开关在画布外，两者排不到同一行，故自带图例 show:false 只留 selected 管系列显隐，整行改用 HTML 画；账龄那组单独框起来并冠以「账龄」，与左边三个系列开关区分。 -->
 <!-- 更新时间: 2026-07-31 CST；更新内容: 账龄开关由 MultiSegmented 的玻璃胶囊改为与 ECharts 图例同款的小色块（10px 圆角方块 + 11px 文字 + 14px 间距，关掉压暗），它就摆在同一张卡片的图例旁边，胶囊样式与扁平图例打架；四个方块统一 slate，因为四档都是「可能成交合计」那根柱的一部分。 -->
@@ -41,18 +42,17 @@
 
 ## 数据链路
 
-“售前与试用”看板不再读取前端生成快照，也不再使用浏览器 `localStorage` 保存延期。它描述签约前后的试用生命周期，不是正式交付订单看板。正式交付由 `fact_delivery_order`、`biz_delivery_target_monthly` 和数据维护的“正式交付维护”负责。售前与试用的唯一业务数据链路为：
+“售前与试用”看板不再读取前端生成快照，也不再提供试用延期写入。它描述签约前后的试用生命周期，不是正式交付订单看板。正式交付由 `fact_delivery_order`、`biz_delivery_target_monthly` 和数据维护的“正式交付维护”负责。售前与试用的唯一业务数据链路为：
 
-`维护层三表事务导入 / 业务系统同步 → Postgres 生命周期明细 → /api/presale-trials → 同一套统计日计算 → KPI / 当前分布 / 意向版本 / 成交版本 / 阶段 / 到期延期`
+`维护层三表事务导入 / 业务系统同步 → Postgres 生命周期明细 → /api/presale-trials → 同一套统计日计算 → KPI / 当前分布 / 意向版本 / 成交版本 / 阶段 / 到期`
 
 页面页头当前仍显示“MySQL 明细”（`DeliveryPanel.jsx` 的徽标文案尚未随数据库迁移更新，实际读取的是 Postgres）。当前本地库包含 `local_seed` 数据时会额外显示“含本地种子”，避免将验收数据误认为真实业务数据。
 
-数据库由四张表组成：
+数据库由三张表组成：
 
-- `fact_presale_trial`：客户、开户日期、渠道、意向版本、实际购买版本、开始/原始到期/当前到期、三项配置、试用完成、成交、取消/流失与实际成交金额等生命周期字段。
+- `fact_presale_trial`：客户、开户日期、渠道、意向版本、实际购买版本、开始/到期日、三项配置、试用完成、成交、取消/流失与实际成交金额等生命周期字段。
 - `fact_presale_trial_behavior`：可重复发生的试用行为流水；转化分母只认 `trial_usage`。
 - `fact_presale_trial_assignment`：配置人员接手与结束时间，支持按统计日还原人员归属和转交历史。
-- `fact_presale_trial_extension`：每次延期的天数、前后到期日、原因、操作人、批准时间和幂等键。
 
 空库建表脚本为 `scripts/create_presale_trial_tables.sql`（迁移到 Postgres 之前的 MySQL 脚本；Postgres 库的现行结构以 `scripts/postgres/baseline.sql` 为准）。存量库通过 `scripts/migrate_presale_trial_customer_fields.sql` 幂等补充 `account_opened_date` 与 `purchased_version_id`，并将 `actual_deal_amount_yuan` 调整为可空；禁止用意向版本或预计金额自动回填实际购买信息。两项脚本均已纳入 `npm run db:migrate`、schema 启动门禁和阿里云共享 manifest，固定在 runtime 与积分唯一键之后执行。已完成版本由 `schema_migrations` 跳过。本地验收数据脚本为 `scripts/seed_presale_trial_local.sql`，只重建 `data_origin = local_seed` 的子流水，不改真实业务记录；阿里云交付包不会自动写入本地种子数据。
 
@@ -66,9 +66,9 @@
 - 北京时间 2027-01-01 日常查看：先回落到 2026-12-31，默认进入 2026 年 12 月，不会提前进入 2027 年 1 月。
 - 若报告日为 31 日并显式查询 2 月，`asOfDate` 取 2 月最后一天。
 
-D0 当天新开始、行为、成交、延期和人员接手均不得进入 D-1 快照；待次日成为完整日后再纳入。
+D0 当天新开始、行为、成交和人员接手均不得进入 D-1 快照；待次日成为完整日后再纳入。
 
-生命周期状态不直接依赖主表当前 `status` 回算历史，而是按 `trial_start_date`、`trial_completed_at`、`deal_at`、`cancelled_at`、`lost_at` 与统计日比较。延期只累计 `approved_at <= 统计日` 的流水，人员只读取统计日当时有效的 assignment，因此 7 月成交或转交不会反向覆盖 6 月状态。
+生命周期状态不直接依赖主表当前 `status` 回算历史，而是按 `trial_start_date`、`trial_completed_at`、`deal_at`、`cancelled_at`、`lost_at` 与统计日比较。人员只读取统计日当时有效的 assignment，因此 7 月成交或转交不会反向覆盖 6 月状态。
 
 ## 核心指标
 
@@ -349,22 +349,11 @@ D0 当天新开始、行为、成交、延期和人员接手均不得进入 D-1 
 
 阶段总数必须等于在办总数；由于在办包含超期客户，阶段总数可以大于“当前试用”。
 
-## 数据库延期
+## 试用到期
 
-“试用到期与延期”是始终可见的独立工作区，不跟随分布或交付执行明细。它只使用本区“全部 / 临期 / 超期 / 已延期”状态筛选，且每行直接显示渠道。页面只允许在本月为仍处于 `active` 的试用办理延期，单次输入为 1–365 的整数。历史月份仅回看，不能修改。
+“试用到期”是始终可见的独立工作区，不跟随分布或交付执行明细。它只使用本区“全部 / 临期 / 超期”状态筛选，且每行直接显示渠道、到期日、剩余或超期天数，以及该客户的**开通日期**与**账号类型**（成交前为“试用版”，成交后取实际购买版本）。
 
-每行显示**已延期次数**与**累计延期天数**（均只统计 `approved_at <= 统计日` 的流水，保证历史回看不会吃到后批准的延期），以及该客户的**开通日期**与**账号类型**（成交前为“试用版”，成交后取实际购买版本）。
-
-延期 API 为 `POST /api/presale-trial-extensions`，写入流程为：
-
-1. 路由先校验登录身份与维护权限，操作人只取服务端认证用户，不接受请求体伪造的 `actor`。
-2. 事务内 `SELECT ... FOR UPDATE` 锁定试用主记录。
-3. 校验状态和天数，并以 `request_key` 防止重复点击重复叠加；同一幂等键若改了试用、天数或原因，接口拒绝提交。
-4. 在延期流水表写入本次天数、变更前后到期日与批准时间，`requested_by`、`approved_by`、`created_by` 均记录该认证用户。
-5. 更新主表当前到期日与累计天数。
-6. 提交后页面重新读取数据库，并重算当前试用、风险、阶段、预计金额、渠道、成交版本与人员归属指标。
-
-既有 14 天延期种子记录演示了“原到期 2026-07-13 → 当前到期 2026-07-27”，历史 6 月统计不会提前吃到这条 7 月批准的延期。
+该工作区为只读：试用延期功能已于 2026-07-31 下线，到期日只有导入维护的到期日一个来源，看板不再写库。
 
 ## 成交客户渠道构成与成交版本联动
 
@@ -396,14 +385,13 @@ D0 当天新开始、行为、成交、延期和人员接手均不得进入 D-1 
 - 主表来源固定为 `maintenance_import`，归属审计人固定为当前认证用户；导入模板不暴露 `data_origin`、`created_by` 或 `actor`。
 - `local_seed` 只用于本地验收。维护导入禁止覆盖种子主记录，也禁止向种子试用追加真实行为或人员归属。
 
-“数据更新看板”用四个独立售前组检查 `fact_presale_trial`、`fact_presale_trial_behavior`、`fact_presale_trial_assignment`、`fact_presale_trial_extension`，均排除 `local_seed`，不让验收数据掩盖真实业务延迟。`fact_delivery_order` 和 `biz_delivery_target_monthly` 仍作为“交付订单”“交付目标”两个正式交付组单独监控，不与售前四组混算。售前四组使用 `updated_at/created_at` 判断同步新鲜度，因此当天同步 D-1 业务数据是正常状态，只有晚于北京时间今日的时间戳才视为超前异常；售前业务快照本身仍严格以 D-1 为 `asOfDate`，D0 事件不会提前进入指标。
+“数据更新看板”用三个独立售前组检查 `fact_presale_trial`、`fact_presale_trial_behavior`、`fact_presale_trial_assignment`，均排除 `local_seed`，不让验收数据掩盖真实业务延迟。`fact_delivery_order` 和 `biz_delivery_target_monthly` 仍作为“交付订单”“交付目标”两个正式交付组单独监控，不与售前三组混算。售前三组使用 `updated_at/created_at` 判断同步新鲜度，因此当天同步 D-1 业务数据是正常状态，只有晚于北京时间今日的时间戳才视为超前异常；售前业务快照本身仍严格以 D-1 为 `asOfDate`，D0 事件不会提前进入指标。
 
 “正式交付维护”按所选年份保存已发生的交付订单和月度工程师目标。已有交付编码保持稳定不可改；已有目标携带稳定 `delivery_target_id` 原位更新，避免修改月份或工程师后残留旧行。订单维护与日级修正状态在同一事务同步，受影响订单的旧预览和撤销失效，后续修正从维护后的最新版本继续。
 
 ## 接口
 
-- `GET /api/presale-trials?month=YYYY-MM`：要求已登录；月份可省略，返回 `reportingDate`、`comparableDay`、所选月统计日、上月可比统计日、渠道/人员/版本维表、生命周期、行为、延期和人员归属流水。
-- `POST /api/presale-trial-extensions`：要求已登录且具有数据维护权限；提交 `trialId`、`additionalDays`、可选 `reason` 和必填幂等 `requestKey`，返回新到期日与累计延期天数。
+- `GET /api/presale-trials?month=YYYY-MM`：要求已登录；月份可省略，返回 `reportingDate`、`comparableDay`、所选月统计日、上月可比统计日、渠道/人员/版本维表、生命周期、行为和人员归属流水。
 - `POST /api/maintenance/import`：要求已登录且具有数据维护权限；售前多工作表采用单事务导入。
 
 生产 `server.js` 与 Vite 开发服务注册相同路由。现有数据卷需先执行 `migrate_presale_trial_customer_fields.sql`，再启动引用新列的应用；本地库已验证迁移连续执行两次仍成功。

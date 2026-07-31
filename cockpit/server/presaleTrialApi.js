@@ -17,7 +17,6 @@ import { readCurrentCustomerDelivery } from './currentCustomerStats.js';
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const REQUEST_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,80}$/;
 const CHINA_TIME_ZONE = 'Asia/Shanghai';
 const CHINA_SQL_TIME_ZONE = '+08:00';
 
@@ -137,21 +136,12 @@ function groupRowsByTrial(rows, mapper) {
   return grouped;
 }
 
-export function mapPresaleTrialRows({ trialRows, behaviorRows, extensionRows, assignmentRows }) {
+export function mapPresaleTrialRows({ trialRows, behaviorRows, assignmentRows }) {
   const behaviorsByTrial = groupRowsByTrial(behaviorRows, (row) => ({
     id: String(row.behavior_id),
     type: row.behavior_type,
     at: dateTimePart(row.behavior_at),
     source: row.source || '',
-  }));
-  const extensionsByTrial = groupRowsByTrial(extensionRows, (row) => ({
-    id: String(row.extension_id),
-    additionalDays: Number(row.additional_days || 0),
-    previousExpiryDate: datePart(row.previous_expiry_date),
-    newExpiryDate: datePart(row.new_expiry_date),
-    reason: row.reason || '',
-    approvedAt: dateTimePart(row.approved_at),
-    requestKey: row.request_key,
   }));
   const assignmentsByTrial = groupRowsByTrial(assignmentRows, (row) => ({
     id: String(row.assignment_id),
@@ -181,7 +171,6 @@ export function mapPresaleTrialRows({ trialRows, behaviorRows, extensionRows, as
     trialStartDate: datePart(row.trial_start_date),
     baseExpiryDate: datePart(row.base_expiry_date),
     currentExpiryDate: datePart(row.current_expiry_date),
-    totalExtensionDays: Number(row.total_extension_days || 0),
     firstLoginAt: dateTimePart(row.first_login_at),
     initializationCompletedAt: dateTimePart(row.initialization_completed_at),
     productSyncCompletedAt: dateTimePart(row.product_sync_completed_at),
@@ -194,14 +183,13 @@ export function mapPresaleTrialRows({ trialRows, behaviorRows, extensionRows, as
     status: row.status,
     dataOrigin: row.data_origin,
     behaviors: behaviorsByTrial.get(String(row.trial_id)) || [],
-    extensions: extensionsByTrial.get(String(row.trial_id)) || [],
     assignments: assignmentsByTrial.get(String(row.trial_id)) || [],
   }));
 }
 
 export async function readPresaleTrialPayload(connection, { monthKey, reportingDate = chinaReportingDateYMD() } = {}) {
   const cutoffs = resolvePresaleCutoffs(monthKey, reportingDate);
-  const [trialRows, behaviorRows, extensionRows, assignmentRows, channelRows, staffRows, versionRows, updateRows] = await Promise.all([
+  const [trialRows, behaviorRows, assignmentRows, channelRows, staffRows, versionRows, updateRows] = await Promise.all([
     queryRows(connection, `
       SELECT t.*, c.channel_key, c.channel_name,
              owner.staff_name AS config_owner_name,
@@ -223,15 +211,6 @@ export async function readPresaleTrialPayload(connection, { monthKey, reportingD
       JOIN fact_presale_trial trial ON trial.trial_id = behavior.trial_id
       WHERE trial.trial_start_date <= ?
       ORDER BY behavior.behavior_at, behavior.behavior_id
-    `, [cutoffs.asOfDate]),
-    queryRows(connection, `
-      SELECT extension.extension_id, extension.trial_id, extension.additional_days,
-             extension.previous_expiry_date, extension.new_expiry_date, extension.reason,
-             extension.approved_at, extension.request_key
-      FROM fact_presale_trial_extension extension
-      JOIN fact_presale_trial trial ON trial.trial_id = extension.trial_id
-      WHERE trial.trial_start_date <= ?
-      ORDER BY extension.approved_at, extension.extension_id
     `, [cutoffs.asOfDate]),
     queryRows(connection, `
       SELECT assignment.assignment_id, assignment.trial_id, assignment.staff_id,
@@ -268,12 +247,11 @@ export async function readPresaleTrialPayload(connection, { monthKey, reportingD
       SELECT (GREATEST(
         COALESCE((SELECT MAX(updated_at) FROM fact_presale_trial), '1970-01-01 00:00:00'),
         COALESCE((SELECT MAX(created_at) FROM fact_presale_trial_behavior), '1970-01-01 00:00:00'),
-        COALESCE((SELECT MAX(created_at) FROM fact_presale_trial_assignment), '1970-01-01 00:00:00'),
-        COALESCE((SELECT MAX(created_at) FROM fact_presale_trial_extension), '1970-01-01 00:00:00')
+        COALESCE((SELECT MAX(created_at) FROM fact_presale_trial_assignment), '1970-01-01 00:00:00')
       ) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Shanghai') AS updated_at
     `),
   ]);
-  const trials = mapPresaleTrialRows({ trialRows, behaviorRows, extensionRows, assignmentRows });
+  const trials = mapPresaleTrialRows({ trialRows, behaviorRows, assignmentRows });
   // 当前客户口径（每日快照）与售前手工导入口径并存：数量走快照，预计金额仍走意向版本×标准价。
   const currentCustomer = await readCurrentCustomerDelivery(connection, {
     monthStart: `${cutoffs.monthKey}-01`,
@@ -308,139 +286,7 @@ export async function readPresaleTrialPayload(connection, { monthKey, reportingD
       sortOrder: Number(row.sort_order || 0),
     })),
     trials,
-    canExtend: cutoffs.monthKey === cutoffs.currentMonthKey,
   };
-}
-
-function inputError(message) {
-  const error = new Error(message);
-  error.statusCode = 400;
-  return error;
-}
-
-export function validateExtensionPayload(body) {
-  const trialId = Number(body?.trialId);
-  const additionalDays = Number(body?.additionalDays);
-  const requestKey = String(body?.requestKey || '').trim();
-  const reason = String(body?.reason || '').trim();
-  if (!Number.isSafeInteger(trialId) || trialId <= 0) throw inputError('试用 ID 不合法。');
-  if (!Number.isInteger(additionalDays) || additionalDays < 1 || additionalDays > 365) {
-    throw inputError('延期天数必须是 1–365 的整数。');
-  }
-  if (!REQUEST_KEY_PATTERN.test(requestKey)) throw inputError('延期请求幂等键不合法。');
-  if (reason.length > 500) throw inputError('延期原因不能超过 500 个字符。');
-  return { trialId, additionalDays, requestKey, reason };
-}
-
-export function resolveAuthenticatedActor(user) {
-  const actor = (String(user?.displayName || '').trim() || String(user?.username || '').trim()).slice(0, 100);
-  if (!actor) {
-    const error = new Error('缺少已登录操作人。');
-    error.statusCode = 401;
-    throw error;
-  }
-  return actor;
-}
-
-function mapExtensionResult(row, idempotent = false) {
-  return {
-    trialId: String(row.trial_id),
-    additionalDays: Number(row.additional_days),
-    totalExtensionDays: Number(row.total_extension_days),
-    previousExpiryDate: datePart(row.previous_expiry_date),
-    expiryDate: datePart(row.new_expiry_date),
-    requestKey: row.request_key,
-    idempotent,
-  };
-}
-
-export async function applyTrialExtension(connection, rawBody, actor) {
-  const input = validateExtensionPayload(rawBody);
-  const authenticatedActor = String(actor || '').trim().slice(0, 100);
-  if (!authenticatedActor) throw inputError('延期操作缺少认证身份。');
-  return withBusinessWriteLock(connection, async () => {
-    await connection.beginTransaction();
-    try {
-    const trials = await queryRows(connection, `
-      SELECT trial_id, status, current_expiry_date, total_extension_days
-      FROM fact_presale_trial
-      WHERE trial_id = ?
-      FOR UPDATE
-    `, [input.trialId]);
-    const trial = trials[0];
-    if (!trial) {
-      const error = new Error('未找到需要延期的试用用户。');
-      error.statusCode = 404;
-      throw error;
-    }
-
-    const existing = await queryRows(connection, `
-      SELECT extension.trial_id, extension.additional_days,
-             extension.previous_expiry_date, extension.new_expiry_date,
-             extension.request_key, COALESCE(extension.reason, '') AS reason,
-             trial.total_extension_days
-      FROM fact_presale_trial_extension extension
-      JOIN fact_presale_trial trial ON trial.trial_id = extension.trial_id
-      WHERE extension.request_key = ?
-      LIMIT 1
-    `, [input.requestKey]);
-    if (existing[0]) {
-      const sameRequest = Number(existing[0].trial_id) === input.trialId
-        && Number(existing[0].additional_days) === input.additionalDays
-        && String(existing[0].reason || '') === input.reason;
-      if (!sameRequest) {
-        const error = new Error('延期请求幂等键已绑定其他参数，请刷新后重试。');
-        error.statusCode = 409;
-        throw error;
-      }
-      await connection.commit();
-      return mapExtensionResult(existing[0], true);
-    }
-    if (trial.status !== 'active') {
-      const error = new Error('仅支持为当前仍在进行的试用叠加延期。');
-      error.statusCode = 409;
-      throw error;
-    }
-
-    const previousExpiryDate = datePart(trial.current_expiry_date);
-    const expiryDate = addDays(previousExpiryDate, input.additionalDays);
-    await connection.execute(`
-      INSERT INTO fact_presale_trial_extension (
-        trial_id, additional_days, previous_expiry_date, new_expiry_date,
-        reason, requested_by, approved_by, created_by, request_key, approved_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-    `, [
-      input.trialId,
-      input.additionalDays,
-      previousExpiryDate,
-      expiryDate,
-      input.reason || null,
-      authenticatedActor,
-      authenticatedActor,
-      authenticatedActor,
-      input.requestKey,
-    ]);
-    await connection.execute(`
-      UPDATE fact_presale_trial
-      SET current_expiry_date = ?,
-          total_extension_days = total_extension_days + ?
-      WHERE trial_id = ?
-    `, [expiryDate, input.additionalDays, input.trialId]);
-    await connection.commit();
-    return {
-      trialId: String(input.trialId),
-      additionalDays: input.additionalDays,
-      totalExtensionDays: Number(trial.total_extension_days || 0) + input.additionalDays,
-      previousExpiryDate,
-      expiryDate,
-      requestKey: input.requestKey,
-      idempotent: false,
-    };
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    }
-  });
 }
 
 /** GET /api/presale-trials?month=YYYY-MM */
@@ -461,18 +307,3 @@ export async function handlePresaleTrialDataRequest(req, res) {
   }
 }
 
-/** POST /api/presale-trial-extensions */
-export async function handlePresaleTrialExtensionRequest(req, res) {
-  let connection;
-  try {
-    const body = await readJsonBody(req, 64 * 1024);
-    connection = await createDbConnection();
-    await setChinaSqlTimeZone(connection);
-    const result = await applyTrialExtension(connection, body, resolveAuthenticatedActor(req.user));
-    sendJson(res, 200, { ok: true, extension: result });
-  } catch (error) {
-    if (!res.headersSent) sendJson(res, error.statusCode || 500, { error: `试用延期接口异常：${error.message}` });
-  } finally {
-    await connection?.end();
-  }
-}

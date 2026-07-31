@@ -42,7 +42,6 @@ const DATA_GROUPS = [
   { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · Excel 导入', type: 'freshness', sources: [{ table: 'fact_presale_trial', dateColumn: 'updated_at', seedFilter: "data_origin <> 'local_seed'" }], ...presaleMaintenance },
   { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · Excel 导入', type: 'freshness', sources: [{ table: 'fact_presale_trial_behavior', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }], ...presaleMaintenance },
   { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · Excel 导入', type: 'freshness', sources: [{ table: 'fact_presale_trial_assignment', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }], ...presaleMaintenance },
-  { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 人工维护', type: 'freshness', sources: [{ table: 'fact_presale_trial_extension', dateColumn: 'created_at', seedFilter: "trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> 'local_seed')" }], ...presaleMaintenance },
 ];
 
 const STATUS_LABELS = {

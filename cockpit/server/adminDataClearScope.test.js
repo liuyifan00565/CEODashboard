@@ -71,7 +71,7 @@ test('presale preview and delete include children before the selected trial root
   await deleteAdminDataClearScope(connection, scope);
   const tables = deleteTables(connection);
   assert.deepEqual(tables, [
-    'fact_presale_trial_extension', 'fact_presale_trial_assignment',
+    'fact_presale_trial_assignment',
     'fact_presale_trial_behavior', 'fact_presale_trial',
   ]);
   assert.match(connection.calls[0].sql, /trial_start_date/);

@@ -235,8 +235,8 @@ export async function persistMayTrialDetails(connection, trials) {
           INSERT INTO fact_presale_trial (
             trial_code, customer_code, customer_name, channel_id, account_opened_date,
             expected_version_id, expected_price_yuan, trial_start_date, base_expiry_date,
-            current_expiry_date, total_extension_days, cancelled_at, status, data_origin
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+            current_expiry_date, cancelled_at, status, data_origin
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (trial_code) DO UPDATE SET
             customer_code = EXCLUDED.customer_code, customer_name = EXCLUDED.customer_name,
             channel_id = EXCLUDED.channel_id, account_opened_date = EXCLUDED.account_opened_date,

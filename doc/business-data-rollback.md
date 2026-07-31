@@ -50,8 +50,8 @@ cutoff_exclusive   = 2026-07-01 00:00:00.000000 Asia/Shanghai
 业务回退白名单固定为：
 
 ```text
-fact_presale_trial_extension     fact_presale_trial_assignment
-fact_presale_trial_behavior      fact_customer_refund
+fact_presale_trial_assignment    fact_presale_trial_behavior
+fact_customer_refund
 fact_revenue_order               fact_revenue_channel_monthly
 fact_revenue_monthly_override    fact_renewal_daily
 fact_version_sales_daily         fact_opening_account_daily（仅业务切片）

@@ -609,10 +609,6 @@
   color: var(--muted);
 }
 
-.dlv-extension-row__none {
-  opacity: .6;
-}
-
 .dlv-card-head {
   min-width: 0;
   display: flex;
@@ -932,8 +928,7 @@
 
 .dlv-version-drawer__head,
 .dlv-version-drawer__summary,
-.dlv-extension-head,
-.dlv-extension-control {
+.dlv-extension-head {
   display: flex;
   align-items: center;
 }
@@ -1024,12 +1019,6 @@
   margin-top: 18px;
 }
 
-.dlv-extension-notice {
-  color: var(--semantic-success-muted);
-  font-size: 11px;
-  text-align: right;
-}
-
 .dlv-extension-list {
   min-width: 0;
   max-height: 430px;
@@ -1085,72 +1074,6 @@
 }
 
 .dlv-extension-row__date em { color: var(--accent-mid); }
-
-.dlv-extension-control {
-  min-height: 31px;
-  gap: 5px;
-  padding: 0 8px;
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  background: transparent;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-}
-
-.dlv-extension-control span,
-.dlv-extension-control i {
-  color: var(--faint);
-  font-size: 10px;
-  font-style: normal;
-}
-
-.dlv-extension-control input {
-  width: 44px;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--txt);
-  font: inherit;
-  font-size: 12px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.dlv-extension-button {
-  min-height: 31px;
-  padding: 0 11px;
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--txt);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-shadow);
-  transition: background .16s ease, border-color .16s ease, transform .16s ease;
-}
-
-.dlv-extension-button:hover,
-.dlv-extension-button:focus-visible {
-  background: var(--glass-cell-hover);
-  border-color: var(--focus-outline);
-  transform: translateY(-1px);
-}
-
-.dlv-extension-button:disabled,
-.dlv-extension-control input:disabled {
-  cursor: not-allowed;
-  opacity: .52;
-}
-
-.dlv-extension-button:disabled:hover {
-  background: transparent;
-  border-color: var(--line-2);
-  transform: none;
-}
 
 @keyframes dlv-drawer-in {
   from { opacity: 0; transform: translateY(-8px); }
@@ -1928,10 +1851,6 @@
   .dlv-extension-row {
     grid-template-columns: minmax(180px, 1fr) minmax(140px, .8fr) auto;
   }
-  .dlv-extension-control,
-  .dlv-extension-button { grid-row: 2; }
-  .dlv-extension-control { grid-column: 2; justify-self: start; }
-  .dlv-extension-button { grid-column: 3; }
 }
 
 @media (max-width: 760px) {
@@ -2007,8 +1926,6 @@
   }
   .dlv-extension-row__date { grid-column: 1; }
   .dlv-extension-row > .dlv-status { grid-column: 2; grid-row: 1; }
-  .dlv-extension-control { grid-column: 1; grid-row: 3; }
-  .dlv-extension-button { grid-column: 2; grid-row: 3; }
   .dlv-operations { padding: 16px 16px 0; border-radius: 16px; }
   .dlv-operations-grid { margin: 13px -16px 0; }
   .dlv-operation-pane { padding: 14px 16px 16px; }

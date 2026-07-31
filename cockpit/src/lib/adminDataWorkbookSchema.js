@@ -255,7 +255,6 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
       column('trial_start_date', '试用开始日期', 'date', { required: true }),
       column('base_expiry_date', '原始到期日期', 'date', { required: true }),
       column('current_expiry_date', '当前到期日期', 'date', { required: true }),
-      column('total_extension_days', '累计延期天数', 'integer', { required: true, min: 0, max: INT_MAX }),
       column('first_login_at', '首次登录时间', 'datetime'),
       column('initialization_completed_at', '初始化完成时间', 'datetime'),
       column('product_sync_completed_at', '商品同步完成时间', 'datetime'),
@@ -292,22 +291,6 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
       column('created_by', '操作人', 'string', { maxLength: 100 }),
     ],
   },
-  {
-    name: '33_试用延期',
-    naturalKey: ['request_key'],
-    columns: [
-      column('trial_code', '试用编码', 'string', { required: true, maxLength: 64 }),
-      column('additional_days', '延期天数', 'integer', { required: true, min: 1, max: 365 }),
-      column('previous_expiry_date', '延期前到期日', 'date', { required: true }),
-      column('new_expiry_date', '延期后到期日', 'date', { required: true }),
-      column('reason', '延期原因', 'string', { maxLength: 500 }),
-      column('requested_by', '申请人', 'string', { maxLength: 100 }),
-      column('approved_by', '审批人', 'string', { maxLength: 100 }),
-      column('created_by', '操作人', 'string', { maxLength: 100 }),
-      column('request_key', '幂等键', 'string', { required: true, maxLength: 80 }),
-      column('approved_at', '批准时间', 'datetime', { required: true }),
-    ],
-  },
 ]);
 
 export const ADMIN_DATA_SHEET_NAMES = Object.freeze(ADMIN_DATA_WORKBOOK_SCHEMA.map((sheet) => sheet.name));
@@ -327,7 +310,6 @@ export const ADMIN_DATA_REPLACE_SHEET_NAMES = Object.freeze([
   '30_售前试用',
   '31_试用行为',
   '32_试用归属',
-  '33_试用延期',
 ]);
 export const ADMIN_DATA_WRITABLE_SHEET_NAMES = Object.freeze([
   '02_人员',
@@ -364,7 +346,6 @@ const FACT_EVENT_CUTOFF_FIELDS = Object.freeze([
   Object.freeze({ sheet: '31_试用行为', field: 'behavior_at' }),
   Object.freeze({ sheet: '32_试用归属', field: 'assigned_at' }),
   Object.freeze({ sheet: '32_试用归属', field: 'ended_at' }),
-  Object.freeze({ sheet: '33_试用延期', field: 'approved_at' }),
 ]);
 
 export function countAdminDataWritableRows(rowCounts) {
@@ -599,82 +580,6 @@ function addCycleErrors(sheets, errors, sheetName, keyField, parentField) {
   }
 }
 
-function utcDateDiff(from, to) {
-  const start = Date.parse(`${from}T00:00:00Z`);
-  const end = Date.parse(`${to}T00:00:00Z`);
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-  return (end - start) / 86400000;
-}
-
-function addExtensionChainErrors(sheets, errors) {
-  const mainByTrial = new Map();
-  for (const row of sheets['30_售前试用'] || []) {
-    const key = databaseKeyPart(row.trial_code);
-    if (key != null) mainByTrial.set(key, row);
-  }
-
-  const extensionsByTrial = new Map();
-  const invalidChainKeys = new Set();
-  for (const row of sheets['33_试用延期'] || []) {
-    const key = databaseKeyPart(row.trial_code);
-    if (key == null) continue;
-    if (row.previous_expiry_date == null || row.new_expiry_date == null
-        || row.additional_days == null || row.approved_at == null || row.request_key == null) {
-      invalidChainKeys.add(key);
-      continue;
-    }
-    if (!extensionsByTrial.has(key)) extensionsByTrial.set(key, []);
-    extensionsByTrial.get(key).push(row);
-  }
-
-  for (const [trialKey, main] of mainByTrial) {
-    if (main.base_expiry_date == null || main.current_expiry_date == null
-        || main.total_extension_days == null || invalidChainKeys.has(trialKey)) continue;
-
-    const extensions = [...(extensionsByTrial.get(trialKey) || [])].sort((left, right) => (
-      left.previous_expiry_date.localeCompare(right.previous_expiry_date)
-      || left.approved_at.localeCompare(right.approved_at)
-      || left.request_key.localeCompare(right.request_key)
-    ));
-    let expectedPrevious = main.base_expiry_date;
-    let totalDays = 0;
-
-    for (const extension of extensions) {
-      const actualDays = utcDateDiff(extension.previous_expiry_date, extension.new_expiry_date);
-      if (actualDays !== extension.additional_days) {
-        errors.push(issue(
-          '33_试用延期',
-          extension.__rowNumber,
-          'additional_days',
-          'INVALID_EXTENSION_DAY_COUNT',
-          '延期天数必须等于延期前后日期差',
-        ));
-      }
-      if (extension.previous_expiry_date !== expectedPrevious) {
-        errors.push(issue(
-          '33_试用延期',
-          extension.__rowNumber,
-          'previous_expiry_date',
-          'BROKEN_EXTENSION_CHAIN',
-          '延期流水必须从原始到期日开始并与上一条到期日期连续',
-        ));
-      }
-      expectedPrevious = extension.new_expiry_date;
-      totalDays += extension.additional_days;
-    }
-
-    if (totalDays !== main.total_extension_days || expectedPrevious !== main.current_expiry_date) {
-      errors.push(issue(
-        '30_售前试用',
-        main.__rowNumber,
-        'total_extension_days',
-        'EXTENSION_SUMMARY_MISMATCH',
-        '累计延期天数或当前到期日期与延期流水不一致',
-      ));
-    }
-  }
-}
-
 function workbookColumnHeader(sheetName, field) {
   return ADMIN_DATA_WORKBOOK_SCHEMA
     .find((sheet) => sheet.name === sheetName)
@@ -758,7 +663,6 @@ function addBusinessRuleErrors(sheets, errors, reportingDate) {
     ['32_试用归属', 'trial_code', '30_售前试用', 'trial_code'],
     ['32_试用归属', 'channel_key', '03_渠道', 'channel_key'],
     ['32_试用归属', 'staff_code', '02_人员', 'staff_code'],
-    ['33_试用延期', 'trial_code', '30_售前试用', 'trial_code'],
   ];
   refs.forEach((args) => addReferenceErrors(sheets, errors, ...args));
 
@@ -797,13 +701,6 @@ function addBusinessRuleErrors(sheets, errors, reportingDate) {
       errors.push(issue('32_试用归属', row.__rowNumber, 'ended_at', 'INVALID_DATE_RANGE', '结束时间不能早于接手时间'));
     }
   }
-  for (const row of sheets['33_试用延期'] || []) {
-    if (row.new_expiry_date != null && row.previous_expiry_date != null
-        && row.new_expiry_date <= row.previous_expiry_date) {
-      errors.push(issue('33_试用延期', row.__rowNumber, 'new_expiry_date', 'INVALID_DATE_RANGE', '延期后到期日必须晚于延期前到期日'));
-    }
-  }
-  addExtensionChainErrors(sheets, errors);
 }
 
 export function validateAdminDataWorkbookMatrices(

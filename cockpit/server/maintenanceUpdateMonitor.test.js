@@ -44,7 +44,6 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
     { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · Excel 导入' },
     { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · Excel 导入' },
     { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · Excel 导入' },
-    { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 人工维护' },
   ]);
 
   const calledTables = new Set(connection.calls.map((call) => call.table));
@@ -159,7 +158,7 @@ test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', a
   assert.equal(snapshot.summary.updated, 1);
   assert.equal(snapshot.summary.currentMonth, 1);
   assert.equal(snapshot.summary.stale, 1);
-  assert.equal(snapshot.summary.empty, 12);
+  assert.equal(snapshot.summary.empty, 11);
   assert.equal(snapshot.summary.error, 1);
 });
 

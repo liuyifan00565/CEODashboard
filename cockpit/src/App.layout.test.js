@@ -1506,7 +1506,9 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /const DEFAULT_DELIVERY_LOADER = loadPresaleTrialDashboard;/);
   assert.doesNotMatch(deliveryPanelSource, /VITE_ENABLE_PRESALE_TRIAL_DEMO|EMPTY_DELIVERY_LOADER|localStorage/);
   // 月份由本页自己管，不再接受外部受控月份
-  assert.match(deliveryPanelSource, /function DeliveryPanel\(\{[\s\S]*?dataLoader = DEFAULT_DELIVERY_LOADER,[\s\S]*?canWriteBusinessData = false,[\s\S]*?\}\)/);
+  // 延期下线后交付看板是只读的，不再接收业务写权限。
+  assert.match(deliveryPanelSource, /function DeliveryPanel\(\{[\s\S]*?dataLoader = DEFAULT_DELIVERY_LOADER,[\s\S]*?\}\)/);
+  assert.doesNotMatch(deliveryPanelSource, /canWriteBusinessData/);
   assert.doesNotMatch(deliveryPanelSource, /analysisMonthKey|usesControlledMonth|showMonthControl/);
   assert.doesNotMatch(deliveryPanelSource, /function DeliveryPanel\(\{ dataLoader = (?:async )?\(\) =>/);
   assert.match(deliveryPanelSource, /<h2 id="delivery-dashboard-title">试用转化<\/h2>/);
@@ -1517,7 +1519,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /历史延续\$\{formatInt\(snapshot\.kpis\.historicalCarryover\)\}/);
   assert.match(deliveryPanelSource, /结束点为成交日/);
 
-  assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<TrialInventoryBar[\s\S]*?<ComparisonBand[\s\S]*?每月试用转化趋势[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?成交版本占比[\s\S]*?成交客户渠道构成[\s\S]*?<ExtensionPanel/);
+  assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<TrialInventoryBar[\s\S]*?<ComparisonBand[\s\S]*?每月试用转化趋势[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?成交版本占比[\s\S]*?成交客户渠道构成[\s\S]*?<ExpiryPanel/);
   assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?point\.label[\s\S]*?row\.status[\s\S]*?row\.changeLabel/);
   // 六项共用品牌紫折线并保留月份/数值标签；状态色只留给右上角环比结论
   assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?<path className="dlv-slope__line"[\s\S]*?dlv-slope__values/);
@@ -1527,7 +1529,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   // 存量视角与队列视角必须同时在页面上
   assert.match(deliveryPanelSource, /累计试用用户[\s\S]*?累计转化率/);
   assert.doesNotMatch(deliveryPanelSource, /灰底为试用数，填充为其中成交数/);
-  assert.match(deliveryPanelSource, /已延期 \{candidate\.extensionCount\} 次 · 累计 \{candidate\.extensionDays\} 天/);
+  assert.doesNotMatch(deliveryPanelSource, /确认延期|extensionCount|extensionDays/);
   assert.doesNotMatch(deliveryPanelSource, /交付执行明细|配置人员完成情况/);
   // 渠道行描述本月成交客户来自哪些渠道，不再混入当前试用数和队列转化率——
   // 「当前在试」和「本月成交」不是同一批客户，同一行并列会被读成转化率。
@@ -1545,7 +1547,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /setDistributionChannel\(\(current\) => current === params\.data\.key \? null : params\.data\.key\)[\s\S]*?setVersionBreakdownOpen\(true\)/);
   assert.match(deliveryPanelSource, /className=\{`dlv-legend-row[\s\S]*?aria-pressed=\{item\.key === distributionChannel\}[\s\S]*?setDistributionChannel\(\(current\) => current === item\.key \? null : item\.key\)/);
   assert.match(deliveryPanelSource, /const conversionRows = snapshot\?\.channelConversion \?\? \[\];/);
-  assert.match(deliveryPanelSource, /const \[distributionChannel, setDistributionChannel\] = useState\(null\);[\s\S]*?const \[conversionChannel, setConversionChannel\] = useState\(''\);[\s\S]*?const \[extensionStatusFilter, setExtensionStatusFilter\] = useState\('all'\);/);
+  assert.match(deliveryPanelSource, /const \[distributionChannel, setDistributionChannel\] = useState\(null\);[\s\S]*?const \[conversionChannel, setConversionChannel\] = useState\(''\);[\s\S]*?const \[expiryStatusFilter, setExpiryStatusFilter\] = useState\('all'\);/);
   assert.doesNotMatch(deliveryPanelSource, /const versionFunnelRows|dlv-version-funnel__track|dlv-snapshot-deal-versions/);
   assert.match(deliveryPanelSource, /const conversionVersionRows = useMemo\([\s\S]*?conversionVersionBreakdownByChannel[\s\S]*?conversionVersionBreakdown[\s\S]*?const conversionVersionOption = useMemo/);
   assert.match(deliveryPanelSource, /className=\{`dlv-conversion-row\$\{row\.channelKey === conversionChannel \? ' is-selected' : ''\}`\}[\s\S]{0,180}?role="listitem"/);
@@ -1553,14 +1555,15 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /setConversionChannel\(\(current\) => current === row\.channelKey \? '' : row\.channelKey\)/);
   assert.doesNotMatch(deliveryPanelSource, /handleConversionRowKeyDown|toggleSelectedChannel/);
   assert.doesNotMatch(deliveryPanelSource, /staffChannel|staffModal|StaffCustomerModal|delivery-staff-pane|delivery-staff-customer-dialog/);
-  assert.match(deliveryPanelSource, /useEffect\(\(\) => \{[\s\S]{0,120}?setDistributionChannel\(null\)[\s\S]{0,80}?setVersionBreakdownOpen\(false\)[\s\S]{0,80}?setConversionChannel\(''\)[\s\S]{0,80}?setExtensionStatusFilter\('all'\)[\s\S]{0,120}?\}, \[monthKey\]\);/);
+  assert.match(deliveryPanelSource, /useEffect\(\(\) => \{[\s\S]{0,120}?setDistributionChannel\(null\)[\s\S]{0,80}?setVersionBreakdownOpen\(false\)[\s\S]{0,80}?setConversionChannel\(''\)[\s\S]{0,80}?setExpiryStatusFilter\('all'\)[\s\S]{0,120}?\}, \[monthKey\]\);/);
   assert.match(deliveryPanelSource, /function handleMonthChange\(nextMonthKey\) \{[\s\S]{0,180}?setMonthKey\(nextMonthKey\);/);
   assert.doesNotMatch(deliveryPanelSource, /CONVERSION_DIMENSION_OPTIONS|conversionDimension|按团队/);
   assert.match(deliveryPanelSource, /当前试用用户分布[\s\S]*?当前试用用户渠道构成[\s\S]*?DistributionDetailPanel/);
   assert.match(deliveryPanelSource, /意向版本与预计金额[\s\S]*?row\.currentTrials[\s\S]*?row\.forecastUsers[\s\S]*?row\.standardPriceWan[\s\S]*?row\.expectedAmountWan/);
-  assert.match(deliveryPanelSource, /<div className="dlv-execution-grid">[\s\S]*?<ExtensionPanel[\s\S]*?statusFilter=\{extensionStatusFilter\}/);
-  assert.match(deliveryPanelSource, /试用到期与延期[\s\S]*?candidate\.channelName[\s\S]*?candidate\.expiryDate[\s\S]*?candidate\.extensionDays[\s\S]*?确认延期/);
-  assert.match(deliveryPanelSource, /await saveTrialExtension\(\{[\s\S]*?trialId,[\s\S]*?additionalDays: days[\s\S]*?setReloadKey/);
+  assert.match(deliveryPanelSource, /<div className="dlv-execution-grid">[\s\S]*?<ExpiryPanel[\s\S]*?statusFilter=\{expiryStatusFilter\}/);
+  assert.match(deliveryPanelSource, /试用到期[\s\S]*?candidate\.channelName[\s\S]*?candidate\.expiryDate/);
+  // 交付看板不再写库：延期是它唯一的写入路径，随功能一并移除。
+  assert.doesNotMatch(deliveryPanelSource, /saveTrialExtension/);
   assert.match(deliveryPanelSource, /dataState\.status === 'ready' && snapshot\?\.hasData/);
   assert.match(deliveryPanelCss, /\.dlv-overview-grid,[\s\S]*?\.dlv-execution-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
   assert.match(deliveryPanelCss, /\.dlv-kpi-grid\s*\{[\s\S]*?grid-template-columns: repeat\(5, minmax\(0, 1fr\)\);/);

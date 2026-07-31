@@ -40,7 +40,6 @@ export const CLEAR_CONFIRMATION_TEXT = ADMIN_DATA_CLEAR_CONFIRMATION;
 export const CLEAR_ALL_CONFIRMATION_TEXT = '清空全部业务数据';
 
 export const IMPORT_REPLACE_SHEET_TABLES = Object.freeze([
-  ['33_试用延期', 'fact_presale_trial_extension'],
   ['32_试用归属', 'fact_presale_trial_assignment'],
   ['31_试用行为', 'fact_presale_trial_behavior'],
   ['30_售前试用', 'fact_presale_trial'],
@@ -98,7 +97,6 @@ const IMPORT_PLAN_STATE_SPECS = Object.freeze([
 const CUSTOMER_WORKBOOK_DATA_ORIGIN = 'customer_workbook';
 
 const IMPORT_REPLACE_LABELS = Object.freeze({
-  fact_presale_trial_extension: '试用延期',
   fact_presale_trial_assignment: '试用归属',
   fact_presale_trial_behavior: '试用行为',
   fact_presale_trial: '售前试用',
@@ -118,10 +116,6 @@ const IMPORT_REPLACE_FILTERS = Object.freeze({
   fact_revenue_order: Object.freeze({
     where: 'source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL',
     params: Object.freeze([CUSTOMER_WORKBOOK_PAYMENT_SHEET]),
-  }),
-  fact_presale_trial_extension: Object.freeze({
-    where: 'trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?)',
-    params: Object.freeze([CUSTOMER_WORKBOOK_DATA_ORIGIN]),
   }),
   fact_presale_trial_assignment: Object.freeze({
     where: 'trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?)',
@@ -176,7 +170,6 @@ const CLEAR_GROUP_DAILY_DATASETS = Object.freeze({
 
 const CLEAR_ALL_FACT_TABLES = Object.freeze([
   'fact_customer_refund',
-  'fact_presale_trial_extension',
   'fact_presale_trial_assignment',
   'fact_presale_trial_behavior',
   'fact_presale_trial',
@@ -198,7 +191,6 @@ const CLEAR_ALL_BUSINESS_TABLES = Object.freeze([
 
 const CLEAR_ALL_TABLE_LABELS = Object.freeze({
   fact_customer_refund: '客户独立退款',
-  fact_presale_trial_extension: '售前试用延期',
   fact_presale_trial_assignment: '售前试用归属',
   fact_presale_trial_behavior: '售前试用行为',
   fact_presale_trial: '售前试用',
@@ -895,11 +887,11 @@ async function insertPresaleFacts(connection, sheets, refs) {
       `INSERT INTO fact_presale_trial
          (trial_code, customer_code, customer_name, customer_id, channel_id, config_owner_id,
           account_opened_date, expected_version_id, purchased_version_id, expected_price_yuan,
-          trial_start_date, base_expiry_date, current_expiry_date, total_extension_days,
+          trial_start_date, base_expiry_date, current_expiry_date,
           first_login_at, initialization_completed_at, product_sync_completed_at,
           script_supplement_completed_at, trial_completed_at, deal_at, cancelled_at, lost_at,
           actual_deal_amount_yuan, status, data_origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         row.trial_code,
         row.customer_code,
@@ -914,7 +906,6 @@ async function insertPresaleFacts(connection, sheets, refs) {
         row.trial_start_date,
         row.base_expiry_date,
         row.current_expiry_date,
-        row.total_extension_days,
         row.first_login_at,
         row.initialization_completed_at,
         row.product_sync_completed_at,
@@ -950,26 +941,6 @@ async function insertPresaleFacts(connection, sheets, refs) {
         row.assigned_at,
         row.ended_at,
         row.created_by,
-      ],
-    );
-  }
-  for (const row of sheets['33_试用延期']) {
-    await connection.execute(
-      `INSERT INTO fact_presale_trial_extension
-         (trial_id, additional_days, previous_expiry_date, new_expiry_date, reason,
-          requested_by, approved_by, created_by, request_key, approved_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        trials.get(row.trial_code),
-        row.additional_days,
-        row.previous_expiry_date,
-        row.new_expiry_date,
-        row.reason,
-        row.requested_by,
-        row.approved_by,
-        row.created_by,
-        row.request_key,
-        row.approved_at,
       ],
     );
   }

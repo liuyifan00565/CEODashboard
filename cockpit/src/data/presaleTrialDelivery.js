@@ -129,16 +129,9 @@ function eventOccurredBy(value, asOfDate) {
   return Boolean(value && String(value) <= endOfDate(asOfDate));
 }
 
-function getExtensionDaysAsOf(trial, asOfDate) {
-  return (trial.extensions || []).reduce((sum, extension) => (
-    eventOccurredBy(extension.approvedAt, asOfDate)
-      ? sum + Number(extension.additionalDays || 0)
-      : sum
-  ), 0);
-}
-
-function getEffectiveExpiryDate(trial, asOfDate) {
-  return addDays(trial.baseExpiryDate, getExtensionDaysAsOf(trial, asOfDate));
+// 试用延期功能下线后到期日只有一个来源：导入维护的原始到期日。
+function getEffectiveExpiryDate(trial) {
+  return trial.baseExpiryDate;
 }
 
 function resolveAssignment(trial, asOfValue) {
@@ -210,8 +203,7 @@ function isForecastEligible(trial, monthKey, asOfDate) {
 function enrichTrial(trial, asOfDate, monthKey) {
   const enriched = {
     ...trial,
-    effectiveExpiryDate: getEffectiveExpiryDate(trial, asOfDate),
-    extensionDaysAsOf: getExtensionDaysAsOf(trial, asOfDate),
+    effectiveExpiryDate: getEffectiveExpiryDate(trial),
     owner: resolveAssignment(trial, asOfDate),
     isOpen: isOpenAsOf(trial, asOfDate),
     isWon: isWonAsOf(trial, asOfDate),
@@ -805,7 +797,6 @@ export function buildPresaleTrialSnapshot({
   previousMetrics = {},
   source = 'mysql',
   containsSeedData = false,
-  canExtend = false,
   monthOptions = PRESALE_TRIAL_MONTH_OPTIONS,
   currentCustomer = null,
 }) {
@@ -1130,7 +1121,7 @@ export function buildPresaleTrialSnapshot({
     return [channel.key, staffRows];
   }));
 
-  const extensionCandidates = operationalTrials.map((trial) => ({
+  const expiryWatchlist = operationalTrials.map((trial) => ({
     id: trial.id,
     customerName: trial.customerName,
     channelKey: trial.channelKey,
@@ -1144,9 +1135,6 @@ export function buildPresaleTrialSnapshot({
       : '试用版',
     baseExpiryDate: trial.baseExpiryDate,
     expiryDate: trial.effectiveExpiryDate,
-    extensionDays: trial.extensionDaysAsOf,
-    // 只数统计日前已批准的延期，7 月批的延期不能出现在 6 月回看里。
-    extensionCount: (trial.extensions || []).filter((extension) => eventOccurredBy(extension.approvedAt, asOfDate)).length,
     daysRemaining: differenceInDays(asOfDate, trial.effectiveExpiryDate),
     riskState: trial.riskState,
     forecastEligible: isForecastEligible(trial, monthKey, asOfDate),
@@ -1155,7 +1143,6 @@ export function buildPresaleTrialSnapshot({
   return {
     source,
     containsSeedData,
-    canExtend,
     hasData: preparedTrials.length > 0,
     monthKey,
     monthLabel,
@@ -1192,7 +1179,7 @@ export function buildPresaleTrialSnapshot({
     hasPresaleDetailForMonth,
     currentCustomerDealCount: currentCustomerDeals ? currentCustomerDeals.length : 0,
     staffLoadsByChannel,
-    extensionCandidates,
+    expiryWatchlist,
     trials: preparedTrials,
     unassignedOwners: operationalTrials.filter((trial) => !trial.owner).length,
     capacityLimit: DELIVERY_CAPACITY_LIMIT,
@@ -1253,7 +1240,6 @@ export async function loadPresaleTrialDashboard(monthKey = DEFAULT_PRESALE_TRIAL
     asOfDate: payload.previousAsOfDate,
     monthLabel: payload.previousMonthLabel,
     previousMonthLabel: toMonthLabel(previousMonthKey(payload.previousMonthKey)),
-    canExtend: false,
     previousMetrics: {},
     // 上月快照用于环比基线；快照口径只覆盖两张饼图，不参与环比，这里显式关掉避免误用本月快照。
     currentCustomer: null,
@@ -1315,7 +1301,6 @@ function buildMonthlyComparison(payload, snapshot) {
       asOfDate: resolveHistoricalAsOfDate(key, snapshot.asOfDate),
       monthLabel: toMonthLabel(key),
       previousMonthLabel: toMonthLabel(previousMonthKey(key)),
-      canExtend: false,
       previousMetrics: {},
     });
     return {
@@ -1348,16 +1333,3 @@ export async function loadPresaleConversionTrend(monthKey = DEFAULT_PRESALE_TRIA
   });
 }
 
-function createRequestKey() {
-  if (globalThis.crypto?.randomUUID) return `trial-extension:${globalThis.crypto.randomUUID()}`;
-  return `trial-extension:${Date.now()}:${Math.random().toString(36).slice(2, 12)}`;
-}
-
-export async function saveTrialExtension({ trialId, additionalDays, reason = '', requestKey = createRequestKey() }, fetchImpl = globalThis.fetch) {
-  if (typeof fetchImpl !== 'function') throw new Error('当前环境不支持保存试用延期。');
-  return fetchJson(fetchImpl, '/api/presale-trial-extensions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ trialId, additionalDays, reason, requestKey }),
-  });
-}

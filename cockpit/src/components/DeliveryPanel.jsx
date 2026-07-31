@@ -10,7 +10,6 @@ import {
   TRIAL_AGE_BANDS,
   applyAgeBandFilter,
   loadPresaleTrialDashboard,
-  saveTrialExtension,
 } from '../data/presaleTrialDelivery';
 import { CATEGORICAL, CATEGORICAL_LIGHT, useThemeTokens } from '../lib/theme';
 import EChart from './EChart';
@@ -87,11 +86,10 @@ function MonthlyRateLegend({ seriesSelected, onSeriesToggle, ageKeys, onAgeToggl
   );
 }
 
-const EXTENSION_FILTER_OPTIONS = [
+const EXPIRY_FILTER_OPTIONS = [
   { value: 'all', label: '全部' },
   { value: 'near', label: '临期' },
   { value: 'overdue', label: '超期' },
-  { value: 'extended', label: '已延期' },
 ];
 
 // 所选月一行售前明细都没导入时的统一文案：0 会被读成「一个都没转化」，必须说清是没有数据。
@@ -1101,7 +1099,7 @@ function DataState({ status, error, onRetry }) {
   );
 }
 
-function extensionStatus(candidate) {
+function expiryStatus(candidate) {
   if (candidate.riskState === 'overdue') return { label: `超期${Math.abs(candidate.daysRemaining)}天`, tone: 'risk' };
   if (candidate.riskState === 'near') return { label: `剩余${candidate.daysRemaining}天`, tone: 'warn' };
   if (candidate.forecastEligible) return { label: '计入本月预计', tone: 'good' };
@@ -1178,44 +1176,30 @@ function DistributionDetailPanel({ snapshot, selectedChannel, onClearChannel }) 
   );
 }
 
-function ExtensionPanel({
-  snapshot,
-  canWriteBusinessData,
-  statusFilter,
-  onStatusFilterChange,
-  extensionDrafts,
-  extensionNotice,
-  onDraftChange,
-  onExtend,
-  submittingTrialId,
-}) {
-  const visibleCandidates = snapshot.extensionCandidates.filter((candidate) => {
+function ExpiryPanel({ snapshot, statusFilter, onStatusFilterChange }) {
+  const visibleCandidates = snapshot.expiryWatchlist.filter((candidate) => {
     if (statusFilter === 'near') return candidate.riskState === 'near';
     if (statusFilter === 'overdue') return candidate.riskState === 'overdue';
-    if (statusFilter === 'extended') return candidate.extensionDays > 0;
     return true;
   });
 
   return (
-    <section className="dlv-extension-panel" aria-labelledby="delivery-extension-title">
+    <section className="dlv-extension-panel" aria-labelledby="delivery-expiry-title">
       <header className="dlv-extension-head">
         <div>
-          <h3 id="delivery-extension-title">试用到期与延期</h3>
-          <p>{canWriteBusinessData
-            ? (snapshot.canExtend ? '独立查看全部渠道的到期状态；延期会写入数据库并叠加到已有天数' : '历史月份仅供回看；请切回本月办理延期')
-            : '当前账号为只读权限，可查看到期与延期记录。'}</p>
+          <h3 id="delivery-expiry-title">试用到期</h3>
+          <p>独立查看全部渠道的到期状态；到期日由试用导入维护。</p>
         </div>
         <div className="dlv-extension-head__actions">
-          {extensionNotice && <span className="dlv-extension-notice" role="status">{extensionNotice}</span>}
-          <Segmented options={EXTENSION_FILTER_OPTIONS} value={statusFilter} onChange={onStatusFilterChange} />
+          <Segmented options={EXPIRY_FILTER_OPTIONS} value={statusFilter} onChange={onStatusFilterChange} />
         </div>
       </header>
 
-      <div className="dlv-extension-list" role="list" aria-label="试用延期用户列表">
+      <div className="dlv-extension-list" role="list" aria-label="试用到期用户列表">
         {visibleCandidates.map((candidate) => {
-          const state = extensionStatus(candidate);
+          const state = expiryStatus(candidate);
           return (
-            <article className={`dlv-extension-row${canWriteBusinessData ? '' : ' dlv-extension-row--readonly'}`} role="listitem" key={candidate.id}>
+            <article className="dlv-extension-row dlv-extension-row--readonly" role="listitem" key={candidate.id}>
               <div className="dlv-extension-row__identity">
                 <b>{candidate.customerName}</b>
                 <span>{candidate.channelName} · {candidate.configOwner || '未配置负责人'} · 意向{candidate.expectedVersionName}</span>
@@ -1225,40 +1209,10 @@ function ExtensionPanel({
                 </span>
               </div>
               <div className="dlv-extension-row__date">
-                <span>当前到期日</span>
+                <span>到期日</span>
                 <b>{candidate.expiryDate}</b>
-                {candidate.extensionCount > 0
-                  ? <em>已延期 {candidate.extensionCount} 次 · 累计 {candidate.extensionDays} 天</em>
-                  : <em className="dlv-extension-row__none">未延期</em>}
               </div>
               <span className={`dlv-status dlv-status--${state.tone}`}>{state.label}</span>
-              {canWriteBusinessData && (
-                <>
-                  <label className="dlv-extension-control">
-                    <span>延期</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="365"
-                      step="1"
-                      value={extensionDrafts[candidate.id] ?? 7}
-                      onChange={(event) => onDraftChange(candidate.id, event.target.value)}
-                      aria-label={`${candidate.customerName}延期天数`}
-                      disabled={!snapshot.canExtend || Boolean(submittingTrialId)}
-                    />
-                    <i>天</i>
-                  </label>
-                  <button
-                    className="dlv-extension-button"
-                    type="button"
-                    onClick={() => onExtend(candidate.id)}
-                    disabled={!snapshot.canExtend || Boolean(submittingTrialId)}
-                    aria-busy={submittingTrialId === candidate.id}
-                  >
-                    {submittingTrialId === candidate.id ? '正在保存' : '确认延期'}
-                  </button>
-                </>
-              )}
             </article>
           );
         })}
@@ -1270,7 +1224,6 @@ function ExtensionPanel({
 
 export default function DeliveryPanel({
   dataLoader = DEFAULT_DELIVERY_LOADER,
-  canWriteBusinessData = false,
 }) {
   const tokens = useThemeTokens();
   // 月份由本页自己管：全局经营月份取「最近有实收的月份」，收入没导到本月就会把本页拉回上个月。
@@ -1282,10 +1235,7 @@ export default function DeliveryPanel({
   const [distributionChannel, setDistributionChannel] = useState(null);
   const [versionBreakdownOpen, setVersionBreakdownOpen] = useState(false);
   const [conversionChannel, setConversionChannel] = useState('');
-  const [extensionStatusFilter, setExtensionStatusFilter] = useState('all');
-  const [extensionDrafts, setExtensionDrafts] = useState({});
-  const [extensionNotice, setExtensionNotice] = useState('');
-  const [submittingTrialId, setSubmittingTrialId] = useState('');
+  const [expiryStatusFilter, setExpiryStatusFilter] = useState('all');
   const [reloadKey, setReloadKey] = useState(0);
   const [dataState, setDataState] = useState({ status: 'loading', data: null, error: '' });
 
@@ -1313,8 +1263,7 @@ export default function DeliveryPanel({
     setDistributionChannel(null);
     setVersionBreakdownOpen(false);
     setConversionChannel('');
-    setExtensionStatusFilter('all');
-    setExtensionNotice('');
+    setExpiryStatusFilter('all');
   }, [monthKey]);
 
   const snapshot = dataState.data;
@@ -1371,38 +1320,6 @@ export default function DeliveryPanel({
     if (nextMonthKey === monthKey) return;
     setDataState({ status: 'loading', data: null, error: '' });
     setMonthKey(nextMonthKey);
-  }
-
-  function handleExtensionDraftChange(trialId, value) {
-    setExtensionDrafts((current) => ({ ...current, [trialId]: value }));
-  }
-
-  async function handleExtendTrial(trialId) {
-    const days = Number(extensionDrafts[trialId] ?? 7);
-    if (!canWriteBusinessData) {
-      setExtensionNotice('当前账号没有业务数据写入权限');
-      return;
-    }
-    if (!snapshot?.canExtend) {
-      setExtensionNotice('历史月份不可修改，请切回本月办理延期');
-      return;
-    }
-    const candidate = snapshot.extensionCandidates.find((item) => item.id === trialId);
-    setSubmittingTrialId(trialId);
-    try {
-      const result = await saveTrialExtension({
-        trialId,
-        additionalDays: days,
-        reason: '交付看板申请延期',
-      });
-      setExtensionDrafts((current) => ({ ...current, [trialId]: 7 }));
-      setExtensionNotice(`${candidate?.customerName || '试用用户'}已写入延期 ${days} 天，新到期日 ${result.extension.expiryDate}`);
-      setReloadKey((key) => key + 1);
-    } catch (error) {
-      setExtensionNotice(error?.message || '延期处理失败');
-    } finally {
-      setSubmittingTrialId('');
-    }
   }
 
   const conversionRows = snapshot?.channelConversion ?? [];
@@ -1729,16 +1646,10 @@ export default function DeliveryPanel({
             </Panel>
           </div>
 
-          <ExtensionPanel
+          <ExpiryPanel
             snapshot={snapshot}
-            canWriteBusinessData={canWriteBusinessData}
-            statusFilter={extensionStatusFilter}
-            onStatusFilterChange={setExtensionStatusFilter}
-            extensionDrafts={extensionDrafts}
-            extensionNotice={extensionNotice}
-            onDraftChange={handleExtensionDraftChange}
-            onExtend={handleExtendTrial}
-            submittingTrialId={submittingTrialId}
+            statusFilter={expiryStatusFilter}
+            onStatusFilterChange={setExpiryStatusFilter}
           />
         </>
       )}
