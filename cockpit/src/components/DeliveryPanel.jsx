@@ -1074,10 +1074,6 @@ function LoadingView() {
         <span className="dlv-skeleton dlv-skeleton--panel" />
         <span className="dlv-skeleton dlv-skeleton--panel" />
       </div>
-      <div className="dlv-execution-grid">
-        <span className="dlv-skeleton dlv-skeleton--panel" />
-        <span className="dlv-skeleton dlv-skeleton--panel" />
-      </div>
     </div>
   );
 }
@@ -1101,77 +1097,6 @@ function expiryStatus(candidate) {
   if (candidate.forecastEligible) return { label: '计入本月预计', tone: 'good' };
   return { label: '已移出本月预计', tone: 'neutral' };
 }
-
-function DistributionDetailPanel({ snapshot, selectedChannel, onClearChannel }) {
-  const visibleChannels = selectedChannel
-    ? snapshot.distribution.filter((channel) => channel.key === selectedChannel)
-    : snapshot.distribution;
-  const populatedChannels = visibleChannels.filter((channel) => channel.versionBreakdown.length > 0);
-  const scopeName = selectedChannel ? visibleChannels[0]?.name || '所选渠道' : '全部渠道';
-  const currentTotal = visibleChannels.reduce((sum, channel) => sum + Number(channel.currentTrials || 0), 0);
-  const forecastTotal = visibleChannels.reduce((sum, channel) => (
-    sum + channel.versionBreakdown.reduce((versionSum, version) => versionSum + Number(version.forecastUsers || 0), 0)
-  ), 0);
-  const amountTotal = visibleChannels.reduce((sum, channel) => sum + Number(channel.expectedAmountWan || 0), 0);
-
-  return (
-    <section className="dlv-version-drawer" id="delivery-version-detail" aria-labelledby="delivery-version-detail-title">
-      <header className="dlv-version-drawer__head">
-        <div>
-          <h3 id="delivery-version-detail-title">意向版本与预计金额</h3>
-          <p>紧跟分布展示当前范围；预计金额仅纳入本月到期、距离到期至少 5 天且尚未超期的用户</p>
-        </div>
-        {selectedChannel && (
-          <button className="dlv-filter-chip" type="button" onClick={onClearChannel} aria-label={`清除${scopeName}筛选`}>
-            {scopeName}<span aria-hidden="true">×</span>
-          </button>
-        )}
-      </header>
-
-      <dl className="dlv-version-summary" aria-label={`${scopeName}版本预计摘要`}>
-        <div><dt>当前范围</dt><dd>{scopeName}</dd></div>
-        <div><dt>当前试用</dt><dd>{formatInt(currentTotal)}个</dd></div>
-        <div><dt>本月可预计</dt><dd>{formatInt(forecastTotal)}个</dd></div>
-        <div className="dlv-version-summary__money"><dt>预计金额</dt><dd>{formatOptionalWan(amountTotal)}</dd></div>
-      </dl>
-
-      {populatedChannels.length ? (
-        <div className="dlv-version-groups">
-          {populatedChannels.map((channel, index) => (
-            <article className="dlv-version-group" key={channel.key}>
-              <header className="dlv-version-group__head">
-                <span className="dlv-version-group__swatch" style={{ '--dlv-channel-index': index }} aria-hidden="true" />
-                <div>
-                  <h4>{channel.name}</h4>
-                  <p>{formatInt(channel.currentTrials)}个当前试用 · {formatOptionalWan(channel.expectedAmountWan)}预计</p>
-                </div>
-              </header>
-              <div className="dlv-version-rows" role="table" aria-label={`${channel.name}意向版本与预计金额`}>
-                <div className="dlv-version-row dlv-version-row--head" role="row">
-                  <span role="columnheader">意向版本</span>
-                  <span role="columnheader">当前试用</span>
-                  <span role="columnheader">本月可预计</span>
-                  <span role="columnheader">参考标准价</span>
-                  <span role="columnheader">预计金额</span>
-                </div>
-                {channel.versionBreakdown.map((row) => (
-                  <div className="dlv-version-row" role="row" key={row.key}>
-                    <span role="cell" data-label="意向版本"><b className="dlv-version-chip">{row.name}</b></span>
-                    <span role="cell" data-label="当前试用">{formatInt(row.currentTrials)}个</span>
-                    <span role="cell" data-label="本月可预计">{formatInt(row.forecastUsers)}个</span>
-                    <span role="cell" data-label="参考标准价">{row.standardPriceWan > 0 ? formatWan(row.standardPriceWan) : '—'}</span>
-                    <strong className="dlv-money" role="cell" data-label="预计金额">{formatOptionalWan(row.expectedAmountWan)}</strong>
-                  </div>
-                ))}
-              </div>
-            </article>
-          ))}
-        </div>
-      ) : <EmptyBlock text={`${scopeName}暂无当前试用版本数据`} />}
-    </section>
-  );
-}
-
 
 function ExpiryPanel({
   snapshot,
@@ -1336,7 +1261,6 @@ export default function DeliveryPanel({
   // 系列显隐：只记被关掉的，默认全开。交给 option.legend.selected 生效。
   const [seriesSelected, setSeriesSelected] = useState({});
   const [distributionChannel, setDistributionChannel] = useState(null);
-  const [versionBreakdownOpen, setVersionBreakdownOpen] = useState(false);
   const [conversionChannel, setConversionChannel] = useState('');
   const [dealVersion, setDealVersion] = useState('');
   const [detailMode, setDetailMode] = useState('trial');
@@ -1366,7 +1290,6 @@ export default function DeliveryPanel({
 
   useEffect(() => {
     setDistributionChannel(null);
-    setVersionBreakdownOpen(false);
     setConversionChannel('');
     setExpiryStatusFilter('all');
     setDealVersion('');
@@ -1423,7 +1346,6 @@ export default function DeliveryPanel({
     click: (params) => {
       if (params?.seriesType !== 'pie' || !params?.data?.key) return;
       setDistributionChannel((current) => current === params.data.key ? null : params.data.key);
-      setVersionBreakdownOpen(true);
       setDetailMode('trial');
     },
   }), []);
@@ -1435,9 +1357,6 @@ export default function DeliveryPanel({
   }
 
   const conversionRows = snapshot?.channelConversion ?? [];
-  const conversionChannelTotal = conversionRows.reduce(
-    (sum, row) => sum + Number(row.convertedCustomers || 0), 0,
-  );
   const channelNameByKey = useMemo(() => Object.fromEntries(
     conversionRows.map((row) => [row.channelKey, row.name]),
   ), [conversionRows]);
@@ -1681,61 +1600,6 @@ export default function DeliveryPanel({
             </Panel>
 
             <Panel
-              className="dlv-card--stage"
-              title={`${snapshot.monthLabel}试用阶段与风险`}
-              subtitle={snapshot.hasPresaleDetailForMonth
-                ? `售前明细在办 ${formatInt(snapshot.kpis.operationalTrials)}个 · 临期与超期统一覆盖阶段状态`
-                : `仅基于此前已导入的售前记录 · ${snapshot.monthLabel}新增售前明细未覆盖`}
-            >
-              {snapshot.stages.length ? (
-                <>
-                  <div
-                    className="dlv-stage-progress"
-                    role="img"
-                    aria-label={snapshot.stages.map((stage) => `${stage.name}${formatInt(stage.count)}个`).join('，')}
-                  >
-                    {snapshot.stages.map((stage) => (
-                      <span
-                        className={`dlv-stage-segment dlv-stage-segment--${safeTone(stage.tone)}`}
-                        style={{ flexGrow: Math.max(0, Number(stage.count) || 0) }}
-                        key={stage.key}
-                      />
-                    ))}
-                  </div>
-                  <div className="dlv-stage-labels">
-                    {snapshot.stages.map((stage) => (
-                      <div key={stage.key}>
-                        <span>{stage.name}</span>
-                        <b>{formatInt(stage.count)}</b>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ) : <EmptyBlock text="该月暂无试用阶段数据" />}
-
-              <div className="dlv-risk-list" aria-label="试用风险提醒">
-                {snapshot.riskAlerts.map((alert) => (
-                  <div className="dlv-risk-row" key={alert.key}>
-                    <span className={`dlv-risk-icon dlv-risk-icon--${safeTone(alert.tone)}`} aria-hidden="true" />
-                    <p>{alert.text}</p>
-                    <span className="dlv-risk-arrow" aria-hidden="true">›</span>
-                  </div>
-                ))}
-              </div>
-            </Panel>
-
-          </div>
-
-          {versionBreakdownOpen && (
-            <DistributionDetailPanel
-              snapshot={snapshot}
-              selectedChannel={distributionChannel}
-              onClearChannel={() => setDistributionChannel(null)}
-            />
-          )}
-
-          <div className="dlv-execution-grid">
-            <Panel
               className="dlv-card--version-share"
               title={usesOpeningFallback ? '本月开户账号版本构成' : '成交版本占比'}
               subtitle={`${conversionScopeName} · ${conversionVersionMetricLabel} ${formatInt(conversionVersionTotal)}个`}
@@ -1787,49 +1651,6 @@ export default function DeliveryPanel({
               </div>
             </Panel>
 
-            <Panel
-              className="dlv-card--conversion"
-              title={usesOpeningFallback ? '本月开户账号渠道构成' : '成交客户渠道构成'}
-              subtitle={usesOpeningFallback
-                ? `${snapshot.monthLabel}开户且当前为正式版 ${formatInt(conversionChannelTotal)}个 · 非成交口径`
-                : `${snapshot.monthLabel}成交 ${formatInt(conversionChannelTotal)}个 · 点击渠道筛选成交版本占比`}
-            >
-              {conversionRows.length ? (
-                <div className="dlv-conversion-list" role="list" aria-label={`本月${usesOpeningFallback ? '正式版开户账号' : '成交客户'}的渠道构成`}>
-                  {conversionRows.map((row) => (
-                    <article
-                      className={`dlv-conversion-row${row.channelKey === conversionChannel ? ' is-selected' : ''}`}
-                      role="listitem"
-                      key={row.key}
-                    >
-                      <button
-                        className="dlv-row-hit"
-                        type="button"
-                        aria-pressed={row.channelKey === conversionChannel}
-                        aria-controls="delivery-conversion-version-card"
-                        aria-label={`${row.name}渠道${usesOpeningFallback ? '开户且当前为正式版' : '成交'}${formatInt(row.convertedCustomers)}个，查看版本占比`}
-                        onClick={() => {
-                          setConversionChannel((current) => current === row.channelKey ? '' : row.channelKey);
-                          setDetailMode('deal');
-                        }}
-                      />
-                      <div className="dlv-detail-row__top">
-                        <div className="dlv-detail-row__identity"><b>{row.name}</b></div>
-                        <strong className="dlv-conversion-count">{formatInt(row.convertedCustomers)}个</strong>
-                      </div>
-                      <div className="dlv-conversion-share">
-                        <span
-                          className="dlv-conversion-share__bar"
-                          style={{ width: `${Math.min(100, Number(row.share) || 0)}%` }}
-                          aria-hidden="true"
-                        />
-                        <em>{formatPct(row.share)}</em>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              ) : <EmptyBlock text={`${snapshot.monthLabel}暂无${usesOpeningFallback ? '正式版开户账号' : '试用转正式的成交客户'}`} />}
-            </Panel>
           </div>
 
           <div className="dlv-detail">
