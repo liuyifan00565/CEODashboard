@@ -24,7 +24,7 @@ function comparisonLabel(current, previous) {
   if (!Number.isFinite(current?.rate) || !Number.isFinite(previous?.rate)) return '上月暂无可比率';
   const delta = Number((current.rate - previous.rate).toFixed(1));
   const arrow = delta > 0 ? '↑' : delta < 0 ? '↓' : '→';
-  return `较上月 ${arrow}${Math.abs(delta).toFixed(1)}pp`;
+  return `较上月 ${arrow}${Math.abs(delta).toFixed(1)}%`;
 }
 
 export default function ConversionRateModal({ trend, onClose }) {

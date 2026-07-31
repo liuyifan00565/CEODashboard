@@ -16,8 +16,8 @@ import './ConversionRateCard.css';
 const CARD_KEYWORDS = ['月度成交率', '试用转化率', '转化率', '成交', '所有可能成交', '交付'];
 const DEFAULT_LOADER = loadPresaleConversionTrend;
 
-function formatPpDelta(value) {
-  return `${deltaArrow(value)}${Math.abs(Math.round(value * 10) / 10).toFixed(1)}pp`;
+function formatRateDelta(value) {
+  return `${deltaArrow(value)}${Math.abs(Math.round(value * 10) / 10).toFixed(1)}%`;
 }
 
 function Sparkline({ trend }) {
@@ -93,7 +93,7 @@ export default function ConversionRateCard({ searchTerm = '', dataLoader = DEFAU
             <div className="opening-metric-card__trend">
               <span className="opening-metric-card__compare">较上月</span>
               <span className={`opening-metric-card__delta ${current.rate >= previous.rate ? 'up' : 'down'}`}>
-                {formatPpDelta(current.rate - previous.rate)}
+                {formatRateDelta(current.rate - previous.rate)}
               </span>
             </div>
           )}

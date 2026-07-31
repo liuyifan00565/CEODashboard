@@ -855,7 +855,7 @@ test('comparison helpers judge improvement by business direction', () => {
     changeLabel: '-37.5%', status: '改善', statusTone: 'good',
   });
   assert.deepEqual(formatComparisonChange('conversionRate', 39.1, 46.2), {
-    changeLabel: '-7.1pp', status: '恶化', statusTone: 'risk',
+    changeLabel: '-7.1%', status: '恶化', statusTone: 'risk',
   });
   const rows = buildComparisonRows(
     { newTrials: 10, convertedCustomers: 5, conversionRate: 40, expectedAmountWan: 20, urgentRisk: 3, averageTrialDays: 10 },

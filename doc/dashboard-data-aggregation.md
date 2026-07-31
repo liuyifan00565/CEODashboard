@@ -4,6 +4,7 @@
 <!-- Update time: 2026-07-28 CST | Update content: 当前试用用户分布只统计最新当前客户快照中到期日不早于快照日的试用版账号，排除已过期试用。 -->
 <!-- Update time: 2026-07-28 CST | Update content: ROI 全面下线：不再计算，也不再由任何接口返回（移除 channelRoi 数组、kpiDerived.roi/channelRoi、channelExpenseRatio[].roi、成本维护 periods[].roi）。告警改按费比判定：>53% 标红，>0 且 ≤35.3% 标优。成本维护页 ROI 展示替换为费比。各渠道费比卡主数字固定一位小数，卡内不再展示产出比。 -->
 <!-- Update time: 2026-07-28 CST | Update content: Presale deal version share now reads paid accounts from the latest current-customer snapshot by opened_at; exact roster names determine channels and unconfirmed temporary aliases remain unassigned. -->
+<!-- Update time: 2026-07-31 CST | Update content: 试用转化率的环比差值统一使用 % 显示，不再写 pp；差值仍按两个转化率相减计算。 -->
 <!-- Update time: 2026-07-31 CST | Update content: 首页「月度成交率」卡可点击打开近六个月同源 API 对比，弹窗逐月展示成交率、成交数、所有可能成交数与追踪覆盖状态。 -->
 <!-- Update time: 2026-07-31 CST | Update content: 首页「月度成交率」卡与交付页顶部卡及月度图统一读取账号/API 月度成交率，并固定使用当前报告月，不再跟随收入业务月或使用 Excel 试用池口径。 -->
 <!-- Update time: 2026-07-27 CST | Update content: 费比分母统一改为不含税回款（回款 ÷ 1.06）；首页总成本 ROI 卡替换为试用转化率卡，卡内展示近 6 个月月度转化率 sparkline。 -->
@@ -149,7 +150,7 @@
 - 「当前试用用户分布」的渠道数量与「成交版本占比」由平台账号同步产出：`/api/presale-trials` 返回 `currentCustomer` 块，试用数量取最新 `fact_account_level_daily` 中 `level = 2` 且 `dim_platform_account.expires_at` 不早于统计日的未过期账号；成交读取 `dim_platform_account`，筛选正式等级 `3,4,6,7,8,9,10,11`，再按上游 `opened_at`（页面「开通时间」）归入所选月份。`fact_current_customer_deal` 仅作兼容保留，当前看板不再读取。数据由每天北京时间 06:00 的定时同步落库，口径与失败重试见 [`current-customer-dashboard.md`](current-customer-dashboard.md)。环图的「按金额」仍取售前手工导入的意向版本 × 标准价——当前客户接口没有意向版本，两半更新节奏不同是刻意保留的。尚未产生任何等级快照时 `available` 为 false，两张图继续沿用手工导入口径。渠道只接受人员表或 2026-07-28 花名册中的精确姓名；备注以「渠道未确认，暂归代理」开头的旧代称不参与解析，统一归入「待归属」，不摊进任何真实渠道。
 - 核心试用转化率使用同一批进入试用并到达观察点的客户，2026-07 为 `12 / 26 = 46.2%`。渠道 / 团队表使用上期启动且已完成观察窗的成熟队列，2026-07 合计为 `15 / 36 = 41.7%`；表内当前试用数和环图总数不是该转化率分母。
 - 风险分层展示：阶段“已超期”记录全部超期客户；核心卡记录临近到期加重点超期；未配置负责人、预计金额未填写属于可能重叠的数据治理提醒，不与核心卡简单相加。
-- 月度比较由原始值计算。一般指标使用环比百分比，转化率使用百分点 `pp`，平均试用周期使用天数差；风险数与周期下降均判定为改善。
+- 月度比较由原始值计算。一般指标使用环比百分比，转化率使用两个率的绝对差并以 `%` 显示，平均试用周期使用天数差；风险数与周期下降均判定为改善。
 - 配置人员建议容量默认为 14 单；负载比例低于 80% 为正常，80% 至 100% 为偏高，超过 100% 为超负荷。真实接口提供人员级容量后优先使用后端值。
 - 真实数据接入仍缺少试用唯一 ID、客户与负责人、开始 / 计划结束 / 实际结束时间、阶段与超期标识、渠道 / 团队、cohort 与观察窗、成熟队列标识、成交状态 / 时间 / 订单、预计与成交金额、风险类型 / 级别 / 去重关联、人员本月累计 / 转化 / 超期 / 容量，以及所选月和自然上月的完整指标。阶段枚举、时区、成交去重、跨渠道归属、币种 / 含税和权限过滤规则也需由后端明确。
 - 完整口径和字段清单见 [`../doc/presale-trial-delivery-dashboard.md`](../doc/presale-trial-delivery-dashboard.md)。

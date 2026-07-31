@@ -48,7 +48,7 @@ export const PRESALE_TRIAL_VERSION_CATALOG = Object.freeze([
 const COMPARISON_DEFINITIONS = Object.freeze({
   newTrials: { label: '新增试用用户', mode: 'percent', favorableDirection: 'up', positiveStatus: '增长', negativeStatus: '下降', valueSuffix: '个', decimals: 0 },
   convertedCustomers: { label: '完成成交用户', mode: 'percent', favorableDirection: 'up', positiveStatus: '增长', negativeStatus: '下降', valueSuffix: '个', decimals: 0 },
-  conversionRate: { label: '试用转化率', mode: 'pp', favorableDirection: 'up', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '%', decimals: 1 },
+  conversionRate: { label: '试用转化率', mode: 'rateDelta', favorableDirection: 'up', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '%', decimals: 1 },
   expectedAmountWan: { label: '总预计成交金额', mode: 'percent', favorableDirection: 'up', positiveStatus: '增长', negativeStatus: '下降', valueSuffix: '万', decimals: 1 },
   urgentRisk: { label: '风险及超期用户', mode: 'percent', favorableDirection: 'down', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '个', decimals: 0 },
   averageTrialDays: { label: '平均试用周期', mode: 'days', favorableDirection: 'down', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '天', decimals: 1 },
@@ -351,7 +351,7 @@ const OPENED_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const COHORT_CONVERSION_START_DAYS = 20;
 const COHORT_CONVERSION_WINDOW_DAYS = 60;
 
-// 分母小于这个数就不给转化率：2025 年多数月只剩 1–10 个可判定账号，一笔成交能把率甩动 10pp。
+// 分母小于这个数就不给转化率：2025 年多数月只剩 1–10 个可判定账号，一笔成交能把率甩动 10%。
 const MIN_RATE_DENOMINATOR = 20;
 
 /**
@@ -592,8 +592,8 @@ export function formatComparisonChange(metricKey, currentValue, previousValue) {
   let changeLabel;
   if (definition.mode === 'percent') {
     changeLabel = Number(previousValue || 0) === 0 ? '—' : formatSigned((difference / previousValue) * 100, '%');
-  } else if (definition.mode === 'pp') {
-    changeLabel = formatSigned(difference, 'pp');
+  } else if (definition.mode === 'rateDelta') {
+    changeLabel = formatSigned(difference, '%');
   } else {
     changeLabel = formatSigned(difference, '天');
   }
@@ -1303,7 +1303,7 @@ export function buildComparisonSeries(monthlyComparison = []) {
   return COMPARISON_KEYS.map((key) => {
     const definition = COMPARISON_DEFINITIONS[key];
     // 依赖本月导入的指标，在没导入的月份上不给数也不给环比结论：否则「7 月未导入」会被
-    // 算成「转化率恶化 19.8pp」「新增试用下降 100%」，把一次没上传说成业务崩了。
+    // 算成「转化率恶化 19.8%」「新增试用下降 100%」，把一次没上传说成业务崩了。
     const dependsOnImport = MONTH_IMPORT_DEPENDENT_KEYS.includes(key);
     const hasValue = (month) => !dependsOnImport || month?.hasPresaleDetail !== false;
     const current = Number(latest.metrics?.[key] || 0);

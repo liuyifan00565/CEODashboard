@@ -76,6 +76,8 @@ test('keeps separate total cost and conversion rate cards after moving channel r
   assert.match(conversionRateSource, /className="opening-metric-card conversion-rate-card"/);
   assert.match(conversionRateSource, /opening-metric-card__title">月度成交率/);
   assert.match(conversionRateSource, /<span className="opening-metric-card__unit">%<\/span>/);
+  assert.match(conversionRateSource, /formatRateDelta/);
+  assert.doesNotMatch(conversionRateSource, /toFixed\(1\)\}pp/);
   assert.match(conversionRateSource, /<Sparkline trend=\{trend\} \/>/);
   assert.match(conversionRateSource, /所有可能成交/);
   assert.doesNotMatch(conversionRateSource, /\/ 试用池/);

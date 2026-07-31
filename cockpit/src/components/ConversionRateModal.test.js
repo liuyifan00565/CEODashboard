@@ -21,6 +21,8 @@ test('monthly comparison keeps the card api series and exposes its numerator and
   assert.match(modalSource, /selected\?\.conversionBase/);
   assert.match(modalSource, /coverageLabel\(selected\?\.coverage\)/);
   assert.match(modalSource, /onClick=\{\(\) => setSelectedIndex\(index\)\}/);
+  assert.match(modalSource, /\$\{Math\.abs\(delta\)\.toFixed\(1\)\}%/);
+  assert.doesNotMatch(modalSource, /toFixed\(1\)\}pp/);
 });
 
 test('monthly comparison uses the existing glass modal and remains responsive', () => {
