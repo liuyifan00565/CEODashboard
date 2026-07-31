@@ -21,8 +21,9 @@ import {
   resolveTenureDays,
   resolveTenureTier,
   isExpired,
-  scoreTrialConversion,
+  scoreTrial,
   scoreCustomerHealth,
+  TRIAL_HEALTH_CONFIG,
 } from './computeHealth.js';
 
 const NOW = new Date('2026-07-27T00:00:00+08:00');
@@ -742,46 +743,130 @@ test('沉睡门槛为 60 天', () => {
   assert.equal(justOver.scoreable, false);
 });
 
-test('试用版消耗必须读消耗字段，不能拿余额倒推', () => {
-  // 这是修掉的真 bug：旧式 `consumed = max(10000, balance + usage365d) - balance`
-  // 根本不看消耗，只看「余额离 1 万差多少」。余额 5,200 且从没用过的客户
-  // 会被算成「已用 4,800 / 已启用 48%」。实测 428 个真实零消耗账户里
-  // 有 122 个（28.5%）被显示成用过，其中 16 个还被标成「额度用尽·最强转化信号」。
-  const neverTouched = scoreTrialConversion({ balance: 1040, usageTotal: 0, usageDigest: 0, usageWindow: 0 });
-  assert.equal(neverTouched.consumed, 0);
-  assert.equal(neverTouched.stage.key, 'idle');
-  assert.match(neverTouched.detail, /一点没动/);
+// 在试试用夹具：默认开通 40 天、还剩 30 天到期，两个窗口的行为由调用方给。
+function trialRow(overrides = {}) {
+  return {
+    owner: '试用甲',
+    accountType: '试用版',
+    balance: 1000,
+    usageTotal: 1000,
+    openedAt: daysAgo(40).slice(0, 10),
+    serviceExpiresAt: isoDaysAhead(30),
+    activeDaysShort: 0,
+    usageShort: 0,
+    usagePrevShort: 0,
+    ...overrides,
+  };
+}
 
-  // 分档看「是否还在用」，不看进度条。
-  const active = scoreTrialConversion({ balance: 600, usageTotal: 1440, usageDigest: 1440, usageWindow: 100 });
-  assert.equal(active.stage.key, 'active');
+const trialTier = (overrides) => scoreTrial(trialRow(overrides), makeContext(), TRIAL_HEALTH_CONFIG);
 
-  const stopped = scoreTrialConversion({ balance: 600, usageTotal: 1440, usageDigest: 1440, usageWindow: 0 });
-  assert.equal(stopped.stage.key, 'stopped');
+test('试用判档只看活跃天数与两周用量对比，不看额度也不看消耗进度', () => {
+  // 同样烧掉 90% 赠额的两个账号，一个这周天天在用、一个早就停了，
+  // 必须判成完全不同的档——旧的 scoreTrialConversion 用「已用 ÷ 赠额」画进度条，
+  // 这两个人会拿到同一个 90 分。
+  const stillUsing = trialTier({
+    balance: 100, usageTotal: 900, activeDaysShort: 6, usageShort: 300, usagePrevShort: 200,
+  });
+  const longGone = trialTier({
+    balance: 100, usageTotal: 900, activeDaysShort: 0, usageShort: 0, usagePrevShort: 0,
+  });
+  assert.equal(stillUsing.tier.key, 'growing');
+  assert.equal(longGone.tier.key, 'longStopped');
+
+  // 反过来只烧掉 5% 但天天在用的，是合格试用——绝对用量不参与判档。
+  const smallButActive = trialTier({
+    balance: 1900, usageTotal: 100, activeDaysShort: 7, usageShort: 40, usagePrevShort: 38,
+  });
+  assert.equal(smallButActive.tier.key, 'steady');
+  assert.equal(smallButActive.qualified, true);
 });
 
-test('试用赠额取实测众数 2,040，不是拍脑袋的 2,000', () => {
-  // 旧注释称「1,150 个未动用试用账户余额同为 2,000 点，证据很硬」——复现不了：
-  // 当前快照余额恰为 2,000 的只有 115 个，而 2,040 有 148 个。
-  assert.equal(COMPUTE_HEALTH_CONFIG.trialGrantPoints, 2040);
+test('「这周停了」与「早就不用了」必须分开：只差上周用没用过', () => {
+  // 实测近 7 日零消耗的 430 个在试账号里，420 个上周也是零。
+  // 合成一档就把真正这周才断的 10 个人埋掉，而那 10 个是唯一救得回来的。
+  const justStopped = trialTier({ activeDaysShort: 0, usageShort: 0, usagePrevShort: 260 });
+  const longStopped = trialTier({ activeDaysShort: 0, usageShort: 0, usagePrevShort: 0 });
+  assert.equal(justStopped.tier.key, 'justStopped');
+  assert.equal(longStopped.tier.key, 'longStopped');
+  assert.notEqual(justStopped.action, longStopped.action);
 });
 
-test('整批汇总输出试用版活跃分布，覆盖此前被整群排除的人群', () => {
+test('已过期与开通不满 7 天的不判档，也不进合格率分母', () => {
+  // 过期账号的「近 7 日零消耗」是号被关掉，不是客户不想用。
+  // 实测在试 561 个、已过期 2,479 个，不剥离的话七档里 82% 是被关掉的号。
+  const expired = trialTier({ serviceExpiresAt: isoDaysAhead(-1), activeDaysShort: 0 });
+  assert.equal(expired.tier, null);
+  assert.equal(expired.state.key, 'expired');
+  assert.equal(expired.judged, false);
+
+  // 开通第 3 天，窗口没走完，活跃天数天然到不了 4 天——先判档会打成「断续在用」。
+  const fresh = trialTier({ openedAt: daysAgo(3).slice(0, 10), activeDaysShort: 3, usageShort: 90 });
+  assert.equal(fresh.state.key, 'observing');
+  assert.equal(fresh.judged, false);
+
+  // 到期日在未来但已用满观察期的，正常判档。
+  assert.equal(trialTier({ activeDaysShort: 5, usageShort: 100, usagePrevShort: 100 }).judged, true);
+});
+
+test('上周零、这周有量是「涨」不是除零，两周都零到不了趋势判定', () => {
+  // prev = 0 时写成比值会得到 Infinity、写成 0/0 会被判成「平」，
+  // 而「上周一点没用、这周用起来了」是能找到的最强起量信号。
+  const rampedUp = trialTier({ activeDaysShort: 5, usageShort: 320, usagePrevShort: 0 });
+  assert.equal(rampedUp.tier.key, 'growing');
+
+  // 两周都零的账号在活跃天数那一步就被判成停用，走不到这里。
+  assert.equal(trialTier({ activeDaysShort: 0, usageShort: 0, usagePrevShort: 0 }).tier.key, 'longStopped');
+});
+
+test('涨跌各留 20% 死区，用两个 7 日窗口的总量比而不是逐日递增', () => {
+  // 实测近 60 天开通的 263 个试用里，严格一天比一天多的只有 8 个（3.0%）——
+  // 那不是趋势是噪声，所以用窗口总量比把单日波动平掉。
+  assert.equal(trialTier({ activeDaysShort: 5, usageShort: 121, usagePrevShort: 100 }).tier.key, 'growing');
+  assert.equal(trialTier({ activeDaysShort: 5, usageShort: 119, usagePrevShort: 100 }).tier.key, 'steady');
+  assert.equal(trialTier({ activeDaysShort: 5, usageShort: 81, usagePrevShort: 100 }).tier.key, 'steady');
+  assert.equal(trialTier({ activeDaysShort: 5, usageShort: 79, usagePrevShort: 100 }).tier.key, 'shrinking');
+});
+
+test('活跃门槛是 4 天不是 7 天，周末不该把正常作息的客户判成不合格', () => {
+  // 实测试用账号周一至周三各约 320 个活跃、周六 246 / 周日 254（掉 20–23%），
+  // 任意 7 天窗口必含两个周末；卡「每天都有」只剩 47 人，放到 4 天是 83 人。
+  assert.equal(TRIAL_HEALTH_CONFIG.activeDaysQualified, 4);
+  assert.equal(trialTier({ activeDaysShort: 5, usageShort: 100, usagePrevShort: 100 }).tier.key, 'steady');
+  assert.equal(trialTier({ activeDaysShort: 3, usageShort: 100, usagePrevShort: 100 }).tier.key, 'intermittent');
+});
+
+test('排序分只是排序键：最好一档满分 100，不判档的没有分', () => {
+  // 档位本身才是结论，这个数只给明细表排序用，不参与任何平均分。
+  assert.equal(trialTier({ activeDaysShort: 7, usageShort: 300, usagePrevShort: 100 }).sortScore, 100);
+  assert.equal(trialTier({ activeDaysShort: 5, usageShort: 60, usagePrevShort: 100 }).sortScore, 30);
+  assert.equal(trialTier({ serviceExpiresAt: isoDaysAhead(-1) }).sortScore, null);
+});
+
+test('整批汇总输出试用七档与两个不判档状态，合格率分母只算判过档的', () => {
   const rows = [
-    { owner: '正式甲', accountType: '启航版', usageRecent: 7 * 800, usageWindow: 30 * (7 * 800) / 7, balance: 360000, averageReplyRate: 82, lastUsedDate: daysAgo(1), usageTotal: 360000, usageDigest: 360000,},
-    { owner: '试用乙', accountType: '试用版', balance: 40, usageTotal: 2000, usageDigest: 2000, usageWindow: 60 },
-    { owner: '试用丙', accountType: '试用版', balance: 2040, usageTotal: 0, usageDigest: 0, usageWindow: 0 },
-    { owner: '试用丁', accountType: '试用版', balance: 800, usageTotal: 1240, usageDigest: 1240, usageWindow: 0 },
+    { owner: '正式甲', accountType: '启航版', usageRecent: 7 * 800, usageWindow: 30 * (7 * 800) / 7, balance: 360000, averageReplyRate: 82, lastUsedDate: daysAgo(1), usageTotal: 360000, usageDigest: 360000 },
+    trialRow({ owner: '试用乙', activeDaysShort: 6, usageShort: 300, usagePrevShort: 200 }),
+    trialRow({ owner: '试用丙', usageTotal: 0, balance: 2040 }),
+    trialRow({ owner: '试用丁', activeDaysShort: 0, usagePrevShort: 180 }),
+    trialRow({ owner: '试用戊', serviceExpiresAt: isoDaysAhead(-5) }),
   ];
   const result = buildComputeHealth(rows, { now: NOW });
 
-  assert.equal(result.trialRows.length, 3);
-  const byStage = Object.fromEntries(result.trialStages.map((s) => [s.key, s.count]));
-  assert.equal(byStage.active, 1);
-  assert.equal(byStage.idle, 1);
-  assert.equal(byStage.stopped, 1);
+  assert.equal(result.trialRows.length, 4);
+  const byTier = Object.fromEntries(result.trialTiers.map((tier) => [tier.key, tier.count]));
+  assert.equal(byTier.growing, 1);
+  assert.equal(byTier.neverUsed, 1);
+  assert.equal(byTier.justStopped, 1);
+  const byState = Object.fromEntries(result.trialStates.map((state) => [state.key, state.count]));
+  assert.equal(byState.expired, 1);
+
+  // 已过期的那个不进分母：3 个判过档，1 个合格。
+  assert.equal(result.trialJudgedCount, 3);
+  assert.equal(result.trialQualifiedCount, 1);
+  assert.equal(Math.round(result.trialQualifiedRate * 100), 33);
   // 试用版不进健康分的分档与均值。
-  assert.equal(result.byBand.reduce((sum, b) => sum + b.count, 0), 1);
+  assert.equal(result.byBand.reduce((sum, band) => sum + band.count, 0), 1);
 });
 
 test('已退款客户按运营备注剔除，不只看客户名', () => {
@@ -1012,7 +1097,7 @@ test('每个客龄档的权重都合计为 100，配置改动不会静默失衡'
   assert.deepEqual(mins, [...mins].sort((a, b) => b - a));
 });
 
-test('余额已耗尽排在断崖之前——烧完是断崖的原因，不是并列现象', () => {
+test('余额即将耗尽排在断崖之前——烧完是断崖的原因，不是并列现象', () => {
   const context = makeContext();
   // 崩塌前日均 5 万，余额只剩 20 万——按原速率撑不过 4 天，
   // 观察到的「跌」至少一部分是没积分了的机械结果，不该叫断崖。
@@ -1023,7 +1108,7 @@ test('余额已耗尽排在断崖之前——烧完是断崖的原因，不是�
     dailyShort: 15000, dailyAnomaly: 50000, dropRate: 0.70, anomalyScore: -3.2,
   }, context);
   assert.equal(burnedOut.reason, HEALTH_REASONS.balanceExhausted);
-  assert.match(burnedOut.detail, /积分已烧光/);
+  assert.match(burnedOut.detail, /积分快烧光了/);
   // 动作必须是催充值，不是「排查是否停用」——客成照后者打过去会很尴尬。
   assert.match(burnedOut.action, /催充值/);
 

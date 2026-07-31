@@ -131,39 +131,45 @@ test('uses low-usage health logic and a low-balance customer card in compute ove
   assert.match(computePageSource, /const zeroUsage = judgementAccount && usage <= 0;/);
   assert.match(computePageSource, /isLowUsage: lowUsage,/);
   assert.match(computePageSource, /isJudgementAccount: judgementAccount,/);
-  assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
   assert.doesNotMatch(computePageSource, /highRiskCount = customerRows\.filter\(\(row\) => row\.isHighRisk\)\.length;/);
-  assert.doesNotMatch(computePageSource, /label:\s*'低用量客户',\s*value:\s*formatInt\(executive\.lowUsageCount\),\s*sub:\s*'定制\/启航\/至尊\/卓越'/);
   assert.doesNotMatch(computePageSource, /const kpis = \[[\s\S]*?label:\s*'低余额客户'[\s\S]*?\];/);
-  assert.match(computePageSource, /\{ label: '高用量客户', value: formatInt\(highUsageCount\), segmentFilter: CUSTOMER_SEGMENT_FILTERS\.highUsage \}/);
-  assert.match(computePageSource, /\{ label: '低余额客户', value: formatInt\(lowBalanceCount\), segmentFilter: CUSTOMER_SEGMENT_FILTERS\.lowBalance \}/);
-  assert.match(computePageSource, /\{ label: '低用量客户', value: formatInt\(lowUsageCount\), segmentFilter: CUSTOMER_SEGMENT_FILTERS\.lowUsage \}/);
-  assert.match(computePageSource, /\{ label: '零用量客户', value: formatInt\(zeroUsage\), segmentFilter: CUSTOMER_SEGMENT_FILTERS\.zeroUsage \}/);
-  assert.match(computePageSource, /metric\.segmentFilter \? \(\s*<button[\s\S]*?className=\{`cpu-command__metric cpu-command__metric--button\$\{customerSegmentFilter === metric\.segmentFilter \? ' cpu-command__metric--active' : ''\}`\}[\s\S]*?onClick=\{\(\) => applyCustomerSegmentFilter\(metric\.segmentFilter\)\}/);
-  assert.match(computePageSource, /<AppIcon name="filter" size=\{13\} \/>/);
-  assert.doesNotMatch(computePageSource, /点击筛选客户明细|metric\.hint|<small>\{metric\.hint\}<\/small>/);
   assert.doesNotMatch(computePageSource, /label: '高风险客户'/);
-  assert.match(computePageSource, /highUsage: 'high-usage'/);
-  assert.match(computePageSource, /zeroUsage: 'zero-usage'/);
-  assert.match(computePageSource, /\[CUSTOMER_SEGMENT_FILTERS\.lowBalance\]: \{ label: '低余额客户', sort: 'balance-asc' \}/);
   // 归因下钻只切筛选，不覆盖用户已选的排序方式。
   assert.doesNotMatch(computePageSource, /setCustomerSort\(selected \? 'health-asc'/);
-  assert.match(computePageSource, /applyCustomerSegmentFilter\(metric\.segmentFilter\)/);
-  assert.match(computePageSource, /setCustomerSegmentFilter\(nextSegmentFilter\)/);
   assert.match(computePageSource, /customerPanelRef\.current\?\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
-  assert.match(computePageSource, /filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\)/);
   assert.match(computePageSource, /已同步去重 \$\{formatInt\(customers\.length\)\} 条 · 接口总客户 \$\{formatInt\(overview\.customerCount\)\}/);
   assert.doesNotMatch(computePageSource, /field === 'accountType'\s*\? values\.filter\(\(value\) => isActionableAccountType\(value\)\)\s*:\s*values;/);
   assert.match(computePageSource, /\.\.\.values\.map\(\(value\) => \(\{ value, label: value \}\)\),/);
   assert.doesNotMatch(computePageSource, /非试用低用量客户/);
   // 五张卡：可用积分池 · 到期冻结 · 新增积分 · 消耗积分 · 在用账户数
   assert.match(computePageCss, /\.cpu-kpi-grid \{[\s\S]*?grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\);/);
-  assert.match(computePageCss, /\.cpu-command__metrics \{[\s\S]*?grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);[\s\S]*?grid-auto-rows:\s*minmax\(64px, 1fr\);/);
-  assert.match(computePageCss, /\.cpu-command__metric--button/);
-  assert.match(computePageCss, /\.cpu-command__metric-icon/);
-  assert.match(computePageCss, /\.cpu-command__metric--active/);
-  assert.doesNotMatch(computePageCss, /\.cpu-command__metric small/);
   assert.match(computePageCss, /\.cpu-customer-segment/);
+});
+
+test('the executive judgement card and its segment filters are gone for good', () => {
+  // 「经营判断」卡 2026-07-30 按业务要求整块删除。它是四个分群筛选
+  //（高用量 / 低余额 / 低用量 / 零用量）唯一的入口，所以那套机制一并删掉，
+  // 不留「有函数没入口」的死代码。
+  assert.doesNotMatch(computePageSource, /cpu-command/);
+  // 只查真正的规则头（选择器后紧跟 , 或 {），别把说明这段样式已删的注释也算进去。
+  assert.doesNotMatch(computePageCss, /\.cpu-command[\w-]*\s*[,{]/);
+  assert.doesNotMatch(computePageSource, /CUSTOMER_SEGMENT_FILTER|CUSTOMER_SEGMENT_META/);
+  assert.doesNotMatch(computePageSource, /filterCustomerRowsBySegment|applyCustomerSegmentFilter/);
+  assert.doesNotMatch(computePageSource, /executive\.(status|tone|cause|action|metrics|utilizationRate)/);
+  assert.doesNotMatch(computePageSource, /SEARCH_KEYWORDS\.overview/);
+  // 随之删掉的派生数：判定阶梯与它依赖的口径，以及只喂小卡的 formatSignedInt。
+  assert.doesNotMatch(computePageSource, /formatSignedInt/);
+  const executiveBody = computePageSource.match(/function buildExecutiveSnapshot[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.doesNotMatch(executiveBody, /lowUsageRate|lowReplyCount|averageCustomerUsage|usageDeltaLabel|utilizationRate/);
+  // 但 KPI 卡还要的那几个必须留着，且五个 is* 判据一个都不能动——
+  // 它们仍是「在用账户数」的口径与明细表风险标签的来源。
+  assert.match(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)/);
+  assert.match(computePageSource, /const zeroUsage = customerRows\.filter\(\(row\) => row\.isZeroUsage\)\.length;/);
+  assert.match(computePageSource, /const judgementAccountCount = customerRows\.filter\(\(row\) => row\.isJudgementAccount\)\.length;/);
+  assert.match(computePageSource, /const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;/);
+  assert.match(computePageSource, /isHighUsage: highUsage,/);
+  // 「清除」仍要能一次清掉整条筛选链（列筛选 + 五个下钻入口）。
+  assert.match(computePageSource, /function clearCustomerSegmentFilter\(\)[\s\S]*?setCustomerTrialFilter\(''\);[\s\S]*?setCustomerCrossFilter\(null\);/);
 });
 
 test('removes the compute page inner title and ratio header block', () => {
@@ -179,39 +185,69 @@ test('removes the compute page inner title and ratio header block', () => {
 });
 
 test('keeps only compute usage in the compute trend chart with clear non-fluorescent value labels', () => {
-  // 趋势图已由单序列改为「按消耗类型堆叠」（接口只给五个增值功能的日度金额，
-  // 其余计入主对话消耗）。这条断言守的仍是原意——图里只有**用量**、
-  // 不把总容量叠上来——只是用量现在拆成了六段。
+  // 趋势图（业务 2026-07-30 定）：**主对话消耗画柱，五个增值功能合成一条折线**。
+  // 堆叠柱试过——97% 那段吃掉整根柱子，增值功能在柱顶是看不见的细线；
+  // 单条总量曲线也试过——增值功能干脆从图上消失。现在两种图形、两条纵轴。
+  // 这条断言守的仍是原意：图里只有**用量**，不把总容量叠上来。
   assert.match(computePageSource, /const TREND_BASE_SERIES_NAME = '主对话消耗';/);
-  assert.match(computePageSource, /data:\s*\[TREND_BASE_SERIES_NAME, \.\.\.TREND_BREAKDOWN_SERIES\.map\(\(meta\) => meta\.name\)\]/);
-  assert.match(computePageSource, /sub="按消耗类型堆叠/);
+  assert.match(computePageSource, /const TREND_FEATURE_SERIES_NAME = '增值功能合计';/);
+  const usageTrendSourceEarly = computePageSource.match(/function buildTrendOption[\s\S]*?function buildCapacityTrendOption/)?.[0] ?? '';
+  assert.match(computePageSource, /柱是主对话消耗（左轴）· 折线是 OCR \/ VOC \/ 视频识别等增值功能合计/);
+  // 右轴是放大过的（scale:true），必须把真实体量写进副标——否则一条只占总消耗
+  // 约 2.9% 的线被画成山脊，会被读成「增值功能在剧烈起落」。
+  // 那点抖动几乎全部来自 OCR（实测 CV 59%、极差 9.3 倍，自己的标准差就比合计线还大）。
+  assert.match(computePageSource, /function buildTrendFeatureShare\(trend\)/);
+  assert.match(computePageSource, /只占总消耗 \$\{formatPct\(trendFeatureShare\)\}/);
+  assert.match(computePageSource, /const trendFeatureShare = useMemo\(\(\) => buildTrendFeatureShare\(trend\), \[trend\]\);/);
+  // 悬停只讲被指的那个系列：axis 触发会把当天全部八行摊出来，悬停目标与读到的内容对不上。
+  assert.match(usageTrendSourceEarly, /trigger: 'item',/);
+  assert.doesNotMatch(usageTrendSourceEarly, /trigger: 'axis'/);
+  assert.match(usageTrendSourceEarly, /if \(params\.seriesName === TREND_BASE_SERIES_NAME\)/);
   assert.doesNotMatch(computePageSource, /同步观察总容量/);
   assert.match(computePageSource, /itemWidth:\s*18/);
   assert.match(computePageSource, /itemHeight:\s*12/);
   assert.match(computePageSource, /itemGap:\s*22/);
   assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
-  // 柱是堆叠的六段用量，折线是峰值参考线——两者都仍在，只是柱的 name 变成了
-  // TREND_BASE_SERIES_NAME 与各增值功能名，不再是单一的「积分用量」。
-  assert.match(computePageSource, /name:\s*TREND_BASE_SERIES_NAME,[\s\S]*?type:\s*'bar',[\s\S]*?stack:\s*'usage'/);
   assert.match(computePageSource, /type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
   // 峰值参考线随「按消耗类型堆叠」一起去掉了：六段柱子上再叠一条峰值线，
   // 标签会和堆叠段的数值挤在一起，读不出来。下面两条 doesNotMatch 保留，
   // 它们守的是「不要荧光描边」这个原意，与图形是单序列还是堆叠无关。
   assert.doesNotMatch(computePageSource, /label:\s*value === maxUsage \?/);
   assert.doesNotMatch(computePageSource, /rgba\(255,74,255/);
-  assert.match(computePageSource, /barCategoryGap:\s*'42%'/);
   assert.doesNotMatch(computePageSource, /目标用量/);
   assert.doesNotMatch(computePageSource, /完成率%/);
   assert.doesNotMatch(computePageSource, /label:\s*'完成率'/);
   assert.doesNotMatch(computePageSource, /barGap:\s*'-100%'/);
   const usageTrendSource = computePageSource.match(/function buildTrendOption[\s\S]*?function buildCapacityTrendOption/)?.[0] ?? '';
-  assert.doesNotMatch(usageTrendSource, /yAxisIndex:\s*1/);
+  // 柱 = 主对话消耗（左轴，残差 baseData）；折线 = 增值功能合计（**右轴**）。
+  // 右轴是硬要求：两个量级差 30 倍，共轴的话折线必然贴零线；scale:true 同理，
+  // 从 0 起会把只在 2.8–3.6 万之间动的折线压成平线。
+  assert.match(usageTrendSource, /name:\s*TREND_BASE_SERIES_NAME,\s*type:\s*'bar',/);
+  assert.match(usageTrendSource, /data:\s*baseData,/);
+  assert.match(usageTrendSource, /name:\s*TREND_FEATURE_SERIES_NAME,\s*type:\s*'line',\s*yAxisIndex:\s*1,/);
+  assert.match(usageTrendSource, /data:\s*featureData,/);
+  assert.match(usageTrendSource, /const featureData = buckets\.map\(\(point\) => TREND_BREAKDOWN_SERIES\s*\.reduce/);
+  assert.match(usageTrendSource, /name:\s*'增值 万点',\s*scale:\s*true,/);
+  // 六段堆叠已成历史：不许再出现 stack。
+  assert.doesNotMatch(usageTrendSource, /stack:\s*'usage'/);
+  // 图例回来了——两个系列各有自己的纵轴，它同时是「哪条对哪轴」的图注，且不可点选关掉。
+  assert.match(usageTrendSource, /data:\s*\[TREND_BASE_SERIES_NAME, TREND_FEATURE_SERIES_NAME\]/);
+  assert.match(computePageSource, /grid: \{ top: 48, left: 10, right: 12, bottom: showSlider \? 44 : 8, containLabel: true \}/);
+  // 悬停里两个系列各用自己的颜色；五个分项只在悬停折线时缩进列在合计下面。
+  assert.match(usageTrendSource, /tooltipRow\(\{ color: usageColor, label: '消耗'/);
+  assert.match(usageTrendSource, /tooltipRow\(\{ color: featureColor, label: '合计'/);
+  assert.match(usageTrendSource, /label: `　\$\{meta\.name\}`/);
+  // 五个增值功能一律全列：按「≥5 点才列」过滤会把回复拦截（7/03 起为 0）与
+  // 对话测试（全月 0）静默藏掉，悬停里只剩三项，看的人会以为图里少了两个功能。
+  assert.doesNotMatch(usageTrendSource, /\.filter\(\(meta\) => \(meta\.data\[index\] \?\? 0\) >= 0\.0005\)/);
+  assert.match(usageTrendSource, /\.\.\.breakdownData\.map\(\(meta\) => tooltipRow\(\{/);
+  // 单位随量级切：formatWan 会把 420 点舍成「0万」，不足 1 万点的项要逐位报点数。
+  assert.match(usageTrendSource, /points >= 10000 \? `\$\{\(points \/ 10000\)\.toFixed\(2\)\} 万点` : `\$\{formatInt\(points\)\} 点`/);
   assert.doesNotMatch(computePageSource, /const completionColor = '#f472b6';/);
   assert.doesNotMatch(computePageSource, /#dfff00/);
   assert.doesNotMatch(computePageSource, /#ff4d5f/);
   assert.match(computePageSource, /axisLabel:\s*\{ color: faint, fontSize: 12, interval: 0, hideOverlap: false, margin: 12 \}/);
   assert.match(computePageSource, /xAxis:\s*\{ axisLabel:\s*\{ interval: 0, hideOverlap: false, fontSize: 11 \} \}/);
-  // 「不许堆叠」这条已被上面第一条断言取代：趋势图现在**就是**按消耗类型堆叠的。
   assert.doesNotMatch(computePageSource, /name:\s*'总容量'[\s\S]*?type:\s*'line'/);
 });
 
@@ -786,7 +822,9 @@ test('adds a linked full-width compute supply-demand card below usage trend', ()
   assert.match(computePageSource, /const capacityColor = tokens\.semanticCapacity;/);
   assert.match(computePageSource, /capacity:\s*point\.capacity \?\? 0/);
   assert.match(computePageSource, /const buckets = buildChronologicalTrendPoints\(trend\);/);
-  assert.equal((computePageSource.match(/const buckets = buildChronologicalTrendPoints\(trend\);/g) ?? []).length, 2);
+  // 三处共用同一个时序化助手：用量趋势图、供需图，以及算副标里那个占比的
+  // buildTrendFeatureShare——三者必须看同一串桶，否则副标的占比和图上的量对不上。
+  assert.equal((computePageSource.match(/const buckets = buildChronologicalTrendPoints\(trend\);/g) ?? []).length, 3);
   assert.match(computePageSource, /function buildChronologicalTrendPoints\(trend\) \{[\s\S]*?return buildTrendPoints\(trend\)\.reverse\(\);[\s\S]*?\}/);
   // 容量线用当日真实值，**不再**按今天的 KPI 反向拉伸整段历史。
   // 旧写法 capacityScale = totalCapacity / trend[0].capacity 会把 2026-07-21 当天
@@ -834,7 +872,7 @@ test('uses the overview half-ring palette for compute donut charts', () => {
   assert.doesNotMatch(computePageSource, /borderColor:\s*'rgba\(12,12,13,\.72\)'/);
 });
 
-test('surfaces compute executive judgement, utilization, and customer actions', () => {
+test('surfaces compute KPI cards and customer actions', () => {
   // 首屏五张卡：可用积分池 · 到期冻结 · 新增积分 · 消耗积分 · 在用账户数。
   // 「算力利用率」与「年化利用率」都已删——两者与「到期冻结」回答同一个问题
   // （预付的积分用不用得掉），却因为按整池、整年、可互相调剂来算而给出更乐观的答案；
@@ -850,22 +888,20 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
   assert.doesNotMatch(computePageSource, /label:\s*'消耗积分'[\s\S]*?label:\s*'新增积分'/);
   // 「几年烧完 · 合同中位」这行现在挂在到期冻结下面。
   assert.match(computePageSource, /label:\s*'到期冻结'[\s\S]*?按此速度 \$\{burnYears\.toFixed\(2\)\} 年烧完 · 合同中位/);
-  // executive.utilizationRate 仍在（经营判断的状态判定用它），但不再作为 KPI 主数字。
-  assert.match(computePageSource, /utilizationRate = percentOf\(overview\.consumedCapacity, overview\.totalCapacity\)/);
+  // 四个金额主数字**逐位打印、不带单位**：业务要拿它和后台管理系统逐位核对，
+  // 折算成「28.39 亿点」核不了。折算前先取整——积分是底层单位 ÷5 来的，可能带小数。
+  assert.match(computePageSource, /function formatExactPoints\(value\) \{\s*return formatInt\(Math\.round\(Number\(value\) \|\| 0\)\);/);
+  assert.match(computePageSource, /label:\s*'可用积分池',\s*value:\s*formatExactPoints\(overview\.totalCapacity\)/);
+  assert.match(computePageSource, /label:\s*'到期冻结',\s*value:\s*health \? formatExactPoints\(health\.totalFrozen\) : '—'/);
+  assert.match(computePageSource, /label:\s*'新增积分',\s*value:\s*formatExactPoints\(addedPoints\)/);
+  assert.match(computePageSource, /label:\s*'消耗积分',\s*value:\s*formatExactPoints\(overview\.consumedCapacity\)/);
   // 窗口口径统一为滚动 30 天，不再出现「本月至今」。
   assert.match(computePageSource, /const consumedWindowDays = Number\(overview\.consumedWindowDays\) \|\| TRAILING_WINDOW_DAYS;/);
   assert.match(computePageSource, /const consumedWindowLabel = `近 \$\{consumedWindowDays\} 天`;/);
   assert.doesNotMatch(computePageSource, /本月至今 \$\{consumedWindowDays\} 天/);
-  assert.match(computePageSource, /lowUsageCount = customerRows\.filter\(\(row\) => row\.isLowUsage\)\.length;/);
-  assert.match(computePageSource, /低用量客户 \$\{formatInt\(lowUsageCount\)\} 个/);
   assert.match(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)/);
   assert.match(computePageSource, /const zeroUsage = customerRows\.filter\(\(row\) => row\.isZeroUsage\)\.length;/);
   assert.doesNotMatch(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)[\s\S]*?getDistributionValue\(distribution/);
-  assert.match(computePageSource, /className=\{`cpu-command cpu-command--\$\{executive\.tone\}`\}/);
-  assert.match(computePageSource, /经营判断 · \{periodLabel\}口径/);
-  assert.match(computePageSource, /executive\.metrics\.map\(\(metric\) =>/);
-  assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.highUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isHighUsage\);/);
-  assert.match(computePageSource, /if \(segmentFilter === CUSTOMER_SEGMENT_FILTERS\.zeroUsage\) \{[\s\S]*?return rows\.filter\(\(row\) => row\.isZeroUsage\);/);
   assert.match(computePageSource, /const LOW_BALANCE_POINTS = 200000;/);
   assert.match(computePageSource, /const HIGH_USAGE_POINTS = 80000;/);
   // 低回复率阈值从引擎取，页面不再另写一个——曾经页面 60、引擎 55，
@@ -878,7 +914,7 @@ test('surfaces compute executive judgement, utilization, and customer actions', 
   assert.match(computePageSource, /className="cpu-table__action"/);
   assert.match(computePageSource, /const versionInsight = useMemo\(\(\) => buildVersionInsight\(versionPieData\), \[versionPieData\]\);/);
   assert.match(computePageSource, /const distributionInsight = useMemo\(\(\) => buildDistributionInsight\(distributionPieData\), \[distributionPieData\]\);/);
-  assert.match(computePageCss, /\.cpu-command \{[\s\S]*?background:\s*var\(--dashboard-card-bg\);[\s\S]*?border:\s*1px solid var\(--dashboard-card-border\);/);
+  assert.match(computePageCss, /\.cpu-panel \{[\s\S]*?background:\s*var\(--dashboard-card-bg\);[\s\S]*?border:\s*1px solid var\(--dashboard-card-border\);/);
   assert.match(computePageCss, /\.cpu-panel-insight \{/);
   assert.match(computePageCss, /\.cpu-risk-tag--risk \{/);
   assert.match(computePageCss, /\.cpu-table__action \{/);
@@ -903,15 +939,15 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.match(computePageSource, /function buildInitialCustomerColumnFilters\(\)/);
   assert.match(computePageSource, /function buildCustomerColumnFilterOptions\(rows,\s*field\)/);
   assert.match(computePageSource, /function filterCustomerRowsByColumnFilters\(rows,\s*filters\)/);
-  assert.match(computePageSource, /function filterCustomerRowsBySegment\(rows,\s*segmentFilter\)/);
   assert.match(computePageSource, /const \[customerSort,\s*setCustomerSort\] = useState\('usage-desc'\);/);
   assert.match(computePageSource, /const \[customerColumnFilters,\s*setCustomerColumnFilters\] = useState\(\(\) => buildInitialCustomerColumnFilters\(\)\);/);
   assert.match(computePageSource, /const \[openCustomerColumnFilter,\s*setOpenCustomerColumnFilter\] = useState\(null\);/);
   assert.match(computePageSource, /function getCustomerSortState\(sortKey = 'usage-desc'\)/);
   assert.match(computePageSource, /const sortMultiplier = sortDirection === 'asc' \? 1 : -1;/);
   assert.match(computePageSource, /const columnFilteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByColumnFilters\(customerRows, customerColumnFilters\),/);
-  // 列筛选 → 分群 → 归因 → 健康分档 →「先做谁」→ 交叉表格子，六层依次收窄且互不覆盖。
-  assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByCross\(\s*filterCustomerRowsByFocus\(\s*filterCustomerRowsByBand\(\s*filterCustomerRowsByReason\(\s*filterCustomerRowsBySegment\(columnFilteredCustomers, customerSegmentFilter\),\s*customerReasonFilter\s*\),\s*customerBandFilter\s*\),\s*customerFocusFilter,\s*health\s*\),\s*customerCrossFilter\s*\),/);
+  // 列筛选 → 试用七档 → 归因 → 健康分档 →「先做谁」→ 交叉表格子，
+  // 六层依次收窄且互不覆盖。分群那一层随「经营判断」卡一起删了（它是唯一入口）。
+  assert.match(computePageSource, /const filteredCustomers = useMemo\(\s*\(\) => filterCustomerRowsByCross\(\s*filterCustomerRowsByFocus\(\s*filterCustomerRowsByBand\(\s*filterCustomerRowsByReason\(\s*filterCustomerRowsByTrial\(columnFilteredCustomers, customerTrialFilter\),\s*customerReasonFilter\s*\),\s*customerBandFilter\s*\),\s*customerFocusFilter,\s*health\s*\),\s*customerCrossFilter\s*\),/);
   // 交叉表每一格可点下钻；停放行的沉淀档按余额算，与引擎 crossTable 的 frozenOf 同口径。
   assert.match(computePageSource, /function filterCustomerRowsByCross\(rows,\s*crossFilter\)/);
   assert.match(computePageSource, /onClick=\{\(\) => onSelectCross\(row\.key, cell\.key\)\}/);
@@ -977,6 +1013,166 @@ test('uses mutually exclusive table-header sorting and pagination in compute cus
   assert.doesNotMatch(computePageCss, /\.cpu-page-size__button/);
   assert.match(computePageCss, /\.cpu-pagination \{/);
   assert.match(computePageCss, /\.cpu-page-button--active/);
+});
+
+test('folds the health-score cross table and drops its methodology footnote', () => {
+  // 交叉表默认折叠：5 行 × 6 列的下钻网格摊开比这张卡其余部分加起来还高，
+  // 而多数时候只要它的合计——所以合计上到标题行，折叠态不是「什么都没有」。
+  assert.match(computePageSource, /<details className="cpu-hs-fold cpu-hs-cross"/);
+  assert.doesNotMatch(computePageSource, /<details className="cpu-hs-fold cpu-hs-cross"[^>]*\sopen/);
+  assert.match(computePageSource, /const crossTotal = health\.crossTable\.reduce\(/);
+  assert.match(computePageSource, /className="cpu-hs-fold__note"/);
+  assert.match(computePageCss, /\.cpu-hs-fold \{/);
+  assert.match(computePageCss, /\.cpu-hs-fold\[open\] > summary::before \{[\s\S]*?transform:\s*rotate\(45deg\);/);
+  assert.match(computePageCss, /\.cpu-hs-cross__scroll \{[\s\S]*?overflow-x:\s*auto;/);
+  // 「健康分只有两个维度…」那段方法论小字已删——它讲的是模型怎么算的，
+  // 是给审计和交接看的，写在 lib/computeHealth.js 的注释里更合适。
+  assert.doesNotMatch(computePageSource, /健康分只有两个维度/);
+  assert.doesNotMatch(computePageSource, /festivalCoefficient/);
+  // 分区靠分隔线 + 留白，**不给子块套边框**：给五块各加一个同款边框的做法
+  // 只会让卡框里再叠五个一模一样的圆角矩形，读成五个并列的抽屉、没有主次。
+  const healthSectionBlock = cssRuleBody(computePageCss, '.cpu-hs-section');
+  assert.match(healthSectionBlock, /border-top:\s*1px solid var\(--line\);/);
+  assert.doesNotMatch(healthSectionBlock, /border-radius|background/);
+  // 每个分区标题自带一个中间档数字，形成 72+ → 20 → 13 三档。
+  assert.match(computePageCss, /\.cpu-hs-section__figure \{[\s\S]*?font-size:\s*20px;/);
+  assert.match(computePageSource, /className="cpu-hs-section__figure"/);
+  assert.match(computePageSource, /className="cpu-hs-section cpu-hs-parkedline"/);
+  assert.match(computePageSource, /className="cpu-hs-section cpu-hs-reasons"/);
+  assert.match(computePageSource, /className="cpu-hs-section cpu-hs-trial"/);
+  // 四档同排；每档内部三段文字按内容宽紧贴，不再被固定轨道拉开。
+  assert.match(
+    computePageCss,
+    /\.cpu-hs-bands__legend \{[\s\S]*?grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/,
+  );
+  assert.match(
+    computePageCss,
+    /\.cpu-hs-bands__chip \{[\s\S]*?grid-template-columns:\s*8px max-content max-content max-content;[\s\S]*?gap:\s*2px;/,
+  );
+});
+
+test('health bands split customer counts and expiry freezes into two rows', () => {
+  assert.match(
+    computePageSource,
+    /cpu-hs-bands__row-label">消耗户数[\s\S]*?flexGrow: band\.count/,
+  );
+  assert.match(
+    computePageSource,
+    /cpu-hs-bands__row-label">到期冻结额[\s\S]*?flexGrow: band\.frozen/,
+  );
+  assert.match(
+    computePageCss,
+    /\.cpu-hs-bands__row\s*\{[\s\S]*?grid-template-columns:\s*72px minmax\(0,\s*1fr\);/,
+  );
+});
+
+test('health card surfaces the structure contrast, top action and full-width reason table', () => {
+  assert.match(computePageSource, /const bandFrozenTotal = scoredBands\.reduce\(/);
+  assert.match(computePageSource, /const stuckBand = scoredBands\.find\(\(band\) => band\.key === 'stuck'\);/);
+  assert.match(
+    computePageSource,
+    /cpu-hs-bands__takeaway[\s\S]*?percentOf\(stuckBand\.count, scoredCount\)[\s\S]*?percentOf\(stuckBand\.frozen, bandFrozenTotal\)/,
+  );
+  assert.match(
+    computePageCss,
+    /\.cpu-hs\s*\{[\s\S]*?grid-template-areas:\s*'hero bands'\s*'hero focus';/,
+  );
+  assert.match(computePageSource, /className="cpu-hs-focus__action"[\s\S]*?查看客户名单/);
+  assert.match(
+    computePageCss,
+    /\.cpu-hs-reasons table\s*\{[\s\S]*?width:\s*100%;[\s\S]*?table-layout:\s*fixed;/,
+  );
+  assert.match(computePageCss, /\.cpu-hs-reasons thead th:nth-child\(4\)\s*\{\s*width:\s*52%;/);
+});
+
+test('weighted health score remains the only hero while priority treatment is secondary', () => {
+  assert.match(
+    computePageSource,
+    /<div className="cpu-hs__hero">\s*<strong>\{health\.powerWeightedScore\}<\/strong>\s*<span>积分加权健康分<\/span>\s*<\/div>/,
+  );
+  assert.doesNotMatch(computePageSource, /cpu-hs__scope|余额大的客户比小客户|按人头算是/);
+  assert.match(
+    computePageCss,
+    /\.cpu-hs__hero strong\s*\{[\s\S]*?font-size:\s*clamp\(72px,\s*5\.4vw,\s*88px\);/,
+  );
+  assert.match(
+    computePageCss,
+    /\.cpu-hs__hero span\s*\{[\s\S]*?font-size:\s*18px;[\s\S]*?font-weight:\s*800;/,
+  );
+  assert.match(
+    computePageCss,
+    /\.cpu-hs-focus__figure b\s*\{[\s\S]*?font-size:\s*20px;/,
+  );
+  assert.match(computePageCss, /\.cpu-hs-focus\s*\{[\s\S]*?border-top:\s*1px solid var\(--line\);[\s\S]*?background:\s*transparent;/);
+});
+
+test('trial tiers drill down and drive the trial rows tags in the customer table', () => {
+  // 试用七档是下钻入口，与分档条/归因表同一套交互（点一下筛选、再点取消）。
+  assert.match(computePageSource, /function filterCustomerRowsByTrial\(rows,\s*trialFilter\)/);
+  assert.match(computePageSource, /rows\.filter\(\(row\) => row\.trial\?\.tier\?\.key === trialFilter\)/);
+  assert.match(computePageSource, /const \[customerTrialFilter,\s*setCustomerTrialFilter\] = useState\(''\);/);
+  assert.match(computePageSource, /function applyCustomerTrialFilter\(nextTier\)/);
+  assert.match(computePageSource, /activeTrial=\{customerTrialFilter\}/);
+  assert.match(computePageSource, /onSelectTrial=\{applyCustomerTrialFilter\}/);
+  assert.match(computePageSource, /onClick=\{\(\) => onSelectTrial\(tier\.key\)\}/);
+  // 与正式版四个筛选互斥：试用客户不进健康分口径，叠加必然筛空。
+  assert.match(computePageSource, /function applyCustomerTrialFilter[\s\S]*?setCustomerBandFilter\(''\);[\s\S]*?setCustomerReasonFilter\(''\);[\s\S]*?setCustomerFocusFilter\(false\);[\s\S]*?setCustomerCrossFilter\(null\);/);
+  assert.match(computePageSource, /function applyCustomerBandFilter[\s\S]*?setCustomerTrialFilter\(''\);/);
+  assert.match(computePageSource, /function clearCustomerSegmentFilter[\s\S]*?setCustomerTrialFilter\(''\);/);
+  // 试用档进筛选标签时带「试用·」前缀——七档名与正式版归因名同处一条标签，
+  // 不标出处会读成同一套口径。
+  assert.match(computePageSource, /试用·\$\{health\?\.trialTiers\.find/);
+  // 明细表里试用行的标签/动作换成七档结论：此前五个判据都挂 judgementAccount，
+  // 而该常量排除试用版，于是三千个试用客户一律兜底成「健康使用 · 保持观察」。
+  assert.match(computePageSource, /function buildTrialRowProfile\(trial\)/);
+  assert.match(computePageSource, /riskTags: \[\{ label: trial\.label, tone: TRIAL_TAG_TONES\[trial\.tone\] \?\? 'idle' \}\]/);
+  assert.match(computePageSource, /action: trial\.action,/);
+  assert.match(computePageSource, /\.\.\.\(trial \? buildTrialRowProfile\(trial\) : null\),/);
+  // is* 判据必须保持原值——它们是经营判断小卡的计数口径，按业务定义排除试用版。
+  assert.doesNotMatch(computePageSource, /buildTrialRowProfile[\s\S]{0,400}isZeroUsage/);
+  assert.match(computePageSource, /const trialByKey = useMemo\(/);
+  assert.match(computePageSource, /buildCustomerTableRows\(customers, healthByKey, trialByKey\)/);
+  // 七档做成与停放 chips 同族的可点胶囊，一眼看得出这一排能点。
+  assert.match(computePageCss, /\.cpu-hs-trial__item \{[\s\S]*?cursor:\s*pointer;/);
+  assert.match(computePageCss, /\.cpu-hs-trial__item--active \{/);
+});
+
+test('second polish pass fixes health-card typography, alignment, layout and a11y', () => {
+  // 归因表表体显式 13px——曾经全链无字号声明、裸继承浏览器默认 16px，
+  // 比自己的 12px 表头还大，孪生的交叉表是 13px。
+  assert.match(computePageCss, /\.cpu-hs-reasons th,\s*\.cpu-hs-reasons td \{[\s\S]*?font-size:\s*13px;/);
+  // 「建议动作」列用 td 级选择器（0-2-1）压过共享右对齐（0-1-1）——
+  // 类选择器（0-1-0）里的 text-align:left 曾是死声明，动作文字被推到行尾。
+  assert.match(computePageCss, /\.cpu-hs-reasons td\.cpu-hs-reasons__action \{[\s\S]*?text-align:\s*left;[\s\S]*?white-space:\s*normal;/);
+  // 两张表首列表头与行名同向左对齐（右对齐表头压在左对齐行名上会错开一整列）。
+  assert.match(computePageCss, /\.cpu-hs-reasons thead th:first-child,\s*\.cpu-hs-reasons thead th:last-child \{\s*text-align:\s*left;/);
+  assert.match(computePageCss, /\.cpu-hs-cross thead th:first-child \{\s*text-align:\s*left;/);
+  // 宽屏两段式首屏：健康分是主台，结构分布在右，行动区降为分布下方的 toggle。
+  assert.match(computePageCss, /\.cpu-hs \{[\s\S]*?grid-template-areas:\s*'hero bands'\s*'hero focus';/);
+  assert.match(computePageSource, /activeFocus=\{customerFocusFilter\}/);
+  assert.match(computePageSource, /aria-pressed=\{activeFocus\}/);
+  assert.match(computePageCss, /\.cpu-hs-focus--active \{/);
+  // 业务 2026-07-30 定：已停放与试用版各占一整行，不再并两列。
+  assert.doesNotMatch(computePageSource, /cpu-hs-duo/);
+  assert.doesNotMatch(computePageCss, /\.cpu-hs-duo/);
+  // aria-label 会覆盖按钮内容（读屏只剩「筛选并跳转」、数据全丢）——
+  // 带可见数据的按钮一律内容命名，动作提示走读屏专用 span。
+  assert.doesNotMatch(computePageSource, /aria-label=\{`筛选\$\{band\.label\}客户并跳转到明细表`\}/);
+  assert.match(computePageCss, /\.cpu-sr-only \{/);
+  assert.match(computePageSource, /className="cpu-sr-only"/);
+  // 中间两档走 index.css 登记的主题色：48% 透明叠亮色白底只有 2.0/2.5:1，
+  // 亮色须混白加深，组件里不许再现调 color-mix。
+  assert.match(computePageSource, /slow:\s*'var\(--hs-good-soft\)'/);
+  assert.match(computePageSource, /settling:\s*'var\(--hs-warn-soft\)'/);
+  assert.match(indexCss, /--hs-good-soft:color-mix/);
+  // 归因表冻结为 0 的行显示「—」：余额即将耗尽的冻结按定义趋零，
+  // 在钱的列挂「0 点」会被读成「没钱可救、放最后」，与「催充值」动作相反。
+  // 判零用取整：frozen 是日均除法出来的浮点，===0 会被 0.3 点的碎值绕过。
+  assert.match(computePageSource, /Math\.round\(item\.frozen\) === 0 \? \(/);
+  // 图例金额带「冻结」口径前缀——紧邻的交叉表金额是余额，同卡两种口径必须标注。
+  assert.match(computePageSource, /冻结 \{formatPoints\(band\.frozen\)\}/);
+  // 折叠条合计带「参与打分」限定词：crossTable 不含停放段，与 hero 总盘差 3700 万。
+  assert.match(computePageSource, /参与打分 \{formatInt\(crossTotal\.count\)\} 家/);
 });
 
 test('moves the whole compute customer ranking table upward', () => {

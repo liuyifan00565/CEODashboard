@@ -43,6 +43,78 @@ export function buildFestivalCoefficients(promotions = PROMOTION_COEFFICIENTS) {
   ));
 }
 
+/**
+ * 试用版的判档规则。**这里刻意不出现额度、期望日均、达成率、消化率。**
+ *
+ * 正式版问的是「买的算力烧不烧得掉」，所以必须有额度当分母；
+ * 试用版问的是另一件事——**他到底在不在用，用量是在涨还是在缩**。
+ * 试用赠额只有两千点上下（P50 2,080 / P90 8,001），烧掉多少不构成商业事实；
+ * 「这周还打不打开」才构成。所以试用只看两个观察量，都是行为，都没有分母：
+ *
+ *   1. 近 7 日有几天在用（activeDaysShort，0–7）
+ *   2. 近 7 日总用量 vs 前 7 日总用量（usageShort / usagePrevShort）
+ *
+ * 曾经的 scoreTrialConversion 用「已用 ÷ 赠额」画进度条，问题是它把
+ * 「三个月前烧掉一半、此后再没打开过」和「这周天天在烧」判成同一档——
+ * 进度条量的是历史累计，而试用要的是当下行为。
+ */
+export const TRIAL_HEALTH_CONFIG = Object.freeze({
+  // 观察窗与对比窗都是 7 天，必须等长且不重叠，否则比值没有意义。
+  windowDays: 7,
+  /**
+   * 开通不满 7 天的不判档：窗口没走完，近 7 日活跃天数天然到不了 7 天，
+   * 直接判会把「昨天刚开的号」和「开了三个月不用的号」放进同一档。
+   */
+  observationDays: 7,
+  /**
+   * 「在用」的活跃天数下限。取 4 天而不是 7 天：
+   * 实测试用账号周一至周三各约 320 个活跃、周六 246 / 周日 254（掉 20–23%），
+   * 任意 7 天窗口必含两个周末，卡「每天都有」等于系统性惩罚正常作息的客户。
+   * 实测卡 7 天只剩 47 人，放到 4 天是 83 人。
+   */
+  activeDaysQualified: 4,
+  /**
+   * 涨跌各留 20% 的死区。**不用「逐日严格递增」**——实测近 60 天开通的
+   * 263 个试用里严格一天比一天多的只有 8 个（3.0%），那不是趋势是噪声；
+   * 用两个 7 日窗口的总量比，把单日波动平掉。
+   */
+  trendUpRatio: 1.2,
+  trendDownRatio: 0.8,
+  /**
+   * 七档从好到坏，判定从上往下、命中即止。
+   * tone 只有三种：good 合格 / watch 有救 / bad 凉了，用来给版面分色。
+   *
+   * 「这周停了」与「早就不用了」必须分开：实测近 7 日零消耗的 430 个在试账号里，
+   * 420 个上周也是零——他们不是刚掉队，是早就死了。真正这周才停的只有 10 个，
+   * 合成一档就把这 10 个唯一救得回来的人埋在 430 里。
+   */
+  tiers: Object.freeze([
+    Object.freeze({ key: 'growing', label: '在用且在涨', tone: 'good', action: '用量还在往上走，跟进转正意向' }),
+    Object.freeze({ key: 'steady', label: '稳定在用', tone: 'good', action: '用起来了，正常推进' }),
+    Object.freeze({ key: 'shrinking', label: '在用但在缩', tone: 'watch', action: '还在用但量在掉，问一句是不是遇到问题' }),
+    Object.freeze({ key: 'intermittent', label: '断续在用', tone: 'watch', action: '一周只打开几天，没形成习惯，推场景' }),
+    Object.freeze({ key: 'justStopped', label: '这周停了', tone: 'bad', action: '上周还在用，这周断了——今天就问' }),
+    Object.freeze({ key: 'longStopped', label: '早就不用了', tone: 'bad', action: '停了两周以上，批量触达不投人力' }),
+    Object.freeze({ key: 'neverUsed', label: '从未用过', tone: 'bad', action: '开通至今一次没用，排查交付与初始化' }),
+  ]),
+  /**
+   * 不判档的两个状态，不进七档也不进合格率分母。
+   * expired 必须单列：试用期一过账号就关了，「近 7 日零消耗」是机械必然而不是行为，
+   * 混进来会凭空造出一批「不健康」——实测在试 561 个，已过期 2,479 个，
+   * 不剥离的话七档里 82% 是被关掉的号。
+   */
+  states: Object.freeze([
+    Object.freeze({ key: 'observing', label: '观察中', tone: 'none', action: '开通不满 7 天，窗口没走完' }),
+    Object.freeze({ key: 'expired', label: '已过期', tone: 'none', action: '试用期已结束，只做转化复盘' }),
+  ]),
+  /**
+   * 排序用的数，**不是健康度的定义**——档位本身才是结论。
+   * 明细表要能排序，所以给一个最直白的映射：活跃天数 × 10 + 趋势加减分，
+   * 满分正好 100（7 天 × 10 + 涨 30）。不要给它编刻度解释，也不要拿它算平均分。
+   */
+  sortScore: Object.freeze({ perActiveDay: 10, growing: 30, steady: 0, shrinking: -20 }),
+});
+
 // 权重与阈值集中在这里，调参不用改算法和界面。
 export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   /**
@@ -136,29 +208,9 @@ export const COMPUTE_HEALTH_CONFIG = Object.freeze({
   festivalCoefficients: buildFestivalCoefficients(),
   // 免费版与个人版不打分：511 个客户里近 7 天有消耗的是 0 个，打出来的分只是噪音。
   excludedVersions: Object.freeze(['免费版', '个人版']),
-  // 试用版走转化口径而不是健康分——见 scoreTrialConversion。
+  // 试用版不走健康分，走 TRIAL_HEALTH_CONFIG 的七档行为判定——见 scoreTrial。
   trialVersion: '试用版',
-  /**
-   * 试用赠额。**10,200 不是 10,000**：取 428 个真实零消耗账户（余额即赠额原值）
-   * 的众数：底层单位下 10,200 有 148 个、10,000 只有 106 个，折算为积分即 2,040。
-   *
-   * 此处曾写「1,150 个未动用试用账户余额同为 10,000 点，证据很硬」——该结论复现不了，
-   * 当前快照里余额恰为 10,000（底层单位）的试用账户只有 115 个。
-   *
-   * 这个常量只用于兜底：赠额优先按客户自己拿到过的点数还原，只有还原不出时才用它。
-   * 实测只有 71% 的试用账户落在 9,900–11,000，另有 10.6% 在 1.1万–3万、6.5% 在 3万–10万，
-   * 硬套单一赠额本身就是错的。
-   */
-  trialGrantPoints: 2040,
-  // 试用三档按**是否还在用**分，不按消耗进度分。
-  // 旧的「额度用尽/已启用/未启用」有两个毛病：一是消耗量算错（见 scoreTrialConversion），
-  // 二是「已启用」2,400 人里消耗从 1 点到 9,999 点都有、近30天还在用的只有 9.6%，
-  // 等于把一个死池子叫成「已启用」。
-  trialStages: Object.freeze([
-    Object.freeze({ key: 'active', label: '还在用', action: '近 30 天有消耗，跟进转化意向' }),
-    Object.freeze({ key: 'stopped', label: '用过就停了', action: '试过但没留住，批量触达问原因' }),
-    Object.freeze({ key: 'idle', label: '从未启用', action: '给了额度一点没动，排查交付' }),
-  ]),
+  trial: TRIAL_HEALTH_CONFIG,
   noisePattern: /测试|test|codex|demo|已退/i,               // 测试账号与已退客户
   // 退款/停用会写在运营备注里而不是客户名里——只查客户名会漏掉 5 个已退款客户共 1,234 万点，
   // 其中一家 457 万点正被算进「沉睡待召回」的可召回算力。
@@ -294,21 +346,23 @@ export const HEALTH_REASONS = Object.freeze({
   recentlyStopped: '近期停用',
   rampingUp: '爬坡中',
   underUsed: '用量不足',
-  balanceExhausted: '余额已耗尽',
+  // 判据是「按崩塌前的速率撑不过短窗那 7 天」，命中的既有余额已经为 0 的、
+  // 也有还剩几天的——名字说「即将」而不是「已」，对两种都成立。
+  balanceExhausted: '余额即将耗尽',
   balanceRisk: '余额告急',
   lowReply: '效果不佳',
   healthy: '健康',
 });
 
-// 归因对应的动作。timeCritical 的一类有硬时间窗且清单可穷尽，排序时置顶——
-// 「余额告急」按定义余额就低，纯按算力排序会永远把它压到最后，
-// 但它是唯一会在几天内直接停摆的一类，压到最后就等于看不见。
+// 归因对应的动作。「余额即将耗尽」有硬时间窗，但**不再置顶**——归因排行一律按
+// 涉及余额排序（见 byReason 的构造与 computeHealth.test.js 的排序测试）；
+// 它的可见性由归因表该行的展示保证：冻结为 0 时页面显示「—」并注明看客户数。
 export const REASON_ACTIONS = Object.freeze({
   [HEALTH_REASONS.expired]: { action: '合同到期、余额冻结，销售谈续约——未用完的额度就是筹码' },
   [HEALTH_REASONS.neverUsed]: { action: '开户从未使用，排查交付与初始化' },
   [HEALTH_REASONS.churned]: { action: '余额已见底，只做批量策略不投人力' },
   [HEALTH_REASONS.deepDormant]: { action: '沉睡但余额尚存，重点召回' },
-  [HEALTH_REASONS.balanceExhausted]: { action: '积分已烧光，催充值而不是问为什么停', timeCritical: true },
+  [HEALTH_REASONS.balanceExhausted]: { action: '积分快烧光了，催充值而不是问为什么停' },
   [HEALTH_REASONS.collapsing]: { action: '用量断崖，排查是否停用或换方案' },
   [HEALTH_REASONS.recentlyStopped]: { action: '整月没动静，先搞清为什么停了' },
   [HEALTH_REASONS.rampingUp]: { action: '正在起量，观察即可不必打扰' },
@@ -482,42 +536,81 @@ export function resolveExpectedDaily(row, context, config = COMPUTE_HEALTH_CONFI
 }
 
 /**
- * 试用版走转化口径，不走健康分。
+ * 近 7 日 vs 前 7 日的用量走向。**注意 prev = 0 时不是「除零」而是「从无到有」。**
  *
- * 试用客户的问题不是「用得够不够」而是「离转化有多近」，衡量的是**额度消耗进度**
- * 而不是日均达成率——后者需要知道试用期多长，而那个数据我们没有；
- * 消耗进度只需要赠额与当前余额，绕开了这个未知数。
- *
- * 权益 = max(标准赠额, 当前余额 + 近365天消耗)——后者是他至今拿到过的全部点数。
+ * 上周一点没用、这周用起来了，这是能找到的最强的起量信号，必须判成「涨」；
+ * 写成比值会得到 Infinity，写成 0/0 又会被判成「平」，所以这里显式分支。
+ * 反过来两周都是零的情况到不了这里——activeDays 为 0 已经先一步被判成停用。
  */
-export function scoreTrialConversion(row, config = COMPUTE_HEALTH_CONFIG) {
-  const balance = num(row.balance);
-  // 消耗必须读消耗字段。此处曾写 `consumed = max(10000, balance + usage365d) - balance`，
-  // 即「余额离 1 万差多少」——完全不看客户到底用了没有。
-  // 后果：余额 5,200、四个窗口全零的客户被算成「已用 4,800 / 已启用 48%」，
-  // 428 个真实零消耗账户里 122 个（28.5%）被显示成用过，其中 16 个还被标成
-  // 「额度用尽·最强转化信号」，等于把最该排查交付的人送进转化清单。
-  //
-  // 注意 usage（deduct_points）是**本月至今**不是累计，只能用 365 天 + 前一年两个窗口。
-  // 累计消耗直接来自 dim_platform_account.usage_total_points（开户至今），
-  // 比原来「近365天 + 前一年」两个窗口相加更准，也不会被窗口深度截断。
+function resolveTrendDirection(recent, previous, config) {
+  if (previous <= 0) return recent > 0 ? 'growing' : 'steady';
+  const ratio = recent / previous;
+  if (ratio > config.trendUpRatio) return 'growing';
+  if (ratio < config.trendDownRatio) return 'shrinking';
+  return 'steady';
+}
+
+/**
+ * 试用版判档：**只看在不在用、用量在涨还是在缩**，不看额度、不看达成率。
+ *
+ * 判定从上往下、命中即止：
+ *   已过期 → 观察中 → 从未用过 → 停用（这周停 / 早就停）→ 断续 → 涨 / 平 / 缩
+ *
+ * 顺序不能换。「已过期」必须第一个判——试用期一过账号就关了，
+ * 它的近 7 日零消耗是账号被关掉，不是客户不想用，放到后面会被判成「早就不用了」，
+ * 于是 2,479 个已关的号涌进七档，把 561 个真在试的人淹掉。
+ * 「观察中」必须排在停用判定之前——开通不满 7 天的账号窗口没走完，
+ * 活跃天数天然到不了 4 天，先判档会把「昨天刚开的号」打成「断续在用」。
+ */
+export function scoreTrial(row, context, config = TRIAL_HEALTH_CONFIG) {
+  const tierOf = (key) => config.tiers.find((item) => item.key === key);
+  const stateOf = (key) => config.states.find((item) => item.key === key);
+
+  const activeDays = num(row.activeDaysShort);
+  const recent = num(row.usageShort);
+  const previous = num(row.usagePrevShort);
   const consumed = num(row.usageTotal);
-  const granted = Math.max(config.trialGrantPoints, balance + consumed);
-  const progress = granted > 0 ? Math.min(1, consumed / granted) : 0;
-  // 分档看「是否还在用」，不看进度条：近30天有消耗才算活的。
-  const stageKey = num(row.usageWindow) > 0 ? 'active' : (consumed > 0 ? 'stopped' : 'idle');
-  const stage = config.trialStages.find((item) => item.key === stageKey) ?? config.trialStages.at(-1);
+
+  // 不能复用 resolveDaysToExpiry：它 Math.max(0, …) 之后过期与今天到期都是 0，
+  // 而「已过期」正是这里第一个要判的状态，必须保住负号。
+  const elapsedSinceExpiry = row.serviceExpiresAt ? daysBetween(row.serviceExpiresAt, context.now) : null;
+  const daysToExpiry = elapsedSinceExpiry === null ? null : -elapsedSinceExpiry;
+  const daysOpened = row.openedAt ? daysBetween(row.openedAt, context.now) : null;
+
+  const resolve = () => {
+    if (daysToExpiry !== null && daysToExpiry < 0) return { state: stateOf('expired') };
+    if (daysOpened !== null && daysOpened < config.observationDays) return { state: stateOf('observing') };
+    if (consumed <= 0) return { tier: tierOf('neverUsed') };
+    // 活跃天数为 0 的分两类，只差一个「上周用没用过」，但动作完全相反：
+    // 这周才停的还救得回来（今天就问），早就停的只做批量触达。
+    if (activeDays <= 0) return { tier: tierOf(previous > 0 ? 'justStopped' : 'longStopped') };
+    if (activeDays < config.activeDaysQualified) return { tier: tierOf('intermittent') };
+    return { tier: tierOf(resolveTrendDirection(recent, previous, config)) };
+  };
+
+  const { tier, state } = resolve();
+  const trend = tier && ['growing', 'steady', 'shrinking'].includes(tier.key) ? tier.key : null;
+  const { perActiveDay, ...trendBonus } = config.sortScore;
 
   return {
-    progress,
-    score: Math.round(progress * 100),
-    stage,
-    ...stage,
-    granted,
+    ...(tier ?? state),
+    tier: tier ?? null,
+    state: state ?? null,
+    // 判档了才算合格率：观察中与已过期两个状态不进分母。
+    judged: Boolean(tier),
+    qualified: tier?.tone === 'good',
+    activeDays,
+    recent,
+    previous,
     consumed,
-    detail: consumed <= 0
-      ? `${points(granted)}试用额度一点没动`
-      : `已用 ${points(consumed)} / ${points(granted)}（${Math.round(progress * 100)}%）`,
+    daysToExpiry: daysToExpiry === null ? null : Math.floor(daysToExpiry),
+    // 排序用，不是健康度的定义。见 TRIAL_HEALTH_CONFIG.sortScore。
+    sortScore: tier
+      ? Math.max(0, Math.min(100, activeDays * perActiveDay + (trendBonus[trend] ?? 0)))
+      : null,
+    detail: tier
+      ? `近 7 日 ${activeDays} 天在用，用量 ${points(recent)}（上一周 ${points(previous)}）`
+      : state?.action ?? '',
   };
 }
 
@@ -771,7 +864,7 @@ function resolveReason(row, context, expected, dormancy, config) {
   const wasQualified = expected.value > 0 && daily30 !== null && daily30 >= expected.value * config.qualifyRatio;
 
   /**
-   * **余额已耗尽排在断崖之前：烧完是断崖的原因，不是并列现象。**
+   * **余额即将耗尽排在断崖之前：烧完是断崖的原因，不是并列现象。**
    *
    * 判据不是「余额低」——余额低但还在猛用是续费机会不是问题，那条已经是
    * renewal 标记（见下方 markers，以及 config.balanceRiskDays 的注释）。
@@ -862,7 +955,7 @@ function resolveDetail(reason, metrics) {
     case HEALTH_REASONS.deepDormant:
       return `已 ${formatDormantDays(dormantDays)}未使用，余额尚有 ${points(balance)}`;
     case HEALTH_REASONS.balanceExhausted:
-      return `积分已烧光（余额 ${points(balance)}，按崩塌前 ${points(dailyAnomaly)}/天 撑不到一周），近 7 日日均掉到 ${points(dailyShort)}`;
+      return `积分快烧光了（余额 ${points(balance)}，按崩塌前 ${points(dailyAnomaly)}/天 撑不到一周），近 7 日日均掉到 ${points(dailyShort)}`;
     case HEALTH_REASONS.collapsing:
       // 旧文案是 `日均 ${dailyUsage}，较近 30 天 ${1-trendRatio} 降幅`——dailyUsage 就是
       // 被当分母的那个近30日日均，等于把分子分母印成同一个数：某客户显示
@@ -1252,19 +1345,30 @@ export function buildComputeHealth(
     // 挂在算力第二少的一档上，而最大的一笔算力（沉睡 9,240 万点）根本没被渲染。
     .sort((a, b) => b.balance - a.balance);
 
-  // 试用版单独出转化分布：3000 个客户占全体 59%，整群排除等于看不见大半个盘子。
+  // 试用版单独出行为分档：3000 个账号占全体 59%，整群排除等于看不见大半个盘子。
   const trialRows = cleanRows
     .filter((row) => getVersionGroup(row.accountType, config) === 'trial')
-    .map((row) => ({ ...row, trial: scoreTrialConversion(row, config) }));
-  const trialStages = config.trialStages.map((stage) => {
-    const members = trialRows.filter((row) => row.trial.stage.key === stage.key);
+    .map((row) => ({ ...row, trial: scoreTrial(row, context, config.trial) }));
+  const countTrial = (predicate) => {
+    const members = trialRows.filter(predicate);
     return {
-      ...stage,
       count: members.length,
       balance: members.reduce((sum, row) => sum + num(row.balance), 0),
       consumed: members.reduce((sum, row) => sum + num(row.trial.consumed), 0),
     };
-  });
+  };
+  const trialTiers = config.trial.tiers.map((tier) => ({
+    ...tier,
+    ...countTrial((row) => row.trial.tier?.key === tier.key),
+  }));
+  const trialStates = config.trial.states.map((state) => ({
+    ...state,
+    ...countTrial((row) => row.trial.state?.key === state.key),
+  }));
+  // 合格率的分母只有判过档的账号——观察中（窗口没走完）与已过期（号已关）
+  // 两个状态不进分母。把它们算进去，合格率会被一批「还没轮到判」的账号稀释。
+  const trialJudgedCount = trialRows.filter((row) => row.trial.judged).length;
+  const trialQualifiedCount = trialRows.filter((row) => row.trial.qualified).length;
 
   const allBalance = scored.reduce((sum, row) => sum + num(row.balance), 0);
 
@@ -1276,7 +1380,11 @@ export function buildComputeHealth(
     byReason,
     parkedSegments,
     trialRows,
-    trialStages,
+    trialTiers,
+    trialStates,
+    trialJudgedCount,
+    trialQualifiedCount,
+    trialQualifiedRate: trialJudgedCount > 0 ? trialQualifiedCount / trialJudgedCount : 0,
     formalCount: formalRows.length,
     scoredCount: activeRows.length,
     parkedCount: parkedRows.length,
