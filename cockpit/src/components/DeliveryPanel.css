@@ -1,5 +1,5 @@
-/* 更新时间: 2026-07-17 20:30:00 CST
-   更新内容: 交付页改为上下两组双卡布局，新增成交版本占比并由渠道转化行联动。 */
+/* 更新时间: 2026-07-31 CST
+   更新内容: 增加当前快照与所选月份的口径提示，并支持缺少售前明细时的平台开户回退展示。 */
 .dlv-panel {
   min-width: 0;
   display: flex;
@@ -89,6 +89,32 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.dlv-scope-note {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--accent-mid) 5%, var(--dashboard-card-bg));
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.dlv-scope-note strong {
+  color: var(--txt);
+  font-size: 12px;
+}
+
+.dlv-scope-note span + span {
+  padding-left: 12px;
+  border-left: 1px solid var(--line-2);
+  color: var(--accent-gold-soft);
 }
 
 .dlv-kpi-grid {

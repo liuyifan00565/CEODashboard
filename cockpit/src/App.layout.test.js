@@ -1597,6 +1597,13 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /统计日 \{asOfDate \|\| '—'\} · 更新 \{updatedAt \|\| '—'\}/);
   assert.match(deliveryPanelSource, /历史延续\$\{formatInt\(snapshot\.kpis\.historicalCarryover\)\}/);
   assert.match(deliveryPanelSource, /结束点为成交日/);
+  assert.match(deliveryPanelSource, /className="dlv-scope-note"[\s\S]*?当前存量固定读取[\s\S]*?月度复盘读取/);
+  assert.match(deliveryPanelSource, /本月售前明细未导入[\s\S]*?platformOpeningCounts\?\.trial[\s\S]*?platformOpeningCounts\?\.official/);
+  assert.match(deliveryPanelSource, /conversionDataMode === 'official-opening'/);
+  assert.match(deliveryPanelSource, /本月开户账号版本构成/);
+  assert.match(deliveryPanelSource, /按开户时间统计，非成交口径/);
+  assert.match(deliveryPanelSource, /本月开户账号渠道构成[\s\S]*?非成交口径/);
+  assert.match(deliveryPanelSource, /本月开户且当前为正式版；这里只证明开户与当前版本，不代表本月成交/);
 
   assert.match(deliveryPanelSource, /<div className="dlv-kpi-grid"[\s\S]*?<TrialInventoryBar[\s\S]*?<ComparisonBand[\s\S]*?每月试用转化趋势[\s\S]*?<div className="dlv-overview-grid">[\s\S]*?当前试用用户分布[\s\S]*?试用阶段与风险[\s\S]*?<DistributionDetailPanel[\s\S]*?<div className="dlv-execution-grid">[\s\S]*?成交版本占比[\s\S]*?成交客户渠道构成[\s\S]*?<ExpiryPanel/);
   assert.match(deliveryPanelSource, /function ComparisonTrendline[\s\S]*?point\.label[\s\S]*?row\.status[\s\S]*?row\.changeLabel/);
@@ -1649,6 +1656,7 @@ test('renders the presale trial delivery dashboard as a compact decision workspa
   assert.match(deliveryPanelSource, /dataState\.status === 'ready' && snapshot\?\.hasData/);
   assert.match(deliveryPanelCss, /\.dlv-overview-grid,[\s\S]*?\.dlv-execution-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
   assert.match(deliveryPanelCss, /\.dlv-kpi-grid\s*\{[\s\S]*?grid-template-columns: repeat\(5, minmax\(0, 1fr\)\);/);
+  assert.match(deliveryPanelCss, /\.dlv-scope-note\s*\{[\s\S]*?border: 1px solid var\(--line-2\);/);
   assert.match(deliveryPanelCss, /\.dlv-stage-labels\s*\{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
   assert.match(deliveryPanelCss, /\.dlv-version-drawer\s*\{[\s\S]*?border: 1px solid var\(--line-2\);[\s\S]*?backdrop-filter: var\(--glass-blur\);[\s\S]*?box-shadow: var\(--glass-shadow\);/);
   assert.match(deliveryPanelCss, /\.dlv-comparison-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\);/);

@@ -157,6 +157,54 @@ test('keeps shared thresholds and version standard prices explicit', () => {
   );
 });
 
+test('uses truthful platform-opening fallback when the selected month has no presale detail or deal events', () => {
+  const result = snapshot({
+    trials: [trial({
+      id: 'june-history',
+      trialStartDate: '2026-06-10',
+      baseExpiryDate: '2026-06-30',
+    })],
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-30',
+      trialChannelCounts: [{ channelKey: 'online', count: 1 }],
+      trialCohortsByMonth: [{
+        monthKey: '2026-07', stillTrial: 1, won: 0, lapsed: 0, officialUnknown: 2,
+      }],
+      dealTrackingRange: { start: '2026-05-20', end: '2026-06-30' },
+      monthlyConversionPool: [],
+      deals: [],
+      monthlyPlatformOpenings: [
+        {
+          accountKey: 'trial-1', channelKey: 'online', versionKey: 'level-2',
+          versionName: '试用版', customerName: '七月试用', openedAt: '2026-07-03', level: 2,
+        },
+        {
+          accountKey: 'official-1', channelKey: 'online', versionKey: 'level-9',
+          versionName: '启航版', customerName: '七月启航', openedAt: '2026-07-08', level: 9,
+        },
+        {
+          accountKey: 'official-2', channelKey: 'agent', versionKey: 'level-6',
+          versionName: '卓越版', customerName: '七月卓越', openedAt: '2026-07-12', level: 6,
+        },
+      ],
+    },
+  });
+
+  assert.equal(result.hasPresaleDetailForMonth, false);
+  assert.equal(result.conversionDataMode, 'official-opening');
+  assert.deepEqual(result.platformOpeningCounts, { trial: 1, official: 2 });
+  assert.equal(result.channelConversion.reduce((sum, row) => sum + row.convertedCustomers, 0), 2);
+  assert.deepEqual(result.conversionVersionBreakdown.map((row) => [row.name, row.count]), [
+    ['启航版', 1],
+    ['卓越版', 1],
+  ]);
+  assert.deepEqual(result.dealCustomers.map((row) => [row.customerName, row.dealAt, row.openedAt]), [
+    ['七月启航', '', '2026-07-08'],
+    ['七月卓越', '', '2026-07-12'],
+  ]);
+});
+
 test('defaults the presale request month to the Beijing D-1 month', () => {
   assert.equal(resolveDefaultPresaleTrialMonth(new Date('2026-07-16T16:00:00.000Z')), '2026-07');
   assert.equal(resolveDefaultPresaleTrialMonth(new Date('2026-07-31T16:00:00.000Z')), '2026-07');

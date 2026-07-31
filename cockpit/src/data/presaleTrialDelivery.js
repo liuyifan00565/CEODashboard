@@ -991,20 +991,35 @@ export function buildPresaleTrialSnapshot({
   ];
 
   const currentCustomerDeals = usesCurrentCustomerSnapshot ? (currentCustomer.deals || []) : null;
-  // 环图旁的渠道模块描述「本月成交客户来自哪些渠道」，与环图同一批成交事件。
-  // 它以前显示当前试用数和队列转化率，那是另一个时间维度的东西——同一行里
-  // 「当前在试」和「本月成交」根本不是同一批客户，放在一起会被读成转化率。
+  const monthlyPlatformOpenings = usesCurrentCustomerSnapshot
+    ? (currentCustomer.monthlyPlatformOpenings || [])
+    : [];
+  const platformTrialOpeningCount = monthlyPlatformOpenings.filter((row) => Number(row.level) === 2).length;
+  const platformOfficialOpenings = monthlyPlatformOpenings.filter((row) => Number(row.level) !== 2);
+  // 没有售前明细和真实成交事件时，用「本月开户且当前为正式版」填充下钻。
+  // opened_at 绝不当成交日；前端会切换标题和说明，避免把开户误读成成交。
+  const usesPlatformOpeningFallback = Boolean(
+    usesCurrentCustomerSnapshot
+    && !hasPresaleDetailForMonth
+    && currentCustomerDeals.length === 0
+    && platformOfficialOpenings.length > 0
+  );
+  const currentCustomerOutcomeRows = usesPlatformOpeningFallback
+    ? platformOfficialOpenings
+    : currentCustomerDeals;
+  const conversionSourceRows = currentCustomerOutcomeRows ?? monthlyConvertedDeals;
+  // 环图与渠道模块始终使用同一批事实；有真实成交时按成交，没有时明确降级为正式版开户。
   const channelConversion = buildConversionChannelRows(
-    currentCustomerDeals ?? monthlyConvertedDeals,
+    conversionSourceRows,
     channels,
   );
-  const conversionVersionBreakdown = currentCustomerDeals
-    ? buildDealVersionBreakdown(currentCustomerDeals)
+  const conversionVersionBreakdown = currentCustomerOutcomeRows
+    ? buildDealVersionBreakdown(currentCustomerOutcomeRows)
     : buildConversionVersionBreakdown(purchasedVersionCatalog, monthlyConvertedDeals);
   const conversionVersionBreakdownByChannel = Object.fromEntries(channelConversion.map((channel) => [
     channel.key,
-    currentCustomerDeals
-      ? buildDealVersionBreakdown(currentCustomerDeals.filter((deal) => deal.channelKey === channel.key))
+    currentCustomerOutcomeRows
+      ? buildDealVersionBreakdown(currentCustomerOutcomeRows.filter((row) => row.channelKey === channel.key))
       : buildConversionVersionBreakdown(
         purchasedVersionCatalog,
         monthlyConvertedDeals.filter((deal) => deal.channelKey === channel.key),
@@ -1178,17 +1193,21 @@ export function buildPresaleTrialSnapshot({
     currentCustomerSnapshotDate: usesCurrentCustomerSnapshot ? currentCustomer.snapshotDate : '',
     hasPresaleDetailForMonth,
     currentCustomerDealCount: currentCustomerDeals ? currentCustomerDeals.length : 0,
-    // 成交客户明细：跟随环图同一批成交事实。快照口径用 level 级版本 key，
-    // 手工口径用购买版本 key，保证点环图版本能筛到同一批客户。
+    platformOpeningCounts: {
+      trial: platformTrialOpeningCount,
+      official: platformOfficialOpenings.length,
+    },
+    conversionDataMode: usesPlatformOpeningFallback ? 'official-opening' : 'deal',
+    // 客户明细跟随环图同一批事实。开户回退没有成交日，只保留真实开户时间。
     dealCustomers: usesCurrentCustomerSnapshot
-      ? (currentCustomer.deals || []).map((deal) => ({
-          id: `deal-${deal.accountKey}`,
-          customerName: deal.customerName,
-          channelKey: deal.channelKey,
-          versionKey: deal.versionKey,
-          versionName: deal.versionName,
-          dealAt: deal.dealDate,
-          openedAt: deal.openedAt,
+      ? (currentCustomerOutcomeRows || []).map((row) => ({
+          id: `${usesPlatformOpeningFallback ? 'opening' : 'deal'}-${row.accountKey}`,
+          customerName: row.customerName,
+          channelKey: row.channelKey,
+          versionKey: row.versionKey,
+          versionName: row.versionName,
+          dealAt: row.dealDate || '',
+          openedAt: row.openedAt,
         }))
       : wonThisMonth.map((trial) => ({
           id: `deal-${trial.id}`,

@@ -5,6 +5,7 @@ import {
   UNASSIGNED_CHANNEL_KEY,
   readCurrentTrialChannelCounts,
   readMonthlyCurrentCustomerDeals,
+  readMonthlyPlatformOpenings,
   readTrialCohortsByOpenedMonth,
 } from './currentCustomerStats.js';
 
@@ -126,6 +127,49 @@ test('同一账号在自动识别和售前表都有成交时只算一次，且�
   );
   assert.match(observedSql, /DISTINCT ON \(account_id\)/, '一个账号只保留最早一次成交');
   assert.match(observedSql, /data_origin, ''\) <> 'local_seed'/, '本地验收种子不进成交口径');
+});
+
+test('月度平台开户事实保留真实开户时间和当前版本，不伪造成交日期', async () => {
+  let observedSql = '';
+  let observedParams = [];
+  const connection = stubConnection({
+    'FROM dim_platform_account p': (params, sql) => {
+      observedSql = sql;
+      observedParams = params;
+      return [
+        {
+          account_id: 'A1', level: 2, nick_name: '七月试用', company_name: '',
+          sales_manager: '雪妮', opened_at: '2026-07-03 09:00:00',
+        },
+        {
+          account_id: 'A2', level: 9, nick_name: '', company_name: '七月正式版',
+          sales_manager: '', opened_at: '2026-07-08 10:00:00',
+        },
+      ];
+    },
+  });
+  const resolver = { staffByName: new Map(), aliasByName: new Map([['雪妮', 'east']]) };
+
+  const openings = await readMonthlyPlatformOpenings(connection, {
+    monthStart: '2026-07-01',
+    asOfDate: '2026-07-30',
+    resolver,
+  });
+
+  assert.match(observedSql, /p\.opened_at::date >= \?/);
+  assert.match(observedSql, /p\.opened_at::date <= \?/);
+  assert.doesNotMatch(observedSql, /deal_date/);
+  assert.deepEqual(observedParams, ['2026-07-01', '2026-07-30']);
+  assert.deepEqual(openings, [
+    {
+      accountKey: 'A1', channelKey: 'east', versionKey: 'level-2', versionName: '试用版',
+      customerName: '七月试用', openedAt: '2026-07-03', level: 2,
+    },
+    {
+      accountKey: 'A2', channelKey: 'unassigned', versionKey: 'level-9', versionName: '启航版',
+      customerName: '七月正式版', openedAt: '2026-07-08', level: 9,
+    },
+  ]);
 });
 
 test('账号按开通月份归队并拆四段：在试谓词与试用分布一致，旧月份在前', async () => {

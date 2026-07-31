@@ -1238,8 +1238,9 @@ function ExpiryPanel({
   );
 }
 
-// 成交客户明细：点击成交版本环图后按版本筛，右上角用渠道计数 tab 替代风险状态 tab。
-function DealCustomersPanel({ customers, versionKey, versionName, onClearVersion }) {
+// 成交/正式版开户客户明细：与上方环图使用同一批事实，开户回退绝不展示伪成交日期。
+function DealCustomersPanel({ customers, versionKey, versionName, onClearVersion, dataMode = 'deal' }) {
+  const usesOpeningFallback = dataMode === 'official-opening';
   const [channel, setChannel] = useState('');
   const scoped = versionKey
     ? customers.filter((customer) => customer.versionKey === versionKey)
@@ -1261,8 +1262,10 @@ function DealCustomersPanel({ customers, versionKey, versionName, onClearVersion
     <section className="dlv-extension-panel" aria-labelledby="delivery-deal-list-title">
       <header className="dlv-extension-head">
         <div>
-          <h3 id="delivery-deal-list-title">成交客户</h3>
-          <p>点击上方成交版本或渠道查看对应客户明细；成交日期按升级日期统计</p>
+          <h3 id="delivery-deal-list-title">{usesOpeningFallback ? '正式版开户账号' : '成交客户'}</h3>
+          <p>{usesOpeningFallback
+            ? '本月开户且当前为正式版；这里只证明开户与当前版本，不代表本月成交'
+            : '点击上方成交版本或渠道查看对应客户明细；成交日期按升级日期统计'}</p>
         </div>
         <div className="dlv-extension-head__actions">
           {versionKey && (
@@ -1275,7 +1278,7 @@ function DealCustomersPanel({ customers, versionKey, versionName, onClearVersion
               {versionName}<span aria-hidden="true">×</span>
             </button>
           )}
-          <div className="dlv-ext-tabs" role="tablist" aria-label="成交客户渠道筛选">
+          <div className="dlv-ext-tabs" role="tablist" aria-label={`${usesOpeningFallback ? '正式版开户账号' : '成交客户'}渠道筛选`}>
             {channelOptions.map((option) => {
               const selected = channel === option.value;
               return (
@@ -1295,7 +1298,7 @@ function DealCustomersPanel({ customers, versionKey, versionName, onClearVersion
           </div>
         </div>
       </header>
-      <div className="dlv-deal-list" role="list" aria-label="成交客户列表">
+      <div className="dlv-deal-list" role="list" aria-label={`${usesOpeningFallback ? '正式版开户账号' : '成交客户'}列表`}>
         {visible.map((customer) => (
           <article className="dlv-deal-row" role="listitem" key={customer.id}>
             <div className="dlv-deal-row__identity">
@@ -1303,10 +1306,12 @@ function DealCustomersPanel({ customers, versionKey, versionName, onClearVersion
               <span>{customer.channelName || customer.channelKey || '未归属'} · {customer.versionName || '未标记版本'}</span>
             </div>
             <div className="dlv-deal-row__date">
-              <div className="dlv-extension-row__date-cell">
-                <span>成交日期</span>
-                <b>{String(customer.dealAt || '').slice(0, 10) || '未知'}</b>
-              </div>
+              {!usesOpeningFallback && (
+                <div className="dlv-extension-row__date-cell">
+                  <span>成交日期</span>
+                  <b>{String(customer.dealAt || '').slice(0, 10) || '未知'}</b>
+                </div>
+              )}
               <div className="dlv-extension-row__date-cell">
                 <span>开户时间</span>
                 <b>{customer.openedAt || '未知'}</b>
@@ -1314,7 +1319,7 @@ function DealCustomersPanel({ customers, versionKey, versionName, onClearVersion
             </div>
           </article>
         ))}
-        {!visible.length && <EmptyBlock text="该条件下暂无成交客户" />}
+        {!visible.length && <EmptyBlock text={`该条件下暂无${usesOpeningFallback ? '正式版开户账号' : '成交客户'}`} />}
       </div>
     </section>
   );
@@ -1420,7 +1425,6 @@ export default function DeliveryPanel({
       setDistributionChannel((current) => current === params.data.key ? null : params.data.key);
       setVersionBreakdownOpen(true);
       setDetailMode('trial');
-      setDetailMode('trial');
     },
   }), []);
 
@@ -1463,9 +1467,12 @@ export default function DeliveryPanel({
       : null,
     [conversionScopeName, conversionVersionRows, conversionVersionTotal, tokens],
   );
-  const conversionVersionMetricLabel = snapshot?.usesCurrentCustomerSnapshot
-    ? '按试用转正式的成交日期统计'
-    : '本月成交';
+  const usesOpeningFallback = snapshot?.conversionDataMode === 'official-opening';
+  const conversionVersionMetricLabel = usesOpeningFallback
+    ? '按开户时间统计，非成交口径'
+    : snapshot?.usesCurrentCustomerSnapshot
+      ? '按试用转正式的成交日期统计'
+      : '本月成交';
   const headlineConversion = snapshot?.monthlyConversionRate?.find((row) => row.isSelected) || null;
   const headlineConversionHelper = headlineConversion
     ? headlineConversion.coverage === 'untracked'
@@ -1518,6 +1525,21 @@ export default function DeliveryPanel({
 
       {dataState.status === 'ready' && snapshot?.hasData && (
         <>
+          <div className="dlv-scope-note" role="note" aria-label="页面时间口径">
+            <strong>页面时间口径</strong>
+            <span>
+              当前存量固定读取 {snapshot.currentCustomerSnapshotDate || snapshot.asOfDate} 快照；
+              月度复盘读取 {snapshot.monthLabel}（截至 {snapshot.asOfDate}）。
+            </span>
+            {!snapshot.hasPresaleDetailForMonth && snapshot.usesCurrentCustomerSnapshot && (
+              <span>
+                本月售前明细未导入；平台账号中本月开户且当前为试用版
+                {formatInt(snapshot.platformOpeningCounts?.trial)}个、正式版
+                {formatInt(snapshot.platformOpeningCounts?.official)}个。
+              </span>
+            )}
+          </div>
+
           <div className="dlv-kpi-grid" aria-label="整体试用情况">
             <KpiCard
               label="当前试用用户"
@@ -1609,9 +1631,9 @@ export default function DeliveryPanel({
           <div className="dlv-overview-grid">
             <Panel
               className="dlv-card--distribution"
-              title="当前试用用户分布"
+              title="当前试用用户分布（最新快照）"
               subtitle={snapshot.usesCurrentCustomerSnapshot
-                ? `当前试用用户渠道构成 · 点击渠道查看下方客户明细 · 快照 ${snapshot.currentCustomerSnapshotDate}`
+                ? `固定为 ${snapshot.currentCustomerSnapshotDate} 当前存量，不随月份切换 · 点击渠道查看下方客户明细`
                 : '当前试用用户渠道构成 · 点击渠道查看下方客户明细'}
               actions={(
                 <Segmented
@@ -1660,8 +1682,10 @@ export default function DeliveryPanel({
 
             <Panel
               className="dlv-card--stage"
-              title="试用阶段与风险"
-              subtitle={`售前明细在办 ${formatInt(snapshot.kpis.operationalTrials)}个 · 临期与超期统一覆盖阶段状态`}
+              title={`${snapshot.monthLabel}试用阶段与风险`}
+              subtitle={snapshot.hasPresaleDetailForMonth
+                ? `售前明细在办 ${formatInt(snapshot.kpis.operationalTrials)}个 · 临期与超期统一覆盖阶段状态`
+                : `仅基于此前已导入的售前记录 · ${snapshot.monthLabel}新增售前明细未覆盖`}
             >
               {snapshot.stages.length ? (
                 <>
@@ -1713,14 +1737,14 @@ export default function DeliveryPanel({
           <div className="dlv-execution-grid">
             <Panel
               className="dlv-card--version-share"
-              title="成交版本占比"
+              title={usesOpeningFallback ? '本月开户账号版本构成' : '成交版本占比'}
               subtitle={`${conversionScopeName} · ${conversionVersionMetricLabel} ${formatInt(conversionVersionTotal)}个`}
               actions={(
                 <GlassSelect
                   value={conversionChannel}
                   onChange={setConversionChannel}
                   options={conversionChannelOptions}
-                  aria-label="选择成交版本占比的渠道"
+                  aria-label={`选择${usesOpeningFallback ? '开户账号版本构成' : '成交版本占比'}的渠道`}
                 />
               )}
             >
@@ -1729,12 +1753,12 @@ export default function DeliveryPanel({
                   <div className="dlv-version-share-body">
                     <div className="dlv-ring-wrap">
                       <EChart option={conversionVersionOption} onEvents={versionChartEvents} style={{ height: '100%' }} />
-                      <div className="dlv-ring-center" aria-label={`${conversionScopeName}本月成交${formatInt(conversionVersionTotal)}个`}>
+                      <div className="dlv-ring-center" aria-label={`${conversionScopeName}${usesOpeningFallback ? '本月开户且当前为正式版' : '本月成交'}${formatInt(conversionVersionTotal)}个`}>
                         <strong>{formatInt(conversionVersionTotal)}</strong>
-                        <span>成交客户</span>
+                        <span>{usesOpeningFallback ? '正式版开户' : '成交客户'}</span>
                       </div>
                     </div>
-                    <div className="dlv-version-share-legend" aria-label={`${conversionScopeName}成交版本图例`}>
+                    <div className="dlv-version-share-legend" aria-label={`${conversionScopeName}${usesOpeningFallback ? '开户账号当前版本' : '成交版本'}图例`}>
                       {conversionVersionRows.map((row, index) => (
                         <button
                           className={`dlv-version-share-row${row.key === dealVersion ? ' is-selected' : ''}`}
@@ -1765,11 +1789,13 @@ export default function DeliveryPanel({
 
             <Panel
               className="dlv-card--conversion"
-              title="成交客户渠道构成"
-              subtitle={`${snapshot.monthLabel}成交 ${formatInt(conversionChannelTotal)}个 · 点击渠道筛选成交版本占比`}
+              title={usesOpeningFallback ? '本月开户账号渠道构成' : '成交客户渠道构成'}
+              subtitle={usesOpeningFallback
+                ? `${snapshot.monthLabel}开户且当前为正式版 ${formatInt(conversionChannelTotal)}个 · 非成交口径`
+                : `${snapshot.monthLabel}成交 ${formatInt(conversionChannelTotal)}个 · 点击渠道筛选成交版本占比`}
             >
               {conversionRows.length ? (
-                <div className="dlv-conversion-list" role="list" aria-label="本月成交客户的渠道构成">
+                <div className="dlv-conversion-list" role="list" aria-label={`本月${usesOpeningFallback ? '正式版开户账号' : '成交客户'}的渠道构成`}>
                   {conversionRows.map((row) => (
                     <article
                       className={`dlv-conversion-row${row.channelKey === conversionChannel ? ' is-selected' : ''}`}
@@ -1781,7 +1807,7 @@ export default function DeliveryPanel({
                         type="button"
                         aria-pressed={row.channelKey === conversionChannel}
                         aria-controls="delivery-conversion-version-card"
-                        aria-label={`${row.name}渠道成交${formatInt(row.convertedCustomers)}个，查看成交版本占比`}
+                        aria-label={`${row.name}渠道${usesOpeningFallback ? '开户且当前为正式版' : '成交'}${formatInt(row.convertedCustomers)}个，查看版本占比`}
                         onClick={() => {
                           setConversionChannel((current) => current === row.channelKey ? '' : row.channelKey);
                           setDetailMode('deal');
@@ -1802,7 +1828,7 @@ export default function DeliveryPanel({
                     </article>
                   ))}
                 </div>
-              ) : <EmptyBlock text={`${snapshot.monthLabel}暂无试用转正式的成交客户`} />}
+              ) : <EmptyBlock text={`${snapshot.monthLabel}暂无${usesOpeningFallback ? '正式版开户账号' : '试用转正式的成交客户'}`} />}
             </Panel>
           </div>
 
@@ -1824,7 +1850,7 @@ export default function DeliveryPanel({
                 className={`dlv-detail__mode${detailMode === 'deal' ? ' is-selected' : ''}`}
                 onClick={() => setDetailMode('deal')}
               >
-                成交客户
+                {usesOpeningFallback ? '正式版开户' : '成交客户'}
               </button>
             </div>
 
@@ -1844,6 +1870,7 @@ export default function DeliveryPanel({
                 versionKey={dealVersion}
                 versionName={dealVersionName}
                 onClearVersion={() => setDealVersion('')}
+                dataMode={snapshot.conversionDataMode}
               />
             )}
           </div>

@@ -8,6 +8,7 @@ import { queryRows } from './db.js';
 import { TRIAL_LEVEL, loadSalesChannelResolver, resolveSalesChannel } from './currentCustomerSync.js';
 import { CONVERSION_EVENTS_SQL, FIRST_CONVERSION_PER_ACCOUNT_SQL, readMonthlyConversions } from './conversionEvents.js';
 import { OFFICIAL_LEVELS } from './openingMetricTypes.js';
+import { ACCOUNT_LEVEL_NAMES } from './currentCustomersApi.js';
 
 /** 解析不到销售归属时的占位渠道；不并入任何真实渠道，避免把数字算错。 */
 export const UNASSIGNED_CHANNEL_KEY = 'unassigned';
@@ -180,6 +181,34 @@ export async function readMonthlyCurrentCustomerDeals(connection, options) {
 }
 
 /**
+ * 所选月的平台账号开户事实。这里展示的是“开户且当前处于某版本”，不是成交：
+ * opened_at 只能证明账号何时创建，不能替代试用转正式的跃迁日期。
+ */
+export async function readMonthlyPlatformOpenings(connection, { monthStart, asOfDate, resolver }) {
+  if (!monthStart || !asOfDate) return [];
+  const levels = [TRIAL_LEVEL, ...OFFICIAL_LEVELS];
+  const rows = await queryRows(connection, `
+    SELECT p.account_id, p.level, p.nick_name, p.company_name,
+           p.sales_manager, p.opened_at
+    FROM dim_platform_account p
+    WHERE p.opened_at::date >= ?
+      AND p.opened_at::date <= ?
+      AND p.level IN (${levels.join(', ')})
+    ORDER BY p.opened_at, p.account_id
+  `, [monthStart, asOfDate]);
+
+  return rows.map((row) => ({
+    accountKey: String(row.account_id),
+    channelKey: resolveSalesChannel(row.sales_manager, resolver) || UNASSIGNED_CHANNEL_KEY,
+    versionKey: `level-${Number(row.level) || 0}`,
+    versionName: ACCOUNT_LEVEL_NAMES[Number(row.level)] || '未知版本',
+    customerName: String(row.nick_name || row.company_name || ''),
+    openedAt: String(row.opened_at || '').slice(0, 10) || '',
+    level: Number(row.level || 0),
+  }));
+}
+
+/**
  * 售前看板需要的当前客户口径数据。
  * 试用侧只统计此刻仍在试的账号（到期停用的一个都不计），成交侧走 conversionEvents 的跃迁日。
  * 尚未产生任何快照时返回 available=false，前端据此继续显示原有的手工导入口径，
@@ -196,15 +225,21 @@ export async function readCurrentCustomerDelivery(connection, { monthStart, asOf
       dealTrackingRange: { start: '', end: '' },
       monthlyConversionPool: [],
       deals: [],
+      monthlyPlatformOpenings: [],
     };
   }
 
   const resolver = await loadSalesChannelResolver(connection);
-  const [trialChannelCounts, trialCohortsByMonth, dealTrackingRange, deals] = await Promise.all([
+  const [trialChannelCounts, trialCohortsByMonth, dealTrackingRange, deals, monthlyPlatformOpenings] = await Promise.all([
     readCurrentTrialChannelCounts(connection, { snapshotDate, resolver }),
     readTrialCohortsByOpenedMonth(connection, { snapshotDate }),
     readDealTrackingRange(connection),
     readMonthlyCurrentCustomerDeals(connection, {
+      monthStart,
+      asOfDate,
+      resolver,
+    }),
+    readMonthlyPlatformOpenings(connection, {
       monthStart,
       asOfDate,
       resolver,
@@ -225,5 +260,6 @@ export async function readCurrentCustomerDelivery(connection, { monthStart, asOf
     dealTrackingRange,
     monthlyConversionPool,
     deals,
+    monthlyPlatformOpenings,
   };
 }
