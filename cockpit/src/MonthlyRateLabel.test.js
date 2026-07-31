@@ -11,19 +11,40 @@ const monthlyRateSource = deliveryPanelSource.slice(
   deliveryPanelSource.indexOf('function buildConversionTrendOption'),
 );
 
-test('分母与分子并排画在同一根对数刻度上，成交率在同一张图里', () => {
-  assert.match(monthlyRateSource, /type: 'log'/, '分母分子共用对数轴');
-  assert.match(monthlyRateSource, /min: 1/, '对数轴没有 0 的位置，下限固定为 1');
+test('分母与分子并排画在同一根从 0 起的线性刻度上，柱高之比即真实之比', () => {
+  // 曾用过对数刻度想让矮的那根「看得见」，结果 25 倍的差距被压成视觉上不到 2 倍，
+  // 把很差的转化画得挺好看。宁可分子矮到几乎看不见，也不能把比例画歪。
+  assert.doesNotMatch(monthlyRateSource, /type: 'log'/, '不许用对数刻度，它会把比例画歪');
+  const poolAxis = monthlyRateSource.slice(
+    monthlyRateSource.indexOf('yAxis: ['),
+    monthlyRateSource.indexOf("formatter: '{value}%'"),
+  );
+  assert.match(poolAxis, /type: 'value'/);
+  assert.match(poolAxis, /min: 0/, '基线必须是 0，截断基线一样会把比例画歪');
   for (const name of ['可能成交合计', '当月成交']) {
     const series = monthlyRateSource.slice(monthlyRateSource.indexOf(`name: '${name}'`));
-    assert.match(series.slice(0, 300), /yAxisIndex: 0/, `${name} 落在对数轴上`);
+    assert.match(series.slice(0, 400), /yAxisIndex: 0/, `${name} 与对方共用同一根刻度`);
   }
   const rate = monthlyRateSource.slice(monthlyRateSource.indexOf("name: '当月成交率'"));
   assert.match(rate.slice(0, 300), /type: 'line'/);
-  assert.match(rate.slice(0, 300), /yAxisIndex: 1/, '率走自己的百分比轴，对数柱高相除得不到它');
-  // 0 给 null 留空，不能给 0 或 1 假装有值
-  assert.match(monthlyRateSource, /row\.pool > 0 \? row\.pool : null/);
-  assert.match(monthlyRateSource, /row\.deals > 0 \? row\.deals : null/);
+  assert.match(rate.slice(0, 300), /yAxisIndex: 1/, '率走自己的百分比轴');
+  // 线性轴上 0 有位置，直接给真值，不再拿 null 绕开
+  assert.match(monthlyRateSource, /data: trend\.map\(\(row\) => row\.pool\)/);
+  assert.match(monthlyRateSource, /data: trend\.map\(\(row\) => row\.deals\)/);
+});
+
+test('只有矮到看不见的分子标数字；分母不标，也不再有 tooltip 末尾的说明行', () => {
+  const poolSeries = monthlyRateSource.slice(
+    monthlyRateSource.indexOf("name: '可能成交合计'"),
+    monthlyRateSource.indexOf("name: '当月成交'"),
+  );
+  assert.doesNotMatch(poolSeries, /label:/, '24 根柱各顶一个四位数太吵，且会被率的点压住');
+  const dealSeries = monthlyRateSource.slice(
+    monthlyRateSource.indexOf("name: '当月成交'"),
+    monthlyRateSource.indexOf("name: '当月成交率'"),
+  );
+  assert.match(dealSeries, /label:/, '分子只有分母的 4%，必须标数字');
+  assert.doesNotMatch(monthlyRateSource, /MONTH_COVERAGE_NOTE/, 'hover 卡片末尾不再挂说明行');
 });
 
 test('试用账龄只出现在 tooltip 里，不画成堆叠柱', () => {

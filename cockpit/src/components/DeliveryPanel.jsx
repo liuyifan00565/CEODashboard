@@ -407,22 +407,16 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
   };
 }
 
-const MONTH_COVERAGE_NOTE = {
-  untracked: '本月整月都在成交追踪窗口之外，一笔成交都观察不到，算不出成交率',
-  partial: '成交追踪窗口只覆盖本月的一部分，当月成交是下限，成交率偏低',
-  covered: '',
-};
-
 // 月度成交率：一条**成交月**轴，分母、分子、成交率三样放在一起。
 //
-// 分母与分子并排画在同一根**对数**刻度上：52 对 1296 差 25 倍，线性下分子只有 4% 柱高，
-// 根本没法并排比。对数的三个代价必须说清楚：
-// 1. 0 在对数轴上没有位置 —— 当月无成交就留空，不给 0 或 1 假装有值；
-// 2. 柱高不再能相除得出成交率 —— 率只能看那条线；
-// 3. 对数会把 25 倍的差距在视觉上压成不到 2 倍 —— 想读「只成交了极小一部分」要看率线。
+// 分母与分子并排画在**同一根从 0 起的线性刻度**上，柱高之比就是真实之比：
+// 6 月 52 对 1296，分子只有 4% 柱高——这就是它本来的样子。
+// 曾改成对数刻度想让两根柱都「看得见」，结果 25 倍的差距被压成视觉上不到 2 倍，
+// 把很差的转化画得挺好看。宁可分子矮到几乎看不见，也不能把比例画歪。
+// 准确数值由柱顶的数字和 tooltip 给出，不需要靠柱高去估。
 //
-// 试用账龄四档不再画成堆叠柱，只进 tooltip：堆叠是加法、对数不是，段高放到对数轴上
-// 不再与数值成比例，靠上的小段会显得和靠下的大段一样厚。要看构成就 hover。
+// 试用账龄四档不画成堆叠柱，只进 tooltip：这张图是用来比分子分母的，
+// 再叠一层构成会把主对比淹掉。要看构成就 hover。
 function buildMonthlyRateOption({ trend, tokens }) {
   const palette = tokens.theme === 'light' ? CATEGORICAL_LIGHT : CATEGORICAL;
   const labels = trend.map((row) => row.monthKey.slice(2));
@@ -479,9 +473,6 @@ function buildMonthlyRateOption({ trend, tokens }) {
           `<div style="display:flex;justify-content:space-between;gap:22px;line-height:1.8;color:${tokens.muted}">`
           + `<span>${name}</span><b style="color:${color || tokens.text}">${value}</b></div>`
         );
-        const note = (text) => (
-          `<div style="margin-top:7px;color:${tokens.muted};font-size:11px;max-width:230px;line-height:1.5">${text}</div>`
-        );
         const divider = `<div style="margin:7px 0 5px;border-top:1px solid ${tokens.chartTooltipBorder}"></div>`;
         return [
           `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel} 成交</div>`,
@@ -500,7 +491,6 @@ function buildMonthlyRateOption({ trend, tokens }) {
               : ` · ${formatPct((cell.deals / cell.pool) * 100)}`;
             return line(band.name, `${formatInt(cell.deals)} / ${formatInt(cell.pool)}${rate}`, band.color);
           }),
-          MONTH_COVERAGE_NOTE[row.coverage] ? note(MONTH_COVERAGE_NOTE[row.coverage]) : '',
         ].join('');
       },
     },
@@ -513,13 +503,13 @@ function buildMonthlyRateOption({ trend, tokens }) {
     },
     yAxis: [
       {
-        // 对数刻度：1 和 1626 差三个数量级，只有对数能同时装下并排比高矮。
-        // min 固定 1：对数轴没有 0 的位置，也不要让它随数据漂移，否则两根柱的相对高度
-        // 会随月份变化，比出来的东西就不是同一把尺。
-        type: 'log',
-        name: '账号数（对数）',
+        // 从 0 起的线性刻度，不截断也不取对数：柱高之比必须等于数值之比。
+        // min 固定 0 —— 让它随数据漂移就等于偷偷截断基线，比例照样是歪的。
+        type: 'value',
+        name: '账号数',
         nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
-        min: 1,
+        min: 0,
+        minInterval: 1,
         splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
         axisLabel: { color: tokens.muted, fontSize: 11 },
       },
@@ -535,24 +525,18 @@ function buildMonthlyRateOption({ trend, tokens }) {
     ],
     series: [
       {
-        // 分母。0 给 null 留空，不能给 0 或 1 假装有值。
+        // 分母。不标数字：24 根柱各顶一个四位数太吵，柱子本身够高，读刻度就够了，
+        // 准确值 hover 有；而且成交率高的月份，率的点正落在柱顶上，标了必被压住。
         name: '可能成交合计',
         type: 'bar',
         yAxisIndex: 0,
         barMaxWidth: 18,
         itemStyle: { color: palette.slate, borderRadius: [2, 2, 0, 0] },
-        label: {
-          show: true,
-          position: 'top',
-          distance: 2,
-          color: tokens.muted,
-          fontSize: 9,
-          formatter: ({ value }) => (Number(value) > 0 ? formatInt(value) : ''),
-        },
-        data: trend.map((row) => (row.pool > 0 ? row.pool : null)),
+        data: trend.map((row) => row.pool),
       },
       {
-        // 分子。与分母同一根对数刻度，因此两者高度可以直接比。
+        // 分子。与分母同一根线性刻度、同一个 0 基线，因此两根柱的高度之比就是真实之比。
+        // 这根柱只有分母的 4%，矮到几乎看不见，所以它的数字必须标出来。
         name: '当月成交',
         type: 'bar',
         yAxisIndex: 0,
@@ -567,11 +551,10 @@ function buildMonthlyRateOption({ trend, tokens }) {
           fontWeight: 700,
           formatter: ({ value }) => (Number(value) > 0 ? formatInt(value) : ''),
         },
-        data: trend.map((row) => (row.deals > 0 ? row.deals : null)),
+        data: trend.map((row) => row.deals),
       },
       {
         // 与队列图共用品红：两张图上的「成交率」是同一族指标，颜色必须一致。
-        // 对数柱高相除得不到这条线，率只能从这里读。
         name: '当月成交率',
         type: 'line',
         yAxisIndex: 1,
@@ -1433,7 +1416,7 @@ export default function DeliveryPanel({
             <Panel
               className="dlv-card--conversion-trend"
               title="月度成交率（按成交月份）"
-              subtitle={`可能成交 = 该月内任一时刻是试用账号的账号（成交的算到成交前那一段），与当月成交并排画在对数刻度上——两者差 25 倍，线性下并排比不了 · 对数的代价：0 在轴上没有位置（当月无成交则留空），柱高也不能相除得出成交率（率看那条线），而且对数会把 25 倍的差距在视觉上压成不到 2 倍 · 按试用账龄的拆分不画在图上，hover 展开 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给率，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
+              subtitle={`可能成交 = 该月内任一时刻是试用账号的账号（成交的算到成交前那一段），与当月成交并排画在同一根从 0 起的线性刻度上，柱高之比就是真实之比 · 分子只占分母 4% 左右，准确数值看柱顶数字与 hover，不要靠柱高去估 · 按试用账龄的拆分不画在图上，hover 展开 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给率，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
             >
               <div className="dlv-trend-chart">
                 <EChart option={monthlyRateOption} style={{ height: '100%' }} />
