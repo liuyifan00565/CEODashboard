@@ -48,12 +48,14 @@ test('rejects sparse business group arrays', () => {
   }), (error) => error instanceof AdminDataClearScopeError && error.code === 'INVALID_CLEAR_GROUPS');
 });
 
-test('publishes only the eight business-owned groups and confirmation phrase', () => {
+test('publishes only the seven business-owned groups and confirmation phrase', () => {
   assert.equal(ADMIN_DATA_CLEAR_CONFIRMATION, '清除所选业务数据');
+  // 开户不再是业务清理组：手工开户下线后该表只剩平台同步行，归入外部积分事实数据一并保留。
   assert.deepEqual(ADMIN_DATA_CLEAR_GROUPS.map((group) => group.key), [
-    'revenue', 'target', 'cost', 'opening', 'versionSales',
+    'revenue', 'target', 'cost', 'versionSales',
     'renewal', 'delivery', 'presaleTrial',
   ]);
+  assert.equal(ADMIN_DATA_CLEAR_GROUPS.some((group) => group.key === 'opening'), false);
   assert.equal(ADMIN_DATA_CLEAR_GROUPS.find((group) => group.key === 'target')?.label, '业务目标（不含积分）');
   assert.equal(ADMIN_DATA_CLEAR_GROUPS.some((group) => group.key === 'compute'), false);
 });

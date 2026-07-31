@@ -271,16 +271,16 @@ function mockJsonResponse() {
   };
 }
 
-test('template contains exactly 23 required sheets with a valid version marker and empty headers', () => {
+test('template contains exactly 22 required sheets with a valid version marker and empty headers', () => {
   const buffer = createAdminDataTemplateBuffer({ generatedAt: '2026-07-17T00:00:00.000Z' });
   const workbook = XLSX.read(buffer, { type: 'buffer' });
   assert.deepEqual(workbook.SheetNames, ADMIN_DATA_SHEET_NAMES);
-  assert.equal(workbook.SheetNames.length, 23);
+  assert.equal(workbook.SheetNames.length, 22);
   assert.ok(workbook.SheetNames.includes('26_交付订单'));
   assert.ok(workbook.SheetNames.includes('14_算力用量日报'));
   assert.ok(workbook.SheetNames.includes('15_算力开户回补'));
   const infoRows = XLSX.utils.sheet_to_json(workbook.Sheets['00_说明'], { header: 1, defval: null });
-  assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /所有 23 个工作表/);
+  assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /所有 22 个工作表/);
   assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /01_组织、03_渠道、04_渠道来源仅用于引用/);
   assert.match(String(infoRows.find((row) => row[0] === 'usage')?.[1]), /02_人员、05_产品版本按稳定编码维护，工作簿缺失项会停用/);
 
@@ -481,12 +481,12 @@ test('date and month strings reject trailing text and incomplete dates', () => {
     year_month: '2026-07-extra', department_code: 'sales', target_amount_yuan: 1,
     target_opening_count: 1, target_order_count: 1,
   }));
-  matrices['23_开户日报'].push(rowFor('23_开户日报', {
-    stat_date: '2026-07', opening_count: 1, opening_metric_type: 'manual',
+  matrices['25_续费日报'].push(rowFor('25_续费日报', {
+    stat_date: '2026-07', due_count: 1, renewed_count: 1, renewal_amount_yuan: 100,
   }));
   const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
   assert.ok(result.errors.some((error) => error.sheet === '10_组织目标' && error.code === 'INVALID_VALUE'));
-  assert.ok(result.errors.some((error) => error.sheet === '23_开户日报' && error.code === 'INVALID_VALUE'));
+  assert.ok(result.errors.some((error) => error.sheet === '25_续费日报' && error.code === 'INVALID_VALUE'));
 });
 
 test('full workbook cutoff allows future targets and costs but rejects future monthly actuals', () => {
@@ -554,9 +554,6 @@ test('full workbook cutoff rejects D0 and future dates in sheets 21 through 26',
     stat_date: '2026-07-20', order_type: 'new', recovered_amount_yuan: 100,
     actual_opening_count: 1, order_count: 1,
   }));
-  matrices['23_开户日报'].push(rowFor('23_开户日报', {
-    stat_date: '2026-07-20', opening_count: 1, opening_metric_type: 'manual',
-  }));
   matrices['24_版本销售'].push(rowFor('24_版本销售', {
     stat_date: '2026-07-20', version_key: 'standard', units: 1, recovered_amount_yuan: 100,
   }));
@@ -576,7 +573,6 @@ test('full workbook cutoff rejects D0 and future dates in sheets 21 through 26',
   assert.deepEqual(futureFactErrors.map((error) => error.sheet), [
     '21_自营订单',
     '22_回款日报',
-    '23_开户日报',
     '24_版本销售',
     '25_续费日报',
     '26_交付订单',
@@ -772,9 +768,9 @@ test('bulk import uses one connection, one transaction, advisory lock, and no DD
     assert.equal(IMPORT_REPLACE_TABLES.includes(tableWithoutSheet), false);
     assert.equal(connection.calls.some((call) => call.sql === `DELETE FROM ${tableWithoutSheet}`), false);
   }
-  const openingDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM fact_opening_account_daily'));
-  assert.match(openingDelete.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
-  assert.deepEqual(openingDelete.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
+  // 手工开户下线后开户日报不再是导入替换目标，只有 15_算力开户回补 会按日期改写它。
+  assert.equal(IMPORT_REPLACE_TABLES.includes('fact_opening_account_daily'), false);
+  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM fact_opening_account_daily'), false);
   assert.equal(IMPORT_REPLACE_TABLES.includes('fact_customer_refund'), false);
   assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM fact_customer_refund'), false);
   const orderDelete = connection.calls.find((call) => call.sql.startsWith('DELETE FROM fact_revenue_order'));
@@ -1049,15 +1045,14 @@ test('non-plan facts participate in the state-bound full-import replacement conf
     staleToken = error.details?.replaceDataConfirmationToken || '';
     const dailyImpact = error.details?.replaceDataImpact?.items?.find((item) => item.sheet === '22_回款日报');
     return error.code === 'IMPORT_REPLACE_CONFIRMATION_REQUIRED'
-      && error.details?.replaceDataImpact?.items?.length === 15
+      && error.details?.replaceDataImpact?.items?.length === 14
       && error.details?.replaceDataImpact?.existingRows === 7
       && dailyImpact?.existingRows === 7
       && dailyImpact?.incomingRows === 0;
   });
   assert.match(staleToken, /^[0-9a-f]{64}$/);
-  const openingCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_opening_account_daily'));
-  assert.match(openingCount.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
-  assert.deepEqual(openingCount.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
+  // 开户日报已退出导入替换范围，不再参与替换影响预览。
+  assert.equal(connection.calls.some((call) => call.sql.includes('FROM fact_opening_account_daily')), false);
   const orderCount = connection.calls.find((call) => call.sql.startsWith('SELECT COUNT(*) AS row_count FROM fact_revenue_order'));
   assert.match(orderCount.sql, /source_sheet IS NULL OR source_sheet <> \?/);
 
@@ -1142,7 +1137,7 @@ test('empty replace sheets require an independent state-bound confirmation befor
         && error.details?.replaceDataImpact?.futureRows === 2
         && error.details?.replaceDataImpact?.incomingRows === 1
         && error.details?.replaceDataImpact?.incomingFutureRows === 0
-        && error.details?.replaceDataImpact?.items?.length === 15;
+        && error.details?.replaceDataImpact?.items?.length === 14;
     },
   );
   assert.match(replaceDataConfirmationToken, /^[0-9a-f]{64}$/);
@@ -1491,23 +1486,6 @@ test('bulk import transaction rechecks the actor and fails closed after privileg
     assert.match(permissionCheck.sql, /r\.role_key = u\.role/);
     assert.doesNotMatch(permissionCheck.sql, /role_id/);
   }
-});
-
-test('workbook cannot impersonate externally synchronized opening rows', () => {
-  const matrices = validMatrices();
-  matrices['23_开户日报'].push(rowFor('23_开户日报', {
-    stat_date: '2026-07-01', opening_count: 1,
-    opening_metric_type: 'external_compute_new_customer',
-  }));
-  const result = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
-  assert.ok(result.errors.some((error) => error.code === 'RESERVED_VALUE' && error.sheet === '23_开户日报'));
-
-  matrices['23_开户日报'].push(rowFor('23_开户日报', {
-    stat_date: '2026-07-02', opening_count: 1,
-    opening_metric_type: 'ＥＸＴＥＲＮＡＬ＿ＣＯＭＰＵＴＥ＿ＮＥＷ＿ＣＵＳＴＯＭＥＲ',
-  }));
-  const widthVariant = validateAdminDataWorkbookMatrices(ADMIN_DATA_SHEET_NAMES, matrices);
-  assert.ok(widthVariant.errors.some((error) => error.code === 'RESERVED_VALUE' && error.sheet === '23_开户日报'));
 });
 
 test('bulk import preserves the business error and logs a failed audit write', async () => {
@@ -2010,8 +1988,9 @@ test('permanent clear preview reports its explicit impact, future plans, preserv
 
   assert.equal(result.ok, true);
   assert.equal(result.reportingMonth, '2026-07');
-  assert.equal(result.totalRows, 58);
-  assert.equal(result.tableCounts.length, 17);
+  // 58 - 8：开户日报的 8 行归入外部积分事实数据，不再计入业务清空范围。
+  assert.equal(result.totalRows, 50);
+  assert.equal(result.tableCounts.length, 16);
   assert.equal(result.tableCounts.find((item) => item.table === 'fact_revenue_daily')?.rows, 21);
   assert.equal(result.tableCounts.find((item) => item.table === 'fact_customer_refund')?.rows, 0);
   assert.equal(result.futurePlans.totalRows, 11);
@@ -2029,9 +2008,9 @@ test('permanent clear preview reports its explicit impact, future plans, preserv
   assert.ok(result.preservedTableNames.includes('dim_department'));
   assert.ok(result.preservedTableNames.includes('admin_audit_log'));
   assert.match(result.previewToken, /^[0-9a-f]{64}$/);
-  const openingCount = connection.calls.find((call) => /COUNT\(\*\).*fact_opening_account_daily/.test(call.sql));
-  assert.match(openingCount.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
-  assert.deepEqual(openingCount.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
+  // 开户日报归入外部积分事实数据后不再进入清空预览，也不会被计数。
+  assert.equal(connection.calls.some((call) => /fact_opening_account_daily/.test(call.sql)), false);
+  assert.ok(result.preservedTableNames.includes('fact_opening_account_daily'));
   assert.deepEqual(dailyCorrectionGateway.calls[0].options.datasets, ADMIN_DATA_IMPORT_DAILY_DATASETS);
 });
 
@@ -2080,16 +2059,14 @@ test('permanent clear deletes only the whitelist and invalidates all daily corre
   assert.deepEqual(deletes.map((call) => call.sql.match(/^DELETE FROM ([a-zA-Z0-9_]+)/)?.[1]), [
     'fact_presale_trial_extension',
     'fact_presale_trial',
-    'fact_opening_account_daily',
     'fact_revenue_daily',
   ]);
   assert.equal(deletes.some((call) => call.sql.includes('fact_compute_usage_daily')), false);
   assert.equal(deletes.some((call) => call.sql.includes('dim_staff')), false);
   assert.equal(deletes.some((call) => call.sql.includes('admin_audit_log')), false);
   assert.equal(deletes.some((call) => call.sql.includes('customer_private_table')), false);
-  const openingDelete = deletes.find((call) => call.sql.includes('fact_opening_account_daily'));
-  assert.match(openingDelete.sql, /opening_metric_type NOT IN \(\?, \?, \?, \?\)/);
-  assert.deepEqual(openingDelete.params, [...EXTERNAL_OPENING_METRIC_TYPES]);
+  // 开户日报完全由平台同步维护，全量清空不再触碰它。
+  assert.equal(deletes.some((call) => call.sql.includes('fact_opening_account_daily')), false);
   assert.equal(JSON.stringify(connection.calls).includes('Secret-123'), false);
   assert.equal(connection.calls.some((call) => /\b(TRUNCATE|CREATE|ALTER|DROP)\b/i.test(call.sql)), false);
   const successAudit = connection.calls.find((call) => (

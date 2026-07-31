@@ -1,4 +1,3 @@
-import { EXTERNAL_COMPUTE_OPENING, isProtectedToken } from './businessDataProtection.js';
 import { chinaReportingDateKey } from './reportingDate.js';
 
 export const WORKBOOK_TEMPLATE_VERSION = '2026.07.21-v4';
@@ -205,17 +204,6 @@ export const ADMIN_DATA_WORKBOOK_SCHEMA = Object.freeze([
     ],
   },
   {
-    name: '23_开户日报',
-    naturalKey: ['stat_date', 'channel_key', 'staff_code', 'opening_metric_type'],
-    columns: [
-      column('stat_date', '统计日期', 'date', { required: true }),
-      column('channel_key', '渠道键', 'string', { maxLength: 50 }),
-      column('staff_code', '人员编码', 'string', { maxLength: 50 }),
-      column('opening_count', '开户数', 'integer', { required: true, min: 0, max: INT_MAX }),
-      column('opening_metric_type', '开户指标类型', 'string', { required: true, maxLength: 30 }),
-    ],
-  },
-  {
     name: '24_版本销售',
     naturalKey: ['stat_date', 'version_key', 'channel_key'],
     columns: [
@@ -333,7 +321,6 @@ export const ADMIN_DATA_REPLACE_SHEET_NAMES = Object.freeze([
   '20_公司月回款',
   '21_自营订单',
   '22_回款日报',
-  '23_开户日报',
   '24_版本销售',
   '25_续费日报',
   '26_交付订单',
@@ -358,7 +345,6 @@ const ACTUAL_MONTH_CUTOFF_FIELDS = Object.freeze([
 const FACT_DATE_CUTOFF_FIELDS = Object.freeze([
   Object.freeze({ sheet: '21_自营订单', field: 'stat_date' }),
   Object.freeze({ sheet: '22_回款日报', field: 'stat_date' }),
-  Object.freeze({ sheet: '23_开户日报', field: 'stat_date' }),
   Object.freeze({ sheet: '24_版本销售', field: 'stat_date' }),
   Object.freeze({ sheet: '25_续费日报', field: 'stat_date' }),
   Object.freeze({ sheet: '26_交付订单', field: 'delivery_date' }),
@@ -759,8 +745,6 @@ function addBusinessRuleErrors(sheets, errors, reportingDate) {
     ['22_回款日报', 'staff_code', '02_人员', 'staff_code'],
     ['22_回款日报', 'department_code', '01_组织', 'department_code'],
     ['22_回款日报', 'version_key', '05_产品版本', 'version_key'],
-    ['23_开户日报', 'channel_key', '03_渠道', 'channel_key'],
-    ['23_开户日报', 'staff_code', '02_人员', 'staff_code'],
     ['24_版本销售', 'version_key', '05_产品版本', 'version_key'],
     ['24_版本销售', 'channel_key', '03_渠道', 'channel_key'],
     ['25_续费日报', 'channel_key', '03_渠道', 'channel_key'],
@@ -800,11 +784,6 @@ function addBusinessRuleErrors(sheets, errors, reportingDate) {
   for (const row of sheets['25_续费日报'] || []) {
     if (row.renewed_count > row.due_count) {
       errors.push(issue('25_续费日报', row.__rowNumber, 'renewed_count', 'INVALID_COUNT', '已续客户数不能大于到期客户数'));
-    }
-  }
-  for (const row of sheets['23_开户日报'] || []) {
-    if (isProtectedToken(row.opening_metric_type, EXTERNAL_COMPUTE_OPENING)) {
-      errors.push(issue('23_开户日报', row.__rowNumber, 'opening_metric_type', 'RESERVED_VALUE', '外部积分开户数据由同步任务维护，不能通过工作簿导入'));
     }
   }
   for (const row of sheets['30_售前试用'] || []) {

@@ -26,7 +26,6 @@ const SKIP_IF_BLANK_SHEET_NAMES = ['14_算力用量日报', '15_算力开户回�
 const DAILY_DATASET_LABELS = {
   revenue_daily: '回款日报',
   revenue_order: '回款订单',
-  opening_daily: '开户日报',
   version_sales_daily: '版本销售',
   renewal_daily: '续费日报',
   delivery_order: '交付订单',

@@ -1,5 +1,3 @@
-import { EXTERNAL_COMPUTE_OPENING } from '../src/lib/businessDataProtection.js';
-
 function daily(table, column, { extraWhere = '', extraParams = [] } = {}) {
   return Object.freeze({
     table,
@@ -37,10 +35,6 @@ const GROUP_SPECS = Object.freeze({
     monthly('biz_target_monthly'),
   ],
   cost: [monthly('biz_channel_cost_monthly'), monthly('biz_labor_cost_monthly')],
-  opening: [daily('fact_opening_account_daily', 'stat_date', {
-    extraWhere: '(`opening_metric_type` IS NULL OR `opening_metric_type` <> ?)',
-    extraParams: [EXTERNAL_COMPUTE_OPENING],
-  })],
   versionSales: [daily('fact_version_sales_daily', 'stat_date')],
   renewal: [daily('fact_renewal_daily', 'stat_date')],
   delivery: [daily('fact_delivery_order', 'delivery_date')],

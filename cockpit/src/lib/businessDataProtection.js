@@ -1,5 +1,4 @@
 export const CUSTOMER_WORKBOOK_PAYMENT_SHEET = '销售回款表明细';
-export const EXTERNAL_COMPUTE_OPENING = 'external_compute_new_customer';
 export const MANUAL_DEPARTMENT_REVENUE = 'manual_department';
 
 export function normalizeProtectionToken(value) {

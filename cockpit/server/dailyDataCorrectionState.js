@@ -1,7 +1,6 @@
 const DAILY_DATASET_KEYS = new Set([
   'revenue_daily',
   'revenue_order',
-  'opening_daily',
   'version_sales_daily',
   'renewal_daily',
   'delivery_order',

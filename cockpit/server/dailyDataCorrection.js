@@ -11,7 +11,6 @@ import { createDbConnection, queryRows } from './db.js';
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 import {
   CUSTOMER_WORKBOOK_PAYMENT_SHEET,
-  EXTERNAL_COMPUTE_OPENING,
   MANUAL_DEPARTMENT_REVENUE,
 } from '../src/lib/businessDataProtection.js';
 
@@ -103,19 +102,6 @@ export const DAILY_DATASETS = Object.freeze({
       field('source_row_no', '来源行号', 'integer', { min: 1, max: 2147483647, editable: false, public: false }),
       field('import_batch_id', '导入批次', 'string', { maxLength: 64, editable: false, public: false }),
       field('source_row_hash', '来源行哈希', 'string', { maxLength: 64, editable: false, public: false }),
-    ],
-  }),
-  opening_daily: dataset({
-    key: 'opening_daily', label: '开户日报', table: 'fact_opening_account_daily', primaryKey: 'id', dateColumn: 'stat_date',
-    rowPredicate: `(t.opening_metric_type IS NULL OR t.opening_metric_type <> '${EXTERNAL_COMPUTE_OPENING}')`,
-    naturalKey: ['stat_date', 'channel_key', 'staff_code', 'opening_metric_type'],
-    explicitZeroFields: ['opening_count'],
-    fields: [
-      field('stat_date', '统计日期', 'date', { required: true }),
-      field('channel_key', '渠道', 'dimension', { optionsSource: 'channels', relation: CHANNEL }),
-      field('staff_code', '人员', 'dimension', { optionsSource: 'staff', relation: STAFF }),
-      field('opening_count', '开户数', 'integer', { required: true, min: 0, max: 2147483647 }),
-      field('opening_metric_type', '开户指标类型', 'string', { required: true, maxLength: 30 }),
     ],
   }),
   version_sales_daily: dataset({

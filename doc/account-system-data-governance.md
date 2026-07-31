@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-31 CST | Update content: Retire manual account-opening data — drop workbook sheet 23_开户日报, the opening clear group, and the opening_daily correction dataset; fact_opening_account_daily is now maintained solely by the nightly platform sync. -->
 <!-- Update time: 2026-07-30 CST | Update content: Retire the CEO role (the CEO is now a custom-role account); add the custom role whose permission bits are derived from its visible pages. -->
 <!-- Update time: 2026-07-30 CST | Update content: Replace the account/staff link with a per-account visible-page list (dim_user.visible_pages, NULL = role preset); retire the daily-correction and customer-workbook pages. -->
 <!-- Update time: 2026-07-24 CST | Update content: Forced first-login password change no longer re-prompts for the current password (session already proves the temporary password); the forced state is decided from the locked DB row. -->
@@ -91,12 +92,12 @@
 
 ## 完整业务工作簿
 
-完整导入使用版本化 XLSX 文件。以下 21 个 Sheet 必须全部存在；没有数据时保留表头，缺少、重名或出现未知 Sheet 都会拒绝整包：
+完整导入使用版本化 XLSX 文件。以下 20 个 Sheet 必须全部存在；没有数据时保留表头，缺少、重名或出现未知 Sheet 都会拒绝整包：
 
 - `00_说明`
 - `01_组织`、`02_人员`、`03_渠道`、`04_渠道来源`、`05_产品版本`
 - `10_组织目标`、`11_组织实际`、`12_渠道成本`、`13_人力成本`
-- `20_公司月回款`、`21_自营订单`、`22_回款日报`、`23_开户日报`、`24_版本销售`、`25_续费日报`、`26_交付订单`
+- `20_公司月回款`、`21_自营订单`、`22_回款日报`、`24_版本销售`、`25_续费日报`、`26_交付订单`
 - `30_售前试用`、`31_试用行为`、`32_试用归属`、`33_试用延期`
 
 工作簿使用稳定业务编码关联组织、人员、渠道和产品版本，不允许用上传 SQL 或数据库自增 ID 作为跨表契约。服务端在写库前重新校验模板版本、表头、类型、唯一键、日期、枚举和跨 Sheet 引用。
@@ -105,7 +106,7 @@
 
 `01_组织`、`03_渠道`、`04_渠道来源` 是只读引用 Sheet：只用编码映射数据库现有基础资料，未知编码整包拒绝；名称、层级、启停和排除字段不写库，Excel 缺行也不会停用组织、渠道或明细来源。`02_人员` 与 `05_产品版本` 仍按稳定编码维护，缺失项会软停用，因此其现有、传入、新增、匹配更新和将停用行数必须在执行前单列确认。解析和校验完成后获取统一业务写锁，再使用一个数据库连接和一个 InnoDB 事务写入。请求链路禁止 `TRUNCATE`、DDL 和分 Sheet 独立提交，任一步失败会完整回滚。
 
-完整工作簿是系统级覆盖快照，不是业务管理员日常使用的存量数据导入。`10_组织目标` 中已经明确填写的未来目标会随快照恢复，但服务端不会根据客户、订单、回款等既有事实推导未来预期。15 张可替换 Sheet 中任一对应表、人员或产品版本存在数据时，执行前必须展示现有行、工作簿行和将停用影响并取得状态绑定确认；三类计划额外显示双方未来月份行数。令牌绑定当前超管、工作簿哈希、北京时间报告月和数据库状态，重试时状态或报告月变化会要求重新确认。非空但不完整的 Sheet 会删除或停用遗漏数据，空 Sheet 会清空对应可替换数据或停用对应人员/版本；仅 `02_人员` 或 `05_产品版本` 有数据的工作簿仍是合法恢复包。
+完整工作簿是系统级覆盖快照，不是业务管理员日常使用的存量数据导入。`10_组织目标` 中已经明确填写的未来目标会随快照恢复，但服务端不会根据客户、订单、回款等既有事实推导未来预期。14 张可替换 Sheet 中任一对应表、人员或产品版本存在数据时，执行前必须展示现有行、工作簿行和将停用影响并取得状态绑定确认；三类计划额外显示双方未来月份行数。令牌绑定当前超管、工作簿哈希、北京时间报告月和数据库状态，重试时状态或报告月变化会要求重新确认。非空但不完整的 Sheet 会删除或停用遗漏数据，空 Sheet 会清空对应可替换数据或停用对应人员/版本；仅 `02_人员` 或 `05_产品版本` 有数据的工作簿仍是合法恢复包。
 
 售前延期流水必须从主表原始到期日开始连续衔接；每条延期天数必须等于前后日期差，累计天数和最终到期日必须与售前试用主表一致。上传期间若操作者被降权、停用或重新进入强制改密状态，服务端会在事务内重新锁定账号和角色权限并拒绝继续写入。
 

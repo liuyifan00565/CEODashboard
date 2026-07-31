@@ -1,9 +1,8 @@
 /*
- 更新时间: 2026-07-29 CST
- 更新内容: 开户日报外部口径改为账号列表 opened_at，并按版本拆成三组。
- 说明: fact_opening_account_daily 同时存 Excel 导入行（opening_metric_type 为空）
-       和外部同步行。EXTERNAL_OPENING_METRIC_TYPES 是外部行的类型集合，
-       导入替换 / 清空 / 回滚都靠它把两者分开。
+ 更新时间: 2026-07-31 CST
+ 更新内容: 手工开户（Excel `23_开户日报`）下线，fact_opening_account_daily 现在只存外部同步行。
+ 说明: EXTERNAL_OPENING_METRIC_TYPES 仍用于每晚重建前删除自己写过的行，
+       以及回滚时区分外部行；不再需要「排除外部行」这一侧的查询。
 */
 
 export const OPENING_TRIAL_TYPE = 'platform_opening_trial';
@@ -45,10 +44,4 @@ export function openingMetricTypeSql(levelExpr = 'level') {
       WHEN ${levelExpr} IN (${OFFICIAL_LEVELS.join(', ')}) THEN '${OPENING_OFFICIAL_TYPE}'
       ELSE '${OPENING_OTHER_TYPE}'
     END`;
-}
-
-/** 「非外部同步行」条件，用于把 Excel 导入行与外部行分开。 */
-export function excludeExternalOpeningsSql(column = 'opening_metric_type') {
-  const placeholders = EXTERNAL_OPENING_METRIC_TYPES.map(() => '?').join(', ');
-  return `${column} IS NULL OR ${column} NOT IN (${placeholders})`;
 }

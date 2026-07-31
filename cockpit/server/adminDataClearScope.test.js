@@ -54,17 +54,13 @@ test('preview uses inclusive daily and whole-month predicates without compute ta
   assert.equal(JSON.stringify(connection.calls).includes('biz_compute_target_monthly'), false);
 });
 
-test('opening scope always excludes the protected external compute slice', async () => {
-  const connection = mockScopeConnection();
-  await deleteAdminDataClearScope(connection, normalizeAdminDataClearScope({
+// 手工开户下线前，开户清理组的过滤条件只排除了旧的 external_compute_new_customer，
+// 三个 platform_opening_* 类型仍会被删掉——按日期范围清理会连平台同步行一起清空。
+// 该组已整体移除，开户日报不再是可清理的业务数据。
+test('opening is no longer a clearable business group', () => {
+  assert.throws(() => normalizeAdminDataClearScope({
     startDate: '2026-07-01', endDate: '2026-07-15', groupKeys: ['opening'],
-  }));
-  assertCall(
-    connection,
-    'fact_opening_account_daily',
-    '(`opening_metric_type` IS NULL OR `opening_metric_type` <> ?)',
-    ['2026-07-01', '2026-07-16', 'external_compute_new_customer'],
-  );
+  }), (error) => error.code === 'INVALID_CLEAR_GROUPS');
 });
 
 test('presale preview and delete include children before the selected trial roots', async () => {
@@ -97,10 +93,11 @@ test('every allowed clear group excludes external compute facts', async () => {
   await deleteAdminDataClearScope(connection, normalizeAdminDataClearScope({
     startDate: '2026-07-01',
     endDate: '2026-07-31',
-    groupKeys: ['revenue', 'target', 'cost', 'opening', 'versionSales', 'renewal', 'delivery', 'presaleTrial'],
+    groupKeys: ['revenue', 'target', 'cost', 'versionSales', 'renewal', 'delivery', 'presaleTrial'],
   }));
   const sql = JSON.stringify(connection.calls);
   assert.equal(sql.includes('fact_compute_'), false);
-  assert.equal(sql.includes('`opening_metric_type` = ?'), false);
-  assert.match(sql, /external_compute_new_customer/);
+  // 平台同步维护的表一律不进业务清理范围。
+  assert.equal(sql.includes('fact_opening_account_daily'), false);
+  assert.equal(sql.includes('opening_metric_type'), false);
 });

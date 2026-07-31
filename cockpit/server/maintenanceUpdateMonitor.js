@@ -16,11 +16,6 @@ const DATA_GROUPS = [
     { table: 'biz_channel_cost_monthly', dateColumn: 'year_month' },
     { table: 'biz_labor_cost_monthly', dateColumn: 'year_month', optional: true },
   ], ...costMaintenance },
-  { key: 'opening', name: '手工开户数据', structureLabel: '事实表 · Excel 维护', type: 'daily', sources: [{
-    table: 'fact_opening_account_daily',
-    dateColumn: 'stat_date',
-    seedFilter: "(opening_metric_type IS NULL OR opening_metric_type NOT IN ('platform_opening_trial', 'platform_opening_official', 'platform_opening_other', 'external_compute_new_customer'))",
-  }], ...adminDataImport },
   { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · Excel 维护', type: 'daily', sources: [{ table: 'fact_version_sales_daily', dateColumn: 'stat_date' }], ...adminDataImport },
   { key: 'renewal', name: '续费数据', structureLabel: '事实表 · Excel 维护', type: 'daily', sources: [{ table: 'fact_renewal_daily', dateColumn: 'stat_date' }], ...adminDataImport },
   { key: 'computeSync', name: '积分用量同步', structureLabel: '3 张事实表 · 平台 API', type: 'daily', sources: [
