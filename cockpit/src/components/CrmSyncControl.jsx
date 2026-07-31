@@ -1,6 +1,7 @@
 import AccessibleDialog from './AccessibleDialog.jsx';
 import { useCrmSync } from '../hooks/useCrmSync.js';
 import './AdminSystem.css';
+import './CrmSyncControl.css';
 
 const DEFAULT_OBJECT_COUNT = 23;
 
@@ -46,7 +47,7 @@ export default function CrmSyncControl({ user, completedRunIds, onCompleted }) {
       <div className="mnt-crm-sync__header">
         <div>
           <strong>CRM 数据同步</strong>
-          <p>使用服务端已配置的 CRM 连接，同步授权数据并更新收入映射。</p>
+          <p>同步 CRM 测试数据到隔离表，不写入经营收入。</p>
         </div>
         <button
           className="mnt-btn mnt-btn--primary mnt-crm-sync__button"
@@ -66,7 +67,7 @@ export default function CrmSyncControl({ user, completedRunIds, onCompleted }) {
       >
         {starting && <p>正在提交同步任务…</p>}
         {!starting && status === 'idle' && (
-          <p>同步范围由服务器统一管理，此页面不提供连接凭据或对象选择。</p>
+          <p>当前 CRM 数据仅用于联调；经营收入继续以 Excel 导入为唯一来源。</p>
         )}
         {!starting && running && (
           <>
@@ -117,8 +118,8 @@ export default function CrmSyncControl({ user, completedRunIds, onCompleted }) {
 
       <AccessibleDialog
         open={confirmationOpen}
-        title="确认从 CRM 同步数据"
-        description="将同步 23 类已授权对象，并按 2026-08-01 起的 CRM 回款规则更新收入数据。"
+        title="确认同步 CRM 测试数据"
+        description="将同步 23 类已授权对象到 CRM 测试表，不会更新经营收入。"
         onClose={closeConfirmation}
         closeLabel="取消 CRM 同步"
         lockClose={starting}

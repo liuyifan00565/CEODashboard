@@ -1360,7 +1360,7 @@ export const CHANNEL_MAINTENANCE_SOURCES = [
 
 export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
   const meta = {
-    'update-monitor-maintenance': { title: '数据更新看板', scope: '每日到数状态', saveText: '只读' },
+    'update-monitor-maintenance': { title: '数据更新看板', scope: '数据状态与更新入口', saveText: '按组更新' },
     'target-maintenance': { title: '目标与预期', scope: '所有部门 / 未来月份', saveText: '保存目标与预期' },
     'cost-maintenance': { title: '成本维护', scope: '渠道投入 / 人力 / 收入调整', saveText: '保存成本' },
     'org-maintenance': { title: '组织与人员', scope: '部门 / 人员编码 / 业务角色', saveText: '保存组织' },

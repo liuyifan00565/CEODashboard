@@ -282,11 +282,11 @@ AUTH_DEV_AUTO_LOGIN=false
 
 数据库没有可用账号时，可运行 `npm run seed:user -- <用户名> <至少8位密码> <显示名称> super_admin true` 创建首个超级管理员。存量账号和临时密码账号登录后必须先改密。详细权限、20 Sheet 模板、范围清除和操作约束见 [`../doc/account-system-data-governance.md`](../doc/account-system-data-governance.md)。
 
-## CRM 手动同步（超级管理员）
+## CRM 测试数据同步（超级管理员）
 
-入口位于 **数据维护 → 数据更新监控 → CRM 数据同步**，仅角色严格等于 `super_admin` 的账号可见且可调用；`ceo`、`admin`、`employee` 等其他角色没有该入口。点击“从 CRM 同步”后还需在确认框中确认，网页固定同步 `DEFAULT_CRM_OBJECTS` 的 23 类已授权对象，并在对象同步后执行收入映射。收入仍按 `PaymentObj` 回款确认，CRM 切换日保持 **2026-08-01**，此前历史数据不回溯。
+主要入口位于 **系统管理 → 全量数据管理**；数据更新看板只在“CRM 测试数据”行保留紧凑按钮，不再展示独立的大块同步面板。仅角色严格等于 `super_admin` 的账号可见且可调用。网页固定同步 `DEFAULT_CRM_OBJECTS` 的 23 类已授权对象到隔离的 `crm_*` 测试表，不写入经营收入；收入唯一权威来源仍是 Excel 导入。
 
-任务在 Node 服务后台继续运行，页面每 2 秒轮询一次；离开、刷新或重新进入页面后会恢复当前批次或最近结果。运行中重复发起时服务返回 `409` 和当前批次，页面继续跟踪该批次，不创建第二个任务。`success` 表示对象和映射全部完成；`partial` 表示至少一个对象失败但批次已完成；`failed` 表示批次已预留、但后续执行（例如收入映射）未能完成；`interrupted` 表示服务中断留下的运行批次已被超时保护终止。`success` 和 `partial` 会同时刷新更新监控与经营看板数据。
+任务在 Node 服务后台继续运行，页面每 2 秒轮询一次；离开、刷新或重新进入页面后会恢复当前批次或最近结果。运行中重复发起时服务返回 `409` 和当前批次，页面继续跟踪该批次，不创建第二个任务。`success` 表示测试对象全部完成；`partial` 表示至少一个对象失败但批次已完成；`failed` 表示批次已预留、但对象同步未能完成；`interrupted` 表示服务中断留下的运行批次已被超时保护终止。
 
 服务端必须在私有环境文件中配置以下四项，且全部禁止使用 `VITE_` 前缀：
 
@@ -297,7 +297,7 @@ FXIAOKE_PERMANENT_CODE
 FXIAOKE_USER_ID
 ```
 
-`FXIAOKE_DOMAIN` 可选，未配置时默认使用 `open.fxiaoke.com`。凭据只由服务端读取，不会进入浏览器请求、前端状态或前端构建产物。配置缺失时，启动请求会在预留批次前返回安全的 `503` 错误，不会持久化一个 `failed` 批次；在服务器补齐四个必需项并重启 Node 服务，不要在浏览器输入凭据。若显示 `partial`，按脱敏后的失败对象检查纷享销客的对象级 `data/query` 授权和“CRM对象通用接口 → 对象描述接口”授权，只补只读权限后重试。CLI `npm run sync:crm` 仍可用，并继续支持 `--objects` 与 `--skip-mapping`；网页入口不接受这些参数。完整对象范围、并发/重启保护与收入规则见 [`../doc/crm-fxiaoke-integration.md`](../doc/crm-fxiaoke-integration.md)。
+`FXIAOKE_DOMAIN` 可选，未配置时默认使用 `open.fxiaoke.com`。凭据只由服务端读取，不会进入浏览器请求、前端状态或前端构建产物。配置缺失时，启动请求会在预留批次前返回安全的 `503` 错误，不会持久化一个 `failed` 批次；在服务器补齐四个必需项并重启 Node 服务，不要在浏览器输入凭据。若显示 `partial`，按脱敏后的失败对象检查纷享销客的对象级 `data/query` 授权和“CRM对象通用接口 → 对象描述接口”授权，只补只读权限后重试。CLI `npm run sync:crm` 仍可用并支持 `--objects`；网页和 CLI 入口均在代码中固定跳过收入映射。完整对象范围与并发/重启保护见 [`../doc/crm-fxiaoke-integration.md`](../doc/crm-fxiaoke-integration.md)。
 
 当前首页回款文案保持“回款”，实际值统一来自 `v_revenue_gross_canonical`，再按月份和渠道扣减 `v_revenue_refund_canonical`；自然年按公司月度、真实订单、日报/部门覆盖的优先级选择唯一权威来源。废弃的 `fact_sales_member_monthly` 已从数据库和运行时删除。`/api/dashboard-data` 返回 `kpi.monthRefund` 和 `kpi.yearRefund`，用于展示本月和年度累计收入调整。月目标、年度目标和渠道目标统一来自部门级 `biz_target_monthly`；渠道人员下钻只使用 `fact_revenue_order` 中带 `staff_id` 的真实人员业绩，不展示人员目标。历史订单优先使用事实行渠道归属，人员调岗不会反向移动旧业绩。
 

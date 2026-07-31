@@ -9,8 +9,10 @@ import { authAwareFetch } from '../lib/auth.js';
 import './MaintenancePage.css';
 import { getImportConfig } from '../lib/maintenanceImportConfig.js';
 import { downloadTemplate } from '../lib/excelImport.js';
+import { canOpenMaintenancePage, hasPermission, PERMISSIONS } from '../lib/permissions.js';
 import { chinaReportingDateKey } from '../lib/reportingDate.js';
 import { buildTargetPlanningColumns, describeFuturePlanningWindow } from '../lib/targetPlanningPeriod.js';
+import { useCrmSync } from '../hooks/useCrmSync.js';
 import {
   distributeAnnualTargetAcrossBlankMonths,
   buildTargetSaveRows,
@@ -23,7 +25,7 @@ import {
 } from '../lib/maintenanceSaveBuilders.js';
 import MaintenanceImportDialog from './MaintenanceImportDialog.jsx';
 import GlassSelect from './GlassSelect.jsx';
-import CrmSyncControl from './CrmSyncControl.jsx';
+import AccessibleDialog from './AccessibleDialog.jsx';
 
 const DEFAULT_MAINTENANCE_YEAR = chinaReportingDateKey().slice(0, 4);
 const REPORTING_YEAR = Number(DEFAULT_MAINTENANCE_YEAR);
@@ -228,6 +230,7 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
   const meta = getMaintenancePageMeta(activePage);
   const title = MAINTENANCE_TITLE_TEXT[activePage] ?? meta.title;
   const importOnly = activePage === 'presale-trial-maintenance';
+  const updateMonitor = activePage === 'update-monitor-maintenance';
 
   function handleYearChange(nextYear) {
     onYearChange?.(nextYear);
@@ -298,14 +301,14 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
           {showWriteActions ? (actions[activePage] ?? actions['target-maintenance']) : readonlyActions}
           {showWriteActions
             ? (importOnly ? <span className="mnt-save-badge">事务导入</span> : <SaveBadge status={status} />)
-            : <span className="mnt-save-badge">只读</span>}
+            : <span className="mnt-save-badge">{updateMonitor ? '按组更新' : '只读'}</span>}
           {showWriteActions
             ? (saving
                 ? <span className="mnt-saving-hint">正在写入数据库…</span>
                 : (importOnly
                     ? <span className="mnt-save-hint">按客户名称幂等写入</span>
                     : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织、人员与渠道大类也会在保存后落库">页内可保存</span>))
-            : <span className="mnt-save-hint">不写入数据库</span>}
+            : <span className="mnt-save-hint">{updateMonitor ? '同步或前往维护' : '不写入数据库'}</span>}
         </div>
       </section>
     </MaintenanceToolbarSurface>
@@ -437,14 +440,37 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
   monitor,
   lastLoadedAt,
   user,
-  completedRunIds,
   onRefreshMonitor,
   onDataChanged,
+  onComputeSyncComplete,
+  onNavigatePage,
 }, ref) {
   const groups = monitor?.groups ?? EMPTY_ARRAY;
   const summary = monitor?.summary ?? {};
+  const canSyncPlatform = hasPermission(user, PERMISSIONS.WRITE_BUSINESS_DATA);
+  const canSyncCrmTest = user?.role === 'super_admin';
   const [selectedFilters, setSelectedFilters] = useState([]);
   const [relativeNow, setRelativeNow] = useState(() => Date.now());
+  const [platformSyncState, setPlatformSyncState] = useState({ status: 'idle', message: '' });
+  const completedCrmSyncRunIdsRef = useRef(new Set());
+  const activeCrmSyncRef = useRef(false);
+  const crmSync = useCrmSync({
+    enabled: canSyncCrmTest,
+    completedRunIds: completedCrmSyncRunIdsRef.current,
+    onComplete: (completedSync) => {
+      if (!activeCrmSyncRef.current) return;
+      activeCrmSyncRef.current = false;
+      onRefreshMonitor?.();
+      const status = completedSync?.status;
+      if (status === 'success') {
+        setPlatformSyncState({ status: 'success', message: 'CRM 测试数据同步完成；测试数据未写入经营收入。' });
+      } else if (status === 'partial') {
+        setPlatformSyncState({ status: 'partial', message: 'CRM 测试数据部分同步完成；测试数据未写入经营收入。' });
+      } else {
+        setPlatformSyncState({ status: 'error', message: completedSync?.errorMessage || 'CRM 测试数据同步失败。' });
+      }
+    },
+  });
   const visibleGroups = useMemo(() => groups.filter((group) => {
     if (!selectedFilters.length) return true;
     return selectedFilters.some((key) => isUpdateMonitorGroupInFilter(group, key));
@@ -454,6 +480,19 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
     const intervalId = window.setInterval(() => setRelativeNow(Date.now()), 60000);
     return () => window.clearInterval(intervalId);
   }, []);
+
+  useEffect(() => {
+    if (!crmSync.error) return;
+    activeCrmSyncRef.current = false;
+    setPlatformSyncState({
+      status: 'error',
+      message: crmSync.error.message || 'CRM 测试数据同步失败。',
+    });
+  }, [crmSync.error]);
+
+  useEffect(() => {
+    if (crmSync.sync?.status === 'running') activeCrmSyncRef.current = true;
+  }, [crmSync.sync?.status]);
 
   useImperativeHandle(ref, () => ({
     collect: () => ({ rows: [], laborRows: [], departments: [], groups: [], deletions: [] }),
@@ -465,6 +504,77 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
     ));
   }
 
+  async function syncPlatformData() {
+    if (!canSyncPlatform || platformSyncState.status === 'loading') return;
+    setPlatformSyncState({
+      status: 'loading',
+      message: '正在同步积分、客户账号、日级快照、开户衍生与转化识别，可能需要几分钟…',
+    });
+    try {
+      const response = await authAwareFetch('/api/compute-sync', { method: 'POST' });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.error || `平台同步失败（${response.status}）`);
+      await onComputeSyncComplete?.();
+      onDataChanged?.();
+      onRefreshMonitor?.();
+      if (body?.platformAccountError) {
+        setPlatformSyncState({
+          status: 'partial',
+          message: `积分数据已更新，但客户账号与转化识别失败：${body.platformAccountError}`,
+        });
+        return;
+      }
+      setPlatformSyncState({
+        status: 'success',
+        message: '全部正式 API 数据已更新。CRM 测试数据未包含，也未写入经营收入。',
+      });
+    } catch (error) {
+      setPlatformSyncState({ status: 'error', message: error.message || '平台同步失败。' });
+    }
+  }
+
+  function updateGroup(group) {
+    if (group.syncKey === 'platform') {
+      void syncPlatformData();
+      return;
+    }
+    if (group.syncKey === 'crm_test') {
+      if (canSyncCrmTest && !crmSync.starting && crmSync.sync?.status !== 'running') {
+        crmSync.openConfirmation();
+      }
+      return;
+    }
+    if (group.updateTarget && canOpenMaintenancePage(user, group.updateTarget)) {
+      onNavigatePage?.(group.updateTarget);
+    }
+  }
+
+  function confirmCrmTestSync() {
+    activeCrmSyncRef.current = true;
+    void crmSync.confirmStart();
+  }
+
+  function groupActionDisabled(group) {
+    if (group.syncKey === 'platform') {
+      return !canSyncPlatform
+        || platformSyncState.status === 'loading'
+        || crmSync.starting
+        || crmSync.sync?.status === 'running';
+    }
+    if (group.syncKey === 'crm_test') {
+      return !canSyncCrmTest || crmSync.starting || crmSync.sync?.status === 'running';
+    }
+    return !group.updateTarget || !canOpenMaintenancePage(user, group.updateTarget);
+  }
+
+  function groupActionLabel(group) {
+    if (group.syncKey === 'platform') return '同步';
+    if (group.syncKey === 'crm_test') return '测试';
+    if (group.updateTarget === 'target-maintenance') return '目标';
+    if (group.updateTarget === 'cost-maintenance') return '成本';
+    return '导入';
+  }
+
   return (
     <section className="mnt-update-monitor">
       <Panel
@@ -472,14 +582,31 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
         meta={`检查时间 ${formatMonitorCheckedAt(monitor?.checkedAt)} · 当前日期 ${monitor?.today ?? '—'} · 日级要求 ${monitor?.expectedDailyDate ?? '—'} · 数据拉取 ${formatUpdateMonitorAge(lastLoadedAt || monitor?.checkedAt, relativeNow)}`}
         className="mnt-main-panel"
       >
-        <CrmSyncControl
-          user={user}
-          completedRunIds={completedRunIds}
-          onCompleted={() => {
-            onRefreshMonitor?.();
-            onDataChanged?.();
-          }}
-        />
+        <div className="mnt-update-actions">
+          <p>“更新全部”只同步正式平台 API 数据。CRM 当前为测试数据，需单独同步，且不会进入经营收入；Excel 仍是收入唯一来源。</p>
+          <div>
+            <button className="mnt-btn" type="button" onClick={onRefreshMonitor}>刷新状态</button>
+            <button
+              className="mnt-btn mnt-btn--primary"
+              type="button"
+              onClick={() => { void syncPlatformData(); }}
+              disabled={!canSyncPlatform
+                || platformSyncState.status === 'loading'
+                || crmSync.starting
+                || crmSync.sync?.status === 'running'}
+            >
+              {platformSyncState.status === 'loading' ? '更新中…' : '更新全部正式 API 数据'}
+            </button>
+          </div>
+        </div>
+        {platformSyncState.message && (
+          <p
+            className={`mnt-update-feedback mnt-update-feedback--${platformSyncState.status}`}
+            role={platformSyncState.status === 'error' ? 'alert' : 'status'}
+          >
+            {platformSyncState.message}
+          </p>
+        )}
         <div className="mnt-update-summary" aria-label="数据更新汇总">
           {UPDATE_MONITOR_SUMMARY.map((item) => {
             const selected = selectedFilters.includes(item.key);
@@ -518,6 +645,7 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                 <th>最新日期/月</th>
                 <th>记录数</th>
                 <th>落后</th>
+                <th>更新</th>
               </tr>
             </thead>
             <tbody>
@@ -525,12 +653,6 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                 <tr key={group.key} className={group.status === 'error' || group.status === 'ahead' ? 'mnt-row--muted' : ''}>
                   <td className="mnt-name-cell mnt-update-name-cell">
                     <strong>{group.name}</strong>
-                    <span className="mnt-update-name-meta">
-                      {group.structureLabel || (group.type === 'monthly' ? '月度数据' : '日级数据')}
-                      {!group.structureLabel && group.type === 'freshness' ? ' · 同步新鲜度' : ''}
-                      {group.sourceKind ? ` · 权威来源 ${group.sourceKind}` : ''}
-                      {group.aheadCount ? ` · 超前 ${group.aheadCount} 条` : ''}
-                    </span>
                   </td>
                   <td>
                     <span className={`mnt-update-status ${UPDATE_MONITOR_STATUS_CLASS[group.status] ?? UPDATE_MONITOR_STATUS_CLASS.empty}`}>
@@ -540,12 +662,52 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                   <td>{group.latestValue || '—'}</td>
                   <td>{Number(group.rowCount || 0).toLocaleString('zh-CN')}</td>
                   <td>{formatLagDays(group.lagDays)}</td>
+                  <td>
+                    <button
+                      className="mnt-btn mnt-update-row-action"
+                      type="button"
+                      onClick={() => updateGroup(group)}
+                      disabled={groupActionDisabled(group)}
+                    >
+                      {groupActionLabel(group)}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </MatrixShell>
       </Panel>
+      <AccessibleDialog
+        open={crmSync.confirmationOpen}
+        title="确认同步 CRM 测试数据"
+        description="将同步 23 类已授权对象到 CRM 测试表，不会更新经营收入。"
+        onClose={crmSync.closeConfirmation}
+        closeLabel="取消 CRM 同步"
+        lockClose={crmSync.starting}
+        className="adm-dialog__panel--narrow"
+      >
+        <div className="mnt-update-confirm-body">
+          <p>同步由后台继续执行，运行期间无法重复发起。Excel 仍是收入唯一来源。</p>
+          {crmSync.error && (
+            <p className="mnt-update-feedback mnt-update-feedback--error">
+              {crmSync.error.message || 'CRM 测试数据同步失败。'}
+            </p>
+          )}
+        </div>
+        <footer className="adm-dialog__actions">
+          <button className="mnt-btn" type="button" onClick={crmSync.closeConfirmation} disabled={crmSync.starting}>取消</button>
+          <button
+            className="mnt-btn mnt-btn--primary"
+            type="button"
+            onClick={confirmCrmTestSync}
+            disabled={crmSync.starting}
+            data-autofocus
+          >
+            {crmSync.starting ? '正在启动…' : '确认同步'}
+          </button>
+        </footer>
+      </AccessibleDialog>
     </section>
   );
 });
@@ -1813,6 +1975,8 @@ export default function MaintenancePage({
   activePage = 'target-maintenance',
   user,
   onDataChanged,
+  onComputeSyncComplete,
+  onNavigatePage,
 }) {
   const [statusByPage, setStatusByPage] = useState({});
   const [importOpen, setImportOpen] = useState(false);
@@ -1826,7 +1990,6 @@ export default function MaintenancePage({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const pageRef = useRef(null);
-  const completedCrmSyncRunIdsRef = useRef(new Set());
   const observedPlanningDateRef = useRef(chinaReportingDateKey());
   const Page = PAGE_RENDERERS[activePage] ?? TargetMaintenancePage;
   const isReadonlyPage = READONLY_MAINTENANCE_PAGES.has(activePage);
@@ -1988,9 +2151,10 @@ export default function MaintenancePage({
         monitor: d,
         lastLoadedAt,
         user,
-        completedRunIds: completedCrmSyncRunIdsRef.current,
         onRefreshMonitor: () => setDataVersion((v) => v + 1),
         onDataChanged,
+        onComputeSyncComplete,
+        onNavigatePage,
       };
       case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };

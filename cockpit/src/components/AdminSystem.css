@@ -537,6 +537,46 @@
   color: var(--good);
 }
 
+.adm-message--partial {
+  color: var(--semantic-warning);
+}
+
+.adm-api-sync {
+  display: grid;
+  gap: 14px;
+}
+
+.adm-data-boundary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.adm-data-boundary > div,
+.adm-api-sync__control {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass-cell);
+}
+
+.adm-data-boundary strong {
+  color: var(--txt);
+  font-size: 12px;
+}
+
+.adm-data-boundary p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.adm-api-sync > .mnt-crm-sync {
+  margin-bottom: 0;
+}
+
 .adm-table-shell {
   width: 100%;
   overflow: auto;
@@ -1173,6 +1213,10 @@
 }
 
 @media (max-width: 760px) {
+  .adm-data-boundary {
+    grid-template-columns: 1fr;
+  }
+
   .adm-responsibility-note {
     grid-template-columns: 1fr;
     gap: 4px;

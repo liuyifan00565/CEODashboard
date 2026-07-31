@@ -13,10 +13,6 @@ function argValue(name) {
   return process.argv.slice(2).find((arg) => arg.startsWith(prefix))?.slice(prefix.length);
 }
 
-function hasFlag(name) {
-  return process.argv.slice(2).includes(`--${name}`);
-}
-
 async function main() {
   loadLocalEnv(path.resolve('.'));
 
@@ -25,7 +21,8 @@ async function main() {
 
   const result = await executeCrmSync({
     objects,
-    skipMapping: hasFlag('skip-mapping'),
+    // The CRM currently contains test data; CLI syncs must remain landing-only.
+    skipMapping: true,
   });
   console.log(JSON.stringify(result, null, 2));
   if (result.status === 'partial' || result.status === 'failed') process.exitCode = 1;

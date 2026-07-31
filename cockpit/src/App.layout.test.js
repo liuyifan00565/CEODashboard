@@ -556,7 +556,7 @@ test('keeps lazy page switches silent without the loading page text', () => {
   assert.doesNotMatch(appSource, /<main className="dash-data-state" role="status"><b>正在加载页面<\/b><\/main>/);
 });
 
-test('adds a readonly data update monitor page to maintenance mode', () => {
+test('adds an actionable data update monitor page to maintenance mode', () => {
   assert.match(mockSource, /\{ key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor' \}/);
   assert.match(maintenancePageSource, /const READONLY_MAINTENANCE_PAGES = new Set\(\['update-monitor-maintenance'\]\);/);
   assert.match(maintenancePageSource, /const UpdateMonitorMaintenancePage = forwardRef\(function UpdateMonitorMaintenancePage/);
@@ -564,11 +564,22 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageSource, /export default function MaintenancePage\(\{[\s\S]*?user,[\s\S]*?onDataChanged,[\s\S]*?\}\)/);
   assert.match(
     maintenancePageSource,
-    /case 'update-monitor-maintenance': return \{[\s\S]*?monitor: d,[\s\S]*?lastLoadedAt,[\s\S]*?user,[\s\S]*?completedRunIds: completedCrmSyncRunIdsRef\.current,[\s\S]*?onRefreshMonitor: \(\) => setDataVersion\(\(v\) => v \+ 1\),[\s\S]*?onDataChanged,[\s\S]*?\};/,
+    /case 'update-monitor-maintenance': return \{[\s\S]*?monitor: d,[\s\S]*?lastLoadedAt,[\s\S]*?user,[\s\S]*?onRefreshMonitor: \(\) => setDataVersion\(\(v\) => v \+ 1\),[\s\S]*?onDataChanged,[\s\S]*?onComputeSyncComplete,[\s\S]*?onNavigatePage,[\s\S]*?\};/,
   );
-  assert.match(maintenancePageSource, /const completedCrmSyncRunIdsRef = useRef\(new Set\(\)\);/);
-  assert.match(updateMonitorPageSource, /<CrmSyncControl[\s\S]*?user=\{user\}[\s\S]*?completedRunIds=\{completedRunIds\}[\s\S]*?onCompleted=\{\(\) => \{[\s\S]*?onRefreshMonitor\?\.\(\);[\s\S]*?onDataChanged\?\.\(\);[\s\S]*?\}\}/);
+  assert.doesNotMatch(updateMonitorPageSource, /<CrmSyncControl/);
+  assert.match(updateMonitorPageSource, /const crmSync = useCrmSync\(\{/);
+  assert.match(updateMonitorPageSource, /async function syncPlatformData\(\)/);
+  assert.match(updateMonitorPageSource, /authAwareFetch\('\/api\/compute-sync'/);
+  assert.match(updateMonitorPageSource, /更新全部正式 API 数据/);
+  assert.match(updateMonitorPageSource, /<th>更新<\/th>/);
+  assert.match(updateMonitorPageSource, /onClick=\{\(\) => updateGroup\(group\)\}/);
+  assert.match(updateMonitorPageSource, /if \(group\.syncKey === 'platform'\) return '同步';/);
+  assert.match(updateMonitorPageSource, /if \(group\.syncKey === 'crm_test'\) return '测试';/);
+  assert.match(updateMonitorPageSource, /if \(group\.updateTarget === 'target-maintenance'\) return '目标';/);
+  assert.match(updateMonitorPageSource, /if \(group\.updateTarget === 'cost-maintenance'\) return '成本';/);
+  assert.match(updateMonitorPageSource, /return '导入';/);
   assert.match(appSource, /<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?user=\{authState\.user\}/);
+  assert.match(appSource, /<MaintenancePage[\s\S]*?onComputeSyncComplete=\{handleComputeSyncComplete\}[\s\S]*?onNavigatePage=\{handleSidebarChange\}/);
   assert.match(maintenancePageSource, /const isReadonlyPage = READONLY_MAINTENANCE_PAGES\.has\(activePage\);/);
   assert.match(maintenancePageSource, /showWriteActions=\{!isReadonlyPage\}/);
   assert.match(maintenancePageSource, /数据组更新状态/);
@@ -611,10 +622,8 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageSource, /const pageRenderKey = activePage === 'update-monitor-maintenance'\s*\n\s*\? `\$\{activePage\}-\$\{year\}`\s*\n\s*: `\$\{activePage\}-\$\{year\}-\$\{dataVersion\}-\$\{data\?\.reportingDate \|\| ''\}`;/);
   assert.match(maintenancePageSource, /key=\{pageRenderKey\}/);
   assert.match(maintenancePageSource, /visibleGroups\.map/);
-  assert.match(
-    maintenancePageSource,
-    /\{group\.structureLabel \|\| \(group\.type === 'monthly' \? '月度数据' : '日级数据'\)\}/,
-  );
+  assert.doesNotMatch(maintenancePageSource, /mnt-update-name-meta/);
+  assert.doesNotMatch(maintenancePageSource, /group\.structureLabel/);
   assert.doesNotMatch(updateMonitorPageSource, /<th>数据表<\/th>/);
   assert.doesNotMatch(updateMonitorPageSource, /<td><code>\{group\.table\}<\/code><\/td>/);
   assert.doesNotMatch(maintenancePageSource, /UPDATE_MONITOR_FILTER_OPTIONS/);
@@ -637,7 +646,6 @@ test('adds a readonly data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageCss, /\.mnt-update-summary-check\s*\{/);
   assert.doesNotMatch(maintenancePageCss, /\.mnt-update-filterbar\s*\{/);
   assert.match(maintenancePageCss, /width: 150px/);
-  assert.match(maintenancePageCss, /padding-left: 0/);
   assert.match(maintenancePageCss, /\.mnt-update-status--updated\s*\{[\s\S]*?color: var\(--good\);/);
   assert.doesNotMatch(maintenancePageCss, /mnt-update-beacon/);
   assert.doesNotMatch(maintenancePageCss, /mnt-update-signal/);

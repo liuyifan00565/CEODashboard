@@ -1,3 +1,5 @@
+<!-- Update time: 2026-07-31 CST | Update content: Keep CRM test data isolated from revenue, make Excel the sole revenue source, and define production update-all as platform API only. -->
+<!-- Update time: 2026-07-31 CST | Update content: Added the deployment recovery boundary and consolidated external API sync controls in All Data Management. -->
 <!-- Update time: 2026-07-30 CST | Update content: The CEO role is gone; system-level operations are now super_admin or a custom-role account holding the matching page. -->
 <!-- Update time: 2026-07-30 CST | Update content: Retire the daily-correction and customer-workbook entries; record what remains of the daily change ledger and the per-account visible-page gate. -->
 <!-- Update time: 2026-07-22 CST | Update content: Retire the unused compute monthly target table while preserving external compute facts and the external_compute_new_customer opening slice. -->
@@ -21,7 +23,7 @@
 
 | 入口 | 主要操作者 | 时间方向 | 写入内容 | 不负责的内容 |
 | --- | --- | --- | --- | --- |
-| 数据维护 → 数据更新看板 | `admin`、`super_admin` | 当前状态 | 只读检查经营、成本、积分、正式交付和售前生命周期共 16 个数据组的到数状态 | 不修改数据，不替代数据库结构检查 |
+| 数据维护 → 数据更新看板 | `admin`、`super_admin` | 当前状态 | 检查 17 个数据组；按组启动平台同步、CRM 测试同步，或跳转到既有导入/维护入口 | 不在表格内直接编辑业务数据；CRM 测试不进入收入 |
 | 数据维护 → 组织与人员 | `admin`、`super_admin` | 当前主数据 | 部门编码、名称、层级、启停；人员编码、姓名、部门、销售/交付/客户成功角色和启停 | 年度销售、交付业绩只读，不允许在主数据页伪造事实 |
 | 数据维护 → 渠道维护 | `admin`、`super_admin` | 当前主数据 | 渠道及线索来源维护 | 被历史事实引用的渠道/来源不得删除 |
 | 数据维护 → 目标与预期 | `admin`、`super_admin` | 当前及未来 | 组织月度回款、开户、订单目标；在既有规则允许时维护历史实际覆盖 | 不修复日级原始事实，不执行系统恢复 |
@@ -29,6 +31,7 @@
 | 数据维护 → 售前试用生命周期 | `admin`、`super_admin` | 已发生及计划到期日 | 试用主记录、行为、人员归属和延期流水导入 | 不等于正式交付，不写交付订单或工程师目标 |
 | 数据维护 → 正式交付维护 | `admin`、`super_admin` | 已发生交付 / 月度计划 | 正式交付订单、工程师月目标；已有交付编码保持只读稳定 | 实绩不能晚于北京时间今天，不维护售前试用生命周期 |
 | 系统管理 → 全量数据管理 → 完整工作簿导入 | `super_admin` / 勾了该页的自定义账号 | 系统快照 | 人员、产品版本及 15 类事实、目标和成本的原子恢复 | 组织、渠道、渠道来源只读引用；不覆盖外部积分事实或开户受保护切片 |
+| 系统管理 → 全量数据管理 → 外部 API 重建 | 有业务数据写权限的账号；CRM 严格限 `super_admin` | 部署后的当前状态 | 积分与平台账号整批同步；CRM 23 类测试对象隔离同步 | 不重建历史转化日期、任何经营收入事实、主数据、目标、成本、权限和系统配置 |
 | 系统管理 → 全量数据管理 → 按范围清除 | `super_admin` / 勾了该页的自定义账号 | 指定日期/月 | 按日期范围和业务类别永久删除；目标、成本等月度类按触及月份整月处理 | 不等于全库重置；只处理明确勾选的类别 |
 | 系统管理 → 全量数据管理 → 永久清空 | `super_admin` / 勾了该页的自定义账号 | 破坏性重置 | 白名单内经营、售前、交付事实，以及业务目标和成本 | 不清空基础资料、账号审计、导入历史和外部积分事实/开户受保护切片 |
 
@@ -48,6 +51,22 @@
 成本维护已覆盖三层口径：渠道运营成本、渠道销售人力，以及独立的市场部/交付部人力。销售部人力由渠道人力求和并保持只读；退款字段在页面统一称为“收入调整”，它影响净回款但不属于运营或人力成本。
 
 ## 系统级操作的关系
+
+### 部署包与外部 API 重建
+
+部署恢复包应保留外部 API 无法重建的权威状态，部署完成并配置服务器私有凭据后，再在“系统管理 → 全量数据管理”依次执行外部同步：
+
+- “积分、客户与转化同步”是同一个完整平台任务，写入积分汇总、客户汇总与日趋势、平台账号维表、账号日级及等级快照，并据此重建开户切片和识别试用转正式；转化识别不是第三个上游接口，因此不提供重复按钮。
+- “CRM 测试数据同步”只写入 23 类已授权对象的 `crm_*` 测试表，不更新任何经营收入表，也不包含在“更新全部正式 API 数据”中。
+
+以下内容不能依赖上述同步重建，必须由数据库备份、完整工作簿或相应配置包保留：
+
+- 组织、人员、渠道、渠道来源、产品版本和经过治理的人员归属别名；
+- 全部回款和订单事实，以及目标、成本和人工覆盖值；收入当前仅由 Excel 导入维护；
+- 售前生命周期、历史成交日期和人工归属，正式交付事实与目标；
+- 账号、角色、权限、系统配置，以及恢复策略要求保留的审计与导入历史。
+
+平台接口返回当前账号状态和逐日快照，不保证能够反推已经丢失的历史成交日期。因此部署包不能只保留当前客户账号后再期望同步还原全部历史转化记录。
 
 ### 完整工作簿导入
 

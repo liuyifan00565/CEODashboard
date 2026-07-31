@@ -29,35 +29,72 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
   });
 
   assert.deepEqual(snapshot.groups.map(({ key, name, structureLabel }) => ({ key, name, structureLabel })), [
-    { key: 'revenue', name: '日级经营回款', structureLabel: '事实表 · 日级数据' },
-    { key: 'companyRevenue', name: '公司月度回款', structureLabel: '事实表 · 月度数据' },
-    { key: 'revenueOrder', name: '回款订单', structureLabel: '事实表 · 日级数据' },
-    { key: 'target', name: '目标数据', structureLabel: '业务表 · 月度数据' },
-    { key: 'cost', name: '渠道及人力成本', structureLabel: '2 张业务表 · 月度数据' },
-    { key: 'opening', name: '开户数', structureLabel: '事实表 · 日级数据' },
-    { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · 日级数据' },
-    { key: 'renewal', name: '续费数据', structureLabel: '事实表 · 日级数据' },
-    { key: 'computeSync', name: '积分同步数据', structureLabel: '2 张事实表 · 日级数据' },
-    { key: 'delivery', name: '交付订单', structureLabel: '事实表 · 日级数据' },
-    { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 月度数据' },
-    { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · 生命周期数据' },
-    { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · 生命周期数据' },
-    { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · 生命周期数据' },
-    { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 生命周期数据' },
+    { key: 'revenue', name: '日级经营回款', structureLabel: '3 张经营事实表 · Excel 维护' },
+    { key: 'companyRevenue', name: '公司月度回款', structureLabel: '事实表 · Excel 维护' },
+    { key: 'revenueOrder', name: '回款订单', structureLabel: '事实表 · Excel 维护' },
+    { key: 'target', name: '目标数据', structureLabel: '业务表 · 人工维护' },
+    { key: 'cost', name: '渠道及人力成本', structureLabel: '2 张业务表 · 人工维护' },
+    { key: 'opening', name: '手工开户数据', structureLabel: '事实表 · Excel 维护' },
+    { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · Excel 维护' },
+    { key: 'renewal', name: '续费数据', structureLabel: '事实表 · Excel 维护' },
+    { key: 'computeSync', name: '积分用量同步', structureLabel: '3 张事实表 · 平台 API' },
+    { key: 'platformAccounts', name: '客户账号与转化识别', structureLabel: '1 张维度表 + 4 张事实表 · 平台 API' },
+    { key: 'crmTest', name: 'CRM 测试数据', structureLabel: '3 张测试表 · 不进入经营收入' },
+    { key: 'delivery', name: '交付订单', structureLabel: '事实表 · Excel 维护' },
+    { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 人工维护' },
+    { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · Excel 导入' },
+    { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · Excel 导入' },
+    { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · Excel 导入' },
+    { key: 'presaleExtension', name: '售前延期流水', structureLabel: '事实表 · 人工维护' },
   ]);
 
   const calledTables = new Set(connection.calls.map((call) => call.table));
-  assert.equal(calledTables.size, 18);
-  assert.equal(calledTables.has('fact_revenue_monthly_override'), false);
+  assert.equal(calledTables.has('fact_compute_usage_daily'), true);
+  assert.equal(calledTables.has('fact_platform_account_daily'), true);
+  assert.equal(calledTables.has('fact_account_level_daily'), true);
+  assert.equal(calledTables.has('crm_object_record'), true);
+  assert.equal(calledTables.has('crm_object_schema'), true);
+  assert.equal(calledTables.has('crm_sync_run'), true);
   assert.equal(calledTables.has('fact_sales_member_monthly'), false);
+  assert.deepEqual(
+    [...new Set(snapshot.groups.map((group) => group.updateLabel))].sort(),
+    ['同步', '导入', '成本', '测试', '目标'].sort(),
+  );
+  assert.equal(snapshot.groups.every((group) => [...group.updateLabel].length === 2), true);
+  assert.deepEqual(
+    snapshot.groups.find((group) => group.key === 'platformAccounts').tables,
+    [
+      'fact_platform_account_daily',
+      'fact_account_level_daily',
+      'dim_platform_account',
+      'fact_current_customer_deal',
+      'fact_opening_account_daily',
+    ],
+  );
+  const crmTest = snapshot.groups.find((group) => group.key === 'crmTest');
+  assert.deepEqual(
+    {
+      updateKind: crmTest.updateKind,
+      updateTarget: crmTest.updateTarget,
+      updateLabel: crmTest.updateLabel,
+      syncKey: crmTest.syncKey,
+    },
+    {
+      updateKind: 'test_sync',
+      updateTarget: '',
+      updateLabel: '测试',
+      syncKey: 'crm_test',
+    },
+  );
 });
 
-test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source', async () => {
+test('buildUpdateMonitorSnapshot uses required sources for status while counting optional cost rows', async () => {
   const connection = makeConnection({
-    biz_channel_cost_monthly: { latest_value: '2026-07', row_count: 3 },
-    biz_labor_cost_monthly: { latest_value: '2026-06', row_count: 4 },
+    biz_channel_cost_monthly: { latest_value: '2026-07', row_count: 3, expected_count: 1 },
+    biz_labor_cost_monthly: { latest_value: '2026-06', row_count: 4, expected_count: 0 },
     fact_compute_usage_daily: { latest_value: '2026-07-14', row_count: 10 },
-    fact_platform_account_daily: { latest_value: null, row_count: 0 },
+    fact_platform_account_daily: { latest_value: '2026-07-14', row_count: 10 },
+    fact_account_level_daily: { latest_value: null, row_count: 0 },
   });
 
   const snapshot = await buildUpdateMonitorSnapshot(connection, {
@@ -65,16 +102,31 @@ test('buildUpdateMonitorSnapshot merges multi-table groups by the weakest source
     now: new Date('2026-07-14T02:00:00Z'),
   });
   const cost = snapshot.groups.find((group) => group.key === 'cost');
-  const compute = snapshot.groups.find((group) => group.key === 'computeSync');
+  const platform = snapshot.groups.find((group) => group.key === 'platformAccounts');
 
   assert.equal(cost.rowCount, 7);
+  assert.equal(cost.latestValue, '2026-07');
+  assert.equal(cost.status, 'current_month');
+  assert.equal(platform.rowCount, 10);
+  assert.equal(platform.latestValue, '');
+  assert.equal(platform.status, 'empty');
+  const levelSnapshotCall = connection.calls.find((call) => call.table === 'fact_account_level_daily');
+  assert.match(levelSnapshotCall.sql, /MAX\(stat_date\)/);
+});
+
+test('empty optional department labor data does not erase valid channel costs', async () => {
+  const snapshot = await buildUpdateMonitorSnapshot(makeConnection({
+    biz_channel_cost_monthly: { latest_value: '2026-06', row_count: 8, expected_count: 0 },
+    biz_labor_cost_monthly: { latest_value: null, row_count: 0, expected_count: 0 },
+  }), {
+    year: 2026,
+    now: new Date('2026-07-14T02:00:00Z'),
+  });
+  const cost = snapshot.groups.find((group) => group.key === 'cost');
+
+  assert.equal(cost.rowCount, 8);
   assert.equal(cost.latestValue, '2026-06');
   assert.equal(cost.status, 'stale');
-  assert.equal(compute.rowCount, 10);
-  assert.equal(compute.latestValue, '');
-  assert.equal(compute.status, 'empty');
-  const customerSnapshotCall = connection.calls.find((call) => call.table === 'fact_platform_account_daily');
-  assert.match(customerSnapshotCall.sql, /MAX\(stat_date\)/);
 });
 
 test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', async () => {
@@ -108,7 +160,7 @@ test('buildUpdateMonitorSnapshot maps daily, monthly, empty and error groups', a
   assert.equal(snapshot.summary.updated, 1);
   assert.equal(snapshot.summary.currentMonth, 1);
   assert.equal(snapshot.summary.stale, 1);
-  assert.equal(snapshot.summary.empty, 11);
+  assert.equal(snapshot.summary.empty, 13);
   assert.equal(snapshot.summary.error, 1);
 });
 

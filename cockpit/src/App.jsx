@@ -708,6 +708,8 @@ export default function App() {
                     user={authState.user}
                     onBack={handleMaintenanceBack}
                     onDataChanged={() => setDashboardDataVersion((version) => version + 1)}
+                    onComputeSyncComplete={handleComputeSyncComplete}
+                    onNavigatePage={handleSidebarChange}
                   />
                 )
               ) : !hasVisibleDashboardPage ? (

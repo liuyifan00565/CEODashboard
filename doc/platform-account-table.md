@@ -1,4 +1,5 @@
 <!-- Update time: 2026-07-31 CST | Update content: Added exact daily compute-health snapshots and previous-month comparable-date rules. -->
+<!-- Update time: 2026-07-31 CST | Update content: Documented the combined deployment rebuild control for platform accounts, daily snapshots, openings, and conversion detection. -->
 <!-- Update time: 2026-07-30 CST | Update content: /api/current-customers accepts excludeLevels (whitelisted to 试用版 / 免费版) for the 免费版本 switch. -->
 <!-- Update time: 2026-07-30 CST | Update content: Opening cards group by the account's level at opening (reconstructed from conversion events) instead of its level today, so a trial that later converts no longer rewrites its opening month. -->
 <!-- Update time: 2026-07-29 CST | Update content: Openings fact table is now derived from opened_at in this dimension, replacing the decaying board new_customer_num. -->
@@ -350,6 +351,12 @@ with the lifetime pass dominating.
 `runScheduledComputeSync` (daily 06:00 Beijing) runs this immediately after the compute fact tables, so the
 当前客户 page and the 积分 page refresh from the same nightly job. A platform-account failure is caught and returned
 as `platformAccountError` instead of rolling back the compute load that already succeeded.
+
+The same combined job is available after deployment at **系统管理 → 全量数据管理 → 积分、客户与转化同步**.
+It refreshes this dimension, `fact_platform_account_daily`, `fact_account_level_daily`, the opening slices derived
+from the account mirror, and conversion detection after the level snapshot is committed. There is intentionally no
+separate conversion button: conversion detection consumes these stored adjacent-day level snapshots rather than a
+third upstream API, and a newly deployed system cannot infer historical conversion dates that were never packaged.
 
 ### Incremental refresh
 

@@ -13,6 +13,7 @@ import { hasPermission, PERMISSIONS } from '../lib/permissions';
 import AccessibleDialog from './AccessibleDialog';
 import AdminDataClearPanel from './AdminDataClearPanel';
 import AdminDataRollbackSection from './AdminDataRollbackSection';
+import CrmSyncControl from './CrmSyncControl';
 import './AdminSystem.css';
 
 const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -74,6 +75,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
     && hasPermission(user, PERMISSIONS.CLEAR_DATA);
   const canSyncCompute = hasPermission(user, PERMISSIONS.WRITE_BUSINESS_DATA);
   const fileInputRef = useRef(null);
+  const completedCrmSyncRunIdsRef = useRef(new Set());
   const [selectedFile, setSelectedFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [status, setStatus] = useState('idle');
@@ -119,14 +121,28 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
   async function handleSyncCompute() {
     if (syncStatus === 'loading') return;
     setSyncStatus('loading');
-    setSyncMessage('正在从积分平台同步最新数据…');
+    setSyncMessage('正在同步积分、平台账号、客户日快照与转化识别，可能需要几分钟…');
     try {
       const response = await authAwareFetch('/api/compute-sync', { method: 'POST' });
       const body = await responseJson(response);
       if (!response.ok) throw new Error(body?.error || `同步失败（${response.status}）`);
       await onComputeSyncComplete?.();
+      onDataChanged?.();
+      if (body?.platformAccountError) {
+        setSyncStatus('partial');
+        setSyncMessage(`积分数据已刷新，但平台账号、客户快照与转化识别失败：${body.platformAccountError}`);
+        return;
+      }
+      const accountCount = Number(body?.platformAccounts);
+      const dailyCount = Number(body?.platformAccountDailyRows);
+      const dealCount = Number(body?.currentCustomerDeals?.detected);
+      const summary = [
+        Number.isFinite(accountCount) ? `${accountCount.toLocaleString('zh-CN')} 个平台账号` : '',
+        Number.isFinite(dailyCount) ? `${dailyCount.toLocaleString('zh-CN')} 条账号日快照` : '',
+        Number.isFinite(dealCount) ? `${dealCount.toLocaleString('zh-CN')} 条转化识别结果` : '',
+      ].filter(Boolean).join('、');
       setSyncStatus('success');
-      setSyncMessage('同步完成，积分数据已刷新。');
+      setSyncMessage(`同步完成，积分、客户与转化数据已刷新${summary ? `：${summary}` : ''}。`);
     } catch (error) {
       setSyncStatus('error');
       setSyncMessage(error.message || '同步失败');
@@ -396,18 +412,46 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
         <span>完整工作簿会覆盖模板承载的数据，也会恢复“10_组织目标”中明确填写的未来目标，但不会从回款、客户或订单事实推导目标。未来计划由业务管理员在“目标与预期”维护。</span>
       </div>
 
-      {canSyncCompute && (
-        <section className="adm-surface" aria-labelledby="admin-compute-sync-title">
+      {(canSyncCompute || user?.role === 'super_admin') && (
+        <section className="adm-surface adm-api-sync" aria-labelledby="admin-api-sync-title">
           <div className="adm-section-head">
             <div>
-              <h3 id="admin-compute-sync-title">积分同步</h3>
-              <p>手动触发一次与每日定时任务相同的积分平台数据拉取，落库后立即刷新积分用量页。</p>
-            </div>
-            <div className="adm-section-actions">
-              <button className="adm-btn" type="button" onClick={handleSyncCompute} disabled={syncStatus === 'loading'}>{syncStatus === 'loading' ? '同步中…' : '手动同步积分'}</button>
+              <h3 id="admin-api-sync-title">部署后从外部 API 重建</h3>
+              <p>先配置服务器私有连接信息，再运行下列同步。转化识别已经包含在积分与客户平台同步中，不需要单独执行。</p>
             </div>
           </div>
-          {syncMessage && <p className={`adm-message adm-message--${syncStatus}`} role={syncStatus === 'error' ? 'alert' : 'status'}>{syncMessage}</p>}
+
+          <div className="adm-data-boundary" role="note" aria-label="部署数据边界">
+            <div>
+              <strong>可部署后同步</strong>
+              <p>积分汇总与日趋势、平台账号和客户资料、账号日级与等级快照、开户衍生数据、试用转正式识别；CRM 的 23 类授权对象当前仅同步到隔离测试表。</p>
+            </div>
+            <div>
+              <strong>必须随恢复包保留</strong>
+              <p>组织、人员、渠道、产品和归属别名；全部经营回款与订单、目标、成本、覆盖值；售前生命周期和历史转化日期、正式交付；账号、角色、权限及系统配置。</p>
+            </div>
+          </div>
+
+          {canSyncCompute && (
+            <div className="adm-api-sync__control">
+              <div className="adm-section-head">
+                <div>
+                  <h3>积分、客户与转化同步</h3>
+                  <p>执行与每日任务相同的完整平台拉取，同时更新积分事实、客户账号、日级快照、开户统计和转化识别。</p>
+                </div>
+                <div className="adm-section-actions">
+                  <button className="adm-btn" type="button" onClick={handleSyncCompute} disabled={syncStatus === 'loading'}>{syncStatus === 'loading' ? '同步中…' : '同步积分与客户平台'}</button>
+                </div>
+              </div>
+              {syncMessage && <p className={`adm-message adm-message--${syncStatus}`} role={syncStatus === 'error' ? 'alert' : 'status'}>{syncMessage}</p>}
+            </div>
+          )}
+
+          <CrmSyncControl
+            user={user}
+            completedRunIds={completedCrmSyncRunIdsRef.current}
+            onCompleted={() => onDataChanged?.()}
+          />
         </section>
       )}
 
