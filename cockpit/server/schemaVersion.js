@@ -41,6 +41,10 @@ export const REQUIRED_COLUMNS = Object.freeze({
     'stat_date', 'account_id', 'deduct_points', 'video_deduct_points', 'voc_deduct_points',
     'avg_ai_reply_rate', 'synced_at',
   ],
+  fact_compute_health_daily: [
+    'stat_date', 'power_weighted_score', 'scored_count', 'weighted_balance_points',
+    'score_version', 'computed_at',
+  ],
   fact_account_level_daily: ['stat_date', 'account_id', 'level', 'synced_at'],
   fact_current_customer_deal: [
     'account_id', 'deal_date', 'from_level', 'to_level', 'nick_name', 'company_name',

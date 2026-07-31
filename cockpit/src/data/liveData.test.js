@@ -22,6 +22,7 @@ import {
   applyDashboardDataSnapshot,
   getChannelCompletionRows,
   getComputeCustomerRows,
+  getComputeHealthComparison,
   getComputeResourceHealth,
   getComputeUsageTrend,
   getKpiSeries,
@@ -342,6 +343,27 @@ test('uses only real external compute rows for customers and trend ranges', () =
   assert.deepEqual(getComputeUsageTrend({ dim: 'month', dateRange: ['2026-06-01', '2026-07-31'] }).map((row) => row.range), ['2026-07', '2026-06']);
   assert.deepEqual(getComputeUsageTrend({ dim: 'year', dateRange: ['2026-01-01', '2026-12-31'] }).map((row) => row.range), ['2026']);
   assert.equal(getComputeResourceHealth()[0].name, 'VOC分析');
+});
+
+test('stores an exact compute health comparison and clears it when the API has no baseline', () => {
+  applyDashboardDataSnapshot({
+    source: 'mysql',
+    computeHealthComparison: {
+      asOfDate: '2026-07-31',
+      baselineDate: '2026-06-30',
+      baselineScore: 47,
+      scoreVersion: 1,
+    },
+  });
+  assert.deepEqual(getComputeHealthComparison(), {
+    asOfDate: '2026-07-31',
+    baselineDate: '2026-06-30',
+    baselineScore: 47,
+    scoreVersion: 1,
+  });
+
+  applyDashboardDataSnapshot({ source: 'mysql', computeHealthComparison: null });
+  assert.equal(getComputeHealthComparison(), null);
 });
 
 test('merges background customer pages by phone instead of replacing the whole list', () => {

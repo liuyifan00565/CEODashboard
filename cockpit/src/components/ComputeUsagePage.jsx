@@ -1,5 +1,5 @@
 // 更新时间: 2026-07-31 CST
-// 更新内容: 健康分首屏改为主分数台 + 双条分布，优先处理收成次级操作行。
+// 更新内容: 健康分增加状态与真实上月同期，四档图例改为户数/冻结双行，优先处理强化为行动入口。
 // 更新时间: 2026-07-31 00:10:00 CST
 // 更新内容: 删除「经营判断」卡（含它独有的四个分群筛选入口与判定阶梯）；
 //           日度趋势改为主对话消耗柱 + 增值功能合计折线（双纵轴）。
@@ -32,6 +32,7 @@ import AppIcon from './AppIcon';
 import EChart from './EChart';
 import {
   getComputeCustomerRows,
+  getComputeHealthComparison,
   getComputeHealthIntegrity,
   getComputeResourceHealth,
   getComputeOverview,
@@ -42,6 +43,7 @@ import {
 import {
   COMPUTE_HEALTH_CONFIG, buildComputeHealth, isNoiseAccount, resolveAmountTier, TOP_LIST_SIZE,
 } from '../lib/computeHealth';
+import { formatComputeHealthComparison } from '../lib/computeHealthComparison';
 import { COLOR } from '../lib/format';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
@@ -1366,7 +1368,7 @@ function Panel({ className = '', title, sub, active, animate = true, panelRef = 
 function HealthScorePanel({
   health, active, activeReason, onSelectReason, activeBand, onSelectBand, onSelectFocus,
   activeCross, onSelectCross, activeTrial, onSelectTrial, activeFocus = false,
-  partial = false, loadedCount = 0,
+  comparison = null, partial = false, loadedCount = 0,
 }) {
   const scoredCount = health.scoredCount;
   // 交叉表折叠后，合计上到标题行——收起状态不能变成「什么都没有」。
@@ -1392,6 +1394,11 @@ function HealthScorePanel({
   const scoredBands = health.byBand.filter((band) => band.count > 0);
   const bandFrozenTotal = scoredBands.reduce((sum, band) => sum + band.frozen, 0);
   const stuckBand = scoredBands.find((band) => band.key === 'stuck');
+  const weightedBand = health.byBand.find((band) => health.powerWeightedScore >= band.min)
+    ?? health.byBand.at(-1);
+  const comparisonView = comparison
+    ? formatComputeHealthComparison(health.powerWeightedScore, comparison.baselineScore)
+    : null;
 
   return (
     <Panel
@@ -1405,7 +1412,21 @@ function HealthScorePanel({
       <div className="cpu-hs">
         <div className="cpu-hs__hero">
           <strong>{health.powerWeightedScore}</strong>
-          <span>积分加权健康分</span>
+          <div className="cpu-hs__hero-meta">
+            <span className="cpu-hs__hero-label">积分加权健康分</span>
+            {weightedBand ? (
+              <em className="cpu-hs__hero-state">
+                <i style={{ background: HEALTH_BAND_COLORS[weightedBand.key] }} aria-hidden="true" />
+                整体{weightedBand.label}
+              </em>
+            ) : null}
+            {comparisonView ? (
+              <span className="cpu-hs__comparison">
+                较上月同期
+                <b className={comparisonView.tone}>{comparisonView.value}</b>
+              </span>
+            ) : null}
+          </div>
         </div>
 
         <div className="cpu-hs-bands" aria-label="健康分分档分布">
@@ -1459,14 +1480,17 @@ function HealthScorePanel({
                   title={`${formatInt(band.count)} 个客户 · 余额 ${formatInt(band.balance)} 点 · 到期冻结 ${formatInt(band.frozen)} 点`}
                   onClick={() => onSelectBand(band.key)}
                 >
-                  <i style={{ background: HEALTH_BAND_COLORS[band.key] }} aria-hidden="true" />
-                  <span>{band.label}</span>
-                  <b>{formatInt(band.count)}</b>
-                  {/* 金额与人数同字重：条宽按人数（业务已定），
-                      但字重若也偏向人数，整条就在替页面说「人数才是重点」，
-                      而钱的真相相反——消耗达标条宽 41% 只握 14% 的冻结，
-                      几乎没消耗条宽 28% 却握 47%。 */}
-                  <em className="cpu-hs-bands__money">冻结 {formatPoints(band.frozen)}</em>
+                  <i className="cpu-hs-bands__marker" style={{ background: HEALTH_BAND_COLORS[band.key] }} aria-hidden="true" />
+                  <span className="cpu-hs-bands__primary">
+                    <span>{band.label}</span>
+                    <b>{formatInt(band.count)} <em>家</em></b>
+                  </span>
+                  {/* 户数与金额上下排列但保持同一数字层级：条宽按人数，经营优先级看冻结，
+                      两者都不能靠字重暗示谁更重要。 */}
+                  <span className="cpu-hs-bands__secondary">
+                    <span>到期冻结</span>
+                    <b>{formatPoints(band.frozen)}</b>
+                  </span>
                   <span className="cpu-sr-only">，点击筛选该档客户并跳转到明细表</span>
                 </button>
               </li>
@@ -1897,6 +1921,15 @@ export default function ComputeUsagePage({
     },
     [customers, hasSevenDayUsage]
   );
+  const rawHealthComparison = getComputeHealthComparison();
+  const healthComparison = useMemo(() => {
+    const integrity = getComputeHealthIntegrity();
+    if (!rawHealthComparison || !health || rawHealthComparison.asOfDate !== integrity?.anchorDate) {
+      return null;
+    }
+    const baselineScore = Number(rawHealthComparison.baselineScore);
+    return Number.isFinite(baselineScore) ? { ...rawHealthComparison, baselineScore } : null;
+  }, [health, rawHealthComparison]);
   const healthByKey = useMemo(
     () => new Map((health?.rows ?? []).map((row) => [customerHealthKey(row), row.health])),
     [health]
@@ -2373,6 +2406,7 @@ export default function ComputeUsagePage({
           onSelectCross={applyCustomerCrossFilter}
           activeTrial={customerTrialFilter}
           onSelectTrial={applyCustomerTrialFilter}
+          comparison={healthComparison}
         />
       ) : (
         <div className="cpu-sync cpu-sync--loading" role="status">

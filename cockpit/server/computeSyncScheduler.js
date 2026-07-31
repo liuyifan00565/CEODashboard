@@ -1,4 +1,6 @@
 /*
+ 更新时间: 2026-07-31 CST
+ 更新内容: 账号与 D-1 消耗同步成功后写入当日健康分快照。
  更新时间: 2026-07-28 CST
  更新内容: 平台账号同步同时写入 fact_platform_account_daily 的 D-1 逐日消耗，并重新解析 customer_id。
  更新时间: 2026-07-28 CST
@@ -34,6 +36,7 @@ import {
   platformAccountConfigFromEnv,
   yesterdayBeijingDate,
 } from './platformAccountSync.js';
+import { persistCurrentComputeHealthSnapshot } from './computeHealthSnapshot.js';
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const RETRY_DELAY_MS = 30 * 60 * 1000;
@@ -115,6 +118,13 @@ async function runPlatformAccountSync(now) {
       const deals = levelDate
         ? await detectCurrentCustomerDeals(connection, { snapshotDate: levelDate })
         : null;
+      let computeHealthSnapshot;
+      try {
+        computeHealthSnapshot = await persistCurrentComputeHealthSnapshot(connection);
+      } catch (err) {
+        console.error(`[compute-sync] 健康分快照失败：${err.message}`);
+        computeHealthSnapshot = { status: 'error', error: err.message };
+      }
       return {
         platformAccounts: accounts,
         platformAccountsMatched: snapshot.matched,
@@ -124,6 +134,7 @@ async function runPlatformAccountSync(now) {
         platformAccountDailyDate: statDate,
         platformAccountDailyRows: dailyRows,
         currentCustomerDeals: deals,
+        computeHealthSnapshot,
       };
     } finally {
       await connection.end();

@@ -16,6 +16,10 @@ const CHURN_THRESHOLD_DAYS = 180;
 // 归因排行里「前 N 个客户覆盖多少算力」的 N，也是运营一次能拉的清单长度。
 export const TOP_LIST_SIZE = 20;
 
+// 每日健康分快照只允许同算法版本互比。任何会改变分数结果的公式、阈值或分母口径
+// 调整都必须提升此版本；否则页面会把两套算法的差异误报成经营变化。
+export const COMPUTE_HEALTH_SCORE_VERSION = 1;
+
 /**
  * 大促月的期望上调系数；其余月份由「全年加权和 = 12」反解，保证年度总量守恒。
  *

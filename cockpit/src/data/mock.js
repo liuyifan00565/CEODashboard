@@ -1573,6 +1573,9 @@ export function applyDashboardDataSnapshot(snapshot) {
   if (snapshot.computeHealthIntegrity) {
     COMPUTE_HEALTH_INTEGRITY = snapshot.computeHealthIntegrity;
   }
+  if (Object.prototype.hasOwnProperty.call(snapshot, 'computeHealthComparison')) {
+    COMPUTE_HEALTH_COMPARISON = snapshot.computeHealthComparison ?? null;
+  }
   if (Array.isArray(snapshot.computeCustomerRows)) {
     replaceArray(COMPUTE_CUSTOMER_ROWS, snapshot.computeCustomerRows);
     reindexComputeCustomerRows();
@@ -1599,6 +1602,7 @@ export function applyBusinessDashboardSnapshot(snapshot) {
     'computeCustomerRows',
     'computeResourceHealth',
     'computeHealthIntegrity',
+    'computeHealthComparison',
   ].forEach((key) => delete businessSnapshot[key]);
 
   return applyDashboardDataSnapshot(businessSnapshot);
@@ -1617,6 +1621,7 @@ export function applyComputeDashboardSnapshot(snapshot) {
     // computeHealthIntegrity 漏了一次，后果是健康分拿不到观察窗天数、
     // 消化率分母塌成 quota/365、92% 的客户消化维被顶满、加权分虚高 12 分。
     computeHealthIntegrity: snapshot?.computeHealthIntegrity,
+    computeHealthComparison: snapshot?.computeHealthComparison ?? null,
   };
 
   return applyDashboardDataSnapshot(computeSnapshot);
@@ -1625,9 +1630,14 @@ export function applyComputeDashboardSnapshot(snapshot) {
 // 日表窗口的完整性与观察窗天数。健康分要用它决定「今天」是哪天、
 // 以及消化率的分母按几天折算——写死会在生产库回填不足时静默算错。
 let COMPUTE_HEALTH_INTEGRITY = null;
+let COMPUTE_HEALTH_COMPARISON = null;
 
 export function getComputeHealthIntegrity() {
   return COMPUTE_HEALTH_INTEGRITY;
+}
+
+export function getComputeHealthComparison() {
+  return COMPUTE_HEALTH_COMPARISON;
 }
 
 export function appendComputeCustomerRows(rows = []) {

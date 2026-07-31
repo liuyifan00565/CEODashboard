@@ -319,6 +319,20 @@ CREATE TABLE fact_compute_customer_summary_period (
   PRIMARY KEY (start_time, end_time)
 );
 
+CREATE TABLE fact_compute_health_daily (
+  stat_date date NOT NULL,
+  power_weighted_score smallint NOT NULL,
+  scored_count integer NOT NULL,
+  weighted_balance_points bigint NOT NULL,
+  score_version integer NOT NULL,
+  computed_at timestamp(0) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (stat_date),
+  CONSTRAINT fact_compute_health_daily_score_range CHECK (power_weighted_score BETWEEN 0 AND 100),
+  CONSTRAINT fact_compute_health_daily_scored_count_nonnegative CHECK (scored_count >= 0),
+  CONSTRAINT fact_compute_health_daily_weight_nonnegative CHECK (weighted_balance_points >= 0),
+  CONSTRAINT fact_compute_health_daily_version_positive CHECK (score_version > 0)
+);
+
 CREATE TABLE fact_compute_level_deduct_period (
   start_time bigint NOT NULL,
   end_time bigint NOT NULL,

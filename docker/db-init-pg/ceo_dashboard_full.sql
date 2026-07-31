@@ -215,6 +215,7 @@ ALTER TABLE IF EXISTS ONLY public.fact_customer_refund DROP CONSTRAINT IF EXISTS
 ALTER TABLE IF EXISTS ONLY public.fact_compute_usage_daily DROP CONSTRAINT IF EXISTS fact_compute_usage_daily_uniq_stat_date;
 ALTER TABLE IF EXISTS ONLY public.fact_compute_usage_daily DROP CONSTRAINT IF EXISTS fact_compute_usage_daily_pkey;
 ALTER TABLE IF EXISTS ONLY public.fact_compute_platform_period DROP CONSTRAINT IF EXISTS fact_compute_platform_period_pkey;
+ALTER TABLE IF EXISTS ONLY public.fact_compute_health_daily DROP CONSTRAINT IF EXISTS fact_compute_health_daily_pkey;
 ALTER TABLE IF EXISTS ONLY public.fact_compute_customer_summary_period DROP CONSTRAINT IF EXISTS fact_compute_customer_summary_period_pkey;
 ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS dim_user_uq_user_username;
 ALTER TABLE IF EXISTS ONLY public.dim_user DROP CONSTRAINT IF EXISTS dim_user_pkey;
@@ -276,6 +277,7 @@ DROP TABLE IF EXISTS public.fact_delivery_order;
 DROP TABLE IF EXISTS public.fact_customer_refund;
 DROP TABLE IF EXISTS public.fact_compute_usage_daily;
 DROP TABLE IF EXISTS public.fact_compute_platform_period;
+DROP TABLE IF EXISTS public.fact_compute_health_daily;
 DROP TABLE IF EXISTS public.fact_compute_customer_summary_period;
 DROP TABLE IF EXISTS public.dim_user;
 DROP TABLE IF EXISTS public.dim_staff;
@@ -958,6 +960,24 @@ CREATE TABLE public.fact_compute_customer_summary_period (
     video_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
     voc_deduct_points numeric(20,1) DEFAULT 0 NOT NULL,
     synced_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: fact_compute_health_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fact_compute_health_daily (
+    stat_date date NOT NULL,
+    power_weighted_score smallint NOT NULL,
+    scored_count integer NOT NULL,
+    weighted_balance_points bigint NOT NULL,
+    score_version integer NOT NULL,
+    computed_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT fact_compute_health_daily_score_range CHECK (((power_weighted_score >= 0) AND (power_weighted_score <= 100))),
+    CONSTRAINT fact_compute_health_daily_scored_count_nonnegative CHECK ((scored_count >= 0)),
+    CONSTRAINT fact_compute_health_daily_weight_nonnegative CHECK ((weighted_balance_points >= 0)),
+    CONSTRAINT fact_compute_health_daily_version_positive CHECK ((score_version > 0))
 );
 
 
@@ -2275,6 +2295,7 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260729_revenue_structure_unallocated	20260729_revenue_structure_unallocated.sql	2026-07-29 10:00:00
 20260730_account_page_access	20260730_account_page_access.sql	2026-07-30 10:00:00
 20260730_custom_role	20260730_custom_role.sql	2026-07-30 14:00:00
+20260731_compute_health_daily	20260731_compute_health_daily.sql	2026-07-31 12:00:00
 20260731_presale_conversion_identity_channels	补齐六月成交客户别名；售前显式渠道优先于平台销售代称	2026-07-31 11:30:00
 \.
 
@@ -2807,6 +2828,14 @@ ALTER TABLE ONLY public.dim_user
 
 ALTER TABLE ONLY public.fact_compute_customer_summary_period
     ADD CONSTRAINT fact_compute_customer_summary_period_pkey PRIMARY KEY (start_time, end_time);
+
+
+--
+-- Name: fact_compute_health_daily fact_compute_health_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fact_compute_health_daily
+    ADD CONSTRAINT fact_compute_health_daily_pkey PRIMARY KEY (stat_date);
 
 
 --
