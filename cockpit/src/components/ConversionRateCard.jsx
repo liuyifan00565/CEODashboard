@@ -8,6 +8,7 @@ import {
 import { deltaArrow } from '../lib/format';
 import { matchesSearchTerm } from '../lib/searchMatch';
 import { sparklinePath } from '../lib/sparkline';
+import ConversionRateModal from './ConversionRateModal';
 import SearchResultBorder from './SearchResultBorder';
 import './OpeningMetricCards.css';
 import './ConversionRateCard.css';
@@ -39,6 +40,7 @@ function Sparkline({ trend }) {
 
 export default function ConversionRateCard({ searchTerm = '', dataLoader = DEFAULT_LOADER }) {
   const [state, setState] = useState({ status: 'loading', trend: [], error: '' });
+  const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -73,28 +75,39 @@ export default function ConversionRateCard({ searchTerm = '', dataLoader = DEFAU
       : '当前客户成交追踪暂无数据';
 
   return (
-    <SearchResultBorder active={matchesSearchTerm(CARD_KEYWORDS, searchTerm)}>
-      <div className="opening-metric-card conversion-rate-card" aria-label="月度成交率">
-        <div className="opening-metric-card__title">月度成交率</div>
-        <div className="opening-metric-card__main">
-          <span className="opening-metric-card__value">{ready ? current.rate.toFixed(1) : '—'}</span>
-          <span className="opening-metric-card__unit">%</span>
-        </div>
-        {ready && Number.isFinite(previous?.rate) && (
-          <div className="opening-metric-card__trend">
-            <span className="opening-metric-card__compare">较上月</span>
-            <span className={`opening-metric-card__delta ${current.rate >= previous.rate ? 'up' : 'down'}`}>
-              {formatPpDelta(current.rate - previous.rate)}
-            </span>
+    <>
+      <SearchResultBorder active={matchesSearchTerm(CARD_KEYWORDS, searchTerm)}>
+        <button
+          className="opening-metric-card conversion-rate-card"
+          type="button"
+          aria-label="月度成交率，点击查看月度对比"
+          onClick={() => setModalOpen(true)}
+          disabled={!ready}
+        >
+          <div className="opening-metric-card__title">月度成交率</div>
+          <div className="opening-metric-card__main">
+            <span className="opening-metric-card__value">{ready ? current.rate.toFixed(1) : '—'}</span>
+            <span className="opening-metric-card__unit">%</span>
           </div>
-        )}
-        {ready && <Sparkline trend={trend} />}
-        <div className="opening-metric-card__hint">
-          {state.status === 'loading' && '月度成交数据加载中…'}
-          {state.status === 'error' && state.error}
-          {state.status === 'ready' && helper}
-        </div>
-      </div>
-    </SearchResultBorder>
+          {ready && Number.isFinite(previous?.rate) && (
+            <div className="opening-metric-card__trend">
+              <span className="opening-metric-card__compare">较上月</span>
+              <span className={`opening-metric-card__delta ${current.rate >= previous.rate ? 'up' : 'down'}`}>
+                {formatPpDelta(current.rate - previous.rate)}
+              </span>
+            </div>
+          )}
+          {ready && <Sparkline trend={trend} />}
+          <div className="opening-metric-card__hint">
+            {state.status === 'loading' && '月度成交数据加载中…'}
+            {state.status === 'error' && state.error}
+            {state.status === 'ready' && helper}
+          </div>
+        </button>
+      </SearchResultBorder>
+      {modalOpen && (
+        <ConversionRateModal trend={trend} onClose={() => setModalOpen(false)} />
+      )}
+    </>
   );
 }

@@ -4,6 +4,7 @@
 <!-- Update time: 2026-07-28 CST | Update content: 当前试用用户分布只统计最新当前客户快照中到期日不早于快照日的试用版账号，排除已过期试用。 -->
 <!-- Update time: 2026-07-28 CST | Update content: ROI 全面下线：不再计算，也不再由任何接口返回（移除 channelRoi 数组、kpiDerived.roi/channelRoi、channelExpenseRatio[].roi、成本维护 periods[].roi）。告警改按费比判定：>53% 标红，>0 且 ≤35.3% 标优。成本维护页 ROI 展示替换为费比。各渠道费比卡主数字固定一位小数，卡内不再展示产出比。 -->
 <!-- Update time: 2026-07-28 CST | Update content: Presale deal version share now reads paid accounts from the latest current-customer snapshot by opened_at; exact roster names determine channels and unconfirmed temporary aliases remain unassigned. -->
+<!-- Update time: 2026-07-31 CST | Update content: 首页「月度成交率」卡可点击打开近六个月同源 API 对比，弹窗逐月展示成交率、成交数、所有可能成交数与追踪覆盖状态。 -->
 <!-- Update time: 2026-07-31 CST | Update content: 首页「月度成交率」卡与交付页顶部卡及月度图统一读取账号/API 月度成交率，并固定使用当前报告月，不再跟随收入业务月或使用 Excel 试用池口径。 -->
 <!-- Update time: 2026-07-27 CST | Update content: 费比分母统一改为不含税回款（回款 ÷ 1.06）；首页总成本 ROI 卡替换为试用转化率卡，卡内展示近 6 个月月度转化率 sparkline。 -->
 <!-- Update time: 2026-07-27 CST | Update content: 内置积分定时同步触发时间由北京时间 00:10 改为 06:00，避开上游平台尚未完成 D-1 日聚合的窗口，消除 D-1 长期落成空值、次日才回填的滞后。 -->
@@ -108,7 +109,7 @@
 - 成本趋势返回 `{ yearMonth, label, adCost, laborCost, totalCost, channels }` 以兼容旧前端字段；费比统一使用 `totalCost`，即 all-inclusive 费用或旧结构的运营+人力（渠道运营 + 销售人力 + 市场人力 + 交付人力）总和。ROI 已全面下线，服务端不再计算，接口不再返回任何 `roi` 字段。
 - 各渠道费比卡的状态阈值直接按费比判定：`costRatio > 53` 标红告警，`costRatio > 0 && costRatio <= 35.3` 标优，其余为中性；费比为 0（无回款或无成本）两种情况都不标优。该阈值等价于原先的 `roi < 2` 标红、`roi >= 3` 标优。卡片只展示费比主数字（固定一位小数）与费用、回款明细。
 - 费比统一按不含税回款计算：`费比 = 费用 ÷ (净回款 ÷ 1.06) × 100%`（增值税率 6%），分母为 0 时记为 0。总投入费比、各渠道费比卡、KPI 费用卡副标题、成本维护 `periods[].costRatio` 以及 `/api/dashboard-data` 的 `kpiDerived.costRatio`、`channelExpenseRatio[].costRatio` 都走这一口径。`/api/dashboard-data` 不再返回 `channelRoi` 数组。
-- 首页「月度成交率」卡：与交付页顶部同名卡及月度成交率图读取同一份 `/api/presale-trials.currentCustomer.monthlyConversionPool`。口径为当月成交账号数 ÷ 当月所有可能成交账号数，分子分母都按成交月归月；成交追踪未覆盖或分母不足 20 的月份不显示比率。首页固定使用北京时间 D-1 所在的当前报告月，不跟随由收入 Excel 决定的经营月份；近 6 个月 sparkline 使用同一账号/API 月度序列，不回退售前 Excel 试用池口径。
+- 首页「月度成交率」卡：与交付页顶部同名卡及月度成交率图读取同一份 `/api/presale-trials.currentCustomer.monthlyConversionPool`。口径为当月成交账号数 ÷ 当月所有可能成交账号数，分子分母都按成交月归月；成交追踪未覆盖或分母不足 20 的月份不显示比率。首页固定使用北京时间 D-1 所在的当前报告月，不跟随由收入 Excel 决定的经营月份；近 6 个月 sparkline 使用同一账号/API 月度序列，不回退售前 Excel 试用池口径。点击卡片打开近六个月月度对比弹窗；折线、逐月成交率、成交数、所有可能成交数与追踪覆盖状态全部复用卡片已加载的同一序列，不再次查询或换用其他来源。
 - 开户数：首页两张卡为“新增试用版”和“新增正式版”，都取 `/api/dashboard-data.openingAccountMetrics`
   的 `trialOpenings` / `officialOpenings`，值为北京时间 D-1 当天的新增账号数，`较前日` 对比 D-2。
   `delta` 是**户数增减**而不是百分比：日开户常常只有个位数，环比会把 +1 放大成 +100%、把 2→3 说成 +50%。
