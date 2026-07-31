@@ -31,7 +31,7 @@ const ALL_AGE_BAND_KEYS = AGE_BAND_OPTIONS.map((option) => option.value);
 /** 月度成交率图的三条系列，名字必须与 option.series 的 name 逐字一致。 */
 const MONTHLY_SERIES_LEGEND = [
   { name: '可能成交合计', tone: 'slate' },
-  { name: '当月成交', tone: 'magenta' },
+  { name: '当月成交', tone: 'violet' },
   { name: '当月成交率', tone: 'magenta' },
 ];
 
@@ -47,7 +47,7 @@ const MONTHLY_SERIES_LEGEND = [
  */
 function MonthlyRateLegend({ seriesSelected, onSeriesToggle, ageKeys, onAgeToggle, tokens }) {
   const palette = tokens.theme === 'light' ? CATEGORICAL_LIGHT : CATEGORICAL;
-  const toneColor = { slate: palette.slate, magenta: palette.magenta };
+  const toneColor = { slate: palette.slate, violet: palette.violet, magenta: palette.magenta };
   const toggleAge = (key) => {
     const next = ageKeys.includes(key) ? ageKeys.filter((item) => item !== key) : [...ageKeys, key];
     // 至少留一档，全关掉分母就空了
@@ -551,7 +551,7 @@ function buildMonthlyRateOption({ trend, tokens, selectedAgeBands = null, series
         const divider = `<div style="margin:7px 0 5px;border-top:1px solid ${tokens.chartTooltipBorder}"></div>`;
         return [
           `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel} 成交</div>`,
-          line('当月成交', `${formatInt(row.deals)}`, palette.magenta),
+          line('当月成交', `${formatInt(row.deals)}`, palette.violet),
           line(
             excludedBands.length ? '可能成交（已筛账龄）' : '可能成交合计',
             `${formatInt(row.pool)}`,
@@ -628,16 +628,20 @@ function buildMonthlyRateOption({ trend, tokens, selectedAgeBands = null, series
       {
         // 分子。与分母同一根线性刻度、同一个 0 基线，因此两根柱的高度之比就是真实之比。
         // 这根柱只有分母的 4%，矮到几乎看不见，所以它的数字必须标出来。
+        //
+        // 用品牌紫而不是品红：分子柱永远贴着轴（只有分母的 4%），成交率低的月份
+        // 率的点也贴着轴，两者同色时线直接糊进柱子里看不见了。
+        // 品红整个看板只留给「成交率」这一族，紫色留给「成交」——两张图都照此。
         name: '当月成交',
         type: 'bar',
         yAxisIndex: 0,
         barMaxWidth: 18,
-        itemStyle: { color: palette.magenta, borderRadius: [2, 2, 0, 0] },
+        itemStyle: { color: palette.violet, borderRadius: [2, 2, 0, 0] },
         label: {
           show: true,
           position: 'top',
           distance: 2,
-          color: palette.magenta,
+          color: palette.violet,
           fontSize: 10,
           fontWeight: 700,
           formatter: ({ value }) => (Number(value) > 0 ? formatInt(value) : ''),
@@ -646,14 +650,16 @@ function buildMonthlyRateOption({ trend, tokens, selectedAgeBands = null, series
       },
       {
         // 与队列图共用品红：两张图上的「成交率」是同一族指标，颜色必须一致。
+        // z 高于柱子，且点描一圈底色的边：率低的月份点会压在分子柱上，
+        // 没有这圈边，点和柱糊在一起就读不出率落在哪。
         name: '当月成交率',
         type: 'line',
         yAxisIndex: 1,
-        z: 5,
+        z: 6,
         smooth: false,
         connectNulls: false,
         lineStyle: { width: 2.4, color: palette.magenta },
-        itemStyle: { color: palette.magenta },
+        itemStyle: { color: palette.magenta, borderColor: tokens.chartPointBorder, borderWidth: 1.5 },
         data: trend.map(ratePoint),
         silent: !hasAnyRate,
       },

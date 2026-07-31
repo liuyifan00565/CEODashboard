@@ -82,3 +82,22 @@ test('自带图例不画但要留着：selected 仍是系列显隐的开关，�
     /const MONTHLY_SERIES_LEGEND = \[\s*\{ name: '可能成交合计'[\s\S]*?\{ name: '当月成交'[\s\S]*?\{ name: '当月成交率'/,
   );
 });
+
+test('分子柱与成交率线不能同色：率低的月份两者都贴着轴，同色就糊在一起', () => {
+  const dealSeries = monthlyRateSource.slice(
+    monthlyRateSource.indexOf("name: '当月成交'"),
+    monthlyRateSource.indexOf("name: '当月成交率'"),
+  );
+  assert.match(dealSeries, /itemStyle: \{ color: palette\.violet/, '成交用品牌紫');
+  assert.doesNotMatch(dealSeries, /palette\.magenta/, '品红整个看板只留给成交率这一族');
+
+  const rateSeries = monthlyRateSource.slice(monthlyRateSource.indexOf("name: '当月成交率'"));
+  assert.match(rateSeries.slice(0, 500), /lineStyle: \{ width: 2\.4, color: palette\.magenta \}/);
+  // 率的点会压在分子柱上，必须画在柱子之上并描一圈底色边，否则读不出率落在哪
+  assert.match(rateSeries.slice(0, 500), /z: 6/);
+  assert.match(rateSeries.slice(0, 500), /borderColor: tokens\.chartPointBorder/);
+
+  // 图例上的色块也要跟着改，否则图例与图上对不上
+  assert.match(deliveryPanelSource, /\{ name: '当月成交', tone: 'violet' \}/);
+  assert.match(deliveryPanelSource, /\{ name: '当月成交率', tone: 'magenta' \}/);
+});
