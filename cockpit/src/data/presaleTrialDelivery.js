@@ -428,6 +428,78 @@ export function buildAccountTrialCohorts(cohortsByMonth, snapshotDate, selectedM
   };
 }
 
+// 账龄分档，从新到旧；图上自下而上按这个顺序堆叠。
+export const TRIAL_AGE_BANDS = Object.freeze([
+  { key: 'new', label: '本月新开' },
+  { key: 'd60', label: '开通 0-2 月' },
+  { key: 'd180', label: '开通 2-6 月' },
+  { key: 'old', label: '开通 6 月以上' },
+]);
+
+/**
+ * 月度成交率的覆盖判定。这里比队列图简单：分子分母都按成交月归月，
+ * 直接看该月与成交追踪窗口的关系即可，不用推算成交窗口。
+ * - untracked：整月都在追踪窗口之外，一笔都观察不到。
+ * - partial：与窗口有交集但没被完整覆盖，当月成交数是下限，画空心点。
+ * - covered：整月落在窗口内，实心点。
+ */
+export function resolveMonthCoverage(monthKey, { start, end } = {}) {
+  if (!start || !end) return 'untracked';
+  const monthStart = `${monthKey}-01`;
+  const monthEnd = monthEndDate(monthKey);
+  if (monthEnd < start || monthStart > end) return 'untracked';
+  return monthStart >= start && monthEnd <= end ? 'covered' : 'partial';
+}
+
+/**
+ * 月度成交率：`当月成交 ÷ 当月所有可能发生的成交`，全部按成交月归月。
+ *
+ * 分母是「该月内任一时刻是试用账号的账号」（成交的算到成交前那一段），因此**分子必然是
+ * 分母的子集**，图上柱高与成交数能直接相除。分母不按账龄收窄——收窄就破坏子集关系——而是
+ * 按账龄摊成四段：本地 2026-06 的 1296 个可能成交里有 991 个开通超半年、成交率 0.1%，
+ * 把新开试用真实的 15–18% 摊薄成 4.0%。摊开之后「卖得差」和「囤了太多死试用」才分得开。
+ */
+export function buildMonthlyConversionRate(poolRows = [], { selectedMonthKey, dealTrackingRange = {} } = {}) {
+  const byMonth = new Map();
+  for (const row of poolRows || []) {
+    const monthKey = String(row.monthKey);
+    if (!OPENED_MONTH_PATTERN.test(monthKey)) continue;
+    if (!byMonth.has(monthKey)) byMonth.set(monthKey, { monthKey, bands: {}, pool: 0, deals: 0 });
+    const month = byMonth.get(monthKey);
+    const pool = Number(row.poolCount || 0);
+    const deals = Number(row.dealCount || 0);
+    month.bands[String(row.ageBand)] = { pool, deals };
+    month.pool += pool;
+    month.deals += deals;
+  }
+
+  const months = [...byMonth.values()]
+    .filter((row) => row.pool > 0)
+    .sort((left, right) => left.monthKey.localeCompare(right.monthKey))
+    .map((row) => {
+      const coverage = resolveMonthCoverage(row.monthKey, dealTrackingRange);
+      const ratable = coverage !== 'untracked' && row.pool >= MIN_RATE_DENOMINATOR;
+      return {
+        ...row,
+        // 每档都补齐，缺档在图上要画成 0 而不是断层。
+        bands: Object.fromEntries(TRIAL_AGE_BANDS.map((band) => [
+          band.key,
+          row.bands[band.key] || { pool: 0, deals: 0 },
+        ])),
+        coverage,
+        conversionRate: ratable ? calculateConversionRate(row.deals, row.pool) : null,
+        monthLabel: toMonthLabel(row.monthKey),
+        isSelected: row.monthKey === selectedMonthKey,
+      };
+    });
+
+  return {
+    months,
+    totalDeals: months.reduce((sum, row) => sum + row.deals, 0),
+    dealTrackingRange: { start: dealTrackingRange?.start || '', end: dealTrackingRange?.end || '' },
+  };
+}
+
 // 存量视角：截止统计日累计开过多少试用账号，现在分别落在哪个状态。
 // 与队列视角对账：累计转正 = Σ 各月队列的累计成交。
 export function buildTrialInventory({ trials = [], asOfDate }) {
@@ -744,6 +816,13 @@ export function buildPresaleTrialSnapshot({
       currentCustomer.dealTrackingRange,
     )
     : null;
+  // 队列图按开通月，这张按成交月——两条轴含义不同，所以是两张图，不是一张图上两组系列。
+  const monthlyConversionRate = usesCurrentCustomerSnapshot
+    ? buildMonthlyConversionRate(currentCustomer.monthlyConversionPool, {
+      selectedMonthKey: monthKey,
+      dealTrackingRange: currentCustomer.dealTrackingRange,
+    })
+    : null;
   // 所选月开通数从同一份按月明细里取，不再单独查库，两处不可能对不上。
   const snapshotTrialOpenedInMonth = accountTrialInventory
     ? (accountTrialInventory.months.find((row) => row.monthKey === monthKey)?.stillTrial || 0)
@@ -1021,6 +1100,8 @@ export function buildPresaleTrialSnapshot({
     accountKnownDealTotal: accountTrialInventory?.totalKnownDeals ?? 0,
     accountUnknownTotal: accountTrialInventory?.totalUnknown ?? 0,
     accountDealTrackingRange: accountTrialInventory?.dealTrackingRange || null,
+    // 按成交月的月度成交率：分子分母同月同源，分子是分母的子集。
+    monthlyConversionRate: monthlyConversionRate?.months || null,
     trialInventory,
     versionFunnel,
     versionFunnelByChannel,

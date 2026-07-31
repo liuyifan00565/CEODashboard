@@ -415,6 +415,150 @@ function buildAccountConversionTrendOption({ trend, tokens }) {
   };
 }
 
+const MONTH_COVERAGE_NOTE = {
+  untracked: '本月整月都在成交追踪窗口之外，一笔成交都观察不到，算不出成交率',
+  partial: '成交追踪窗口只覆盖本月的一部分，当月成交是下限，成交率偏低',
+  covered: '',
+};
+
+// 月度成交率：一条**成交月**轴，分子分母同月同源。
+// 堆叠柱是分母「本月所有可能发生的成交」按试用账龄摊开，线是把四档合起来的成交率——
+// 柱高就是分母，读者能在图上直接除出线上的数。
+//
+// 分母不按账龄收窄：收窄就会让分子掉到分母外面（实测 6 月 52 笔成交里只有 22 笔的试用
+// 到期日在 6 月）。摊开而不收窄，既保住子集关系，又让「开通 6 月以上」那档的死试用
+// 一眼可见——本地 6 月它占分母 991/1296、成交率 0.1%，把新开试用的 14–18% 摊薄成 4.0%。
+function buildMonthlyRateOption({ trend, tokens }) {
+  const palette = tokens.theme === 'light' ? CATEGORICAL_LIGHT : CATEGORICAL;
+  const labels = trend.map((row) => row.monthKey.slice(2));
+  const hasAnyRate = trend.some((row) => row.conversionRate != null);
+  const bands = [
+    { key: 'new', name: '本月新开', color: palette.violet },
+    { key: 'd60', name: '开通 0-2 月', color: palette.cyan },
+    { key: 'd180', name: '开通 2-6 月', color: palette.indigo },
+    { key: 'old', name: '开通 6 月以上', color: palette.slate },
+  ];
+  // 空心点 = 追踪窗口只覆盖了本月一部分，实心点 = 整月都覆盖到。
+  const ratePoint = (row) => (row.conversionRate == null ? null : {
+    value: row.conversionRate,
+    symbol: row.coverage === 'covered' ? 'circle' : 'emptyCircle',
+    symbolSize: row.coverage === 'covered' ? 8 : 9,
+  });
+
+  return {
+    backgroundColor: 'transparent',
+    animationDuration: 420,
+    animationDurationUpdate: 280,
+    animationEasing: 'cubicOut',
+    aria: {
+      enabled: true,
+      description: '按成交月份的当月可能成交数（按试用账龄分档）与当月成交率',
+    },
+    grid: { top: 34, left: 8, right: 8, bottom: 6, containLabel: true },
+    legend: {
+      top: 0,
+      right: 0,
+      icon: 'roundRect',
+      itemWidth: 10,
+      itemHeight: 10,
+      itemGap: 14,
+      textStyle: { color: tokens.muted, fontSize: 11 },
+      data: [...bands.map((band) => band.name), '当月成交率'],
+    },
+    tooltip: {
+      trigger: 'axis',
+      appendToBody: true,
+      confine: true,
+      backgroundColor: tokens.chartTooltipBg,
+      borderColor: tokens.chartTooltipBorder,
+      borderWidth: 1,
+      padding: [11, 12],
+      extraCssText: 'border-radius:12px;backdrop-filter:blur(18px) saturate(140%);box-shadow:0 14px 34px rgba(0,0,0,.34)',
+      textStyle: { color: tokens.text, fontSize: 12, fontFamily: 'inherit' },
+      formatter: (params) => {
+        const row = trend[params?.[0]?.dataIndex ?? 0];
+        if (!row) return '';
+        const line = (name, value, color) => (
+          `<div style="display:flex;justify-content:space-between;gap:22px;line-height:1.8;color:${tokens.muted}">`
+          + `<span>${name}</span><b style="color:${color || tokens.text}">${value}</b></div>`
+        );
+        const note = (text) => (
+          `<div style="margin-top:7px;color:${tokens.muted};font-size:11px;max-width:230px;line-height:1.5">${text}</div>`
+        );
+        return [
+          `<div style="font-size:13px;font-weight:750;color:${tokens.text};margin-bottom:8px">${row.monthLabel} 成交</div>`,
+          ...bands.map((band) => {
+            const cell = row.bands[band.key] || { pool: 0, deals: 0 };
+            const rate = row.conversionRate == null || cell.pool === 0
+              ? ''
+              : ` · ${formatPct((cell.deals / cell.pool) * 100)}`;
+            return line(band.name, `${formatInt(cell.deals)} / ${formatInt(cell.pool)}${rate}`, band.color);
+          }),
+          line('合计', `${formatInt(row.deals)} / ${formatInt(row.pool)}`, tokens.text),
+          row.conversionRate == null
+            ? ''
+            : line('当月成交率', formatPct(row.conversionRate), palette.magenta),
+          MONTH_COVERAGE_NOTE[row.coverage] ? note(MONTH_COVERAGE_NOTE[row.coverage]) : '',
+        ].join('');
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLine: { lineStyle: { color: tokens.chartAxis } },
+      axisTick: { show: false },
+      axisLabel: { color: tokens.muted, fontSize: 10, interval: 0, hideOverlap: true },
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: '可能成交',
+        nameTextStyle: { color: tokens.muted, fontSize: 11, align: 'left' },
+        minInterval: 1,
+        splitLine: { lineStyle: { color: tokens.chartGrid, type: 'dashed' } },
+        axisLabel: { color: tokens.muted, fontSize: 11 },
+      },
+      {
+        // 不锁 0–100：这条率是「当月成交 ÷ 全部在试」，量级在个位数百分点，
+        // 锁死满量程会把线压成贴着 0 的一条直线。队列图那条是另一个量级，所以那边锁。
+        // 留 12% 上边距：最高点正好压在顶轴上会被当成图被截断了。
+        type: 'value',
+        min: 0,
+        boundaryGap: [0, '12%'],
+        splitLine: { show: false },
+        axisLabel: { color: tokens.muted, fontSize: 11, formatter: '{value}%' },
+      },
+    ],
+    series: [
+      ...bands.map((band, index) => ({
+        name: band.name,
+        type: 'bar',
+        stack: 'pool',
+        yAxisIndex: 0,
+        barMaxWidth: 26,
+        itemStyle: {
+          color: band.color,
+          borderRadius: index === bands.length - 1 ? [3, 3, 0, 0] : 0,
+        },
+        data: trend.map((row) => row.bands[band.key]?.pool || 0),
+      })),
+      {
+        // 与队列图共用品红：两张图上的「成交率」是同一族指标，颜色必须一致。
+        name: '当月成交率',
+        type: 'line',
+        yAxisIndex: 1,
+        z: 5,
+        smooth: false,
+        connectNulls: false,
+        lineStyle: { width: 2.4, color: palette.magenta },
+        itemStyle: { color: palette.magenta },
+        data: trend.map(ratePoint),
+        silent: !hasAnyRate,
+      },
+    ],
+  };
+}
+
 function buildConversionTrendOption({ trend, tokens }) {
   const labels = trend.map((row) => compactMonthLabel(row.monthLabel));
   // 未满观察窗的月份排在末尾，实线画到最后一个成熟月，其后接虚线表示还会继续走高。
@@ -1067,8 +1211,14 @@ export default function DeliveryPanel({
       : null,
     [snapshot, distributionMetric, distributionChannel, tokens, distributionTotal],
   );
-  // 有账号快照就画合并后的账号口径趋势；没有才回退售前明细的队列趋势。
+  // 有账号快照就画账号口径的队列趋势；没有才回退售前明细的队列趋势。
   const usesAccountTrend = Boolean(snapshot?.accountConversionTrend?.length);
+  const monthlyRateOption = useMemo(
+    () => (snapshot?.monthlyConversionRate?.length
+      ? buildMonthlyRateOption({ trend: snapshot.monthlyConversionRate, tokens })
+      : null),
+    [snapshot, tokens],
+  );
   const conversionTrendOption = useMemo(
     () => {
       if (snapshot?.accountConversionTrend?.length) {
@@ -1246,6 +1396,19 @@ export default function DeliveryPanel({
               <div className="dlv-empty" role="status">暂无可对比的试用队列。</div>
             )}
           </Panel>
+
+          {/* 上面那张按开通月，这张按成交月——两条轴含义不同，必须是两张图 */}
+          {monthlyRateOption && (
+            <Panel
+              className="dlv-card--conversion-trend"
+              title="月度成交率（按成交月份）"
+              subtitle={`柱高 = 当月所有可能发生的成交（该月内任一时刻是试用账号的账号，成交的算到成交前那一段），按试用账龄分四档 · 成交率 = 当月成交 ÷ 柱高，分子是分母的子集，图上能直接除 · 成交追踪只覆盖 ${snapshot.accountDealTrackingRange?.start || '—'} 至 ${snapshot.accountDealTrackingRange?.end || '—'}，窗口外的月份不给点，空心点表示只覆盖了半个月 · 分母不含去向不可还原的账号，是下限`}
+            >
+              <div className="dlv-trend-chart">
+                <EChart option={monthlyRateOption} style={{ height: '100%' }} />
+              </div>
+            </Panel>
+          )}
 
           <div className="dlv-overview-grid">
             <Panel

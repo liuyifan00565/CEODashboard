@@ -107,6 +107,71 @@ export async function readDealTrackingRange(connection) {
 }
 
 /**
+ * 月度成交率的分子与分母，按**成交月**归月（队列图按开通月，两条轴含义不同，所以是两张图）。
+ *
+ * `分母 = 该月内任一时刻是试用账号的去重账号`，也就是「这个月所有可能发生的成交」：
+ * - 仍是试用等级的：试用窗口与该月有交集（`opened_at <= 月末 AND expires_at >= 月初`）。
+ *   已到期的试用账号保留着自己的试用到期日，所以历史月份能真的还原出来，
+ *   不像 `fact_account_level_daily`（只有两天）根本回溯不了。
+ * - 已成交的：成交前那段仍然算试用（`opened_at <= 月末 AND deal_date >= 月初`），
+ *   成交当月计入，成交之后的月份不再计入。
+ *
+ * **分子必然是分母的子集**，这是选这个分母的唯一理由。试过「按当月到期的试用」当分母，
+ * 更贴近「决策时点」，但 6 月 50 笔成交里只有 22 笔的试用到期日在 6 月——24 笔在试用期
+ * 走完之前就成交了，分子会掉到分母外面，正是队列图刚拆掉的那个毛病。
+ *
+ * 按账龄分档返回：6 月的分母里有 991 个开通超半年的试用，成交率 0.1%，把新开试用真实的
+ * 15–17% 摊薄成 3.9%。分母不能为此收窄（收窄就破坏子集关系），只能把账龄摊开给人看。
+ *
+ * 当前等级已经不是试用、又查不到成交记录的账号（正式版 1539 个、个人版/免费版 1102 个）
+ * 进不了分母：它们的试用窗口已经不可还原（`expires_at` 现在是付费到期日）。分母因此是下限。
+ */
+export async function readMonthlyConversionPool(connection, { fromMonth, toMonth }) {
+  if (!fromMonth || !toMonth) return [];
+  const rows = await queryRows(connection, `
+    WITH conv AS (${FIRST_CONVERSION_PER_ACCOUNT_SQL}),
+    months AS (
+      SELECT generate_series(
+        date_trunc('month', ?::date), date_trunc('month', ?::date), '1 month'
+      )::date AS month_start
+    ),
+    pool AS (
+      SELECT m.month_start,
+             (m.month_start - p.opened_at::date) AS age_days,
+             c.deal_date
+      FROM months m
+      CROSS JOIN dim_platform_account p
+      LEFT JOIN conv c ON c.account_id = p.account_id
+      WHERE p.opened_at IS NOT NULL
+        AND p.opened_at::date <= (m.month_start + interval '1 month' - interval '1 day')
+        AND (
+          (c.account_id IS NULL AND p.level = ? AND p.expires_at >= m.month_start)
+          OR (c.account_id IS NOT NULL AND c.deal_date >= m.month_start)
+        )
+    )
+    SELECT to_char(month_start, 'YYYY-MM') AS month_key,
+           CASE WHEN age_days < 0 THEN 'new'
+                WHEN age_days < 60 THEN 'd60'
+                WHEN age_days < 180 THEN 'd180'
+                ELSE 'old' END AS age_band,
+           COUNT(*) AS pool_count,
+           COUNT(*) FILTER (
+             WHERE deal_date >= month_start
+               AND deal_date < month_start + interval '1 month'
+           ) AS deal_count
+    FROM pool
+    GROUP BY 1, 2
+    ORDER BY 1, 2
+  `, [fromMonth, toMonth, TRIAL_LEVEL]);
+  return rows.map((row) => ({
+    monthKey: String(row.month_key),
+    ageBand: String(row.age_band),
+    poolCount: Number(row.pool_count || 0),
+    dealCount: Number(row.deal_count || 0),
+  }));
+}
+
+/**
  * 所选月的成交明细，成交日期取「试用版 → 正式版」的跃迁日。
  * 实现搬到 conversionEvents.js，这里保留同名导出，调用方契约不变。
  */
@@ -129,6 +194,7 @@ export async function readCurrentCustomerDelivery(connection, { monthStart, asOf
       trialChannelCounts: [],
       trialCohortsByMonth: [],
       dealTrackingRange: { start: '', end: '' },
+      monthlyConversionPool: [],
       deals: [],
     };
   }
@@ -145,5 +211,19 @@ export async function readCurrentCustomerDelivery(connection, { monthStart, asOf
     }),
   ]);
 
-  return { available: true, snapshotDate, trialChannelCounts, trialCohortsByMonth, dealTrackingRange, deals };
+  // 月度成交率的月份轴与队列图对齐：起点取最早有账号的开通月，终点取统计日所在月。
+  const monthlyConversionPool = await readMonthlyConversionPool(connection, {
+    fromMonth: trialCohortsByMonth[0] ? `${trialCohortsByMonth[0].monthKey}-01` : '',
+    toMonth: asOfDate,
+  });
+
+  return {
+    available: true,
+    snapshotDate,
+    trialChannelCounts,
+    trialCohortsByMonth,
+    dealTrackingRange,
+    monthlyConversionPool,
+    deals,
+  };
 }

@@ -368,3 +368,48 @@ test('没有账号快照时构成图回退售前明细四段，四段之和等�
     inventory.totalCustomers,
   );
 });
+
+test('月度成交率：分子是分母的子集，账龄分档之和等于分母', () => {
+  const snapshot = buildPresaleTrialSnapshot({
+    ...SNAPSHOT_INPUT,
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-07-28',
+      dealTrackingRange: { start: '2026-05-20', end: '2026-06-30' },
+      trialChannelCounts: [{ channelKey: 'online', count: 74 }],
+      trialCohortsByMonth: [{ monthKey: '2026-07', stillTrial: 74, won: 0, lapsed: 0, officialUnknown: 0 }],
+      monthlyConversionPool: [
+        // 6 月整月落在追踪窗口内：分母 1296，成交 52 → 4.0%
+        { monthKey: '2026-06', ageBand: 'new', poolCount: 152, dealCount: 22 },
+        { monthKey: '2026-06', ageBand: 'd60', poolCount: 141, dealCount: 26 },
+        { monthKey: '2026-06', ageBand: 'd180', poolCount: 12, dealCount: 3 },
+        { monthKey: '2026-06', ageBand: 'old', poolCount: 991, dealCount: 1 },
+        // 5 月只被覆盖了后 12 天：成交是下限
+        { monthKey: '2026-05', ageBand: 'new', poolCount: 191, dealCount: 1 },
+        { monthKey: '2026-05', ageBand: 'old', poolCount: 953, dealCount: 0 },
+        // 7 月整月在追踪窗口之后
+        { monthKey: '2026-07', ageBand: 'new', poolCount: 125, dealCount: 0 },
+      ],
+      deals: [],
+    },
+  });
+
+  const byMonth = Object.fromEntries(snapshot.monthlyConversionRate.map((row) => [row.monthKey, row]));
+  const june = byMonth['2026-06'];
+  assert.equal(june.pool, 1296);
+  assert.equal(june.deals, 52);
+  assert.equal(june.conversionRate, 4, '52 ÷ 1296 = 4.0%，图上柱高就是分母，能直接除');
+  assert.ok(june.deals <= june.pool, '分子必须落在分母里');
+  assert.equal(
+    Object.values(june.bands).reduce((sum, band) => sum + band.pool, 0),
+    june.pool,
+    '四档之和等于柱高，缺档补 0',
+  );
+  // 死试用把新开试用的真实成交率摊薄：这正是不收窄分母、改为分档展示的原因
+  assert.equal(june.bands.new.deals / june.bands.new.pool > 0.14, true);
+  assert.equal(june.bands.old.deals / june.bands.old.pool < 0.01, true);
+
+  assert.equal(byMonth['2026-05'].coverage, 'partial', '窗口只覆盖半个月，画空心点');
+  assert.equal(byMonth['2026-07'].coverage, 'untracked');
+  assert.equal(byMonth['2026-07'].conversionRate, null, '窗口外不给点，0% 会被读成一个都没成');
+});
