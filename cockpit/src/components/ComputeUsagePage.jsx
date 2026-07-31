@@ -1,4 +1,6 @@
 // 更新时间: 2026-07-31 CST
+// 更新内容: 客户派生 KPI 等全量客户同步完成后一次展示，避免部分数据逐页跳动。
+// 更新时间: 2026-07-31 CST
 // 更新内容: 积分用量趋势改为全部消耗柱 + 同值柱顶趋势线，悬停恢复主对话与五个增值功能明细。
 // 更新时间: 2026-07-31 CST
 // 更新内容: 将正式客户健康与试用转化、过期续约、正式版待激活拆为两张独立卡片，并补齐互斥下钻。
@@ -1961,6 +1963,15 @@ export default function ComputeUsagePage({
     () => buildExecutiveSnapshot({ overview, trend, customerRows }),
     [overview, trend, customerRows]
   );
+  // idle 是 compute-data 首批 20 行刚落地、分页 effect 尚未切到 loading 的短暂首帧；
+  // error 也只代表部分客户。只有 done 才允许客户派生 KPI 展示真实数据。
+  const customerKpisReady = customerSyncState.status === 'done';
+  const frozenKpiReady = customerKpisReady && Boolean(health);
+  const customerKpiStatus = customerSyncState.status === 'error'
+    ? '客户数据同步失败，暂不展示'
+    : customerKpisReady
+      ? '等待近 7 天口径落库'
+      : '等待全量客户同步完成';
 
   /**
    * 首屏口径统一为**近 30 天**（昨天往前数 30 个完整日），对齐后台管理系统
@@ -2050,21 +2061,23 @@ export default function ComputeUsagePage({
        * 两个年数的差 = 合同到期时平均用不掉的比例，与主数字（逐客户按各自剩余
        * 合同期算出的点数）指向同一件事，但主数字更严——积分不能在客户之间调剂，
        * 别人烧得快救不了沉睡账户手上的余额。差异写进 metaTitle，别让人自己猜。
-       */
+      */
       label: '到期冻结',
-      value: health ? formatExactPoints(health.totalFrozen) : '—',
+      value: frozenKpiReady ? formatExactPoints(health.totalFrozen) : '—',
       // 空态要分清是「真没消耗」还是「窗口天数取不到、算不出」——
       // 后者说成「无消耗」是在拿一个错误结论冒充事实。
-      meta: burnYears
-        ? `按此速度 ${burnYears.toFixed(2)} 年烧完 · 合同中位 ${contractYears ? `${contractYears.toFixed(2)} 年` : '—'}`
-        : (consumedPoints > 0 ? '窗口天数缺失，暂时算不出烧完年数' : `${consumedWindowLabel}无消耗`),
-      metaTitle: burnYears
+      meta: frozenKpiReady
+        ? (burnYears
+          ? `按此速度 ${burnYears.toFixed(2)} 年烧完 · 合同中位 ${contractYears ? `${contractYears.toFixed(2)} 年` : '—'}`
+          : (consumedPoints > 0 ? '窗口天数缺失，暂时算不出烧完年数' : `${consumedWindowLabel}无消耗`))
+        : customerKpiStatus,
+      metaTitle: frozenKpiReady && burnYears
         ? `按${consumedWindowLabel}的消耗速度推一年，可用积分池 ${burnYears.toFixed(2)} 年烧完`
           + `${contractYears ? `，而合同中位只有 ${contractYears.toFixed(2)} 年` : ''}。`
           + '两个年数按整池、可互相调剂来算，得到的用不掉比例比主数字低——'
           + '主数字是逐客户按各自剩余合同期算的，积分不能在客户之间调剂，那个更接近真实敞口。'
         : undefined,
-      extra: health ? `账上 ${formatPoints(health.totalBalance)}` : undefined,
+      extra: frozenKpiReady ? `账上 ${formatPoints(health.totalBalance)}` : undefined,
       tone: 'reply',
       keywords: ['到期冻结', '冻结', '沉淀', '用不掉', '风险', '烧完', '合同'],
     },
@@ -2106,12 +2119,14 @@ export default function ComputeUsagePage({
     },
     {
       label: '在用账户数',
-      value: formatInt(executive.activeAccountCount),
+      value: customerKpisReady ? formatInt(executive.activeAccountCount) : '—',
       // 分母是 judgementAccountCount（排除免费/个人/试用与噪音后的账号），
       // 不是 overview.customerCount(5,742) 也不是 totalCustomers(5,088)——
       // 一页四个「客户数」时，副标必须说清自己用的是哪一个。
-      sub: `占付费版账户 ${formatPct(executive.activeAccountRate)}`,
-      meta: `近 30 天零消耗 ${formatInt(executive.zeroUsage)} 个`,
+      sub: customerKpisReady ? `占付费版账户 ${formatPct(executive.activeAccountRate)}` : undefined,
+      meta: customerKpisReady
+        ? `近 30 天零消耗 ${formatInt(executive.zeroUsage)} 个`
+        : customerKpiStatus,
       tone: 'active',
       keywords: ['在用账户数', '活跃账户', '在用客户', '激活'],
     },

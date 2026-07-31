@@ -885,7 +885,7 @@ test('surfaces compute KPI cards and customer actions', () => {
   // 折算成「28.39 亿点」核不了。折算前先取整——积分是底层单位 ÷5 来的，可能带小数。
   assert.match(computePageSource, /function formatExactPoints\(value\) \{\s*return formatInt\(Math\.round\(Number\(value\) \|\| 0\)\);/);
   assert.match(computePageSource, /label:\s*'可用积分池',\s*value:\s*formatExactPoints\(overview\.totalCapacity\)/);
-  assert.match(computePageSource, /label:\s*'到期冻结',\s*value:\s*health \? formatExactPoints\(health\.totalFrozen\) : '—'/);
+  assert.match(computePageSource, /label:\s*'到期冻结',\s*value:\s*frozenKpiReady \? formatExactPoints\(health\.totalFrozen\) : '—'/);
   assert.match(computePageSource, /label:\s*'新增积分',\s*value:\s*formatExactPoints\(addedPoints\)/);
   assert.match(computePageSource, /label:\s*'消耗积分',\s*value:\s*formatExactPoints\(overview\.consumedCapacity\)/);
   // 窗口口径统一为滚动 30 天，不再出现「本月至今」。
@@ -911,6 +911,26 @@ test('surfaces compute KPI cards and customer actions', () => {
   assert.match(computePageCss, /\.cpu-panel-insight \{/);
   assert.match(computePageCss, /\.cpu-risk-tag--risk \{/);
   assert.match(computePageCss, /\.cpu-table__action \{/);
+});
+
+test('waits for completed customer sync before showing customer-derived KPI data', () => {
+  assert.match(computePageSource, /const customerKpisReady = customerSyncState\.status === 'done';/);
+  assert.match(computePageSource, /const frozenKpiReady = customerKpisReady && Boolean\(health\);/);
+  assert.match(
+    computePageSource,
+    /const customerKpiStatus = customerSyncState\.status === 'error'[\s\S]*?'客户数据同步失败，暂不展示'[\s\S]*?customerKpisReady[\s\S]*?'等待近 7 天口径落库'[\s\S]*?'等待全量客户同步完成';/,
+  );
+
+  const frozenKpi = computePageSource.match(/label: '到期冻结',[\s\S]*?tone: 'reply'/)?.[0] ?? '';
+  assert.match(frozenKpi, /value: frozenKpiReady \? formatExactPoints\(health\.totalFrozen\) : '—'/);
+  assert.match(frozenKpi, /meta: frozenKpiReady[\s\S]*?: customerKpiStatus/);
+  assert.match(frozenKpi, /metaTitle: frozenKpiReady && burnYears/);
+  assert.match(frozenKpi, /extra: frozenKpiReady \? `账上 \$\{formatPoints\(health\.totalBalance\)\}` : undefined/);
+
+  const activeKpi = computePageSource.match(/label: '在用账户数',[\s\S]*?tone: 'active'/)?.[0] ?? '';
+  assert.match(activeKpi, /value: customerKpisReady \? formatInt\(executive\.activeAccountCount\) : '—'/);
+  assert.match(activeKpi, /sub: customerKpisReady \? `占付费版账户 \$\{formatPct\(executive\.activeAccountRate\)\}` : undefined/);
+  assert.match(activeKpi, /meta: customerKpisReady[\s\S]*?: customerKpiStatus/);
 });
 
 test('uses mutually exclusive table-header sorting and pagination in compute customer ranking', () => {
