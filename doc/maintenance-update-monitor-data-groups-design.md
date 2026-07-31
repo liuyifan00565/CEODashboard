@@ -1,3 +1,4 @@
+<!-- Update time: 2026-07-31 CST | Update content: Drop the unrendered structureLabel and the redundant updateKind from the group payload; the row button now renders the backend updateLabel instead of re-deriving its text on the client. -->
 <!-- Update time: 2026-07-31 CST | Update content: Treat department labor costs as an optional supplement so an empty supplement table does not erase valid channel-cost status. -->
 <!-- Update time: 2026-07-31 CST | Update content: Retire the trial-extension feature — drop the delivery-panel extend action, POST /api/presale-trial-extensions, workbook sheet 33_试用延期, fact_presale_trial_extension and fact_presale_trial.total_extension_days. Trial expiry now has a single source: the imported base expiry date. -->
 <!-- Update time: 2026-07-31 CST | Update content: Platform synchronization no longer writes derived opening facts; the monitor tracks only its compute, customer-account, daily usage, level snapshot, and conversion outputs. -->
@@ -61,10 +62,10 @@
 
 每个数据组显式配置：
 
-- `key`、业务名称、数据库结构说明。
+- `key` 和业务名称。
 - `type`：`daily`、`monthly` 或售前生命周期使用的 `freshness`。
 - 一个或多个数据源，每个数据源包含表名和日期/月字段。
-- `updateKind`、按钮文案和维护页目标或同步任务标识。
+- `updateLabel`（按钮文案）和维护页目标 `updateTarget` 或同步任务标识 `syncKey`。前端直接渲染 `updateLabel`，不再自行推导文案。
 
 单表数据组沿用现有查询。多表数据组分别执行只读聚合查询，再合并为一行：
 

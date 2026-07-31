@@ -567,14 +567,6 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
     return !group.updateTarget || !canOpenMaintenancePage(user, group.updateTarget);
   }
 
-  function groupActionLabel(group) {
-    if (group.syncKey === 'platform') return '同步';
-    if (group.syncKey === 'crm_test') return '测试';
-    if (group.updateTarget === 'target-maintenance') return '目标';
-    if (group.updateTarget === 'cost-maintenance') return '成本';
-    return '导入';
-  }
-
   return (
     <section className="mnt-update-monitor">
       <Panel
@@ -669,7 +661,7 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
                       onClick={() => updateGroup(group)}
                       disabled={groupActionDisabled(group)}
                     >
-                      {groupActionLabel(group)}
+                      {group.updateLabel}
                     </button>
                   </td>
                 </tr>

@@ -555,11 +555,7 @@ test('adds an actionable data update monitor page to maintenance mode', () => {
   assert.match(updateMonitorPageSource, /更新全部正式 API 数据/);
   assert.match(updateMonitorPageSource, /<th>更新<\/th>/);
   assert.match(updateMonitorPageSource, /onClick=\{\(\) => updateGroup\(group\)\}/);
-  assert.match(updateMonitorPageSource, /if \(group\.syncKey === 'platform'\) return '同步';/);
-  assert.match(updateMonitorPageSource, /if \(group\.syncKey === 'crm_test'\) return '测试';/);
-  assert.match(updateMonitorPageSource, /if \(group\.updateTarget === 'target-maintenance'\) return '目标';/);
-  assert.match(updateMonitorPageSource, /if \(group\.updateTarget === 'cost-maintenance'\) return '成本';/);
-  assert.match(updateMonitorPageSource, /return '导入';/);
+  assert.match(updateMonitorPageSource, /\{group\.updateLabel\}/);
   assert.match(appSource, /<MaintenancePage[\s\S]*?activePage=\{activeMaintenanceMenu\}[\s\S]*?user=\{authState\.user\}/);
   assert.match(appSource, /<MaintenancePage[\s\S]*?onComputeSyncComplete=\{handleComputeSyncComplete\}[\s\S]*?onNavigatePage=\{handleSidebarChange\}/);
   assert.match(maintenancePageSource, /const isReadonlyPage = READONLY_MAINTENANCE_PAGES\.has\(activePage\);/);
@@ -605,7 +601,9 @@ test('adds an actionable data update monitor page to maintenance mode', () => {
   assert.match(maintenancePageSource, /key=\{pageRenderKey\}/);
   assert.match(maintenancePageSource, /visibleGroups\.map/);
   assert.doesNotMatch(maintenancePageSource, /mnt-update-name-meta/);
-  assert.doesNotMatch(maintenancePageSource, /group\.structureLabel/);
+  // 按钮文案只认后端 updateLabel，前端不再按 syncKey/updateTarget 重推一份。
+  assert.match(maintenancePageSource, /\{group\.updateLabel\}/);
+  assert.doesNotMatch(maintenancePageSource, /function groupActionLabel/);
   assert.doesNotMatch(updateMonitorPageSource, /<th>数据表<\/th>/);
   assert.doesNotMatch(updateMonitorPageSource, /<td><code>\{group\.table\}<\/code><\/td>/);
   assert.doesNotMatch(maintenancePageSource, /UPDATE_MONITOR_FILTER_OPTIONS/);

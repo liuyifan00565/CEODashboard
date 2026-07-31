@@ -28,22 +28,22 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
     now: new Date('2026-07-14T02:00:00Z'),
   });
 
-  assert.deepEqual(snapshot.groups.map(({ key, name, structureLabel }) => ({ key, name, structureLabel })), [
-    { key: 'revenue', name: '日级经营回款', structureLabel: '3 张经营事实表 · Excel 维护' },
-    { key: 'companyRevenue', name: '公司月度回款', structureLabel: '事实表 · Excel 维护' },
-    { key: 'revenueOrder', name: '回款订单', structureLabel: '事实表 · Excel 维护' },
-    { key: 'target', name: '目标数据', structureLabel: '业务表 · 人工维护' },
-    { key: 'cost', name: '渠道及人力成本', structureLabel: '2 张业务表 · 人工维护' },
-    { key: 'versionSales', name: '版本销售', structureLabel: '事实表 · Excel 维护' },
-    { key: 'renewal', name: '续费数据', structureLabel: '事实表 · Excel 维护' },
-    { key: 'computeSync', name: '积分用量同步', structureLabel: '3 张事实表 · 平台 API' },
-    { key: 'platformAccounts', name: '客户账号与转化识别', structureLabel: '1 张维度表 + 4 张事实表 · 平台 API' },
-    { key: 'crmTest', name: 'CRM 测试数据', structureLabel: '3 张测试表 · 不进入经营收入' },
-    { key: 'delivery', name: '交付订单', structureLabel: '事实表 · Excel 维护' },
-    { key: 'deliveryTarget', name: '交付目标', structureLabel: '业务表 · 人工维护' },
-    { key: 'presaleTrial', name: '售前试用主记录', structureLabel: '事实表 · Excel 导入' },
-    { key: 'presaleBehavior', name: '售前试用行为', structureLabel: '事实表 · Excel 导入' },
-    { key: 'presaleAssignment', name: '售前人员归属', structureLabel: '事实表 · Excel 导入' },
+  assert.deepEqual(snapshot.groups.map(({ key, name }) => ({ key, name })), [
+    { key: 'revenue', name: '日级经营回款' },
+    { key: 'companyRevenue', name: '公司月度回款' },
+    { key: 'revenueOrder', name: '回款订单' },
+    { key: 'target', name: '目标数据' },
+    { key: 'cost', name: '渠道及人力成本' },
+    { key: 'versionSales', name: '版本销售' },
+    { key: 'renewal', name: '续费数据' },
+    { key: 'computeSync', name: '积分用量同步' },
+    { key: 'platformAccounts', name: '客户账号与转化识别' },
+    { key: 'crmTest', name: 'CRM 测试数据' },
+    { key: 'delivery', name: '交付订单' },
+    { key: 'deliveryTarget', name: '交付目标' },
+    { key: 'presaleTrial', name: '售前试用主记录' },
+    { key: 'presaleBehavior', name: '售前试用行为' },
+    { key: 'presaleAssignment', name: '售前人员归属' },
   ]);
 
   const calledTables = new Set(connection.calls.map((call) => call.table));
@@ -72,13 +72,11 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
   const crmTest = snapshot.groups.find((group) => group.key === 'crmTest');
   assert.deepEqual(
     {
-      updateKind: crmTest.updateKind,
       updateTarget: crmTest.updateTarget,
       updateLabel: crmTest.updateLabel,
       syncKey: crmTest.syncKey,
     },
     {
-      updateKind: 'test_sync',
       updateTarget: '',
       updateLabel: '测试',
       syncKey: 'crm_test',
