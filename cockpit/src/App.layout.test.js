@@ -319,7 +319,8 @@ test('separates the FuKe brand from a compact account action row', () => {
   assert.match(sidebarSource, /<b>\{brandTitle\}<\/b>/);
   assert.match(sidebarSource, /\{brandMeta && <small>\{brandMeta\}<\/small>\}/);
   assert.match(sidebarSource, /<div className="sb-account" aria-label=\{accountLabel \? `账号 \$\{accountLabel\}` : '账号操作'\}>/);
-  assert.match(sidebarSource, /className=\{`sb-account-theme sb-account-theme--\$\{theme === 'light' \? 'moon' : 'sun'\}`\}/);
+  assert.match(sidebarSource, /className=\{`sb-account-theme sb-account-theme--\$\{themeIconModifier\}`\}/);
+  assert.match(sidebarSource, /const nextTheme = theme === 'dark' \? 'midnight' : theme === 'midnight' \? 'light' : 'dark';/);
   assert.match(sidebarSource, /className="sb-account-logout"[\s\S]*?aria-label="退出登录"[\s\S]*?<AppIcon name="logout"/);
   assert.match(sidebarBrandBlock, /min-height:\s*48px;/);
   assert.doesNotMatch(sidebarBrandBlock, /border-bottom:/);
@@ -732,9 +733,8 @@ test('keeps cost maintenance sticky first columns opaque while horizontally scro
   const sharedFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix th:first-child,');
   const costFirstColumnIndex = maintenancePageCss.indexOf('.mnt-matrix--cost th:first-child,');
 
-  // sticky 名称列必须真正不透明（var(--bg)），半透明背景会让横向滚动的月份格文字透出叠影。
-  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*var\(--bg\);/);
-  assert.doesNotMatch(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*rgba\(/);
+  // sticky 名称列把主题 tint 叠在 var(--bg) 上，既能随主题变亮，也保持真正不透明。
+  assert.match(matrixWrapBlock, /--mnt-cost-sticky-bg:\s*linear-gradient\(var\(--table-sticky-overlay\), var\(--table-sticky-overlay\)\), var\(--bg\);/);
   assert.ok(costFirstColumnIndex > sharedFirstColumnIndex);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost th:first-child,\s*[\s\S]*?\.mnt-matrix--labor td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-bg\);[\s\S]*?backdrop-filter:\s*blur\(14px\);/);
   assert.match(maintenancePageCss, /\.mnt-matrix--cost tbody tr:hover td:first-child,\s*[\s\S]*?\.mnt-matrix--labor tbody tr:hover td:first-child \{[\s\S]*?background:\s*var\(--mnt-cost-sticky-hover-bg\);/);
@@ -744,11 +744,17 @@ test('keeps cost maintenance sticky first columns opaque while horizontally scro
 test('keeps maintenance sticky table headers opaque while vertically scrolling', () => {
   const headBlock = cssRuleBody(maintenancePageCss, '.mnt-matrix th,\n.mnt-user-table th');
 
-  // <th> 上的 backdrop-filter 不生效，表头必须把黑色叠加铺在 var(--bg) 上，否则滚上去的数据行会透出来。
-  assert.match(headBlock, /background:\s*linear-gradient\(rgba\(0,0,0,\.16\), rgba\(0,0,0,\.16\)\), var\(--bg\);/);
+  // <th> 上的 backdrop-filter 不生效，表头必须把主题 tint 叠加铺在 var(--bg) 上，否则滚上去的数据行会透出来。
+  assert.match(headBlock, /background:\s*linear-gradient\(var\(--table-header-overlay\), var\(--table-header-overlay\)\), var\(--bg\);/);
   assert.doesNotMatch(headBlock, /backdrop-filter:/);
-  assert.match(cssRuleBody(maintenancePageCss, '.mnt-matrix th:first-child'), /background:\s*linear-gradient\(rgba\(0,0,0,\.14\), rgba\(0,0,0,\.14\)\), var\(--bg\);/);
-  assert.match(cssRuleBody(maintenancePageCss, '.mnt-matrix--target th:first-child'), /background:\s*linear-gradient\(rgba\(0,0,0,\.16\), rgba\(0,0,0,\.16\)\), var\(--bg\);/);
+  assert.match(cssRuleBody(maintenancePageCss, '.mnt-matrix th:first-child'), /background:\s*linear-gradient\(var\(--table-sticky-overlay\), var\(--table-sticky-overlay\)\), var\(--bg\);/);
+  assert.match(cssRuleBody(maintenancePageCss, '.mnt-matrix--target th:first-child'), /background:\s*linear-gradient\(var\(--table-header-overlay\), var\(--table-header-overlay\)\), var\(--bg\);/);
+});
+
+test('lifts midnight table headers and sticky columns without changing the other themes', () => {
+  assert.match(indexCss, /:root,\s*:root\[data-theme="dark"\][\s\S]*?--table-header-overlay:rgba\(0,0,0,\.16\);[\s\S]*?--table-sticky-overlay:rgba\(0,0,0,\.14\);/);
+  assert.match(indexCss, /:root\[data-theme="midnight"\][\s\S]*?--table-header-overlay:rgba\(151,163,255,\.13\);[\s\S]*?--table-sticky-overlay:rgba\(151,163,255,\.09\);/);
+  assert.match(indexCss, /:root\[data-theme="light"\][\s\S]*?--table-header-overlay:rgba\(0,0,0,\.16\);[\s\S]*?--table-sticky-overlay:rgba\(0,0,0,\.14\);/);
 });
 
 test('keeps the maintenance year dropdown compact in the toolbar', () => {

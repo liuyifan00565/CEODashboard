@@ -4,7 +4,7 @@ Read when touching frontend visual styling — colors, cards, buttons, panels, t
 
 ## Where colors live (sources of truth)
 
-- Surface/theme tokens: CSS custom properties in `cockpit/src/index.css` (dark + light blocks).
+- Surface/theme tokens: CSS custom properties in `cockpit/src/index.css` (dark + midnight + light blocks; `midnight` is the deep-navy glass variant — soft background glows are intentional there so backdrop blur reads, components stay flat).
 - Chart tokens: `cockpit/src/lib/theme.js` — `useThemeTokens()` reads the CSS vars at runtime; `FALLBACK_TOKENS` mirrors dark.
 - Status semantics: `cockpit/src/lib/format.js` `COLOR` (good/warn/gold).
 - Categorical series: the shared `CATEGORICAL` / `CATEGORICAL_LIGHT` palette in `lib/theme.js`; `CategoricalPalette.test.js` bans raw categorical hexes in chart components.
@@ -23,5 +23,5 @@ Read when touching frontend visual styling — colors, cards, buttons, panels, t
 - Cards/buttons reuse the existing glass system (`GlassSurface`, `var(--line-2)`, `var(--glass-blur)`, `var(--glass-shadow)`, transparent panels) — no one-off solid backgrounds/borders/shadows. New variants become a shared style/theme variable.
 - Maintenance pages (toolbar, cards, tables) reuse the compute-usage-page glass CSS: `background: transparent`, `border: 1px solid var(--line-2)`, `backdrop-filter: var(--glass-blur)`, `box-shadow: var(--glass-shadow)`, consistent radius — no solid dark backgrounds, purple gradients, glow spots, or a separate `--glass-panel-bg`.
 - Maintenance toolbars keep their original compact height.
-- Maintenance tables: transparent scroll shell, header/sticky-column low-opacity black glass (`rgba(0,0,0,.16)`/`.14` + `blur(14px)`), no solid/high-saturation summary rows, hover uses `var(--glass-cell-hover)`. Exception — sticky cells must stay opaque: `<th>`/`<td>` ignore `backdrop-filter`, so sticky headers layer the same black tint over `var(--bg)` (`linear-gradient(rgba(0,0,0,.16), rgba(0,0,0,.16)), var(--bg)`) and sticky name columns use `--mnt-cost-sticky-bg`; otherwise scrolled rows bleed through.
+- Maintenance tables: transparent scroll shell; header/sticky-column surfaces use the theme-level `--table-header-overlay` and `--table-sticky-overlay` tokens with `blur(14px)`, no solid/high-saturation summary rows, and hover uses `var(--glass-cell-hover)`. Sticky cells must stay opaque: `<th>`/`<td>` ignore `backdrop-filter`, so sticky headers layer the theme overlay over `var(--bg)` and sticky name columns use `--mnt-cost-sticky-bg`; otherwise scrolled rows bleed through.
 - Half-ring chart hover tooltips reuse the KPI modal's glass border/blur/shadow, dark enough to read — no color-by-percentage switching.

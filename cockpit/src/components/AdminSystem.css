@@ -570,7 +570,7 @@
   position: sticky;
   z-index: 2;
   top: 0;
-  background: rgba(0,0,0,.16);
+  background: var(--table-header-overlay);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   color: var(--muted);

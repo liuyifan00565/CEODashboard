@@ -1010,7 +1010,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: rgba(0,0,0,.16);
+  background: var(--table-header-overlay);
   color: var(--faint);
   font-weight: 620;
   -webkit-backdrop-filter: blur(14px);

@@ -143,7 +143,7 @@ export function useDashboardTheme() {
     if (typeof window === 'undefined') return 'dark';
     try {
       const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (stored === 'light' || stored === 'dark') return stored;
+      if (stored === 'light' || stored === 'dark' || stored === 'midnight') return stored;
     } catch {
       // 本地存储不可用时跟随系统
     }

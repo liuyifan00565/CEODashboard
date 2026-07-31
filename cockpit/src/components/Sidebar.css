@@ -122,7 +122,8 @@
   font-weight: 720;
 }
 
-/* 账号位主题开关：太阳=白底深icon（当前深色，点击去浅色），月亮=深底白icon。 */
+/* 账号位主题开关（三态循环 深色→午夜→浅色）：图标表示点击后的下一主题——
+   星月=午夜玻璃版（海军蓝底蓝紫icon），太阳=白底深icon，月亮=深底白icon。 */
 .sb-account-theme {
   padding: 0;
   cursor: pointer;
@@ -139,6 +140,18 @@
 .sb-account-theme--sun svg {
   color: #111827 !important;
   stroke: #111827 !important;
+}
+
+.sb-account-theme--midnight {
+  border-color: rgba(139,124,246,.72);
+  background: #10131D;
+  color: #8B7CF6;
+  box-shadow: 0 1px 8px rgba(139,124,246,.24);
+}
+
+.sb-account-theme--midnight svg {
+  color: #8B7CF6 !important;
+  stroke: #8B7CF6 !important;
 }
 
 .sb-account-theme--moon {
@@ -166,6 +179,11 @@
 .sb-account-theme--moon:hover {
   border-color: #111827;
   background: #111827;
+}
+
+.sb-account-theme--midnight:hover {
+  border-color: #8B7CF6;
+  background: #10131D;
 }
 
 .sb-account-theme:focus-visible {

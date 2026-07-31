@@ -609,7 +609,7 @@
   color: var(--faint);
   font-size: 12px;
   font-weight: 700;
-  background: rgba(0,0,0,.16);
+  background: var(--table-header-overlay);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }

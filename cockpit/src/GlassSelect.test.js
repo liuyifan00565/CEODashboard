@@ -38,13 +38,14 @@ test('GlassSelect marks the selected option with a check and stays in sync with 
   assert.match(selectSource, /opts\.find\(\(option\) => option\.value === value\)/);
 });
 
-test('GlassSelect trigger and panel use the shared light and dark theme tokens', () => {
+test('GlassSelect trigger and panel use the shared theme tokens across all themes', () => {
   assert.match(selectCss, /\.glass-select__trigger[\s\S]*?background:\s*var\(--select-trigger-bg\);/);
   assert.match(selectCss, /\.glass-select__panel[\s\S]*?background:\s*var\(--select-panel-bg\);/);
   assert.match(selectCss, /\.is-active:not\(\.is-selected\)[\s\S]*?background:\s*var\(--select-option-hover-bg\);/);
   assert.match(selectCss, /\.is-selected[\s\S]*?background:\s*var\(--select-option-selected-bg\);/);
-  assert.equal((themeCss.match(/--select-panel-bg:/g) ?? []).length, 2);
+  assert.equal((themeCss.match(/--select-panel-bg:/g) ?? []).length, 3);
   assert.match(themeCss, /:root,[\s\S]*?--select-panel-bg:rgba\(15,16,19,\.98\);/);
+  assert.match(themeCss, /:root\[data-theme="midnight"\][\s\S]*?--select-panel-bg:rgba\(17,20,32,\.94\);/);
   assert.match(themeCss, /:root\[data-theme="light"\][\s\S]*?--select-panel-bg:rgba\(255,255,255,\.98\);/);
   assert.doesNotMatch(selectCss, /\[data-theme=['"]light['"]\]/);
 });

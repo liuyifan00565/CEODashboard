@@ -340,7 +340,7 @@
   z-index: 2;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line-2);
-  background: linear-gradient(rgba(0, 0, 0, .16), rgba(0, 0, 0, .16)), var(--bg);
+  background: linear-gradient(var(--table-header-overlay), var(--table-header-overlay)), var(--bg);
 }
 
 .cc-table-scroll {
@@ -373,7 +373,7 @@
   top: 0;
   z-index: 3;
   color: var(--muted);
-  background: linear-gradient(rgba(0, 0, 0, .16), rgba(0, 0, 0, .16)), var(--bg);
+  background: linear-gradient(var(--table-header-overlay), var(--table-header-overlay)), var(--bg);
   font-weight: 650;
 }
 
@@ -420,7 +420,7 @@
   z-index: 2;
   min-width: 190px;
   max-width: 220px;
-  background: linear-gradient(rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)), var(--bg);
+  background: linear-gradient(var(--table-sticky-overlay), var(--table-sticky-overlay)), var(--bg);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -430,7 +430,7 @@
 .cc-table-scroll tbody tr:hover .cc-sticky {
   background:
     linear-gradient(var(--glass-cell-hover), var(--glass-cell-hover)),
-    linear-gradient(rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)),
+    linear-gradient(var(--table-sticky-overlay), var(--table-sticky-overlay)),
     var(--bg);
 }
 
