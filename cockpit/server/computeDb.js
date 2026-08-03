@@ -306,6 +306,8 @@ export async function loadComputeDbCustomerPage({ page = 1, pageSize = 200 } = {
   return loadComputeHealthPage({ page, pageSize });
 }
 
+export const MAX_COMPUTE_CUSTOMER_PAGE_SIZE = 10_000;
+
 function parsePositiveInt(value, fallback) {
   if (value === null || value === undefined || value === '') return fallback;
   const parsed = Number.parseInt(value, 10);
@@ -343,13 +345,20 @@ export async function handleComputeDataRequest(_req, res, { loadSnapshot = loadC
   }
 }
 
-export async function handleComputeCustomersRequest(req, res) {
+export async function handleComputeCustomersRequest(
+  req,
+  res,
+  { loadPage = loadComputeDbCustomerPage } = {},
+) {
   try {
     const requestUrl = new URL(req.url, 'http://internal');
     const page = parsePositiveInt(requestUrl.searchParams.get('page'), 1);
-    const pageSize = Math.min(500, parsePositiveInt(requestUrl.searchParams.get('pageSize'), 200));
+    const pageSize = Math.min(
+      MAX_COMPUTE_CUSTOMER_PAGE_SIZE,
+      parsePositiveInt(requestUrl.searchParams.get('pageSize'), 200),
+    );
 
-    const result = await loadComputeDbCustomerPage({ page, pageSize });
+    const result = await loadPage({ page, pageSize });
     sendJson(res, 200, { source: 'mysql', ...result });
   } catch (err) {
     if (!res.headersSent) {

@@ -83,11 +83,22 @@ test('keeps the overview on a fixed operating story layout', () => {
 
 test('renders compute usage analysis as an independent dashboard page', () => {
   assert.match(appSource, /const loadComputeUsagePageChunk = \(\) => import\('\.\/components\/ComputeUsagePage'\);/);
-  assert.match(appSource, /const ComputeUsagePage = lazy\(loadComputeUsagePageChunk\);/);
+  assert.match(appSource, /const ComputeUsagePage = memo\(lazy\(loadComputeUsagePageChunk\)\);/);
   assert.match(appSource, /const isComputePage = activeMenu === 'compute';/);
-  assert.match(appSource, /isComputePage \? \(/);
-  assert.match(appSource, /<ComputeUsagePage[\s\S]*?searchTerm=\{searchTerm\}[\s\S]*?dim="day"[\s\S]*?dateRange=\{\[\]\}[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
+  assert.match(appSource, /isComputePage \? null : isDeliveryPage/);
+  assert.match(appSource, /<ComputeUsagePage[\s\S]*?searchTerm=\{isComputePage \? searchTerm : ''\}[\s\S]*?dim="day"[\s\S]*?dateRange=\{COMPUTE_DATE_RANGE\}[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
   assert.match(appSource, /: \(\s*<>\s*<OperatingOverview[\s\S]*?searchTerm=\{searchTerm\}/);
+});
+
+test('keeps the preloaded compute page mounted while switching dashboard menus', () => {
+  assert.match(appSource, /className=\{`dash-preloaded-compute\$\{isComputePage \? ' dash-preloaded-compute--active' : ''\}`\}/);
+  assert.match(appSource, /aria-hidden=\{!isComputePage\}/);
+  assert.match(appSource, /searchTerm=\{isComputePage \? searchTerm : ''\}/);
+  assert.match(appSource, /const COMPUTE_DATE_RANGE = Object\.freeze\(\[\]\);/);
+  assert.match(appSource, /isComputePage \? null : isDeliveryPage/);
+  assert.doesNotMatch(appSource, /className="dash-content" ref=\{gridRef\} key=\{contentKey\}/);
+  assert.match(dashboardCss, /\.dash-preloaded-compute\s*\{[\s\S]*?position:absolute;[\s\S]*?visibility:hidden;/);
+  assert.match(dashboardCss, /\.dash-preloaded-compute--active\s*\{[\s\S]*?position:relative;[\s\S]*?visibility:visible;/);
 });
 
 test('uses the shared glass system for the compute synchronization error', () => {
@@ -236,7 +247,7 @@ test('keeps search in the compact sidebar while data keeps default monthly filte
   assert.doesNotMatch(appSource, /<DateRangePicker/);
   assert.doesNotMatch(appSource, /<Segmented options=\{DIM_OPTS\}/);
   assert.doesNotMatch(appSource, /<ThemeToggle/);
-  assert.match(appSource, /<ComputeUsagePage[\s\S]*?searchTerm=\{searchTerm\}[\s\S]*?dim="day"[\s\S]*?dateRange=\{\[\]\}[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
+  assert.match(appSource, /<ComputeUsagePage[\s\S]*?searchTerm=\{isComputePage \? searchTerm : ''\}[\s\S]*?dim="day"[\s\S]*?dateRange=\{COMPUTE_DATE_RANGE\}[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
   assert.match(computePageSource, /export default function ComputeUsagePage\(\{[\s\S]*?searchTerm = '',[\s\S]*?dim = 'month',[\s\S]*?dateRange = \[\],[\s\S]*?computeDataState = \{ status: 'ready', error: '' \},[\s\S]*?customerSyncState = \{ status: 'idle', total: 0 \},[\s\S]*?\}\)/);
   assert.match(computePageSource, /const periodLabel = DIM_TREND_LABELS\[dim\] \?\? DIM_TREND_LABELS\.month;/);
   assert.match(computePageSource, /const trend = getComputeUsageTrend\(\{ dim, dateRange \}\);/);
@@ -901,6 +912,8 @@ test('surfaces compute KPI cards and customer actions', () => {
 
 test('waits for completed customer sync before showing customer-derived KPI data', () => {
   assert.match(computePageSource, /const customerKpisReady = customerSyncState\.status === 'done';/);
+  assert.match(computePageSource, /const customerHealthReady = customerKpisReady \|\| customerSyncState\.status === 'error';/);
+  assert.match(computePageSource, /!customerHealthReady \|\| !hasSevenDayUsage \|\| !healthWindowReady/);
   assert.match(computePageSource, /const frozenKpiReady = customerKpisReady && Boolean\(health\);/);
   assert.match(
     computePageSource,
@@ -1757,7 +1770,7 @@ test('routes overview through the fused operating layout while compute keeps sco
   assert.doesNotMatch(appSource, /activeMenu === 'finance'/);
   assert.match(appSource, /const activeChannelKey = getDashboardChannelKey\(activeMenu\);/);
   assert.match(appSource, /<OperatingOverview[\s\S]*?searchTerm=\{searchTerm\}/);
-  assert.match(appSource, /<ComputeUsagePage[\s\S]*?searchTerm=\{searchTerm\}[\s\S]*?dim="day"[\s\S]*?dateRange=\{\[\]\}[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
+  assert.match(appSource, /<ComputeUsagePage[\s\S]*?searchTerm=\{isComputePage \? searchTerm : ''\}[\s\S]*?dim="day"[\s\S]*?dateRange=\{COMPUTE_DATE_RANGE\}[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
   assert.match(appSource, /getFilteredKpiCards\(\{ dim, dateRange, channel: activeChannelKey \}\)/);
   assert.match(appSource, /<MonthlyTrend channelKey=\{activeChannelKey\} \/>/);
   assert.match(appSource, /<VersionFinancePanel channelKey=\{activeChannelKey\} \/>/);
@@ -1863,6 +1876,6 @@ test('健康分的观察窗天数必须一路传到引擎，中间任何一段�
   assert.match(computePageSource, /digestWindowDays: integrity\?\.digestWindowDays/);
   // ⑤ 缺天时必须拒算并明确列出缺失日期，不能把缺口静默当成零消耗。
   assert.match(computePageSource, /healthIntegrity\?\.windowComplete === true/);
-  assert.match(computePageSource, /!hasSevenDayUsage \|\| !healthWindowReady/);
+  assert.match(computePageSource, /!customerHealthReady \|\| !hasSevenDayUsage \|\| !healthWindowReady/);
   assert.match(computePageSource, /healthIntegrity\?\.missingDates/);
 });

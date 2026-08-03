@@ -1906,6 +1906,9 @@ export default function ComputeUsagePage({
   const customers = getComputeCustomerRows();
   const healthIntegrity = getComputeHealthIntegrity();
   const healthWindowReady = healthIntegrity?.windowComplete === true;
+  // 全量完成后只计算一次健康分；失败时仍允许基于已加载客户展示明确标记的部分结果。
+  const customerKpisReady = customerSyncState.status === 'done';
+  const customerHealthReady = customerKpisReady || customerSyncState.status === 'error';
   // 30/180 天日表窗口要完整；发现缺天时由调度器补齐，补齐前不渲染会误导人的健康分。
   const hasSevenDayUsage = useMemo(
     () => customers.some((row) => Number(row.usageRecent) > 0),
@@ -1913,7 +1916,7 @@ export default function ComputeUsagePage({
   );
   const health = useMemo(
     () => {
-      if (!hasSevenDayUsage || !healthWindowReady) return null;
+      if (!customerHealthReady || !hasSevenDayUsage || !healthWindowReady) return null;
       // 「今天」取日表锚点而不是浏览器时钟：同步失败时整套口径一起后退，
       // 而不是让分数悄悄按一个没有数据的日期去算沉睡天数。
       // digestWindowDays 也必须传——它决定消化率分母按几天折算，
@@ -1924,7 +1927,7 @@ export default function ComputeUsagePage({
         : new Date();
       return buildComputeHealth(customers, { now, digestWindowDays: integrity?.digestWindowDays });
     },
-    [customers, hasSevenDayUsage, healthIntegrity, healthWindowReady]
+    [customerHealthReady, customers, hasSevenDayUsage, healthIntegrity, healthWindowReady]
   );
   const rawHealthComparison = getComputeHealthComparison();
   const healthComparison = useMemo(() => {
@@ -1963,7 +1966,6 @@ export default function ComputeUsagePage({
   );
   // idle 是 compute-data 首批 20 行刚落地、分页 effect 尚未切到 loading 的短暂首帧；
   // error 也只代表部分客户。只有 done 才允许客户派生 KPI 展示真实数据。
-  const customerKpisReady = customerSyncState.status === 'done';
   const frozenKpiReady = customerKpisReady && Boolean(health);
   const customerKpiStatus = customerSyncState.status === 'error'
     ? '客户数据同步失败，暂不展示'
@@ -2412,8 +2414,8 @@ export default function ComputeUsagePage({
     return (
       <div className="cpu-page" data-ai-insight-target="compute">
         <div className="cpu-sync cpu-sync--loading" role="status">
-          <span>正在同步 token 用量数据</span>
-          <b>加载完成后自动显示，不使用本地示例数据。</b>
+          <span>正在加载积分用量数据</span>
+          <b>数据已在后台预加载，完成后自动显示。</b>
         </div>
         <div className="cpu-skeleton-grid" aria-hidden="true">
           <div className="cpu-skeleton-card" />

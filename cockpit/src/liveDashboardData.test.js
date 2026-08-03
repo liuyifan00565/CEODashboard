@@ -42,12 +42,13 @@ test('registers the shared database health handler in production and vite dev se
   assert.doesNotMatch(viteConfigSource, /function handleHealthRequest\(/);
 });
 
-test('loads external compute data in the background after dashboard data is ready', () => {
+test('preloads compute data as soon as authentication is ready, in parallel with dashboard data', () => {
   assert.match(appSource, /const \[computeDataState, setComputeDataState\] = useState\(\{ status: 'idle', error: '' \}\);/);
-  assert.match(appSource, /if \(dashboardDataState\.status !== 'ready'[\s\S]*authState\.status !== 'authenticated'[\s\S]*authState\.user\?\.mustChangePassword === true\) return undefined;/);
+  assert.match(appSource, /if \(authState\.status !== 'authenticated'\s*\|\| authState\.user\?\.mustChangePassword === true\) return undefined;/);
   assert.match(appSource, /loadComputeData\(\)[\s\S]*?setComputeDataState\(\{ status: 'ready', error: '' \}\)/);
-  const computeEffect = appSource.match(/useEffect\(\(\) => \{\s*if \(dashboardDataState\.status !== 'ready'[\s\S]*?loadComputeData\(\)[\s\S]*?\n  \}, \[[\s\S]*?\n  \]\);/)?.[0] ?? '';
+  const computeEffect = appSource.match(/setComputeDataState\(\{ status: 'loading', error: '' \}\);[\s\S]*?loadComputeData\(\)[\s\S]*?\n  \}, \[\s*authState\.status,[\s\S]*?authState\.user\?\.mustChangePassword,\s*\]\);/)?.[0] ?? '';
   assert.ok(computeEffect);
+  assert.doesNotMatch(computeEffect, /dashboardDataState/);
   assert.doesNotMatch(computeEffect, /dashboardDataVersion/);
   assert.match(appSource, /<ComputeUsagePage[\s\S]*?computeDataState=\{computeDataState\}[\s\S]*?customerSyncState=\{computeCustomerSyncState\}[\s\S]*?\/>/);
 });
@@ -81,7 +82,7 @@ test('registers paginated compute customers api in production and vite dev serve
 });
 
 test('syncs all compute customers in the background via pagination instead of waiting for the compute page', () => {
-  assert.match(appSource, /const CUSTOMER_SYNC_PAGE_SIZE = 200;/);
+  assert.match(appSource, /const CUSTOMER_SYNC_PAGE_SIZE = 10_000;/);
   assert.match(appSource, /const \[computeCustomerSyncState, setComputeCustomerSyncState\] = useState\(\{ status: 'idle', total: 0 \}\);/);
   assert.match(appSource, /appendComputeCustomerRows,/);
   assert.match(appSource, /if \(computeDataState\.status !== 'ready' \|\| computeCustomerSyncState\.status !== 'idle'\) return undefined;/);
@@ -94,6 +95,8 @@ test('gates compute page content on real compute data while loading', () => {
   assert.match(computePageSource, /if \(computeDataState\.status === 'idle' \|\| computeDataState\.status === 'loading'\) \{/);
   assert.match(computePageSource, /className="cpu-skeleton-grid"/);
   assert.match(computePageSource, /className="cpu-sync cpu-sync--loading"/);
+  assert.match(computePageSource, /正在加载积分用量数据/);
+  assert.doesNotMatch(computePageSource, /正在同步 token 用量数据/);
 });
 
 test('shows the compute api error instead of rendering bundled example metrics', () => {

@@ -99,8 +99,16 @@
 
 /* ===== 内容区 ===== */
 .dash-content{
-  flex:1;min-height:0;display:flex;flex-direction:column;gap:16px;
+  position:relative;flex:1;min-height:0;display:flex;flex-direction:column;gap:16px;
   scroll-margin-top:18px;
+}
+
+/* 积分页在后台保持挂载，让健康分和图表先完成初始化；切换菜单时只改变可见性。 */
+.dash-preloaded-compute{
+  position:absolute;inset:0;width:100%;visibility:hidden;pointer-events:none;z-index:-1;
+}
+.dash-preloaded-compute--active{
+  position:relative;inset:auto;width:auto;visibility:visible;pointer-events:auto;z-index:auto;
 }
 
 /* ===== 经营总览下方业务拆解 ===== */

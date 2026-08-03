@@ -1,3 +1,4 @@
+<!-- Update time: 2026-08-03 CST | Update content: 积分首包与经营总览并行预加载；全量客户健康数据按每页最多 10,000 条读取，当前客户规模只执行一次 180 天聚合，健康分仅在全量完成后计算一次；积分组件后台常驻预渲染，菜单切换不再卸载并重建健康面板和图表。 -->
 <!-- Update time: 2026-07-31 CST | Update content: 目标维护只展示月度金额，移除财务对账和待归属入口；所有部门可填写月度目标，全年目标保留已填月份并只向空白月份分配余额。 -->
 <!-- Update time: 2026-07-29 CST | Update content: 首页两张开户卡改为「新增试用版」「新增正式版」；开户口径由积分看板 new_customer_num 换成账号维表 opened_at 逐日汇总，并按版本拆成三组存入 fact_opening_account_daily；卡内改显示户数增减，sparkline 改为补零后的近 15 个自然日。 -->
 <!-- Update time: 2026-07-29 CST | Update content: 公司月度回款停止按渠道占比摊回；渠道行只保留自己的收入与退款，结构行金额和无渠道退款进入「未归属」行，只计入公司合计与退款合计，不影响渠道费比。 -->
@@ -60,7 +61,7 @@
 
 `/api/dashboard-data.deliveryRows` 返回 `fact_delivery_order` 与 `biz_delivery_target_monthly` 的正式交付订单 / 工程师目标聚合。独立的“售前与试用”看板通过 `/api/presale-trials` 读取售前生命周期，不读取、混合或回退到 `deliveryRows`；已交付订单不能替代当前试用客户，两类事实也分别在数据维护中维护。
 
-`/api/dashboard-data` 不实时调用外部积分接口，避免首页等待 token 服务。dashboard 经营快照就绪后，`App` 会在后台调用 `/api/compute-data`，并通过独立的 `applyComputeDashboardSnapshot` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=200` 分页拉取客户明细并按手机号增量合并。`/api/compute-data` 只接受平台汇总、客户汇总、日趋势（有客户时还包括客户快照）齐全、最新窗口一致且不早于北京时间 D-2 的终态快照；否则返回 503，积分页显示同步错误并停止渲染内置示例指标。前端经营驾驶舱始终加载最新业务月，不重置积分同步状态、不重复拉取积分接口，也不会用 dashboard 中的兼容积分字段覆盖已经同步的外部积分数据。接口层的历史快照仍与积分最新同步口径隔离；积分响应中的开户数只允许覆盖最新经营月。
+`/api/dashboard-data` 不实时调用外部积分接口，避免首页等待 token 服务。身份确认后，`App` 会让 `/api/compute-data` 与经营总览并行预加载，并通过独立的 `applyComputeDashboardSnapshot` 覆盖 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows` 和 `computeResourceHealth`；随后按 `/api/compute-customers?page=&pageSize=10000` 读取全量客户明细并按手机号合并。当前约 5,770 个账号只需一次请求和一次 180 天健康窗口聚合；若未来超过 10,000 条，仍按服务端上限继续翻页。前端只在全量完成后计算一次健康分，避免每批客户到达都重算。积分组件在 dashboard 内容区后台保持挂载并预渲染，非积分页时用 `visibility:hidden` 隐藏，点击积分菜单只切换可见性，不再重新创建健康面板和 ECharts 实例。`/api/compute-data` 只接受平台汇总、客户汇总、日趋势（有客户时还包括客户快照）齐全、最新窗口一致且不早于北京时间 D-2 的终态快照；否则返回 503，积分页显示同步错误并停止渲染内置示例指标。前端经营驾驶舱始终加载最新业务月，不重置积分同步状态、不重复拉取积分接口，也不会用 dashboard 中的兼容积分字段覆盖已经同步的外部积分数据。接口层的历史快照仍与积分最新同步口径隔离；积分响应中的开户数只允许覆盖最新经营月。
 
 业务月份 `latestMonth` 默认取 `v_revenue_gross_canonical` 中 `stat_date < 北京今日` 的最新事实月份，并只接受不晚于 D-1 所在报告月的月度退款事实；无有效事实时回退到 D-1 所在月，因此每月 1 日自然回退到上月。废弃的 `fact_sales_member_monthly` 已从数据库、运行时查询和清除链路删除。显式历史回看只接受 HTTP `month` 参数，不再依赖运行时月份覆盖变量，也不会把非法未来月份静默钳制成当前月。
 

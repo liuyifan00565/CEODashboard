@@ -3,7 +3,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { assessComputeDbReadiness, handleComputeDataRequest } from './computeDb.js';
+import {
+  assessComputeDbReadiness,
+  handleComputeCustomersRequest,
+  handleComputeDataRequest,
+  MAX_COMPUTE_CUSTOMER_PAGE_SIZE,
+} from './computeDb.js';
 
 const NOW = new Date('2026-07-20T10:00:00+08:00');
 
@@ -29,6 +34,29 @@ test('accepts a complete and recent compute database snapshot', () => {
     latestDate: '2026-07-19',
     message: '',
   });
+});
+
+test('allows one bounded request to load the complete compute customer set', async () => {
+  let receivedOptions = null;
+  let statusCode = null;
+  let responseBody = '';
+  const req = { url: '/api/compute-customers?page=1&pageSize=999999' };
+  const res = {
+    writeHead(code) { statusCode = code; },
+    end(body) { responseBody = body; },
+  };
+
+  await handleComputeCustomersRequest(req, res, {
+    loadPage: async (options) => {
+      receivedOptions = options;
+      return { rows: [], total: 0, ...options };
+    },
+  });
+
+  assert.equal(MAX_COMPUTE_CUSTOMER_PAGE_SIZE, 10_000);
+  assert.deepEqual(receivedOptions, { page: 1, pageSize: 10_000 });
+  assert.equal(statusCode, 200);
+  assert.equal(JSON.parse(responseBody).pageSize, 10_000);
 });
 
 test('rejects a legacy trend when platform and customer summaries are missing', () => {

@@ -18,7 +18,7 @@
  * 更新时间: 2026-07-16 14:56:43 CST
  * 更新内容: 同步最新 main 时保留费比界面，将四张渠道费比卡放在趋势图右侧，并在下方保留独立总投入和广告 ROI 卡。
  */
-import { lazy, Suspense, useCallback, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
+import { lazy, memo, Suspense, useCallback, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
 import gsap from 'gsap';
 
 import Sidebar from './components/Sidebar';
@@ -64,7 +64,10 @@ import { useDashboardTheme } from './lib/theme';
 import './dashboard.css';
 
 const DEFAULT_MAINTENANCE_MENU = MAINTENANCE_MENU[0]?.key ?? 'update-monitor-maintenance';
-const CUSTOMER_SYNC_PAGE_SIZE = 200;
+const COMPUTE_DATE_RANGE = Object.freeze([]);
+// 健康分需要全量客户；一次取回可避免每 200 条重复扫描同一份 180 天日表。
+// 服务端仍保留分页与 10,000 条上限，账号增长超过上限时会自然进入下一页。
+const CUSTOMER_SYNC_PAGE_SIZE = 10_000;
 // 页面 chunk 的 import 工厂与 lazy 共用，预取后模块进入缓存，lazy 首次挂载即时完成。
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
@@ -74,7 +77,7 @@ const loadMaintenancePageChunk = () => import('./components/MaintenancePage');
 const loadAdminDataPageChunk = () => import('./components/AdminDataPage');
 const loadAdminAccountsPageChunk = () => import('./components/AdminAccountsPage');
 const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
-const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
+const ComputeUsagePage = memo(lazy(loadComputeUsagePageChunk));
 const CurrentCustomersPage = lazy(loadCurrentCustomersPageChunk);
 const DeliveryPanel = lazy(loadDeliveryPanelChunk);
 const MaintenancePage = lazy(loadMaintenancePageChunk);
@@ -275,18 +278,17 @@ export default function App() {
     setComputeCustomerSyncState({ status: 'idle', total: 0 });
   }, [authState.status, authState.user?.id, authState.user?.mustChangePassword]);
 
-  // 首屏就绪后台预取懒加载页面 chunk，切换菜单时不再闪现页面占位。
+  // 登录后立刻预取懒加载页面 chunk；积分数据也在并行加载，避免首页刚出现时点击菜单撞上 import。
   useEffect(() => {
-    if (dashboardDataState.status !== 'ready') return;
+    if (authState.status !== 'authenticated' || authState.user?.mustChangePassword === true) return;
     loadComputeUsagePageChunk();
     loadCurrentCustomersPageChunk();
     loadDeliveryPanelChunk();
     loadMaintenancePageChunk();
-  }, [dashboardDataState.status]);
+  }, [authState.status, authState.user?.mustChangePassword]);
 
   useEffect(() => {
-    if (dashboardDataState.status !== 'ready'
-      || authState.status !== 'authenticated'
+    if (authState.status !== 'authenticated'
       || authState.user?.mustChangePassword === true) return undefined;
     let cancelled = false;
 
@@ -308,7 +310,6 @@ export default function App() {
     authState.status,
     authState.user?.id,
     authState.user?.mustChangePassword,
-    dashboardDataState.status,
   ]);
 
   useEffect(() => {
@@ -688,7 +689,23 @@ export default function App() {
               </button>
             </div>
           )}
-          <div className="dash-content" ref={gridRef} key={contentKey}>
+          <div className="dash-content" ref={gridRef}>
+            {!isMaintenancePage && hasVisibleDashboardPage && (
+              <Suspense fallback={null}>
+                <div
+                  className={`dash-preloaded-compute${isComputePage ? ' dash-preloaded-compute--active' : ''}`}
+                  aria-hidden={!isComputePage}
+                >
+                  <ComputeUsagePage
+                    searchTerm={isComputePage ? searchTerm : ''}
+                    dim="day"
+                    dateRange={COMPUTE_DATE_RANGE}
+                    computeDataState={computeDataState}
+                    customerSyncState={computeCustomerSyncState}
+                  />
+                </div>
+              </Suspense>
+            )}
             <Suspense fallback={null}>
               {isMaintenancePage ? (
                 activeMaintenanceMenu === 'admin-data' ? (
@@ -716,15 +733,7 @@ export default function App() {
                 </main>
               ) : isCurrentCustomersPage ? (
                 <CurrentCustomersPage />
-              ) : isComputePage ? (
-                <ComputeUsagePage
-                  searchTerm={searchTerm}
-                  dim="day"
-                  dateRange={[]}
-                  computeDataState={computeDataState}
-                  customerSyncState={computeCustomerSyncState}
-                />
-              ) : isDeliveryPage ? (
+              ) : isComputePage ? null : isDeliveryPage ? (
                 <div className="dash-secondary-delivery" data-anim>
                   <SearchResultBorder active={matchesSearchTerm(PANEL_KEYWORDS.delivery, searchTerm)}>
                     {/* 试用转化自己选月份，不跟随全局经营月份：全局月份取「最近有实收的月份」，

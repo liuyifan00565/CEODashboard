@@ -1,5 +1,10 @@
 # Compute API Integration
 
+更新时间: 2026-08-03 CST
+更新内容: 积分首包改为身份确认后与经营总览并行预加载；客户健康数据每页上限提高到 10,000，当前全量客户
+          只执行一次 180 天聚合，前端在全量完成后只计算一次健康分；积分组件后台常驻预渲染，菜单切换
+          只改变可见性，不再重新挂载健康面板和图表。
+
 更新时间: 2026-07-31 CST
 更新内容: 平台同步不再写入任何试用版、正式版或其它版本的开户日报。夜间任务只有在积分窗口和 D-1
           账号等级快照同时存在时才算完成；账号快照阶段失败会在 30 分钟后重试，以保证相邻日转化识别。
@@ -163,8 +168,8 @@ COMPUTE_CUSTOMER_BOARD_PATH
 积分数据读取路径（2026-07-16 起全部改为直读本地库，外部接口仅由同步脚本调用）：
 
 - `/api/dashboard-data`：只生成本地 Postgres 经营快照，不再实时调用外部积分接口；这是前端首屏的优先读取入口。
-- `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的积分表，并单独读取数据库中已有的 `fact_opening_account_daily` 记录用于兼容开户展示；平台同步不新增或重建这些开户记录。接口返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）和 `computeResourceHealth`。前端在 `/api/dashboard-data` 成功后后台调用该接口。接口返回 200 前会校验平台汇总、客户汇总和日趋势均存在；客户总数大于 0 时还要求客户快照存在；各同步来源的最新日期必须一致，且最新日不得早于北京时间 D-2。缺失、错窗或过期时返回 503 和 `syncStatus`，提示运行同步脚本，不向前端发送半残指标。
-- `/api/compute-customers?page=&pageSize=`（`server/computeDb.js`）：直读 `fact_compute_customer_snapshot` 中不晚于 D-1 的最新快照日并分页，返回 `{ rows, total, page, pageSize }`（含 `salesOwner`/`successOwner` 真实负责人）。`App` 在 `/api/compute-data` 就绪后，于后台按 `pageSize=200` 从 `page=1` 开始循环调用该接口，每页到达后立即按手机号合并进客户表（不整体替换、不阻塞其它区块渲染），直到某页返回的行数少于 `pageSize` 或已合并数量达到 `total` 为止。该流程不依赖积分页是否已经打开；积分页只展示同步状态和已合并结果。
+- `/api/compute-data`（`server/computeDb.js`）：直读每日 `npm run sync:compute` 同步落库的积分表，并单独读取数据库中已有的 `fact_opening_account_daily` 记录用于兼容开户展示；平台同步不新增或重建这些开户记录。接口返回 `computeOverview`、`computeUsageTrend`、`computeVersionConsumption`、`computeUsageDistribution`、`computeCustomerRows`（排行 20 条采样）和 `computeResourceHealth`。前端在身份确认后立即后台调用，与 `/api/dashboard-data` 并行，不再等待经营总览先完成。接口返回 200 前会校验平台汇总、客户汇总和日趋势均存在；客户总数大于 0 时还要求客户快照存在；各同步来源的最新日期必须一致，且最新日不得早于北京时间 D-2。缺失、错窗或过期时返回 503 和 `syncStatus`，提示运行同步脚本，不向前端发送半残指标。
+- `/api/compute-customers?page=&pageSize=`（`server/computeDb.js`）：直读本地账号维表与近 180 天账号日表并分页，返回 `{ rows, total, page, pageSize }`（含健康分输入及 `salesOwner`/`successOwner` 真实负责人）。`App` 在 `/api/compute-data` 就绪后按 `pageSize=10000` 从 `page=1` 开始调用；当前约 5,770 条客户一次返回、一次聚合，超过 10,000 条时才继续下一页。客户行仍按身份键合并，健康分只在全量完成后计算一次；该流程不依赖积分页是否已经打开。
 - `POST /api/compute-sync`（`server/computeSyncScheduler.js` 的 `handleComputeSyncRequest`，需要 `canWriteBusinessData` 权限）：手动触发一次与每日定时任务相同的外部积分 API 拉取 + 落库（`runScheduledComputeSync`）。未配置外部积分接口时返回 503；已有同步在进行中时返回 409（模块级变量防止并发重复拉取/写入）；成功后返回落库结果 JSON。系统管理 → 全量数据管理页的“手动同步 token 用量”按钮（`AdminDataPage.jsx`）调用该接口，成功后通过 `onComputeSyncComplete` 回调 `App.jsx` 重新加载 `/api/compute-data` 并重置积分页客户分页同步状态。
 
 页面数据新鲜度等于最近一次 `npm run sync:compute` 的落库时间（当前按每日执行设计）。允许 D-2 作为定时任务短暂延迟的容忍线；早于 D-2 即视为过期。积分加载状态为错误时，页面只展示接口错误，不读取或渲染 `src/data/mock.js` 中的内置示例指标。外部接口的实时请求逻辑仍保留在 `server/computeApi.js`，仅供同步脚本和排查外部接口配置使用，不再参与页面加载。
