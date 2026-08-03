@@ -1,3 +1,6 @@
+// 更新时间: 2026-08-03 CST
+// 更新内容: 修正 toStatDate 的时区口径。CRM 纯日期字段存北京时间零点，原实现按 UTC 取日期，
+//          回款日期整体早一天，每月 1 号的回款会被算进上个月。
 // 更新时间: 2026-07-23 16:30:00 CST
 // 更新内容: 新增 CRM 回款 → fact_revenue_order 映射。口径：以回款（PaymentObj）确认收入，
 //          金额取含税 amount，仅计 life_status=normal；归因信息从关联的销售合同带出。
@@ -13,12 +16,18 @@ import { CRM_DASHBOARD_CUTOVER_DATE } from './crmDashboardSourcePolicy.js';
  */
 export const CRM_REVENUE_CUTOVER_DATE = CRM_DASHBOARD_CUTOVER_DATE;
 
-/** CRM 毫秒时间戳 → YYYY-MM-DD。部分日期字段直接是 YYYY-MM-DD 字符串，原样返回。 */
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/**
+ * CRM 毫秒时间戳 → YYYY-MM-DD。部分日期字段直接是 YYYY-MM-DD 字符串，原样返回。
+ * CRM 的纯日期字段（如 payment_time）存的是北京时间零点，直接按 UTC 取日期会整体早一天，
+ * 每月 1 号的回款还会被算进上个月，因此先加北京时区偏移再取日期。
+ */
 export function toStatDate(value) {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
   const numeric = Number(value);
   if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return new Date(numeric).toISOString().slice(0, 10);
+  return new Date(numeric + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 function jsonText(payload, key) {
@@ -120,7 +129,7 @@ export function buildRevenueOrderRows({ payments, contractsById, dimensions, cut
 }
 
 /**
- * CRM 部门树 → 看板渠道。取合同所属部门，沿 parent_id 上溯到四个渠道根部门之一。
+ * CRM 部门树 → 看板渠道。取合同所属部门，沿 parent_id 上溯到渠道根部门之一。
  * 未落到任何根部门的（如售前解决方案部、全国新业务营销部）保持未映射，由调用方显式暴露。
  */
 export const DEPARTMENT_CHANNEL_ROOTS = Object.freeze({
@@ -128,6 +137,10 @@ export const DEPARTMENT_CHANNEL_ROOTS = Object.freeze({
   1006: 'south',  // 华南销售组
   1007: 'east',   // 华东销售组
   1008: 'agent',  // 渠道部
+  // 黄俊伟代理部挂在线下营销中心 (1001) 下，与渠道部平级而不在其子树里，
+  // 沿 parent_id 上溯落不到 1008。这是业务上明确的代理团队，按代理渠道口径显式归并，
+  // 不是按名称猜测；若后续在 CRM 里改挂到渠道部下，这一行可以删掉。
+  1034: 'agent',  // 黄俊伟代理部
 });
 
 export function resolveChannelKey(departmentId, parentById) {

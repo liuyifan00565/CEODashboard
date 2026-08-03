@@ -1,3 +1,4 @@
+<!-- Update time: 2026-08-03 CST | Update content: Recorded the measured amount/close-date coverage and the online-only lead coverage boundary from the live API check. -->
 <!-- Update time: 2026-08-03 CST | Update content: Initial CRM leads and opportunities sales-pipeline dashboard, field mappings, metric definitions, filters, and data-quality boundaries. -->
 
 # CRM 销售管道看板
@@ -35,4 +36,6 @@
 
 线索和商机虽然都存在，但没有已验证的逐条转换关联可证明某条线索生成了某条商机。因此看板不计算“线索 → 商机转化率”，也不把两个对象数量直接相除。等 CRM 的转换关联字段被验证完整后，才能增加队列转化指标。
 
-当前快照中阶段、负责人、部门、赢率和线索来源可用于结构与工作量分析；预计成交金额和预计成交日期较稀疏。看板以数量、阶段和责任人为主，金额只作为带完整度说明的辅助指标。
+当前快照中阶段、负责人、部门、赢率和线索来源可用于结构与工作量分析。2026-08-03 直连 API 实测：商机 55 条里只有 15 条填了 `amount`，而 `close_date` 与 `expected_close_date` **全部为空**，因此看板不做加权预测、预计成交时间线或按预计成交日的阶段停留分析。看板以数量、阶段和责任人为主，金额只作为带完整度说明的辅助指标。
+
+另需注意线索的覆盖边界：131 条线索中 122 条归属线上销售部，线下团队基本不在 CRM 里录线索。线索来源分布反映的是线上获客结构，不能当作全公司获客结构解读。

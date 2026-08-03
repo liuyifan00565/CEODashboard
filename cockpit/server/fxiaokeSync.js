@@ -1,9 +1,13 @@
+// 更新时间: 2026-08-03 CST
+// 更新内容: 修正 toTimestamp 的时区口径。注释一直写的是北京时区，实现却按 UTC 落库，
+//          crm_created_at / crm_modified_at 整体早 8 小时，销售管道页展示的日期会跨天错位。
 // 更新时间: 2026-07-23 15:40:00 CST
 // 更新内容: 新增纷享销客 CRM 落库逻辑：对象字段结构与记录写入 crm_* 表，按 (对象, 记录ID) 幂等更新。
 
 import { describeObject, queryObjectRecords } from './fxiaokeApi.js';
 
 const ERROR_MESSAGE_MAX_LENGTH = 300;
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 function safeSyncErrorMessage(error, session) {
   let message = String(error?.message ?? 'CRM object sync failed.').replace(/\s+/g, ' ').trim();
@@ -65,7 +69,7 @@ export const DEFAULT_CRM_OBJECTS = Object.freeze([
 function toTimestamp(value) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return new Date(numeric).toISOString().slice(0, 19).replace('T', ' ');
+  return new Date(numeric + BEIJING_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ');
 }
 
 function textValue(value) {

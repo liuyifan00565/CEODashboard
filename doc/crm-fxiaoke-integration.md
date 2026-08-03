@@ -1,3 +1,4 @@
+<!-- Update time: 2026-08-03 CST | Update content: Fixed the Beijing-timezone date caliber for payment dates and mirrored timestamps, mapped 黄俊伟代理部 (1034) to the agent channel, and recorded the live CRM data reality behind the empty August figures. -->
 <!-- Update time: 2026-08-03 CST | Update content: Added the page-scoped CRM sales-pipeline dashboard for current leads and opportunities, with explicit amount coverage and no inferred conversion rate. -->
 <!-- Update time: 2026-08-03 CST | Update content: Treat CRM as real production data and make it the authoritative dashboard revenue and target source from 2026-08-01, with atomic publication, source-conflict checks, and source-absence tracking. -->
 <!-- Update time: 2026-07-31 CST | Update content: Previous test-only policy, superseded by the 2026-08-03 production-source decision. -->
@@ -134,6 +135,7 @@ npm run sync:crm -- --objects=AccountObj,ProductObj # 只同步指定对象
 - **金额取含税** `PaymentObj.amount`。注意 `payment_amount` 恒为 `0.00`，不可使用；销售合同侧则相反，金额在自定义字段 `amount__c`，标准字段 `amount` 多为空。
 - **仅计 `life_status = normal`**：作废（`invalid`）与审批中（`under_review`）的回款不计入。
 - **归因取自关联销售合同**：通过 `PaymentObj.contract_number__c` 关联 `SaleContractObj`，带出产品版本 `product_version__c__r`、渠道来源 `customer_source__c__r`、客户 `customer_name__c__r`、负责人 `owner__r.name`、合同类型 `contract_type__c__r`。合同缺失时仍按回款金额入账，归因留空。
+- **日期按北京时区归月**：`payment_time` 等纯日期字段在 CRM 里存的是北京时间零点（即 UTC 前一天 16:00）。直接按 UTC 取日期会让所有回款早一天，**每月 1 号的回款还会被算进上个月**。`toStatDate` 先加 8 小时偏移再取日期，与 `computeUsageSync`、`platformAccountSync` 等其它同步的北京时区口径一致。`crm_object_record.crm_created_at` / `crm_modified_at` 同样按北京时区落库，销售管道页展示的日期才不会跨天错位。
 - **维度未命中不丢数**：产品版本可命中 `dim_product_version`；`dim_channel_source` 当前为空、`dim_staff` 存的是渠道商而非员工，命中不了的一律写入 `*_name_raw` 原始名称列。
 - 幂等键为 `fact_revenue_order.order_no`（取回款单号），`source_row_hash` 记为 `crm:PaymentObj:<记录ID>`。
 
@@ -167,12 +169,30 @@ npm run sync:crm -- --objects=AccountObj,ProductObj # 只同步指定对象
 | 华南销售组 (1006) | `south` 华南线下 |
 | 华东销售组 (1007) | `east` 华东线下 |
 | 渠道部 (1008) | `agent` 代理 |
+| 黄俊伟代理部 (1034) | `agent` 代理 |
+
+黄俊伟代理部挂在线下营销中心 (1001) 下，与渠道部**平级**而不在其子树里，沿 `parent_id` 上溯落不到 1008。它是业务上明确的代理团队（当前持有 CRM 里唯一一份已签约合同），因此在 `DEPARTMENT_CHANNEL_ROOTS` 里显式补一条代理归并，属于明确的口径决定而非按名称猜测。若后续在 CRM 里把它改挂到渠道部下，这一条可以删掉。
 
 未落到上述任一子树的部门（如业务运营部、售前解决方案部、全国新业务营销部）保持未映射，并在同步结果的 `unmappedDepartments` 中列出，不做猜测归并。
 
 **渠道行只在归属完整时写入**：`v_revenue_company_monthly_allocated` 会把合计行金额按渠道行比例重新分摊，若只有部分收入能归到渠道，剩余部分会被并进已有渠道，导致该渠道被虚增（实测：华东实际 ¥264,400，写入后看板显示 ¥414,000）。因此当月渠道行之和不等于合计时，只写合计行。
 
 `dim_channel_source` 由 `AccountObj.account_source` 的 16 个选项种入（`source_code` 形如 `crm-account-source-1`），与渠道是不同维度：客户来源回答线索从哪来（京麦/抖音/小红书…），部门回答由哪个团队成交。
+
+## 切换后的数据现状（2026-08-03 实测）
+
+直连 CRM API 全量核对了 23 类对象。**切换已按计划生效，但当前经营数字确实是空的，这是如实反映而不是故障**：
+
+- `PaymentObj` 共 12 条，11 条 `invalid`，唯一 `normal` 的一条是 ¥16,800、回款日 2026-07-20，早于切换日。**2026-08 的 CRM 回款为 0**，同步会按口径显式写 0，看板当月收入为空。
+- `GoalValueObj` 返回 0 条，**目标为空**，与下方待办中的权限缺口一致。
+- `SaleContractObj` 共 17 条：12 条 `invalid`、1 条 `ineffective`、3 条 `under_review`、仅 1 条 `normal`（2026-07-3001，¥16,800，归属黄俊伟代理部）。8 月两份合同仍在审批中。11 条由「系统管理员」创建且客户填成本公司，是 7 月的试运行数据。
+- `RefundObj` 7 条全部 `invalid`。
+
+因此 2026 年 8 月看板显示 0 收入、空目标是当前 CRM 的真实状态：销售尚未在 CRM 里录入有效回款，财务也未配置目标。这一现状按「如实显示 0」处理，不回退到 Excel 或人工口径。
+
+对比之下，销售管道侧数据是真实可用的：客户 704、联系人 209、线索 131、商机 55，来源与阶段分布完整。注意两点边界——线索 131 条中 122 条属线上销售部（线下团队基本不录线索），商机 55 条中仅 15 条填了金额且 `close_date` / `expected_close_date` 全为空，因此不做加权预测与预计成交时间分析。文档 `crm-sales-pipeline-dashboard.md` 的口径与此一致。
+
+上文 2026-07 的历史对账快照（7 条 / ¥414,000）在 CRM 里已被全部作废，仅作为当时的记录保留，不再能从 API 复现。
 
 ## 字段参考文档
 
