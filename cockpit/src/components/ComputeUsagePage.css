@@ -2115,6 +2115,11 @@
   cursor: pointer;
 }
 
+.cpu-hs-reasons tbody th,
+.cpu-hs-reasons tbody td {
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
 .cpu-hs-reasons td b {
   color: var(--txt);
   font-weight: 800;
@@ -2144,13 +2149,26 @@
 
 .cpu-hs-reasons tbody tr:hover th,
 .cpu-hs-reasons tbody tr:hover td {
-  background: var(--glass-cell);
+  background: color-mix(in srgb, var(--glass-cell-hover) 88%, var(--accent-mid) 12%);
 }
 
-/* 选中态与悬停拉开：同为 glass-cell 时按下与扫过不可分辨。 */
+.cpu-hs-reasons tbody tr:hover th:first-child {
+  box-shadow: inset 3px 0 0 var(--accent-mid);
+}
+
+/* 选中态比普通悬停再深一档，保留行首强调线作为稳定落点。 */
 .cpu-hs-reasons__row--active th,
 .cpu-hs-reasons__row--active td {
-  background: var(--glass-cell-hover);
+  background: color-mix(in srgb, var(--glass-cell-hover) 82%, var(--accent-mid) 18%);
+}
+
+.cpu-hs-reasons__row--active th:first-child {
+  box-shadow: inset 3px 0 0 var(--accent-mid);
+}
+
+.cpu-hs-reasons tbody tr.cpu-hs-reasons__row--active:hover th,
+.cpu-hs-reasons tbody tr.cpu-hs-reasons__row--active:hover td {
+  background: color-mix(in srgb, var(--glass-cell-hover) 78%, var(--accent-mid) 22%);
 }
 
 .cpu-hs-reasons__name {
@@ -2188,7 +2206,9 @@
   .cpu-hs-fold > summary::before,
   .cpu-hs-bands__secondary,
   .cpu-hs-focus__details,
-  .cpu-hs-fold__details {
+  .cpu-hs-fold__details,
+  .cpu-hs-reasons tbody th,
+  .cpu-hs-reasons tbody td {
     transition: none;
   }
 }
