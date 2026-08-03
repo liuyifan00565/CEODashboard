@@ -1,4 +1,6 @@
 // 更新时间: 2026-08-03 CST
+// 更新内容: 客户积分明细移除手机号展示列，手机号仅保留为数据去重与旧快照身份回退字段。
+// 更新时间: 2026-08-03 CST
 // 更新内容: 客户明细将主因、风险标签和建议动作合并为单一经营判断，移除重复阈值标签与行染色。
 // 更新时间: 2026-08-03 CST
 // 更新内容: 客户转化与续约改为三列 KPI 总览与可下钻分段条；分段详情使用自定义轻量悬浮层。
@@ -68,7 +70,7 @@ const SEARCH_KEYWORDS = {
   healthScore: ['健康分', '健康', '消耗达标', '消耗偏慢', '消耗很少', '几乎没消耗', '沉睡', '断崖', '爬坡', '先做谁', '冻结', '分档', '余额即将耗尽', '充值'],
   conversionRenewal: ['客户转化与续约', '试用转化', '试用版', '过期续约', '续签机会', '正式版待激活', '正式版未启用'],
   health: ['构成', 'OCR', 'VOC', '视频', '拦截', '对话测试', '组件消耗'],
-  customer: ['客户', '排行', '手机号', '负责人', '平均回复率', '风险', '建议动作', '低余额', '低用量', '高消耗'],
+  customer: ['客户', '排行', '负责人', '平均回复率', '经营判断', '续签', '试用'],
 };
 
 const DIM_TREND_LABELS = {
@@ -2642,7 +2644,6 @@ export default function ComputeUsagePage({
           <table className="cpu-table">
             <thead>
               <tr>
-                <th>手机号</th>
                 <th>负责人</th>
                 <CustomerColumnHeader
                   label="账号类型"
@@ -2721,8 +2722,8 @@ export default function ComputeUsagePage({
                 <tr>
                   {/* 筛空时必须说清楚是「筛没了」而不是「坏了」，并给一条出路。
                       实测经营判断小卡与健康分入口叠加后，43% 的两击组合命中 0 条。 */}
-                  {/* thead 实际是 12 列（2 裸 th + 3 列筛选头 + 6 排序头 + 1 个经营判断）。 */}
-                  <td className="cpu-table__empty" colSpan={12}>
+                  {/* thead 实际是 11 列（1 个负责人 + 3 列筛选头 + 6 排序头 + 1 个经营判断）。 */}
+                  <td className="cpu-table__empty" colSpan={11}>
                     {customerFilterLabel
                       ? `当前筛选「${customerFilterLabel}」没有命中任何客户 —— 这几个条件是叠加的，点上方「清除」回到全量。`
                       : '没有客户记录。'}
@@ -2731,7 +2732,6 @@ export default function ComputeUsagePage({
               )}
               {customerPageRows.map((customer) => (
                 <tr key={customer.rowKey}>
-                  <td>{customer.phone}</td>
                   <td className="cpu-table__owner">{customer.owner}</td>
                   <td>{customer.accountType}</td>
                   <td>{customer.salesOwner}</td>

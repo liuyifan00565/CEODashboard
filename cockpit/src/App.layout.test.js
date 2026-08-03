@@ -893,7 +893,8 @@ test('surfaces compute KPI cards and one customer judgement column', () => {
   assert.match(computePageSource, /judgement: buildCustomerJudgement\(health, trial\),/);
   assert.match(computePageSource, /<th>经营判断<\/th>/);
   assert.match(computePageSource, /className="cpu-table__judgement"/);
-  assert.match(computePageSource, /colSpan=\{12\}/);
+  assert.match(computePageSource, /colSpan=\{11\}/);
+  assert.doesNotMatch(computePageSource, /<th>手机号<\/th>|<td>\{customer\.phone\}<\/td>/);
   assert.doesNotMatch(computePageSource, /<th>主因<\/th>|<th>风险标签<\/th>|<th>建议动作<\/th>/);
   assert.doesNotMatch(computePageSource, /className="cpu-table__action"|cpu-risk-tag/);
   assert.doesNotMatch(computePageSource, /cpu-table-row--\$\{customer\.riskTone\}/);
