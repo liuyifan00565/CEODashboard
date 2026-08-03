@@ -1861,4 +1861,8 @@ test('健康分的观察窗天数必须一路传到引擎，中间任何一段�
   // ④ 页面要把它取出来喂给引擎
   assert.match(computePageSource, /getComputeHealthIntegrity\(\)/);
   assert.match(computePageSource, /digestWindowDays: integrity\?\.digestWindowDays/);
+  // ⑤ 缺天时必须拒算并明确列出缺失日期，不能把缺口静默当成零消耗。
+  assert.match(computePageSource, /healthIntegrity\?\.windowComplete === true/);
+  assert.match(computePageSource, /!hasSevenDayUsage \|\| !healthWindowReady/);
+  assert.match(computePageSource, /healthIntegrity\?\.missingDates/);
 });

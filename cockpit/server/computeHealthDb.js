@@ -1,3 +1,5 @@
+// 更新时间: 2026-08-03 CST
+// 更新内容: 健康分窗口按北京时间 06:00 的同步时点逐日验空，暴露缺失日期并阻断不完整窗口。
 // 更新时间: 2026-07-29 CST
 // 更新内容: 新增健康分数据层——从 dim_platform_account + fact_platform_account_daily
 //          组装逐账号打分输入，含近 5/7/20/30 日窗口、20 日标准差与均值标准分。
@@ -25,6 +27,68 @@ export const HEALTH_WINDOWS = Object.freeze({
   // 不必为了一个 365 天的数再去多打一次累计窗口的接口。
   digest: 180,
 });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+const HEALTH_SYNC_HOUR = 6;
+
+function shiftDate(date, days) {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+function dateRange(from, to) {
+  if (!from || !to || from > to) return [];
+  const dates = [];
+  for (let date = from; date <= to; date = shiftDate(date, 1)) dates.push(date);
+  return dates;
+}
+
+function expectedHealthAnchorDate(now = new Date()) {
+  const beijingNow = new Date(now.getTime() + BEIJING_OFFSET_MS);
+  // 06:00 任务开始前，D-1 还没有到约定落库时间，最新应有日期仍是 D-2。
+  const lagDays = beijingNow.getUTCHours() < HEALTH_SYNC_HOUR ? 2 : 1;
+  return new Date(beijingNow.getTime() - lagDays * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * 健康分同时依赖近 30 天异常窗和近 180 天消化窗；两段都必须逐日完整。
+ * 新库或旧服务器只有浅历史时也不能降级短算，否则同一批客户会因观察窗不同而得出不同分数。
+ */
+export function summarizeHealthDateCoverage(
+  observedDates,
+  { now = new Date(), windows = HEALTH_WINDOWS } = {},
+) {
+  const dates = [...new Set((observedDates ?? []).map(dateOnly).filter(Boolean))].sort();
+  const expectedAnchorDate = expectedHealthAnchorDate(now);
+  const anomalyStart = shiftDate(expectedAnchorDate, 1 - windows.anomaly);
+  const digestFloor = shiftDate(expectedAnchorDate, 1 - windows.digest);
+  const earliestDate = dates[0] ?? '';
+  const anchorDate = dates.at(-1) ?? '';
+  const expectedDates = dateRange(digestFloor, expectedAnchorDate);
+  const anomalyDates = dateRange(anomalyStart, expectedAnchorDate);
+  const observed = new Set(dates);
+  const missingDates = expectedDates.filter((date) => !observed.has(date));
+  const anomalyMissingDates = anomalyDates.filter((date) => !observed.has(date));
+  const anomalyDays = anomalyDates.length - anomalyMissingDates.length;
+  const digestDays = expectedDates.length - missingDates.length;
+  const anomalyComplete = anomalyMissingDates.length === 0 && anchorDate === expectedAnchorDate;
+  const digestComplete = missingDates.length === 0 && anchorDate === expectedAnchorDate;
+
+  return {
+    anchorDate,
+    expectedAnchorDate,
+    earliestDate,
+    totalDays: dates.length,
+    anomalyDays,
+    digestDays,
+    // 窗口完整时这是实际日历跨度；不完整时页面会拒算，不再用“少了几天”缩小分母掩盖缺口。
+    digestWindowDays: expectedDates.length,
+    anomalyComplete,
+    digestComplete,
+    windowComplete: anomalyComplete && digestComplete,
+    missingDates,
+  };
+}
 
 /**
  * **缺行代表当天零消耗，不是当天没同步。**
@@ -192,39 +256,22 @@ export function mapHealthRow(row, windows = HEALTH_WINDOWS) {
 }
 
 /**
- * 窗口完整性守卫。夜间任务只写 D-1，漏跑的日子不会自愈（要人工 --backfill-from 补）。
+ * 窗口完整性守卫。调度器会读取 missingDates 自动补天；如果上游失败，页面和快照都拒算。
  * 一旦窗口里少几天，常数分母会把缺口当成零消耗，凭空造出「断崖」——
  * 实测某账号 20 天里只有 3 天被同步过、每天 1000，常数分母给出日均 150，
  * 真实活跃日均是 1000，等于伪造 85% 的降幅。所以缺天就拒算，不照算。
  */
-export async function loadHealthWindowIntegrity(connection, windows = HEALTH_WINDOWS) {
-  const rows = await queryRows(connection, bindWindows(`
-    WITH anchor AS (SELECT MAX(stat_date) AS d FROM fact_platform_account_daily)
-    SELECT
-      (SELECT d FROM anchor)                                   AS "anchorDate",
-      COUNT(DISTINCT f.stat_date) FILTER (
-        WHERE f.stat_date > (SELECT d FROM anchor) - $ANOMALY)  AS "anomalyDays",
-      COUNT(DISTINCT f.stat_date) FILTER (
-        WHERE f.stat_date > (SELECT d FROM anchor) - $DIGEST)   AS "digestDays",
-      COUNT(DISTINCT f.stat_date)                              AS "totalDays",
-      MIN(f.stat_date)                                         AS "earliestDate"
-    FROM fact_platform_account_daily f
-  `, windows));
-
-  const row = rows[0] ?? {};
-  const anomalyDays = num(row.anomalyDays);
-  const digestDays = num(row.digestDays);
-  return {
-    anchorDate: dateOnly(row.anchorDate),
-    earliestDate: dateOnly(row.earliestDate),
-    totalDays: num(row.totalDays),
-    anomalyDays,
-    digestDays,
-    // 消化率的分母要按**实际有数据的天数**折算，不能写死 180——
-    // 生产库回填不到 180 天时写死会把分母放大，凭空压低所有人的消化率。
-    digestWindowDays: Math.min(digestDays, windows.digest),
-    anomalyComplete: anomalyDays === windows.anomaly,
-  };
+export async function loadHealthWindowIntegrity(
+  connection,
+  windows = HEALTH_WINDOWS,
+  { now = new Date() } = {},
+) {
+  const rows = await queryRows(connection, `
+    SELECT DISTINCT stat_date AS "statDate"
+    FROM fact_platform_account_daily
+    ORDER BY stat_date
+  `);
+  return summarizeHealthDateCoverage(rows.map((row) => row.statDate), { now, windows });
 }
 
 /**

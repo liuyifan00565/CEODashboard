@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import {
   hasPersistedComputeSyncWindow,
   msUntilNextBeijingTime,
+  repairMissingPlatformAccountDaily,
   startComputeSyncScheduler,
 } from './computeSyncScheduler.js';
 
@@ -68,6 +69,7 @@ test('跨北京时间月界启动时，检查的是 D-1 往前 30 天那个滚�
         ended += 1;
       },
     }),
+    loadIntegrity: async () => ({ windowComplete: true }),
   });
 
   assert.equal(exists, false);
@@ -92,12 +94,83 @@ test('nightly completion requires both compute facts and the D-1 account-level s
         },
         async end() {},
       }),
+      loadIntegrity: async () => ({ windowComplete: true }),
     });
   }
 
   assert.equal(await markerFor({ compute_exists: true, account_snapshot_exists: false }), false);
   assert.equal(await markerFor({ compute_exists: false, account_snapshot_exists: true }), false);
   assert.equal(await markerFor({ compute_exists: true, account_snapshot_exists: true }), true);
+});
+
+test('nightly completion rejects a marked window when health dates still have gaps', async () => {
+  const exists = await hasPersistedComputeSyncWindow({
+    now: new Date('2026-08-03T04:00:00Z'),
+    connectionFactory: async () => ({
+      async execute() {
+        return [[{ compute_exists: true, account_snapshot_exists: true }], []];
+      },
+      async end() {},
+    }),
+    loadIntegrity: async () => ({
+      windowComplete: false,
+      missingDates: ['2026-07-30', '2026-07-31', '2026-08-01'],
+    }),
+  });
+
+  assert.equal(exists, false);
+});
+
+test('automatically reloads and persists every missing platform-account day', async () => {
+  const loaded = [];
+  const persisted = [];
+  let integrityChecks = 0;
+  const result = await repairMissingPlatformAccountDaily({
+    connection: { name: 'test-connection' },
+    config: { baseUrl: 'https://example.test', token: 'secret' },
+    now: new Date('2026-08-03T04:00:00Z'),
+    loadIntegrity: async () => {
+      integrityChecks += 1;
+      return integrityChecks === 1
+        ? { windowComplete: false, missingDates: ['2026-07-30', '2026-07-31', '2026-08-01'] }
+        : { windowComplete: true, missingDates: [] };
+    },
+    loadDaily: async ({ statDate }) => {
+      loaded.push(statDate);
+      return { statDate, rows: [{ accountId: statDate }] };
+    },
+    persistDaily: async (connection, daily) => {
+      assert.equal(connection.name, 'test-connection');
+      persisted.push(daily.statDate);
+      return { statDate: daily.statDate, dailyRows: daily.rows.length };
+    },
+  });
+
+  assert.deepEqual(loaded, ['2026-07-30', '2026-07-31', '2026-08-01']);
+  assert.deepEqual(persisted, loaded);
+  assert.deepEqual(result, {
+    detectedDates: loaded,
+    repairedDates: loaded,
+    repairedRows: 3,
+  });
+  assert.equal(integrityChecks, 2);
+});
+
+test('fails automatic repair when a date is still missing after persistence', async () => {
+  await assert.rejects(
+    repairMissingPlatformAccountDaily({
+      connection: {},
+      config: {},
+      loadIntegrity: async () => ({
+        windowComplete: false,
+        expectedAnchorDate: '2026-08-02',
+        missingDates: ['2026-08-01'],
+      }),
+      loadDaily: async ({ statDate }) => ({ statDate, rows: [] }),
+      persistDaily: async (_connection, daily) => ({ statDate: daily.statDate, dailyRows: 0 }),
+    }),
+    /健康分日表仍缺少：2026-08-01/,
+  );
 });
 
 test('waits until today target before checking the completion marker', () => {

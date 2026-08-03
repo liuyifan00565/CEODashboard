@@ -1,4 +1,7 @@
 /*
+ 更新时间: 2026-08-03 CST
+ 更新内容: 每次夜间同步先检查健康分完整连续 180 日窗口，自动回拉并补齐缺失日期；
+          完成标记也要求窗口完整，避免漏天后永久跳过。
  更新时间: 2026-07-31 CST
  更新内容: 夜间完成标记同时要求 D-1 账号等级快照；账号快照失败触发 30 分钟重试，
           平台同步不再生成试用版、正式版或其它版本的开户日报。
@@ -40,6 +43,7 @@ import {
   yesterdayBeijingDate,
 } from './platformAccountSync.js';
 import { persistCurrentComputeHealthSnapshot } from './computeHealthSnapshot.js';
+import { HEALTH_WINDOWS, loadHealthWindowIntegrity } from './computeHealthDb.js';
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const RETRY_DELAY_MS = 30 * 60 * 1000;
@@ -76,6 +80,7 @@ export function msUntilBeijingTimeToday(hour, minute, now = new Date()) {
 export async function hasPersistedComputeSyncWindow({
   now = new Date(),
   connectionFactory = createDbConnection,
+  loadIntegrity = loadHealthWindowIntegrity,
 } = {}) {
   const window = buildComputeSyncWindow(now);
   const connection = await connectionFactory();
@@ -91,10 +96,48 @@ export async function hasPersistedComputeSyncWindow({
        ) AS account_snapshot_exists`,
       [window.start_time, window.end_time, window.snapshot_date],
     );
-    return Boolean(rows[0]?.compute_exists && rows[0]?.account_snapshot_exists);
+    if (!rows[0]?.compute_exists || !rows[0]?.account_snapshot_exists) return false;
+    const integrity = await loadIntegrity(connection, HEALTH_WINDOWS, { now });
+    return Boolean(integrity?.windowComplete);
   } finally {
     await connection.end();
   }
+}
+
+export async function repairMissingPlatformAccountDaily({
+  connection,
+  config,
+  now = new Date(),
+  loadIntegrity = loadHealthWindowIntegrity,
+  loadDaily = loadPlatformAccountDaily,
+  persistDaily = persistPlatformAccountDaily,
+} = {}) {
+  const before = await loadIntegrity(connection, HEALTH_WINDOWS, { now });
+  const repaired = [];
+  if (before.missingDates?.length) {
+    console.log(`[compute-sync] 发现健康分日表缺失：${before.missingDates.join('、')}，开始自动补齐。`);
+  }
+  for (const statDate of before.missingDates ?? []) {
+    const result = await persistDaily(
+      connection,
+      await loadDaily({ ...config, statDate }),
+    );
+    repaired.push(result);
+  }
+  const after = repaired.length
+    ? await loadIntegrity(connection, HEALTH_WINDOWS, { now })
+    : before;
+  if (!after.windowComplete) {
+    throw new Error(`健康分日表仍缺少：${(after.missingDates ?? []).join('、') || after.expectedAnchorDate}`);
+  }
+  if (repaired.length) {
+    console.log(`[compute-sync] 健康分日表自动补齐完成：${repaired.map((item) => item.statDate).join('、')}。`);
+  }
+  return {
+    detectedDates: before.missingDates ?? [],
+    repairedDates: repaired.map((item) => item.statDate),
+    repairedRows: repaired.reduce((sum, item) => sum + Number(item.dailyRows || 0), 0),
+  };
 }
 
 export async function runScheduledComputeSync({ now = new Date() } = {}) {
@@ -123,6 +166,11 @@ async function runPlatformAccountSync(now) {
     try {
       const { accounts, linkedCustomers, levelDate, levelRows } = await persistPlatformAccounts(connection, snapshot);
       const { dailyRows } = await persistPlatformAccountDaily(connection, daily);
+      const platformAccountDailyRepair = await repairMissingPlatformAccountDaily({
+        connection,
+        config,
+        now,
+      });
       // 成交识别必须排在等级快照之后：它比对相邻两天的 fact_account_level_daily，
       // 放在独立定时器里两者都在 06:00 触发，会出现「先比对、后落库」的竞态。
       const deals = levelDate
@@ -143,6 +191,7 @@ async function runPlatformAccountSync(now) {
         platformAccountLevelRows: levelRows,
         platformAccountDailyDate: statDate,
         platformAccountDailyRows: dailyRows,
+        platformAccountDailyRepair,
         currentCustomerDeals: deals,
         computeHealthSnapshot,
       };

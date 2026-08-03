@@ -29,6 +29,7 @@ test('writes an idempotent snapshot with the current algorithm version', async (
       integrity: {
         anchorDate: '2026-07-30',
         anomalyComplete: true,
+        windowComplete: true,
         digestWindowDays: 180,
       },
     }),
@@ -67,7 +68,7 @@ test('skips snapshot creation when the scoring window is incomplete', async () =
     {
       loadRows: async () => ({
         rows: [],
-        integrity: { anchorDate: '2026-07-30', anomalyComplete: false },
+        integrity: { anchorDate: '2026-07-30', anomalyComplete: false, windowComplete: false },
       }),
       buildHealth: () => {
         built += 1;
@@ -92,6 +93,7 @@ test('skips snapshot creation when there are no scored customers', async () => {
         integrity: {
           anchorDate: '2026-07-30',
           anomalyComplete: true,
+          windowComplete: true,
           digestWindowDays: 30,
         },
       }),

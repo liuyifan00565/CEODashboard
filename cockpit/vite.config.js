@@ -5,7 +5,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { handleAiAnalyzeRequest } from './server/dashscope.js'
 import { handleAiHoverCueRequest } from './server/hoverCue.js'
 import { handleComputeDataRequest, handleComputeCustomersRequest } from './server/computeDb.js'
-import { handleComputeSyncRequest } from './server/computeSyncScheduler.js'
+import { handleComputeSyncRequest, startComputeSyncScheduler } from './server/computeSyncScheduler.js'
 import { handleCurrentCustomerSyncRequest } from './server/currentCustomerSyncScheduler.js'
 import { handleCrmSyncStartRequest, handleCrmSyncStatusRequest } from './server/crmSyncApi.js'
 import { handleDashboardDataRequest } from './server/dashboardData.js'
@@ -90,6 +90,8 @@ export default defineConfig({
       name: 'ceo-ai-analysis-api',
       async configureServer(server) {
         await verifyDatabaseSchema()
+        // 本地 Docker 运行 Vite 而不是 server.js，也要与生产一样自动检查并修复积分日表缺口。
+        startComputeSyncScheduler()
         server.middlewares.use('/api/health', (req, res) => {
           void handleHealthRequest(req, res, { imageTag: process.env.APP_IMAGE_TAG || 'development' })
         })

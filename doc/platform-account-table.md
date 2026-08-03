@@ -1,3 +1,4 @@
+<!-- Update time: 2026-08-03 CST | Update content: Added automatic complete 180-day date-gap detection and repair; shallow or incomplete history now blocks page and snapshot scoring. -->
 <!-- Update time: 2026-07-31 CST | Update content: Stop writing derived opening facts; require nightly D-1 level snapshots and retry partial account-stage failures for conversion tracking. -->
 <!-- Update time: 2026-07-31 CST | Update content: Added exact daily compute-health snapshots and previous-month comparable-date rules. -->
 <!-- Update time: 2026-07-31 CST | Update content: Documented the combined deployment rebuild control for platform accounts, daily snapshots, openings, and conversion detection. -->
@@ -195,6 +196,18 @@ Each day costs one full pagination pass (~29 requests, ~1–2 min), so a month i
 date replaces it rather than doubling it. The nightly job writes D-1 automatically; `--skip-daily` omits it and
 `--daily-date=YYYY-MM-DD` overrides which day is written.
 
+Manual backfill is now an emergency-only path. Before accepting the nightly completion marker, the scheduler builds
+the expected calendar from the most recent due report date (D-1 after Beijing 06:00, otherwise D-2) back through the
+full 180-day health window. A shallow 30-day database is not accepted as a fallback because it would make local and
+server scores use different observation periods. Any date with no rows is returned
+as `missingDates`, fetched from upstream one day at a time, and persisted with the same idempotent replacement used
+by the command above. The integrity check runs again after repair; if a gap remains, the task fails and follows the
+normal 30-minute retry path. Local Vite development and production `server.js` both start this scheduler.
+
+The customers API passes `windowComplete`, `expectedAnchorDate`, and `missingDates` to the page. The page does not
+calculate or display a health score while `windowComplete` is false, so an upstream outage cannot silently turn a
+missing day into zero consumption.
+
 ## Daily health-score snapshot (`fact_compute_health_daily`)
 
 The customer health headline is calculated from current account state plus rolling 7/30/180-day usage windows.
@@ -211,7 +224,7 @@ same scoring engine used by the page writes one aggregate row to `fact_compute_h
 - `score_version`: incremented whenever the scoring formula, thresholds, or denominator semantics change;
 - `computed_at`: last successful calculation time.
 
-The write is idempotent for a date. It is skipped when the rolling 30-day window is incomplete, when no customer is
+The write is idempotent for a date. It is skipped when the retained 180-day window is incomplete, when no customer is
 scoreable, or when the score has no positive balance weight. Historical daily-usage backfills do **not** create
 health rows because they would still be using today's account balance.
 

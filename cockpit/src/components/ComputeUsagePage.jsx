@@ -1904,25 +1904,27 @@ export default function ComputeUsagePage({
   const distribution = getComputeUsageDistribution();
   const resourceHealth = getComputeResourceHealth();
   const customers = getComputeCustomerRows();
-  // 近 7 天窗口要等同步脚本落库；没有该口径时不渲染会误导人的健康分。
+  const healthIntegrity = getComputeHealthIntegrity();
+  const healthWindowReady = healthIntegrity?.windowComplete === true;
+  // 30/180 天日表窗口要完整；发现缺天时由调度器补齐，补齐前不渲染会误导人的健康分。
   const hasSevenDayUsage = useMemo(
     () => customers.some((row) => Number(row.usageRecent) > 0),
     [customers]
   );
   const health = useMemo(
     () => {
-      if (!hasSevenDayUsage) return null;
+      if (!hasSevenDayUsage || !healthWindowReady) return null;
       // 「今天」取日表锚点而不是浏览器时钟：同步失败时整套口径一起后退，
       // 而不是让分数悄悄按一个没有数据的日期去算沉睡天数。
       // digestWindowDays 也必须传——它决定消化率分母按几天折算，
       // 漏传会退到 1 天、分母塌成 quota/365，92% 的客户消化维被顶满。
-      const integrity = getComputeHealthIntegrity();
+      const integrity = healthIntegrity;
       const now = integrity?.anchorDate
         ? new Date(`${integrity.anchorDate}T23:59:59+08:00`)
         : new Date();
       return buildComputeHealth(customers, { now, digestWindowDays: integrity?.digestWindowDays });
     },
-    [customers, hasSevenDayUsage]
+    [customers, hasSevenDayUsage, healthIntegrity, healthWindowReady]
   );
   const rawHealthComparison = getComputeHealthComparison();
   const healthComparison = useMemo(() => {
@@ -2487,10 +2489,18 @@ export default function ComputeUsagePage({
               </span>
               <b>只按已加载的客户算分会给出一个会自己变的数，同步完成后自动出现。</b>
             </>
+          ) : !healthWindowReady ? (
+            <>
+              <span>客户健康分等待自动补齐日表</span>
+              <b>
+                缺少 {(healthIntegrity?.missingDates ?? []).join('、') || healthIntegrity?.expectedAnchorDate || '必要日期'}，
+                自动同步完成后刷新页面即可恢复。
+              </b>
+            </>
           ) : (
             <>
               <span>客户健康分等待近 7 天口径落库</span>
-              <b>执行 npm run sync:compute 后自动出现；在此之前不展示会误导的分数。</b>
+              <b>夜间同步完成后自动出现；在此之前不展示会误导的分数。</b>
             </>
           )}
         </div>

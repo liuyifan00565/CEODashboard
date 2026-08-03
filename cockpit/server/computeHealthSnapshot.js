@@ -47,7 +47,7 @@ export async function persistCurrentComputeHealthSnapshot(
 ) {
   const { rows, integrity } = await loadRows(connection);
   const statDate = dateOnly(integrity?.anchorDate);
-  if (!statDate || !integrity?.anomalyComplete) {
+  if (!statDate || !integrity?.windowComplete) {
     return { status: 'skipped', reason: 'incomplete-window', statDate: statDate || null };
   }
 
