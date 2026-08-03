@@ -1,4 +1,6 @@
 // 更新时间: 2026-08-03 CST
+// 更新内容: 客户转化与续约改为三列 KPI 总览，七档试用与四档续约归并为可下钻分段条。
+// 更新时间: 2026-08-03 CST
 // 更新内容: 恢复日度算力用量趋势的六项构成明细，并将柱体悬浮态从纯白改回主题紫。
 // 更新时间: 2026-07-31 CST
 // 更新内容: 客户派生 KPI 等全量客户同步完成后一次展示，避免部分数据逐页跳动。
@@ -165,16 +167,6 @@ const HEALTH_BAND_COLORS = {
   stuck: 'var(--warn)',
 };
 
-// 试用七档只有三种色调（合格/有救/凉了），同样走主题变量而不是 hex 常量。
-// 档名本身已经说清是什么，色点只是让版面能一眼扫出比例。
-// watch 与分档条中间档同源（--hs-warn-soft）：48% 透明的裸 color-mix
-// 在亮色白底上只有约 2.5:1，这个坑刚在 HEALTH_BAND_COLORS 上填过一次。
-const TRIAL_TONE_COLORS = {
-  good: 'var(--good)',
-  watch: 'var(--hs-warn-soft)',
-  bad: 'var(--warn)',
-};
-
 /**
  * 试用版七档 tone → 明细表标签/行色。
  *
@@ -187,6 +179,46 @@ const TRIAL_TONE_COLORS = {
  */
 const TRIAL_TAG_TONES = { good: 'stable', watch: 'warn', bad: 'risk', none: 'idle' };
 const TRIAL_ROW_TONES = { good: 'stable', watch: 'warn', bad: 'risk', none: 'stable' };
+
+// CEO 总览只展示能直接指导动作的汇总组；原七档仍保留在客户明细行与悬浮说明中。
+const TRIAL_SUMMARY_GROUPS = Object.freeze([
+  Object.freeze({
+    key: 'qualified', label: '合格', tone: 'good', tierKeys: ['growing', 'steady'],
+  }),
+  Object.freeze({
+    key: 'risk', label: '风险', tone: 'watch', tierKeys: ['shrinking', 'intermittent', 'justStopped'],
+  }),
+  Object.freeze({
+    key: 'unused', label: '未使用', tone: 'bad', tierKeys: ['longStopped', 'neverUsed'],
+  }),
+]);
+const RENEWAL_SUMMARY_GROUPS = Object.freeze([
+  Object.freeze({
+    key: 'priority', label: '优先争取', tone: 'good', tierKeys: ['high', 'medium'],
+  }),
+  Object.freeze({
+    key: 'lowPriority', label: '低优先', tone: 'muted', tierKeys: ['low', 'veryLow'],
+  }),
+]);
+const CONVERSION_GROUP_COLORS = {
+  good: 'var(--good)',
+  watch: 'var(--semantic-warning)',
+  bad: 'var(--warn)',
+  muted: 'var(--faint)',
+};
+
+function summarizeTierGroups(tiers, definitions) {
+  const tierByKey = new Map((tiers ?? []).map((tier) => [tier.key, tier]));
+  return definitions.map((definition) => {
+    const members = definition.tierKeys.map((key) => tierByKey.get(key)).filter(Boolean);
+    return {
+      ...definition,
+      count: members.reduce((sum, tier) => sum + Number(tier.count ?? 0), 0),
+      balance: members.reduce((sum, tier) => sum + Number(tier.balance ?? 0), 0),
+      detail: members.map((tier) => `${tier.label} ${formatInt(tier.count)}`).join(' · '),
+    };
+  });
+}
 
 function formatInt(value) {
   return Number(value).toLocaleString('zh-CN');
@@ -444,17 +476,21 @@ function filterCustomerRowsByReason(rows, reasonFilter) {
 }
 
 /**
- * 试用版七档下钻：与正式版的分档/归因/交叉互斥——试用客户不进健康分口径，
- * 两边条件叠加必然筛空。只认判过档的（tier），观察中/已过期不做入口。
+ * 试用版汇总组下钻：卡面三组映射回原七档，明细行仍展示具体档位。
+ * 与正式版的分档/归因/交叉互斥——两边条件叠加必然筛空。
  */
 function filterCustomerRowsByTrial(rows, trialFilter) {
   if (!trialFilter) return rows;
-  return rows.filter((row) => row.trial?.tier?.key === trialFilter);
+  const summaryGroup = TRIAL_SUMMARY_GROUPS.find((group) => group.key === trialFilter);
+  const tierKeys = summaryGroup?.tierKeys ?? [trialFilter];
+  return rows.filter((row) => tierKeys.includes(row.trial?.tier?.key));
 }
 
 function filterCustomerRowsByRenewal(rows, renewalFilter) {
   if (!renewalFilter) return rows;
-  return rows.filter((row) => row.health?.renewalOpportunity?.tier.key === renewalFilter);
+  const summaryGroup = RENEWAL_SUMMARY_GROUPS.find((group) => group.key === renewalFilter);
+  const tierKeys = summaryGroup?.tierKeys ?? [renewalFilter];
+  return rows.filter((row) => tierKeys.includes(row.health?.renewalOpportunity?.tier.key));
 }
 
 function filterCustomerRowsByFormalNeverUsed(rows, formalNeverUsedFilter) {
@@ -1714,6 +1750,14 @@ function ConversionRenewalPanel({
   partial = false,
   loadedCount = 0,
 }) {
+  const trialGroups = summarizeTierGroups(health.trialTiers, TRIAL_SUMMARY_GROUPS);
+  const renewalGroups = summarizeTierGroups(health.renewalTiers, RENEWAL_SUMMARY_GROUPS);
+  const priorityRenewal = renewalGroups.find((group) => group.key === 'priority');
+  const lowPriorityRenewal = renewalGroups.find((group) => group.key === 'lowPriority');
+  const trialStateDetail = health.trialStates
+    .map((state) => `${state.label} ${formatInt(state.count)}`)
+    .join(' · ');
+
   return (
     <Panel
       className="cpu-panel--conversion-renewal"
@@ -1729,95 +1773,100 @@ function ConversionRenewalPanel({
         ) : null}
 
         <section className="cpu-cr__section cpu-cr__section--trial" aria-labelledby="cpu-trial-conversion-title">
-          <div className="cpu-cr__heading">
-            <span className="cpu-cr__title" id="cpu-trial-conversion-title">试用转化</span>
-            <b>{formatInt(health.trialJudgedCount)}</b>
-            <span
-              title={'观察中是开通不满 7 天、窗口没走完；已过期是账号已经关了，'
-                + '两者都不进合格率分母。'}
-            >
-              个已判档 · 合格 {formatInt(health.trialQualifiedCount)}
-              （{formatPct(health.trialQualifiedRate * 100)}）·{' '}
-              {health.trialStates.map((state) => `${state.label} ${formatInt(state.count)}`).join(' · ')} 不判档
-            </span>
+          <span className="cpu-cr__title" id="cpu-trial-conversion-title">试用转化</span>
+          <div className="cpu-cr__metric">
+            <strong>{formatInt(health.trialJudgedCount)}</strong>
+            <span>已判档</span>
           </div>
-          <div className="cpu-cr__choices">
-            {health.trialTiers.map((tier, index) => {
-              const selected = activeTrial === tier.key;
-              const groupStart = index > 0 && health.trialTiers[index - 1].tone !== tier.tone;
+          <div
+            className="cpu-cr__summary"
+            title={`${trialStateDetail}不判档；观察中是窗口没走完，已过期是账号已经关闭。`}
+          >
+            {trialGroups.map((group) => (
+              <span key={group.key}><b>{group.label}</b> {formatInt(group.count)}</span>
+            ))}
+          </div>
+          <div className="cpu-cr__segments" aria-label="试用转化汇总分段，点击色段筛选客户明细">
+            {trialGroups.filter((group) => group.count > 0).map((group) => {
+              const selected = activeTrial === group.key;
               return (
                 <button
                   type="button"
-                  key={tier.key}
-                  className={`cpu-cr-choice${selected ? ' cpu-cr-choice--active' : ''}`
-                    + `${groupStart ? ' cpu-cr-choice--group' : ''}`}
-                  style={{ '--cpu-choice-tone': TRIAL_TONE_COLORS[tier.tone] }}
+                  key={group.key}
+                  className={`cpu-cr__segment${selected ? ' cpu-cr__segment--active' : ''}`}
+                  style={{
+                    '--cpu-cr-segment-size': group.count,
+                    '--cpu-cr-segment-color': CONVERSION_GROUP_COLORS[group.tone],
+                  }}
+                  aria-label={`${group.label} ${formatInt(group.count)} 家；${group.detail}`}
                   aria-pressed={selected}
-                  title={tier.action}
-                  onClick={() => onSelectTrial(tier.key)}
-                >
-                  <b>{formatInt(tier.count)}</b>
-                  <span>{tier.label}</span>
-                  <span className="cpu-sr-only">，{tier.action}，点击筛选并跳转到明细表</span>
-                </button>
+                  title={`${group.label} ${formatInt(group.count)} 家 · ${group.detail} · 点击筛选明细`}
+                  onClick={() => onSelectTrial(group.key)}
+                />
               );
             })}
           </div>
-        </section>
-
-        <section className="cpu-cr__section cpu-cr__section--renewal" aria-labelledby="cpu-expired-renewal-title">
-          <div className="cpu-cr__heading">
-            <span className="cpu-cr__title" id="cpu-expired-renewal-title">过期续约</span>
-            <b>{formatInt(health.expiredCount)}</b>
-            <span>家 · 余额 {formatPoints(health.expiredBalance)}</span>
-          </div>
-          <div className="cpu-cr__choices">
-            {health.renewalTiers.map((tier, index) => {
-              const selected = activeRenewal === tier.key;
-              const groupStart = index > 0 && health.renewalTiers[index - 1].tone !== tier.tone;
-              return (
-                <button
-                  type="button"
-                  key={tier.key}
-                  className={`cpu-cr-choice${selected ? ' cpu-cr-choice--active' : ''}`
-                    + `${groupStart ? ' cpu-cr-choice--group' : ''}`}
-                  style={{ '--cpu-choice-tone': TRIAL_TONE_COLORS[tier.tone] }}
-                  aria-pressed={selected}
-                  title={`续签机会分 ${tier.min}–${tier.max} 分 · ${formatInt(tier.count)} 家`
-                    + ` · 余额 ${formatInt(tier.balance)} 点 · ${tier.action}`}
-                  onClick={() => onSelectRenewal(tier.key)}
-                >
-                  <span>{tier.label}</span>
-                  <b>{formatInt(tier.count)} 家</b>
-                  <em>{tier.action}</em>
-                  <span className="cpu-sr-only">，点击筛选并跳转到明细表</span>
-                </button>
-              );
-            })}
-          </div>
-          <p className="cpu-cr__note">
-            续签机会分由当前健康分与过期时效综合估算，仅用于经营排序，不代表历史校准概率。
+          <p className="cpu-cr__insight cpu-cr__insight--good">
+            {formatPct(health.trialQualifiedRate * 100)} 合格
           </p>
         </section>
 
-        <section className="cpu-cr__section cpu-cr__section--activation" aria-labelledby="cpu-formal-activation-title">
-          <div className="cpu-cr__heading">
-            <span className="cpu-cr__title" id="cpu-formal-activation-title">正式版待激活</span>
-            <b>{formatInt(health.formalNeverUsedCount)}</b>
-            <span>家 · 余额 {formatPoints(health.formalNeverUsedBalance)}</span>
+        <section className="cpu-cr__section cpu-cr__section--renewal" aria-labelledby="cpu-expired-renewal-title">
+          <span className="cpu-cr__title" id="cpu-expired-renewal-title">过期续约</span>
+          <div className="cpu-cr__metric">
+            <strong>{formatInt(health.expiredCount)}</strong>
+            <span>家</span>
           </div>
+          <p className="cpu-cr__meta">续约余额 {formatPoints(health.expiredBalance)}</p>
+          <p
+            className="cpu-cr__insight cpu-cr__insight--good"
+            title="续签机会分高档与中档合计；分数仅用于经营排序，不代表历史校准概率。"
+          >
+            优先争取 {formatInt(priorityRenewal?.count ?? 0)} 家
+          </p>
+          <div className="cpu-cr__segments" aria-label="过期续约优先级汇总分段，点击色段筛选客户明细">
+            {renewalGroups.filter((group) => group.count > 0).map((group) => {
+              const selected = activeRenewal === group.key;
+              return (
+                <button
+                  type="button"
+                  key={group.key}
+                  className={`cpu-cr__segment${selected ? ' cpu-cr__segment--active' : ''}`}
+                  style={{
+                    '--cpu-cr-segment-size': group.count,
+                    '--cpu-cr-segment-color': CONVERSION_GROUP_COLORS[group.tone],
+                  }}
+                  aria-label={`${group.label} ${formatInt(group.count)} 家；${group.detail}`}
+                  aria-pressed={selected}
+                  title={`${group.label} ${formatInt(group.count)} 家 · ${group.detail}`}
+                  onClick={() => onSelectRenewal(group.key)}
+                />
+              );
+            })}
+          </div>
+          <div className="cpu-cr__scale" aria-hidden="true">
+            <span>{formatInt(priorityRenewal?.count ?? 0)} 家</span>
+            <span>{formatInt(lowPriorityRenewal?.count ?? 0)} 家</span>
+          </div>
+        </section>
+
+        <section className="cpu-cr__section cpu-cr__section--activation" aria-labelledby="cpu-formal-activation-title">
+          <span className="cpu-cr__title" id="cpu-formal-activation-title">正式版待激活</span>
+          <div className="cpu-cr__metric">
+            <strong>{formatInt(health.formalNeverUsedCount)}</strong>
+            <span>家</span>
+          </div>
+          <p className="cpu-cr__meta">涉及 {formatPoints(health.formalNeverUsedBalance)}</p>
           <button
             type="button"
-            className={`cpu-cr-activation${formalNeverUsedActive ? ' cpu-cr-activation--active' : ''}`}
+            className={`cpu-cr__action${formalNeverUsedActive ? ' cpu-cr__action--active' : ''}`}
             aria-pressed={formalNeverUsedActive}
-            title="正式版没有任何使用记录，排查交付与初始化"
+            title="正式版没有任何使用记录，点击筛选客户明细"
             onClick={() => onSelectFormalNeverUsed()}
           >
-            <span>正式版未启用</span>
-            <b>{formatInt(health.formalNeverUsedCount)} 家</b>
-            <em>{formatPoints(health.formalNeverUsedBalance)}</em>
-            <i>排查交付与初始化</i>
-            <span className="cpu-sr-only">，点击筛选并跳转到明细表</span>
+            <span>排查交付与初始化</span>
+            <i aria-hidden="true">→</i>
+            <span className="cpu-sr-only">，正式版未启用，点击筛选并跳转到明细表</span>
           </button>
         </section>
       </div>
@@ -2254,13 +2303,15 @@ export default function ComputeUsagePage({
   const customerFilterLabel = [
     customerReasonFilter,
     health?.byBand.find((band) => band.key === customerBandFilter)?.label,
-    // 带「试用·」前缀：七档名（在用且在涨…）与正式版归因名同处一个标签条，
+    // 带「试用·」前缀：汇总组与正式版归因名同处一个标签条，
     // 不标出处会读成同一套口径。
     customerTrialFilter
-      ? `试用·${health?.trialTiers.find((tier) => tier.key === customerTrialFilter)?.label ?? ''}`
+      ? `试用·${TRIAL_SUMMARY_GROUPS.find((group) => group.key === customerTrialFilter)?.label
+        ?? health?.trialTiers.find((tier) => tier.key === customerTrialFilter)?.label ?? ''}`
       : '',
     customerRenewalFilter
-      ? `过期续约·${health?.renewalTiers.find((tier) => tier.key === customerRenewalFilter)?.label ?? ''}`
+      ? `过期续约·${RENEWAL_SUMMARY_GROUPS.find((group) => group.key === customerRenewalFilter)?.label
+        ?? health?.renewalTiers.find((tier) => tier.key === customerRenewalFilter)?.label ?? ''}`
       : '',
     customerFormalNeverUsedFilter ? '正式版未启用' : '',
     customerFocusFilter ? '先做谁' : '',
