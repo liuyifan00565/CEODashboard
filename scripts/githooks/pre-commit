@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# 更新时间: 2026-08-03 CST
+# 更新内容: 新增 pre-commit 门禁，拦截写入 docker/db-init*/ 种子 SQL 的真实业务数据。
+#
+# 安装: bash scripts/githooks/install.sh
+# 绕过（确认无业务数据时）: git commit --no-verify
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+exec node "$ROOT_DIR/cockpit/scripts/check_seed_business_data.mjs" --staged

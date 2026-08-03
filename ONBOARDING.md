@@ -21,6 +21,14 @@ git pull --ff-only
 
 日常开发请从最新 `main` 创建自己的功能分支；不要继续使用已合并的旧功能分支。
 
+拉取后**必须执行一次**钩子安装，启用种子文件业务数据门禁：
+
+```bash
+bash scripts/githooks/install.sh
+```
+
+`core.hooksPath` 是本地配置、不随仓库分发，所以每个克隆都要装一次。它拦截把真实客户、手机号、回款和口令散列提交进 `docker/db-init*/` 种子 SQL 的操作——这类内容一旦进入 Git 历史就无法通过删文件消除。口径见 [`doc/database-integrity-schema.md`](doc/database-integrity-schema.md) 的「种子文件内容边界」。
+
 ### 2. 安装 Docker Desktop
 
 下载安装 [Docker Desktop](https://www.docker.com/products/docker-desktop/)（Windows/Mac 均可）。安装完启动它，等右下角/托盘图标变为运行状态。

@@ -1,4 +1,8 @@
 更新时间: 2026-08-03 CST
+更新内容: 明确空卷种子的内容边界（只允许结构和参考数据），并新增 pre-commit 门禁
+          `cockpit/scripts/check_seed_business_data.mjs` 拦截业务数据行。
+
+更新时间: 2026-08-03 CST
 更新内容: 新增 CRM 上游缺失标记与目标来源字段；2026-08 起 CRM 原子发布经营回款与目标，人工目标写入被拒绝。
 
 更新时间: 2026-07-31 CST
@@ -159,7 +163,7 @@
 
 ## 迁移与回滚
 
-现有数据卷在 `cockpit` 目录执行 `npm run db:migrate`；阿里云生产环境在交付包目录执行 `bash update.sh /opt/ceodashboard`。两条路径共用 `cockpit/server/migration-manifest.tsv`，按“基础表 → 完整性 → runtime → 经营维护 → 积分唯一键 → 售前 → account”执行，并用 `schema_migrations` 跳过已完成版本。交付脚本在查询版本前先创建迁移台账，因此可直接升级没有台账的旧卷。空数据卷由 `docker/db-init-pg/ceo_dashboard_full.sql`（`pg_dump` 导出，含 50 张表、6 个视图与全量数据）建立主结构，再由本地 init 或交付 manifest 补齐增量结构。`scripts/migrations/*.sql` 与 manifest 中的建表脚本均为迁移到 Postgres 之前的 MySQL 历史文件；Postgres 库以 `scripts/postgres/baseline.sql` 为结构基线并沿用原有 `schema_migrations` 版本记录，因此在已迁移的库上执行 `npm run db:migrate` 不会再执行这些历史脚本。下列迁移记录的是历史结构演进过程：
+现有数据卷在 `cockpit` 目录执行 `npm run db:migrate`；阿里云生产环境在交付包目录执行 `bash update.sh /opt/ceodashboard`。两条路径共用 `cockpit/server/migration-manifest.tsv`，按“基础表 → 完整性 → runtime → 经营维护 → 积分唯一键 → 售前 → account”执行，并用 `schema_migrations` 跳过已完成版本。交付脚本在查询版本前先创建迁移台账，因此可直接升级没有台账的旧卷。空数据卷由 `docker/db-init-pg/ceo_dashboard_full.sql`（`pg_dump` 导出，含 50 张表、6 个视图与参考数据，不含业务数据，见「种子文件内容边界」）建立主结构，再由本地 init 或交付 manifest 补齐增量结构。`scripts/migrations/*.sql` 与 manifest 中的建表脚本均为迁移到 Postgres 之前的 MySQL 历史文件；Postgres 库以 `scripts/postgres/baseline.sql` 为结构基线并沿用原有 `schema_migrations` 版本记录，因此在已迁移的库上执行 `npm run db:migrate` 不会再执行这些历史脚本。下列迁移记录的是历史结构演进过程：
 
 1. 补齐日报组织与实际开户字段。
 2. 将历史 `manual_department` 行按“同部门同月最新 ID”迁入覆盖表，再从日报事实表删除旧汇总行。
@@ -181,6 +185,33 @@
 完整初始化 SQL 会在创建视图前补齐 `fact_revenue_order` 和 `fact_revenue_channel_monthly`，保证空库仅执行 `docker/db-init-pg/ceo_dashboard_full.sql` 也能得到可迁移的基础结构。现有数据卷必须按 shared manifest 的依赖顺序执行全部 required 迁移，不再依赖文件名排序或把完整性迁移固定到最后。
 
 迁移前必须使用 `pg_dump` 备份。迁移脚本可重复执行；已发布脚本不得原地改写，后续结构调整应新增迁移版本并向 manifest 追加一行。`npm run db:check` 只查询 manifest 中标记为 `required` 的版本，不修改数据库；当前强制完整性、runtime、经营维护健康、报告截止日、售前生命周期、售前客户字段和账号体系版本。生产 `server.js` 与 Vite 开发服务启动时执行同一版本检查。缺少版本时源码环境提示执行 `npm run db:migrate`，生产环境提示在交付包目录重新执行 `bash update.sh /opt/ceodashboard`。
+
+## 种子文件内容边界
+
+`docker/db-init*/` 下的种子 SQL 是**可跟踪文件**——空卷安装需要它，所以 `.gitignore` 里的 `*.dump.sql`、`*.backup.sql`、`backups/` 规则对它无效。这条路径是仓库里唯一「必须提交、又可能夹带真实数据」的口子。
+
+允许随种子分发的只有两类内容：
+
+1. 表结构、视图、约束、索引；
+2. 参考数据：`schema_migrations`、`dim_product_version`、`dim_compute_level`、`dim_department`、`dim_channel`、`dim_channel_source`、`dim_role`。
+
+其余任何表带数据行都不允许，特别是客户主档与别名、含手机号的算力客户快照、回款与目标、售前试用、人员、`dim_user`（口令散列）和 `user_session`（会话令牌）。
+
+**原因**：Git 提交后即使后续把文件清空，旧内容仍永久留在历史里，凡能克隆仓库的人都能取回。仓库访问权就等于客户数据访问权。
+
+### 门禁
+
+`cockpit/scripts/check_seed_business_data.mjs` 同时解析 Postgres `COPY ... FROM stdin` 与 MySQL `INSERT INTO`，按上面的**参考表白名单**判定：白名单以外的表只要有数据行就退出码 1。用白名单而不是黑名单，是为了让以后新增的 `fact_*` 表默认被拦截，无需维护清单。
+
+```bash
+node cockpit/scripts/check_seed_business_data.mjs            # 检查工作区种子
+node cockpit/scripts/check_seed_business_data.mjs --staged   # 检查暂存内容
+bash scripts/githooks/install.sh                             # 安装 pre-commit 钩子
+```
+
+`core.hooksPath` 是本地配置、不随仓库分发，**每个克隆的人都要执行一次安装**。确认无业务数据时可用 `git commit --no-verify` 绕过。
+
+已知：遗留的 MySQL 种子 `docker/db-init/ceo_dashboard_full.sql` 会被判定为违规。它带的是演示数据不是真实客户，且迁移到 Postgres 后已不再使用（见 `scripts/check_init_drift.sh` 头部说明）；只有在有人主动暂存该文件时才会触发，建议后续单独删除。
 
 ## 验收
 
