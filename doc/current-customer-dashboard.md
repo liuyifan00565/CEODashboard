@@ -1,3 +1,4 @@
+<!-- Update time: 2026-08-03 CST | Update content: Removed 关联账号 and 手机号 from the customer overview table and column picker while preserving phone search and the underlying API contract. -->
 <!-- Update time: 2026-07-30 CST | Update content: Added the 免费版本 switch (excludeLevels) that turns 试用版 / 免费版 off wholesale, sitting between 显示列 and 状态 in the filter bar. -->
 <!-- Update time: 2026-07-30 CST | Update content: 成交版本占比 now uses the trial-to-paid conversion date from the detector unioned with presale deal_at, replacing the opened_at rule (47% of measured deals fell in the wrong month); the adjacent channel panel now shows conversion channel composition. -->
 <!-- Update time: 2026-07-29 CST | Update content: Current-trial distribution now counts every opening month while requiring normal status and an unexpired service date; unresolved sales owners remain unassigned. -->
@@ -35,7 +36,7 @@ It therefore does not refresh 近 30 日用量, 累计用量 or 平均回复率 
 
 ## Sorting and the expiry filter (changed 2026-07-28)
 
-The 排序 dropdown was removed. Every column header is now a sort control except 关联账号, which has no meaningful ordering (`assigned_accounts` is a jsonb array and is absent from the server whitelist). The first click on a column sorts descending; clicking the same column again alternates ascending/descending. There is no third "unsorted" state. The active column shows ↓/↑ and carries `aria-sort`.
+The 排序 dropdown was removed. Every displayed column header is now a sort control. The first click on a column sorts descending; clicking the same column again alternates ascending/descending. There is no third "unsorted" state. The active column shows ↓/↑ and carries `aria-sort`.
 
 累计用量 (`usage_total_points`) is sortable, as are the other previously unreachable columns — 本月用量, 平均回复率, 较前日, 状态, 服务到期日期 and the text columns.
 
@@ -158,11 +159,12 @@ Only the selected search field receives the user-entered query. Page size, versi
 The table mirrors the current customer-management list:
 
 - 负责人、企业、行业类目、账号类型
-- 销售负责人、客成负责人、关联账号
+- 销售负责人、客成负责人
 - 积分余额、昨日积分用量、近 7 日积分用量、较前日变化
-- 开通时间、手机号、状态、备注、服务到期日期
+- 开通时间、状态、备注、服务到期日期
 
 Remarks are reduced to plain text before being returned to the browser. Images are represented as `[图片]`.
+关联账号 and 手机号 remain in the local API row contract, and 手机号 remains available as a search condition, but neither field is rendered as a table column or offered in 显示列.
 
 ## KPI scope
 
