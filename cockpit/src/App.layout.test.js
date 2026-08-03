@@ -1191,6 +1191,12 @@ test('trial summary groups drill down while detailed tiers remain on customer ro
   assert.match(computePageSource, /buildCustomerTableRows\(customers, healthByKey, trialByKey\)/);
   assert.match(computePageCss, /\.cpu-cr__segment\s*\{[\s\S]*?cursor:\s*pointer;/);
   assert.match(computePageCss, /\.cpu-cr__segment--active/);
+  assert.match(computePageSource, /aria-describedby=\{`cpu-cr-tooltip-\$\{group\.key\}`\}/);
+  assert.match(computePageSource, /className="cpu-cr__tooltip"[\s\S]*?role="tooltip"/);
+  assert.match(computePageCss, /\.cpu-cr__tooltip\s*\{[\s\S]*?border-radius:\s*10px;[\s\S]*?opacity:\s*0;/);
+  assert.match(computePageCss, /background:\s*color-mix\(in srgb, var\(--bg\) 94%, var\(--txt\) 6%\);/);
+  assert.match(computePageSource, /groups\.length > 2[\s\S]*?cpu-cr__segment--tooltip-start/);
+  assert.match(computePageCss, /\.cpu-cr__segment:hover \.cpu-cr__tooltip,[\s\S]*?\.cpu-cr__segment:focus-visible \.cpu-cr__tooltip/);
 });
 
 test('splits active customer health from conversion and renewal into sibling panels', () => {
@@ -1211,6 +1217,8 @@ test('splits active customer health from conversion and renewal into sibling pan
   assert.match(conversionPanelSource, /id="cpu-expired-renewal-title">过期续约/);
   assert.match(conversionPanelSource, /id="cpu-formal-activation-title">正式版待激活/);
   assert.match(conversionPanelSource, />排查交付与初始化</);
+  // 卡片内部不再调用浏览器原生 title 提示框；唯一 title= 是 Panel 的标题属性。
+  assert.equal((conversionPanelSource.match(/\btitle=/g) ?? []).length, 1);
   assert.match(computePageSource, /<HealthScorePanel[\s\S]*?<ConversionRenewalPanel/);
   assert.match(computePageSource, /conversionRenewal:\s*\['客户转化与续约'/);
   assert.match(computePageCss, /\.cpu-cr\s*\{[\s\S]*?grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);

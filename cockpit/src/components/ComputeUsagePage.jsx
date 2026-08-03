@@ -1,5 +1,5 @@
 // 更新时间: 2026-08-03 CST
-// 更新内容: 客户转化与续约改为三列 KPI 总览，七档试用与四档续约归并为可下钻分段条。
+// 更新内容: 客户转化与续约改为三列 KPI 总览与可下钻分段条；分段详情使用自定义轻量悬浮层。
 // 更新时间: 2026-08-03 CST
 // 更新内容: 恢复日度算力用量趋势的六项构成明细，并将柱体悬浮态从纯白改回主题紫。
 // 更新时间: 2026-07-31 CST
@@ -1780,29 +1780,38 @@ function ConversionRenewalPanel({
           </div>
           <div
             className="cpu-cr__summary"
-            title={`${trialStateDetail}不判档；观察中是窗口没走完，已过期是账号已经关闭。`}
+            aria-label={`${trialStateDetail}不判档；观察中是窗口没走完，已过期是账号已经关闭。`}
           >
             {trialGroups.map((group) => (
               <span key={group.key}><b>{group.label}</b> {formatInt(group.count)}</span>
             ))}
           </div>
           <div className="cpu-cr__segments" aria-label="试用转化汇总分段，点击色段筛选客户明细">
-            {trialGroups.filter((group) => group.count > 0).map((group) => {
+            {trialGroups.filter((group) => group.count > 0).map((group, index, groups) => {
               const selected = activeTrial === group.key;
+              const edgeClass = `${index === 0 ? ' cpu-cr__segment--edge-start' : ''}`
+                + `${index === groups.length - 1 ? ' cpu-cr__segment--edge-end' : ''}`
+                + `${index === 1 && groups.length > 2 ? ' cpu-cr__segment--tooltip-start' : ''}`;
               return (
                 <button
                   type="button"
                   key={group.key}
-                  className={`cpu-cr__segment${selected ? ' cpu-cr__segment--active' : ''}`}
+                  className={`cpu-cr__segment${selected ? ' cpu-cr__segment--active' : ''}${edgeClass}`}
                   style={{
                     '--cpu-cr-segment-size': group.count,
                     '--cpu-cr-segment-color': CONVERSION_GROUP_COLORS[group.tone],
                   }}
-                  aria-label={`${group.label} ${formatInt(group.count)} 家；${group.detail}`}
+                  aria-label={`${group.label} ${formatInt(group.count)} 家`}
+                  aria-describedby={`cpu-cr-tooltip-${group.key}`}
                   aria-pressed={selected}
-                  title={`${group.label} ${formatInt(group.count)} 家 · ${group.detail} · 点击筛选明细`}
                   onClick={() => onSelectTrial(group.key)}
-                />
+                >
+                  <span className="cpu-cr__tooltip" id={`cpu-cr-tooltip-${group.key}`} role="tooltip">
+                    <b>{group.label} {formatInt(group.count)} 家</b>
+                    <span>{group.detail}</span>
+                    <em>点击筛选明细</em>
+                  </span>
+                </button>
               );
             })}
           </div>
@@ -1820,27 +1829,35 @@ function ConversionRenewalPanel({
           <p className="cpu-cr__meta">续约余额 {formatPoints(health.expiredBalance)}</p>
           <p
             className="cpu-cr__insight cpu-cr__insight--good"
-            title="续签机会分高档与中档合计；分数仅用于经营排序，不代表历史校准概率。"
+            aria-label="续签机会分高档与中档合计；分数仅用于经营排序，不代表历史校准概率。"
           >
             优先争取 {formatInt(priorityRenewal?.count ?? 0)} 家
           </p>
           <div className="cpu-cr__segments" aria-label="过期续约优先级汇总分段，点击色段筛选客户明细">
-            {renewalGroups.filter((group) => group.count > 0).map((group) => {
+            {renewalGroups.filter((group) => group.count > 0).map((group, index, groups) => {
               const selected = activeRenewal === group.key;
+              const edgeClass = `${index === 0 ? ' cpu-cr__segment--edge-start' : ''}`
+                + `${index === groups.length - 1 ? ' cpu-cr__segment--edge-end' : ''}`;
               return (
                 <button
                   type="button"
                   key={group.key}
-                  className={`cpu-cr__segment${selected ? ' cpu-cr__segment--active' : ''}`}
+                  className={`cpu-cr__segment${selected ? ' cpu-cr__segment--active' : ''}${edgeClass}`}
                   style={{
                     '--cpu-cr-segment-size': group.count,
                     '--cpu-cr-segment-color': CONVERSION_GROUP_COLORS[group.tone],
                   }}
-                  aria-label={`${group.label} ${formatInt(group.count)} 家；${group.detail}`}
+                  aria-label={`${group.label} ${formatInt(group.count)} 家`}
+                  aria-describedby={`cpu-cr-tooltip-${group.key}`}
                   aria-pressed={selected}
-                  title={`${group.label} ${formatInt(group.count)} 家 · ${group.detail}`}
                   onClick={() => onSelectRenewal(group.key)}
-                />
+                >
+                  <span className="cpu-cr__tooltip" id={`cpu-cr-tooltip-${group.key}`} role="tooltip">
+                    <b>{group.label} {formatInt(group.count)} 家</b>
+                    <span>{group.detail}</span>
+                    <em>点击筛选明细</em>
+                  </span>
+                </button>
               );
             })}
           </div>
@@ -1860,8 +1877,8 @@ function ConversionRenewalPanel({
           <button
             type="button"
             className={`cpu-cr__action${formalNeverUsedActive ? ' cpu-cr__action--active' : ''}`}
+            aria-label="正式版没有任何使用记录，点击筛选客户明细"
             aria-pressed={formalNeverUsedActive}
-            title="正式版没有任何使用记录，点击筛选客户明细"
             onClick={() => onSelectFormalNeverUsed()}
           >
             <span>排查交付与初始化</span>
