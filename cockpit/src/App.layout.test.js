@@ -205,8 +205,14 @@ test('keeps only compute usage in the compute trend chart with clear non-fluores
   assert.match(computePageSource, /itemGap:\s*22/);
   assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
   assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'bar'/);
-  assert.match(usageTrendSource, /label:\s*'积分用量',\s*value:\s*formatWan\(params\.find\(\(item\) => item\.seriesName === '算力用量'\)\?\.value \|\| 0\)/);
-  assert.doesNotMatch(usageTrendSource, /seriesName === '积分用量'/);
+  assert.match(computePageSource, /const TREND_BREAKDOWN_SERIES = \[[\s\S]*?OCR识别[\s\S]*?VOC分析[\s\S]*?视频识别[\s\S]*?回复拦截[\s\S]*?对话测试[\s\S]*?\];/);
+  assert.match(usageTrendSource, /Math\.max\(0, \(Number\(point\.usagePoints\) \|\| 0\) - typed\)/);
+  assert.match(usageTrendSource, /label:\s*'主对话消耗'/);
+  assert.match(usageTrendSource, /\.\.\.breakdownData\.map\(\(meta\) => tooltipRow/);
+  assert.match(usageTrendSource, /points >= 10000 \? `\$\{\(points \/ 10000\)\.toFixed\(2\)\} 万点` : `\$\{formatInt\(points\)\} 点`/);
+  assert.match(usageTrendSource, /占当日 \$\{formatPct\(percentOf\(value, total\)\)\}/);
+  assert.match(usageTrendSource, /emphasis:\s*\{ itemStyle:\s*\{ color:\s*usageBarColor \} \}/);
+  assert.doesNotMatch(usageTrendSource, /emphasis:\s*\{ itemStyle:\s*\{ color:\s*'#ffffff' \} \}/);
   assert.match(usageTrendSource, /type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
   assert.match(computePageSource, /const usagePeakLineColor = tokens\.semanticGoal;/);
   assert.match(computePageSource, /const usagePeakLabelColor = tokens\.chartText;/);

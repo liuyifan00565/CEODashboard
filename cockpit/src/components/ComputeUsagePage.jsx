@@ -1,5 +1,5 @@
 // 更新时间: 2026-08-03 CST
-// 更新内容: 修复日度算力用量趋势 tooltip 仍按旧序列名取值而错误显示 0 万。
+// 更新内容: 恢复日度算力用量趋势的六项构成明细，并将柱体悬浮态从纯白改回主题紫。
 // 更新时间: 2026-07-31 CST
 // 更新内容: 客户派生 KPI 等全量客户同步完成后一次展示，避免部分数据逐页跳动。
 // 更新时间: 2026-07-31 CST
@@ -733,6 +733,15 @@ function getTrendZoomRange(pointCount) {
   };
 }
 
+// 与「积分消耗构成」面板保持同名同色，方便在同一页交叉查看。
+const TREND_BREAKDOWN_SERIES = [
+  { key: 'ocr', name: 'OCR识别', color: '#8E86FF' },
+  { key: 'voc', name: 'VOC分析', color: '#B89CFF' },
+  { key: 'video', name: '视频识别', color: '#D9D1FF' },
+  { key: 'replyIntercept', name: '回复拦截', color: '#F06A8B' },
+  { key: 'dialogueTest', name: '对话测试', color: '#C9A96B' },
+];
+
 function buildTrendOption({ trend, tokens }) {
   const buckets = buildChronologicalTrendPoints(trend);
   const days = buckets.map((point) => point.label);
@@ -754,6 +763,18 @@ function buildTrendOption({ trend, tokens }) {
       { offset: 1, color: tokens.chartActualBarBottom },
     ],
   };
+  const toWan = (points) => (Number(points) || 0) / 10000;
+  const breakdownData = TREND_BREAKDOWN_SERIES.map((meta) => ({
+    ...meta,
+    data: buckets.map((point) => toWan(point.breakdown?.[meta.key])),
+  }));
+  // 主对话消耗 = 当日总消耗 − 五个增值功能；接口字段偶发倒挂时不展示负数。
+  const baseData = buckets.map((point) => {
+    const typed = TREND_BREAKDOWN_SERIES
+      .reduce((sum, meta) => sum + (Number(point.breakdown?.[meta.key]) || 0), 0);
+    return toWan(Math.max(0, (Number(point.usagePoints) || 0) - typed));
+  });
+  const totals = buckets.map((point) => toWan(point.usagePoints));
   const usagePeakLineColor = tokens.semanticGoal;
   const usagePeakLabelColor = tokens.chartText;
   const usePlainChartText = tokens.theme === 'light';
@@ -849,10 +870,27 @@ function buildTrendOption({ trend, tokens }) {
       extraCssText: tooltipExtraCss(),
       textStyle: { color: txt, fontSize: 13 },
       formatter: (params) => {
-        const bucket = buckets[params[0]?.dataIndex] ?? null;
+        const index = params[0]?.dataIndex ?? 0;
+        const bucket = buckets[index] ?? null;
+        const total = totals[index] ?? 0;
+        const share = (value) => (total > 0 ? ` · 占当日 ${formatPct(percentOf(value, total))}` : '');
+        // 零值也保留；不足一万点时直接显示点数，避免明细被格式化成 0 万。
+        const formatTrendAmount = (wan) => {
+          const points = Math.round(wan * 10000);
+          return points >= 10000 ? `${(points / 10000).toFixed(2)} 万点` : `${formatInt(points)} 点`;
+        };
         return [
-          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 算力用量`),
-          tooltipRow({ color: usageColor, label: '积分用量', value: formatWan(params.find((item) => item.seriesName === '算力用量')?.value || 0) }),
+          tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 积分用量 ${formatWan(total)}`),
+          tooltipRow({
+            color: usageColor,
+            label: '主对话消耗',
+            value: `${formatTrendAmount(baseData[index] ?? 0)}${share(baseData[index] ?? 0)}`,
+          }),
+          ...breakdownData.map((meta) => tooltipRow({
+            color: meta.color,
+            label: meta.name,
+            value: `${formatTrendAmount(meta.data[index] ?? 0)}${share(meta.data[index] ?? 0)}`,
+          })),
         ].join('');
       },
     },
@@ -881,7 +919,7 @@ function buildTrendOption({ trend, tokens }) {
           color: usageBarColor,
           borderRadius: [4, 4, 0, 0],
         },
-        emphasis: { itemStyle: { color: '#ffffff' } },
+        emphasis: { itemStyle: { color: usageBarColor } },
         data: usage,
       },
       {
