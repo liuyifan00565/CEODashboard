@@ -1,4 +1,6 @@
 // 更新时间: 2026-08-03 CST
+// 更新内容: 客户明细将主因、风险标签和建议动作合并为单一经营判断，移除重复阈值标签与行染色。
+// 更新时间: 2026-08-03 CST
 // 更新内容: 客户转化与续约改为三列 KPI 总览与可下钻分段条；分段详情使用自定义轻量悬浮层。
 // 更新时间: 2026-08-03 CST
 // 更新内容: 恢复日度算力用量趋势的六项构成明细，并将柱体悬浮态从纯白改回主题紫。
@@ -50,9 +52,7 @@ import {
   getComputeUsageTrend,
   getComputeVersionConsumption,
 } from '../data/mock';
-import {
-  COMPUTE_HEALTH_CONFIG, buildComputeHealth, isNoiseAccount, resolveAmountTier,
-} from '../lib/computeHealth';
+import { buildComputeHealth, isNoiseAccount, resolveAmountTier } from '../lib/computeHealth';
 import { formatComputeHealthComparison } from '../lib/computeHealthComparison';
 import { CATEGORICAL, useThemeTokens } from '../lib/theme';
 import './ComputeUsagePage.css';
@@ -134,19 +134,6 @@ const COMPUTE_STACKED_PIE_LABELS = new Set([
   '1000<算力用量<=5000',
   '5000<算力用量<=10000',
 ]);
-// 低回复率阈值**从引擎取**，不要在页面另写一个。
-// 曾经页面 60、引擎 55，同一行客户在「风险标签」列被判低回复、
-// 在「健康分标记」列却没有标记——86 家 1.76 亿点被判成相反结论。
-const LOW_REPLY_RATE = COMPUTE_HEALTH_CONFIG.lowReplyRate;
-// 三个阈值的单位都是**积分**。2026-07-29 全链路从底层计费单位折算为积分（÷5）时
-// 同步下调，否则口径变了、门槛没变，等于把标准悄悄收严 5 倍。
-const LOW_BALANCE_POINTS = 200000;
-const LOW_USAGE_POINTS = 2000;
-const HIGH_USAGE_POINTS = 80000;
-const BALANCE_COVERAGE_RISK = 3;
-// 四个分群筛选（高用量 / 低余额 / 低用量 / 零用量）随「经营判断」卡一起删了——
-// 那张卡的六个小卡是它们唯一的入口，2026-07-30 按业务要求整块移除。
-// 五个 is* 判据本身留着：它们仍是「在用账户数」KPI 的口径与明细表的风险标签来源。
 // 健康分四档是有极性的状态，用绿↔玫瑰双极色而不是分类色板；
 // 中间两档取同色相的低透明度，避免引入未登记的新色值。
 // 每一档都带文字标签，identity 不依赖颜色（绿/红是色盲高风险对）。
@@ -166,19 +153,6 @@ const HEALTH_BAND_COLORS = {
   settling: 'var(--hs-warn-soft)',
   stuck: 'var(--warn)',
 };
-
-/**
- * 试用版七档 tone → 明细表标签/行色。
- *
- * 明细表原本对试用版**全部显示「健康使用 · 保持观察」**：buildCustomerRiskProfile
- * 的五个判据都挂在 judgementAccount 上，而 JUDGEMENT_EXCLUDED_ACCOUNT_TYPES 含试用版，
- * 于是三千个试用客户一律短路成空标签 → 兜底「健康使用」——其中 385 个是「早就不用了」、
- * 28 个「从未用过」。同一页上方刚说合格率 12.4%，下方每一行都写着健康，自相矛盾。
- *
- * 标签用 idle（灰）表示「不判档」，行色不跟着灰——观察中/已过期不是风险。
- */
-const TRIAL_TAG_TONES = { good: 'stable', watch: 'warn', bad: 'risk', none: 'idle' };
-const TRIAL_ROW_TONES = { good: 'stable', watch: 'warn', bad: 'risk', none: 'stable' };
 
 // CEO 总览只展示能直接指导动作的汇总组；原七档仍保留在客户明细行与悬浮说明中。
 const TRIAL_SUMMARY_GROUPS = Object.freeze([
@@ -292,103 +266,43 @@ function getCustomerPageNumbers(currentPage, pageCount) {
   return [1, 'ellipsis-start', currentPage - 1, currentPage, currentPage + 1, 'ellipsis-end', pageCount];
 }
 
-/**
- * 经营判断的风险画像。
- *
- * **窗口用近30天（usage30d），不用 usage。**
- * 主同步窗口已改成滚动 30 天，两者现在应当相等；仍然锁死 usage30d，是因为它由
- * 客户级滚动窗口直接算出，不跟着主窗口口径走——而同一行里的健康分 / 主因 /
- * 到期冻结全部建在滚动 30 天上。这条曾经是真实事故：主窗口还是「本月至今」时，
- * 1,512 个正式版里 969 个两值不等，20 行显示「健康分 100 · 消耗达标」却紧挨着
- * 「低用量」标签；每月 2 号低用量会从 772 暴涨到 1,438——纯口径造出来的大规模误报。
- *
- * **同时剔除噪音账号**（测试号 / 运营备注含退款）。同一屏的 KPI 正文已经写着
- * 「扣掉已弃用 1.78 亿点」、健康分区写着「已剔除测试与已退账号 82 个」，
- * 而这里却把其中 56 个算进「零用量 496」交给客成去激活。
- */
-function buildCustomerRiskProfile(row) {
+// 在用账户 KPI 只需要判断账号是否纳入口径、近 30 天是否零用量；
+// 客户经营结论统一交给健康模型，不再在页面维护第二套高低用量/余额阈值。
+function buildCustomerActivityProfile(row) {
   const usage = Number(row.usageWindow ?? row.usage) || 0;
-  const balance = Number(row.balance) || 0;
-  const replyRate = Number(row.averageReplyRate) || 0;
   const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES.some((type) => String(row.accountType || '').includes(type))
     && !isNoiseAccount(row.owner ?? row.nickName, undefined, row.opsRemark);
-  const lowBalance = judgementAccount && usage > 0 && (balance <= LOW_BALANCE_POINTS || balance / usage <= BALANCE_COVERAGE_RISK);
-  const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;
-  const highUsage = judgementAccount && usage >= HIGH_USAGE_POINTS;
-  const lowReply = judgementAccount && replyRate > 0 && replyRate < LOW_REPLY_RATE;
-  const zeroUsage = judgementAccount && usage <= 0;
-  const riskTags = [];
-
-  if (zeroUsage) riskTags.push({ label: '零用量', tone: 'idle' });
-  if (lowUsage && !zeroUsage) riskTags.push({ label: '低用量', tone: 'idle' });
-  if (highUsage) riskTags.push({ label: '高消耗', tone: 'warn' });
-  if (lowBalance) riskTags.push({ label: '低余额', tone: 'risk' });
-  if (lowReply) riskTags.push({ label: '低回复', tone: 'warn' });
-
-  const riskScore = [zeroUsage, highUsage, lowBalance, lowReply].filter(Boolean).length;
-  const riskTone = riskScore >= 2 || (highUsage && lowBalance) ? 'risk' : riskScore === 1 ? 'warn' : 'stable';
-  let action = '保持观察';
-
-  if (zeroUsage) {
-    action = '客成激活';
-  } else if (lowUsage) {
-    action = '客成激活';
-  } else if (highUsage && lowBalance) {
-    action = '销售提醒充值';
-  } else if (lowReply) {
-    action = '客成排查配置';
-  } else if (highUsage) {
-    action = '复盘高价值场景';
-  } else if (lowBalance) {
-    action = '余额预警跟进';
-  }
 
   return {
-    riskTags: riskTags.length ? riskTags : [{ label: '健康使用', tone: 'stable' }],
-    riskTone,
-    action,
-    isHighRisk: riskTone === 'risk',
-    isLowBalance: lowBalance,
-    isLowUsage: lowUsage,
-    isLowReply: lowReply,
-    isHighUsage: highUsage,
-    isZeroUsage: zeroUsage,
+    isZeroUsage: judgementAccount && usage <= 0,
     isJudgementAccount: judgementAccount,
   };
 }
 
-/**
- * 试用行的标签与建议动作**改用七档行为判定的结论**，覆盖 buildCustomerRiskProfile 的兜底。
- *
- * 只覆盖这三样（riskTags / riskTone / action）：五个 is* 判据必须保持原值，
- * 它们是经营判断小卡「高用量/低余额/低用量/零用量」的计数口径，
- * 而那几个口径按业务定义就排除试用版——动它们会把小卡的数字改掉。
- */
-function buildTrialRowProfile(trial) {
-  return {
-    riskTags: [{ label: trial.label, tone: TRIAL_TAG_TONES[trial.tone] ?? 'idle' }],
-    riskTone: TRIAL_ROW_TONES[trial.tone] ?? 'stable',
-    action: trial.action,
-  };
-}
+function buildCustomerJudgement(health, trial) {
+  if (trial) {
+    return { label: trial.label, detail: trial.detail ?? '', signals: [] };
+  }
+  if (!health) {
+    return { label: '不计分', detail: '', signals: [] };
+  }
 
-function buildRenewalRowProfile(renewalOpportunity) {
-  const tier = renewalOpportunity.tier;
-  return {
-    riskTags: [{
-      label: `续签${tier.label} · ${formatInt(renewalOpportunity.score)}分`,
-      tone: TRIAL_TAG_TONES[tier.tone] ?? 'idle',
-    }],
-    riskTone: TRIAL_ROW_TONES[tier.tone] ?? 'stable',
-    action: tier.action,
-  };
-}
+  // 断崖已经是主因时不再重复贴一次；低回复、余额跑道等独立维度继续保留。
+  const signals = (health.markers ?? []).filter((marker) => marker.key !== 'collapsing');
+  if (health.renewalOpportunity) {
+    const { tier, score, recencyScore } = health.renewalOpportunity;
+    signals.unshift({
+      key: 'renewal-opportunity',
+      label: `续签${tier.label} · ${formatInt(score)}分`,
+      renewal: true,
+      title: `续签机会分 ${formatInt(score)} · 时效分 ${formatInt(recencyScore)}`,
+    });
+  }
 
-function buildFormalNeverUsedRowProfile() {
   return {
-    riskTags: [{ label: '正式版未启用', tone: 'idle' }],
-    riskTone: 'stable',
-    action: '排查交付与初始化',
+    label: health.reason,
+    detail: health.detail ?? '',
+    signals,
   };
 }
 
@@ -412,12 +326,8 @@ function decorateCustomerRow(row, index, healthByKey, trialByKey) {
     rowKey: row.rowKey ?? `${row.phone}-${index}`,
     health,
     trial,
-    ...buildCustomerRiskProfile(row),
-    ...(trial ? buildTrialRowProfile(trial) : null),
-    ...(health?.neverUsed ? buildFormalNeverUsedRowProfile() : null),
-    ...(health?.renewalOpportunity && !health.neverUsed
-      ? buildRenewalRowProfile(health.renewalOpportunity)
-      : null),
+    judgement: buildCustomerJudgement(health, trial),
+    ...buildCustomerActivityProfile(row),
   };
 }
 
@@ -2803,9 +2713,7 @@ export default function ComputeUsagePage({
                   activeSortDirection={activeSortDirection}
                   onSortChange={updateCustomerSort}
                 />
-                <th>主因</th>
-                <th>风险标签</th>
-                <th>建议动作</th>
+                <th>经营判断</th>
               </tr>
             </thead>
             <tbody>
@@ -2813,9 +2721,8 @@ export default function ComputeUsagePage({
                 <tr>
                   {/* 筛空时必须说清楚是「筛没了」而不是「坏了」，并给一条出路。
                       实测经营判断小卡与健康分入口叠加后，43% 的两击组合命中 0 条。 */}
-                  {/* thead 实际是 14 列（2 裸 th + 3 列筛选头 + 6 排序头 + 3 裸 th），
-                      colSpan 少一列会让空态行在「建议动作」列留洞。 */}
-                  <td className="cpu-table__empty" colSpan={14}>
+                  {/* thead 实际是 12 列（2 裸 th + 3 列筛选头 + 6 排序头 + 1 个经营判断）。 */}
+                  <td className="cpu-table__empty" colSpan={12}>
                     {customerFilterLabel
                       ? `当前筛选「${customerFilterLabel}」没有命中任何客户 —— 这几个条件是叠加的，点上方「清除」回到全量。`
                       : '没有客户记录。'}
@@ -2823,7 +2730,7 @@ export default function ComputeUsagePage({
                 </tr>
               )}
               {customerPageRows.map((customer) => (
-                <tr key={customer.rowKey} className={`cpu-table-row cpu-table-row--${customer.riskTone}`}>
+                <tr key={customer.rowKey}>
                   <td>{customer.phone}</td>
                   <td className="cpu-table__owner">{customer.owner}</td>
                   <td>{customer.accountType}</td>
@@ -2842,24 +2749,6 @@ export default function ComputeUsagePage({
                         {customer.health.score}
                       </span>
                     ) : '—'}
-                    {customer.health?.renewalOpportunity ? (
-                      <span
-                        className="cpu-table__renewal-opportunity"
-                        title={`时效分 ${formatInt(customer.health.renewalOpportunity.recencyScore)}`}
-                      >
-                        续签机会分 {formatInt(customer.health.renewalOpportunity.score)}
-                        {' · '}{customer.health.renewalOpportunity.tier.label}
-                      </span>
-                    ) : null}
-                    {customer.health?.markers?.length && !customer.health.neverUsed ? (
-                      <span className="cpu-table__markers">
-                        {customer.health.markers.map((marker) => (
-                          <i key={marker.key} className={marker.renewal ? 'cpu-table__marker--renewal' : ''}>
-                            {marker.label}
-                          </i>
-                        ))}
-                      </span>
-                    ) : null}
                   </td>
                   <td
                     className="cpu-table__expiry"
@@ -2874,35 +2763,26 @@ export default function ComputeUsagePage({
                   <td className="cpu-table__frozen" title={customer.health ? `${formatInt(customer.health.frozen)} 点` : ''}>
                     {customer.health ? formatPoints(customer.health.frozen) : '—'}
                   </td>
-                  <td className="cpu-table__reason">
-                    {customer.health ? (
-                      <>
-                        <span className="cpu-table__reason-head">
-                          {customer.health.neverUsed
-                            ? '正式版未启用'
-                            : customer.health.renewalOpportunity ? '过期续约' : customer.health.reason}
-                        </span>
-                        <em>
-                          {customer.health.neverUsed
-                            ? '正式版没有任何使用记录'
-                            : customer.health.renewalOpportunity
-                              ? `合同已过期 ${formatInt(customer.health.daysSinceExpiry)} 天`
-                              : customer.health.detail}
-                        </em>
-                        {customer.opsRemark && (
-                          <i className="cpu-table__remark" title={customer.opsRemark}>备注：{customer.opsRemark}</i>
-                        )}
-                      </>
-                    ) : '不计分'}
+                  <td className="cpu-table__judgement">
+                    <span className="cpu-table__judgement-head">{customer.judgement.label}</span>
+                    {customer.judgement.detail ? <em>{customer.judgement.detail}</em> : null}
+                    {customer.judgement.signals.length ? (
+                      <span className="cpu-table__markers">
+                        {customer.judgement.signals.map((signal) => (
+                          <i
+                            key={signal.key}
+                            className={signal.renewal ? 'cpu-table__marker--renewal' : ''}
+                            title={signal.title}
+                          >
+                            {signal.label}
+                          </i>
+                        ))}
+                      </span>
+                    ) : null}
+                    {customer.opsRemark && (
+                      <i className="cpu-table__remark" title={customer.opsRemark}>备注：{customer.opsRemark}</i>
+                    )}
                   </td>
-                  <td>
-                    <span className="cpu-risk-tags">
-                      {customer.riskTags.map((tag) => (
-                        <span className={`cpu-risk-tag cpu-risk-tag--${tag.tone}`} key={tag.label}>{tag.label}</span>
-                      ))}
-                    </span>
-                  </td>
-                  <td className="cpu-table__action">{customer.action}</td>
                 </tr>
               ))}
             </tbody>

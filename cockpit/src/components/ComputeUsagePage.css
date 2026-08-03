@@ -1,4 +1,6 @@
 /* 更新时间: 2026-08-03 CST
+   更新内容: 客户明细移除风险标签、建议动作与整行染色，统一经营判断列的主结论和补充信号样式。 */
+/* 更新时间: 2026-08-03 CST
    更新内容: 客户转化与续约改为三列大数字与两条汇总分段条，移除状态胶囊并保留下钻。 */
 /* 更新时间: 2026-07-31 CST
    更新内容: 将客户健康分与客户转化续约做成两张同级卡片，三阶段区域用留白和分隔线组织。 */
@@ -740,72 +742,12 @@
   background: var(--glass-cell-hover);
 }
 
-.cpu-table-row--risk td {
-  background: rgba(214,83,110,.035);
-}
-
-.cpu-table-row--warn td {
-  background: rgba(224,164,92,.026);
-}
-
 .cpu-table__owner {
   max-width: 300px;
   overflow: hidden;
   color: var(--txt) !important;
   font-weight: 650;
   text-overflow: ellipsis;
-}
-
-.cpu-risk-tags {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 132px;
-}
-
-.cpu-risk-tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 22px;
-  padding: 0 7px;
-  border: 1px solid rgba(255,255,255,.13);
-  border-radius: 5px;
-  background: rgba(255,255,255,.055);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 720;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.cpu-risk-tag--stable {
-  color: #52B788;
-  border-color: rgba(59,174,110,.34);
-  background: rgba(59,174,110,.10);
-}
-
-.cpu-risk-tag--warn {
-  color: #E0A45C;
-  border-color: rgba(224,164,92,.50);
-  background: rgba(224,164,92,.14);
-}
-
-.cpu-risk-tag--risk {
-  color: #D6536E;
-  border-color: rgba(var(--warn-rgb),.52);
-  background: rgba(var(--warn-rgb),.16);
-}
-
-.cpu-risk-tag--idle {
-  color: rgba(210,216,226,.9);
-  border-color: rgba(148,163,184,.24);
-  background: rgba(148,163,184,.08);
-}
-
-.cpu-table__action {
-  color: var(--txt) !important;
-  font-weight: 720;
 }
 
 .cpu-pagination {
@@ -993,30 +935,6 @@
 .cpu-page-jump input:focus {
   border-color: var(--card-hover-border);
   box-shadow: 0 0 0 2px var(--control-hover);
-}
-
-[data-theme="light"] .cpu-risk-tag--stable {
-  color: #15803D;
-  border-color: rgba(21,128,61,.34);
-  background: rgba(var(--good-rgb),.12);
-}
-
-[data-theme="light"] .cpu-risk-tag--warn {
-  color: #8A5A10;
-  border-color: rgba(138,90,16,.44);
-  background: rgba(224,164,92,.18);
-}
-
-[data-theme="light"] .cpu-risk-tag--risk {
-  color: #BE123C;
-  border-color: rgba(190,18,60,.44);
-  background: rgba(var(--warn-rgb),.14);
-}
-
-[data-theme="light"] .cpu-risk-tag--idle {
-  color: #475569;
-  border-color: rgba(71,85,105,.30);
-  background: rgba(71,85,105,.10);
 }
 
 @media (hover: hover) {
@@ -2130,16 +2048,6 @@
   margin-top: 3px;
 }
 
-.cpu-table__renewal-opportunity {
-  display: block;
-  margin-top: 4px;
-  color: var(--txt);
-  font-size: 11px;
-  font-weight: 720;
-  line-height: 1.35;
-  white-space: nowrap;
-}
-
 .cpu-table__markers i {
   padding: 1px 5px;
   border: 1px solid var(--line);
@@ -2385,20 +2293,15 @@
   text-align: center;
 }
 
-.cpu-table__reason {
-  min-width: 200px;
+.cpu-table__judgement {
+  min-width: 240px;
   white-space: nowrap;
 }
 
-.cpu-table__reason-head {
+.cpu-table__judgement-head {
   display: block;
-}
-
-.cpu-table__reason b {
-  margin-left: 6px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
+  color: var(--txt);
+  font-weight: 720;
 }
 
 /* 运营在异常预警页手写的跟进记录——人写的实况，比算法推断准 */
@@ -2414,7 +2317,7 @@
   white-space: nowrap;
 }
 
-.cpu-table__reason em {
+.cpu-table__judgement em {
   display: block;
   margin-top: 2px;
   color: var(--muted);

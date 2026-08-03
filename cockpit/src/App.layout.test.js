@@ -129,19 +129,16 @@ test('uses neutral dark glass backgrounds without BorderGlow sweep for top compu
   assert.doesNotMatch(computePageCss, /conic-gradient\(\s*from var\(--cpu-flow-angle\)/);
 });
 
-test('uses low-usage health logic and a low-balance customer card in compute overview', () => {
-  assert.match(computePageSource, /const LOW_USAGE_POINTS = 2000;/);
+test('keeps the active-account KPI scope without a second customer risk model', () => {
   assert.match(computePageSource, /const JUDGEMENT_EXCLUDED_ACCOUNT_TYPES = \['免费版', '个人版', '试用版'\];/);
-  // 经营判断口径同时剔除噪音账号——同屏 KPI 已声明扣掉 1.78 亿点已弃用，
-  // 这里若不剔，56 个死号会被算进「零用量」交给客成去激活。
+  // 在用账户口径同时剔除噪音账号，避免测试与退款账号被计入零用量。
   assert.match(computePageSource, /const judgementAccount = !JUDGEMENT_EXCLUDED_ACCOUNT_TYPES\.some\(\(type\) => String\(row\.accountType \|\| ''\)\.includes\(type\)\)\s*&& !isNoiseAccount\(row\.owner \?\? row\.nickName, undefined, row\.opsRemark\);/);
-  // 风险画像与健康分同窗口（近30天）。usage 是本月至今，混用会在每月初造出大规模误报。
+  // 在用账户与健康分都读取近 30 天窗口，不随月初自然月窗口抖动。
   assert.match(computePageSource, /const usage = Number\(row\.usageWindow \?\? row\.usage\) \|\| 0;/);
-  assert.match(computePageSource, /const lowBalance = judgementAccount && usage > 0 && \(balance <= LOW_BALANCE_POINTS \|\| balance \/ usage <= BALANCE_COVERAGE_RISK\);/);
-  assert.match(computePageSource, /const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;/);
-  assert.match(computePageSource, /const zeroUsage = judgementAccount && usage <= 0;/);
-  assert.match(computePageSource, /isLowUsage: lowUsage,/);
+  assert.match(computePageSource, /isZeroUsage: judgementAccount && usage <= 0,/);
   assert.match(computePageSource, /isJudgementAccount: judgementAccount,/);
+  assert.doesNotMatch(computePageSource, /LOW_(BALANCE|USAGE|REPLY)_|HIGH_USAGE_POINTS|BALANCE_COVERAGE_RISK/);
+  assert.doesNotMatch(computePageSource, /isLowBalance|isLowUsage|isLowReply|isHighUsage|isHighRisk/);
   assert.doesNotMatch(computePageSource, /highRiskCount = customerRows\.filter\(\(row\) => row\.isHighRisk\)\.length;/);
   assert.doesNotMatch(computePageSource, /const kpis = \[[\s\S]*?label:\s*'低余额客户'[\s\S]*?\];/);
   assert.doesNotMatch(computePageSource, /label: '高风险客户'/);
@@ -172,13 +169,12 @@ test('the executive judgement card and its segment filters are gone for good', (
   assert.doesNotMatch(computePageSource, /formatSignedInt/);
   const executiveBody = computePageSource.match(/function buildExecutiveSnapshot[\s\S]*?\n\}/)?.[0] ?? '';
   assert.doesNotMatch(executiveBody, /lowUsageRate|lowReplyCount|averageCustomerUsage|usageDeltaLabel|utilizationRate/);
-  // 但 KPI 卡还要的那几个必须留着，且五个 is* 判据一个都不能动——
-  // 它们仍是「在用账户数」的口径与明细表风险标签的来源。
+  // KPI 卡只保留在用账户数所需的两个活动字段，不再维护无入口的高低用量画像。
   assert.match(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)/);
   assert.match(computePageSource, /const zeroUsage = customerRows\.filter\(\(row\) => row\.isZeroUsage\)\.length;/);
   assert.match(computePageSource, /const judgementAccountCount = customerRows\.filter\(\(row\) => row\.isJudgementAccount\)\.length;/);
-  assert.match(computePageSource, /const lowUsage = judgementAccount && usage <= LOW_USAGE_POINTS;/);
-  assert.match(computePageSource, /isHighUsage: highUsage,/);
+  assert.match(computePageSource, /function buildCustomerActivityProfile\(row\)/);
+  assert.doesNotMatch(computePageSource, /function buildCustomerRiskProfile\(row\)/);
   // 「清除」仍要能一次清掉整条筛选链（列筛选 + 五个下钻入口）。
   assert.match(computePageSource, /function clearCustomerSegmentFilter\(\)[\s\S]*?setCustomerTrialFilter\(''\);[\s\S]*?setCustomerCrossFilter\(null\);/);
 });
@@ -862,7 +858,7 @@ test('uses the overview half-ring palette for compute donut charts', () => {
   assert.doesNotMatch(computePageSource, /borderColor:\s*'rgba\(12,12,13,\.72\)'/);
 });
 
-test('surfaces compute KPI cards and customer actions', () => {
+test('surfaces compute KPI cards and one customer judgement column', () => {
   // 首屏五张卡：可用积分池 · 到期冻结 · 新增积分 · 消耗积分 · 在用账户数。
   // 「算力利用率」与「年化利用率」都已删——两者与「到期冻结」回答同一个问题
   // （预付的积分用不用得掉），却因为按整池、整年、可互相调剂来算而给出更乐观的答案；
@@ -892,22 +888,21 @@ test('surfaces compute KPI cards and customer actions', () => {
   assert.match(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)/);
   assert.match(computePageSource, /const zeroUsage = customerRows\.filter\(\(row\) => row\.isZeroUsage\)\.length;/);
   assert.doesNotMatch(computePageSource, /function buildExecutiveSnapshot\(\{ overview, trend, customerRows \}\)[\s\S]*?getDistributionValue\(distribution/);
-  assert.match(computePageSource, /const LOW_BALANCE_POINTS = 200000;/);
-  assert.match(computePageSource, /const HIGH_USAGE_POINTS = 80000;/);
-  // 低回复率阈值从引擎取，页面不再另写一个——曾经页面 60、引擎 55，
-  // 同一行客户在「风险标签」列与「健康分标记」列被判成相反结论（86 家 1.76 亿点）。
-  assert.match(computePageSource, /const LOW_REPLY_RATE = COMPUTE_HEALTH_CONFIG\.lowReplyRate;/);
-  assert.match(computePageSource, /function buildCustomerRiskProfile\(row\)/);
-  assert.match(computePageSource, /<th>风险标签<\/th>/);
-  assert.match(computePageSource, /<th>建议动作<\/th>/);
-  assert.match(computePageSource, /className=\{`cpu-risk-tag cpu-risk-tag--\$\{tag\.tone\}`\}/);
-  assert.match(computePageSource, /className="cpu-table__action"/);
+  // 客户表只保留健康模型驱动的单一经营判断列；试用、续签与正式客户共用同一行模型。
+  assert.match(computePageSource, /function buildCustomerJudgement\(health, trial\)/);
+  assert.match(computePageSource, /judgement: buildCustomerJudgement\(health, trial\),/);
+  assert.match(computePageSource, /<th>经营判断<\/th>/);
+  assert.match(computePageSource, /className="cpu-table__judgement"/);
+  assert.match(computePageSource, /colSpan=\{12\}/);
+  assert.doesNotMatch(computePageSource, /<th>主因<\/th>|<th>风险标签<\/th>|<th>建议动作<\/th>/);
+  assert.doesNotMatch(computePageSource, /className="cpu-table__action"|cpu-risk-tag/);
+  assert.doesNotMatch(computePageSource, /cpu-table-row--\$\{customer\.riskTone\}/);
   assert.match(computePageSource, /const versionInsight = useMemo\(\(\) => buildVersionInsight\(versionPieData\), \[versionPieData\]\);/);
   assert.match(computePageSource, /const distributionInsight = useMemo\(\(\) => buildDistributionInsight\(distributionPieData\), \[distributionPieData\]\);/);
   assert.match(computePageCss, /\.cpu-panel \{[\s\S]*?background:\s*var\(--dashboard-card-bg\);[\s\S]*?border:\s*1px solid var\(--dashboard-card-border\);/);
   assert.match(computePageCss, /\.cpu-panel-insight \{/);
-  assert.match(computePageCss, /\.cpu-risk-tag--risk \{/);
-  assert.match(computePageCss, /\.cpu-table__action \{/);
+  assert.match(computePageCss, /\.cpu-table__judgement \{/);
+  assert.doesNotMatch(computePageCss, /\.cpu-risk-tag|\.cpu-table__action|\.cpu-table-row--(?:risk|warn)/);
 });
 
 test('waits for completed customer sync before showing customer-derived KPI data', () => {
@@ -1179,14 +1174,9 @@ test('trial summary groups drill down while detailed tiers remain on customer ro
   // 试用组进筛选标签时带「试用·」前缀——它与正式版归因名同处一条标签，
   // 不标出处会读成同一套口径。
   assert.match(computePageSource, /试用·\$\{TRIAL_SUMMARY_GROUPS\.find/);
-  // 明细表里试用行的标签/动作换成七档结论：此前五个判据都挂 judgementAccount，
-  // 而该常量排除试用版，于是三千个试用客户一律兜底成「健康使用 · 保持观察」。
-  assert.match(computePageSource, /function buildTrialRowProfile\(trial\)/);
-  assert.match(computePageSource, /riskTags: \[\{ label: trial\.label, tone: TRIAL_TAG_TONES\[trial\.tone\] \?\? 'idle' \}\]/);
-  assert.match(computePageSource, /action: trial\.action,/);
-  assert.match(computePageSource, /\.\.\.\(trial \? buildTrialRowProfile\(trial\) : null\),/);
-  // is* 判据必须保持原值——它们是经营判断小卡的计数口径，按业务定义排除试用版。
-  assert.doesNotMatch(computePageSource, /buildTrialRowProfile[\s\S]{0,400}isZeroUsage/);
+  // 试用行把七档结论与近 7 日行为说明直接放入统一经营判断，不再生成标签或动作。
+  assert.match(computePageSource, /if \(trial\) \{\s*return \{ label: trial\.label, detail: trial\.detail \?\? '', signals: \[\] \};\s*\}/);
+  assert.doesNotMatch(computePageSource, /function buildTrialRowProfile|TRIAL_TAG_TONES|TRIAL_ROW_TONES/);
   assert.match(computePageSource, /const trialByKey = useMemo\(/);
   assert.match(computePageSource, /buildCustomerTableRows\(customers, healthByKey, trialByKey\)/);
   assert.match(computePageCss, /\.cpu-cr__segment\s*\{[\s\S]*?cursor:\s*pointer;/);
@@ -1245,10 +1235,11 @@ test('conversion and renewal filters are mutually exclusive and annotate detail 
   assert.match(computePageSource, /onSelectRenewal=\{applyCustomerRenewalFilter\}/);
   assert.match(computePageSource, /onSelectFormalNeverUsed=\{applyCustomerFormalNeverUsedFilter\}/);
   assert.match(computePageSource, /已过期 \$\{formatInt\(customer\.health\.daysSinceExpiry\)\} 天/);
-  assert.match(computePageSource, /续签机会分 \{formatInt\(customer\.health\.renewalOpportunity\.score\)\}/);
+  assert.match(computePageSource, /label: `续签\$\{tier\.label\} · \$\{formatInt\(score\)\}分`/);
+  assert.match(computePageSource, /title: `续签机会分 \$\{formatInt\(score\)\} · 时效分 \$\{formatInt\(recencyScore\)\}`/);
   assert.match(computePageSource, /customer\.health && !customer\.health\.neverUsed \? \(/);
-  assert.match(computePageSource, /function buildRenewalRowProfile\(renewalOpportunity\)/);
-  assert.match(computePageSource, /function buildFormalNeverUsedRowProfile\(\)/);
+  assert.doesNotMatch(computePageSource, /function buildRenewalRowProfile|function buildFormalNeverUsedRowProfile/);
+  assert.match(computePageSource, /label: health\.reason,\s*detail: health\.detail \?\? '',\s*signals,/);
   assert.match(computePageSource, /优先争取 \{formatInt\(priorityRenewal\?\.count \?\? 0\)\} 家/);
   assert.match(computePageSource, /过期续约·\$\{RENEWAL_SUMMARY_GROUPS\.find/);
 });
