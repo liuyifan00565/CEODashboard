@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   UNASSIGNED_CHANNEL_KEY,
   readCurrentTrialChannelCounts,
+  readMonthlyConversionPool,
   readMonthlyCurrentCustomerDeals,
   readMonthlyPlatformOpenings,
   readTrialCohortsByOpenedMonth,
@@ -206,4 +207,29 @@ test('账号按开通月份归队并拆四段：在试谓词与试用分布一�
 test('没有快照日时按月分组返回空数组，不查库', async () => {
   const connection = stubConnection({});
   assert.deepEqual(await readTrialCohortsByOpenedMonth(connection, { snapshotDate: '' }), []);
+});
+
+test('月度成交池同时返回 API 成交的试用周期汇总，供四个月对比复用', async () => {
+  let observedSql = '';
+  const connection = stubConnection({
+    'WITH conv AS': (params, sql) => {
+      observedSql = sql;
+      return [{
+        month_key: '2026-07', age_band: 'new', pool_count: 1130, deal_count: 9,
+        trial_days_total: 198, trial_days_count: 9,
+      }];
+    },
+  });
+
+  const rows = await readMonthlyConversionPool(connection, {
+    fromMonth: '2026-07-01',
+    toMonth: '2026-07-31',
+  });
+
+  assert.match(observedSql, /p\.opened_at::date AS opened_date/);
+  assert.match(observedSql, /SUM\(deal_date - opened_date\)/);
+  assert.deepEqual(rows, [{
+    monthKey: '2026-07', ageBand: 'new', poolCount: 1130, dealCount: 9,
+    trialDaysTotal: 198, trialDaysCount: 9,
+  }]);
 });

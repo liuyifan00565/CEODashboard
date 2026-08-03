@@ -138,6 +138,7 @@ export async function readMonthlyConversionPool(connection, { fromMonth, toMonth
     ),
     pool AS (
       SELECT m.month_start,
+             p.opened_at::date AS opened_date,
              (m.month_start - p.opened_at::date) AS age_days,
              c.deal_date
       FROM months m
@@ -159,7 +160,17 @@ export async function readMonthlyConversionPool(connection, { fromMonth, toMonth
            COUNT(*) FILTER (
              WHERE deal_date >= month_start
                AND deal_date < month_start + interval '1 month'
-           ) AS deal_count
+           ) AS deal_count,
+           COALESCE(SUM(deal_date - opened_date) FILTER (
+             WHERE deal_date >= month_start
+               AND deal_date < month_start + interval '1 month'
+               AND deal_date >= opened_date
+           ), 0) AS trial_days_total,
+           COUNT(*) FILTER (
+             WHERE deal_date >= month_start
+               AND deal_date < month_start + interval '1 month'
+               AND deal_date >= opened_date
+           ) AS trial_days_count
     FROM pool
     GROUP BY 1, 2
     ORDER BY 1, 2
@@ -169,6 +180,8 @@ export async function readMonthlyConversionPool(connection, { fromMonth, toMonth
     ageBand: String(row.age_band),
     poolCount: Number(row.pool_count || 0),
     dealCount: Number(row.deal_count || 0),
+    trialDaysTotal: Number(row.trial_days_total || 0),
+    trialDaysCount: Number(row.trial_days_count || 0),
   }));
 }
 

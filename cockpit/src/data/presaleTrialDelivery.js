@@ -48,7 +48,7 @@ export const PRESALE_TRIAL_VERSION_CATALOG = Object.freeze([
 const COMPARISON_DEFINITIONS = Object.freeze({
   newTrials: { label: '新增试用用户', mode: 'percent', favorableDirection: 'up', positiveStatus: '增长', negativeStatus: '下降', valueSuffix: '个', decimals: 0 },
   convertedCustomers: { label: '完成成交用户', mode: 'percent', favorableDirection: 'up', positiveStatus: '增长', negativeStatus: '下降', valueSuffix: '个', decimals: 0 },
-  conversionRate: { label: '试用转化率', mode: 'rateDelta', favorableDirection: 'up', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '%', decimals: 1 },
+  conversionRate: { label: '月度成交率', mode: 'rateDelta', favorableDirection: 'up', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '%', decimals: 1 },
   expectedAmountWan: { label: '总预计成交金额', mode: 'percent', favorableDirection: 'up', positiveStatus: '增长', negativeStatus: '下降', valueSuffix: '万', decimals: 1 },
   urgentRisk: { label: '风险及超期用户', mode: 'percent', favorableDirection: 'down', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '个', decimals: 0 },
   averageTrialDays: { label: '平均试用周期', mode: 'days', favorableDirection: 'down', positiveStatus: '改善', negativeStatus: '恶化', valueSuffix: '天', decimals: 1 },
@@ -56,12 +56,10 @@ const COMPARISON_DEFINITIONS = Object.freeze({
 
 const COMPARISON_KEYS = Object.freeze(Object.keys(COMPARISON_DEFINITIONS));
 
-// 这些指标只由售前 Excel 明细算出：所选月没导入时它们是 0，而 0 会被读成「一个都没转化」。
-// urgentRisk 不在其中——它统计的是有效到期日落在本月的试用，来源是更早月份导入的行，
-// 本月没导入照样是真数（本地库 7 月的 30 个超期就来自 6 月导入的试用）。
-// 成交版本占比也不在其中：它走 conversionEvents 的跃迁日，不依赖本月有没有导入。
+// 只有预计金额必须依赖售前明细中的意向版本/锁定价格。新增试用、成交、成交率和平均周期
+// 优先读取账号与转化事件，Excel 仅在账号事实不可用时回退，避免 API 已有数据却被“未导入”盖掉。
 export const MONTH_IMPORT_DEPENDENT_KEYS = Object.freeze([
-  'newTrials', 'convertedCustomers', 'conversionRate', 'expectedAmountWan', 'averageTrialDays',
+  'expectedAmountWan',
 ]);
 
 function roundToOne(value) {
@@ -486,13 +484,17 @@ export function buildMonthlyConversionRate(
   for (const row of poolRows || []) {
     const monthKey = String(row.monthKey);
     if (!OPENED_MONTH_PATTERN.test(monthKey)) continue;
-    if (!byMonth.has(monthKey)) byMonth.set(monthKey, { monthKey, bands: {}, pool: 0, deals: 0 });
+    if (!byMonth.has(monthKey)) byMonth.set(monthKey, {
+      monthKey, bands: {}, pool: 0, deals: 0, trialDaysTotal: 0, trialDaysCount: 0,
+    });
     const month = byMonth.get(monthKey);
     const pool = Number(row.poolCount || 0);
     const deals = Number(row.dealCount || 0);
     month.bands[String(row.ageBand)] = { pool, deals };
     month.pool += pool;
     month.deals += deals;
+    month.trialDaysTotal += Number(row.trialDaysTotal || 0);
+    month.trialDaysCount += Number(row.trialDaysCount || 0);
   }
 
   // 与队列图共用月份轴，空月补零：两张图上下叠着看，刻度必须一根对一根。
@@ -501,7 +503,9 @@ export function buildMonthlyConversionRate(
     : [...byMonth.keys()].sort((left, right) => left.localeCompare(right));
 
   const months = keys
-    .map((monthKey) => byMonth.get(monthKey) || { monthKey, bands: {}, pool: 0, deals: 0 })
+    .map((monthKey) => byMonth.get(monthKey) || {
+      monthKey, bands: {}, pool: 0, deals: 0, trialDaysTotal: 0, trialDaysCount: 0,
+    })
     .map((row) => {
       const coverage = resolveMonthCoverage(row.monthKey, dealTrackingRange);
       const ratable = coverage !== 'untracked' && row.pool >= MIN_RATE_DENOMINATOR;
@@ -514,6 +518,10 @@ export function buildMonthlyConversionRate(
         ])),
         coverage,
         conversionRate: ratable ? calculateConversionRate(row.deals, row.pool) : null,
+        averageTrialDays: row.trialDaysCount > 0
+          ? roundToOne(row.trialDaysTotal / row.trialDaysCount)
+          : null,
+        averageTrialCustomerCount: row.trialDaysCount,
         // 全量口径留一份：账龄筛选之后 pool/deals 会变小，tooltip 仍要说清被排除掉多少。
         poolAll: row.pool,
         dealsAll: row.deals,
@@ -899,8 +907,7 @@ export function buildPresaleTrialSnapshot({
     : 0;
 
   // 该月的售前 Excel 是否导入过：既没有本月开始的试用，也没有本月成交，就是没导入。
-  // 这种情况下转化率/预计金额/平均周期显示 0 会被读成「一个都没转化」，必须把「没有数据」
-  // 和「数据是 0」分开——本地库 7 月就是没导入，不是当月一个都没转。
+  // 这个标记只控制仍需售前字段的展示；账号/API 已有的新增、成交、成交率和周期不能被它盖掉。
   const hasPresaleDetailForMonth = newTrials > 0 || wonThisMonth.length > 0;
   // 在试构成图跟着走账号口径，各月之和恒等于顶部 KPI；没有快照才回退售前明细的四段存量条。
   const trialInventory = accountTrialInventory || presaleTrialInventory;
@@ -1302,10 +1309,14 @@ export function buildComparisonSeries(monthlyComparison = []) {
   const previous = monthlyComparison[monthlyComparison.length - 2];
   return COMPARISON_KEYS.map((key) => {
     const definition = COMPARISON_DEFINITIONS[key];
-    // 依赖本月导入的指标，在没导入的月份上不给数也不给环比结论：否则「7 月未导入」会被
-    // 算成「转化率恶化 19.8%」「新增试用下降 100%」，把一次没上传说成业务崩了。
-    const dependsOnImport = MONTH_IMPORT_DEPENDENT_KEYS.includes(key);
-    const hasValue = (month) => !dependsOnImport || month?.hasPresaleDetail !== false;
+    // 每项指标独立判断来源可用性。账号/API 已经覆盖的月份不能再被 Excel 的“未导入”状态盖掉；
+    // 预计金额仍依赖售前明细，缺失时继续留空，不能伪造成 0。
+    const hasValue = (month) => {
+      if (Object.prototype.hasOwnProperty.call(month?.metricAvailability || {}, key)) {
+        return Boolean(month.metricAvailability[key]);
+      }
+      return !MONTH_IMPORT_DEPENDENT_KEYS.includes(key) || month?.hasPresaleDetail !== false;
+    };
     const current = Number(latest.metrics?.[key] || 0);
     const prior = Number(previous?.metrics?.[key] || 0);
     const comparable = hasValue(latest) && hasValue(previous);
@@ -1327,11 +1338,13 @@ export function buildComparisonSeries(monthlyComparison = []) {
   });
 }
 
-// 4 个月并排对比。除转化率外的指标各自按所属月的统计日重算（已完成月份用完整自然月），
-// 转化率则统一取本次统计日下的各月队列——否则越近的月份观察窗越短，数字必然虚低。
+// 4 个月并排对比。账号/API 事实优先，售前 Excel 回退并补充意向版本预计金额；
+// 每项指标独立判定来源，不能再用整月 Excel 导入状态一刀切。
 function buildMonthlyComparison(payload, snapshot) {
   const months = (payload.monthOptions || []).map((option) => option.value);
   const cohortRateByMonth = new Map(snapshot.conversionTrend.map((row) => [row.monthKey, row.conversionRate]));
+  const accountCohortByMonth = new Map((snapshot.accountConversionTrend || []).map((row) => [row.monthKey, row]));
+  const accountRateByMonth = new Map((snapshot.monthlyConversionRate || []).map((row) => [row.monthKey, row]));
   return months.map((key) => {
     const isSelected = key === snapshot.monthKey;
     const monthSnapshot = isSelected ? snapshot : buildPresaleTrialSnapshot({
@@ -1342,14 +1355,36 @@ function buildMonthlyComparison(payload, snapshot) {
       previousMonthLabel: toMonthLabel(previousMonthKey(key)),
       previousMetrics: {},
     });
+    const accountCohort = accountCohortByMonth.get(key);
+    const accountRate = accountRateByMonth.get(key);
+    const hasPresaleDetail = monthSnapshot.hasPresaleDetailForMonth;
+    const hasAccountCohort = snapshot.usesCurrentCustomerSnapshot && Boolean(accountCohort);
+    const hasTrackedAccountRate = snapshot.usesCurrentCustomerSnapshot
+      && Boolean(accountRate)
+      && accountRate.coverage !== 'untracked';
+    const hasAccountAverage = hasTrackedAccountRate && accountRate.averageTrialCustomerCount > 0;
+    const presaleMetrics = toComparisonMetrics(monthSnapshot.kpis);
     return {
       monthKey: key,
       monthLabel: toMonthLabel(key),
       isSelected,
-      hasPresaleDetail: monthSnapshot.hasPresaleDetailForMonth,
+      hasPresaleDetail,
       metrics: {
-        ...toComparisonMetrics(monthSnapshot.kpis),
-        conversionRate: cohortRateByMonth.get(key) || 0,
+        ...presaleMetrics,
+        newTrials: hasAccountCohort ? accountCohort.knownCohort : presaleMetrics.newTrials,
+        convertedCustomers: hasTrackedAccountRate ? accountRate.deals : presaleMetrics.convertedCustomers,
+        conversionRate: hasTrackedAccountRate && accountRate.conversionRate != null
+          ? accountRate.conversionRate
+          : (cohortRateByMonth.get(key) || 0),
+        averageTrialDays: hasAccountAverage ? accountRate.averageTrialDays : presaleMetrics.averageTrialDays,
+      },
+      metricAvailability: {
+        newTrials: hasAccountCohort || hasPresaleDetail,
+        convertedCustomers: hasTrackedAccountRate || hasPresaleDetail,
+        conversionRate: (hasTrackedAccountRate && accountRate.conversionRate != null) || hasPresaleDetail,
+        expectedAmountWan: hasPresaleDetail,
+        urgentRisk: true,
+        averageTrialDays: hasAccountAverage || hasPresaleDetail,
       },
     };
   }).reverse();

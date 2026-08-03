@@ -885,6 +885,43 @@ test('database loader builds current and comparable previous snapshots from one 
   assert.equal(result.comparisonRows.length, 6);
 });
 
+test('four-month comparison uses account facts when July and August have no Excel lifecycle rows', async () => {
+  const payload = {
+    source: 'mysql', containsSeedData: false, currentMonthKey: '2026-08',
+    monthKey: '2026-08', asOfDate: '2026-08-02', previousMonthKey: '2026-07', previousAsOfDate: '2026-07-31',
+    monthLabel: '2026年8月', previousMonthLabel: '2026年7月', updatedAt: '2026-08-02 21:00:00',
+    monthOptions: [{ value: '2026-08', label: '本月' }, { value: '2026-07', label: '上月' }],
+    channels: CHANNELS, staff: STAFF, versions: PRESALE_TRIAL_VERSION_CATALOG, trials: [],
+    currentCustomer: {
+      available: true,
+      snapshotDate: '2026-08-02',
+      trialChannelCounts: [{ channelKey: 'online', count: 129 }],
+      trialCohortsByMonth: [
+        { monthKey: '2026-07', stillTrial: 126, won: 9, lapsed: 0, officialUnknown: 82 },
+        { monthKey: '2026-08', stillTrial: 3, won: 4, lapsed: 0, officialUnknown: 4 },
+      ],
+      dealTrackingRange: { start: '2026-07-01', end: '2026-08-02' },
+      monthlyConversionPool: [
+        { monthKey: '2026-07', ageBand: 'new', poolCount: 1130, dealCount: 9, trialDaysTotal: 198, trialDaysCount: 9 },
+        { monthKey: '2026-08', ageBand: 'new', poolCount: 546, dealCount: 4, trialDaysTotal: 20, trialDaysCount: 4 },
+      ],
+      deals: [],
+      monthlyPlatformOpenings: [],
+    },
+  };
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => structuredClone(payload) });
+
+  const result = await loadPresaleTrialDashboard('2026-08', fetchImpl);
+  const byKey = Object.fromEntries(result.comparisonSeries.map((row) => [row.key, row]));
+
+  assert.deepEqual(byKey.newTrials.points.map((point) => point.value), [135, 7]);
+  assert.deepEqual(byKey.convertedCustomers.points.map((point) => point.value), [9, 4]);
+  assert.deepEqual(byKey.conversionRate.points.map((point) => point.value), [0.8, 0.7]);
+  assert.deepEqual(byKey.averageTrialDays.points.map((point) => point.value), [22, 5]);
+  assert.deepEqual(byKey.expectedAmountWan.points.map((point) => point.value), [null, null]);
+  assert.equal(byKey.expectedAmountWan.status, '未导入');
+});
+
 function conversionFixture() {
   return [
     trial({ id: 'T1', trialStartDate: '2026-05-05', dealAt: '2026-05-20 10:00:00' }),
