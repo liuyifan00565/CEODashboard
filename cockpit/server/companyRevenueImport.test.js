@@ -105,6 +105,32 @@ test('parses only the January-June detail sheet and its primary channel columns'
   assert.ok(parsed.facts.every((row) => !['source', 'adjustment'].includes(row.record_level)));
 });
 
+test('parses extended company revenue sheets with offline and Nantang refunds', () => {
+  const sheetName = '福客2026年1-7月业绩';
+  const rows = [
+    ['GMV值（不含退款）', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ' 实际营收 '],
+    ['日期', ' 合同签约金额（含税） ', ' 玺承 ', '直营', '代理', '其中代理：犀牛', '其中代理：云栖', '其中代理：其他', '线下直营', '其中线下：华南', '其中线下：华东', '南棠渠道', '特殊渠道', ' 玺承退款 ', ' 直营退款 ', ' 代理退款 ', ' 线下直营退款 ', ' 南棠退款 ', ' 实际营收 '],
+    ['7/3/26', 5296147, '', 1340397, 2806550, 1078040, 358000, 1370510, 428400, 328600, 99800, 720800, '', -19900, -118977.79, -47658, -16459, -156400, 4936752.21],
+  ];
+  const workbook = { SheetNames: [sheetName], Sheets: { [sheetName]: XLSX.utils.aoa_to_sheet(rows) } };
+  const parsed = parseCompanyRevenueWorkbook(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }), 'company-july.xlsx');
+
+  assert.deepEqual(parsed.summary.months, ['2026-07']);
+  assert.equal(parsed.summary.netAmountYuan, 4936752.21);
+  assert.equal(parsed.summary.refundAmountYuan, 359394.79);
+  assert.ok(parsed.facts.every((row) => row.source_sheet === sheetName));
+  const total = parsed.facts.find((row) => row.record_level === 'total');
+  assert.equal(total.gross_amount_yuan, 5296147);
+  assert.equal(total.refund_amount_yuan, 359394.79);
+  const agent = parsed.facts.find((row) => row.channel_key === 'agent');
+  assert.equal(agent.gross_amount_yuan, 3527350);
+  assert.equal(agent.refund_amount_yuan, 204058);
+  const south = parsed.facts.find((row) => row.channel_key === 'south');
+  assert.equal(south.refund_amount_yuan, 12624.71);
+  const east = parsed.facts.find((row) => row.channel_key === 'east');
+  assert.equal(east.refund_amount_yuan, 3834.29);
+});
+
 test('selects a month subset and leaves the remaining workbook months out of the import', { skip: !workbookPath }, () => {
   const workbook = parseCompanyRevenueWorkbook(fs.readFileSync(workbookPath), 'company.xlsx');
   const parsed = selectCompanyRevenueMonths(workbook, ['2026-01', '2026-02', '2026-03']);

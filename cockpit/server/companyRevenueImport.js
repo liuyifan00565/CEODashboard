@@ -7,8 +7,9 @@ import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
 import { CUSTOMER_WORKBOOK_PAYMENT_SHEET } from '../src/lib/businessDataProtection.js';
 
 const DETAIL_SHEET = '福客2026年1-6月业绩';
-// 明细表列序；1-6 月工作簿相对 4-6 月版本新增了「玺承」和「玺承退款」两列，其余列整体右移一位。
-const COLUMN = {
+const DETAIL_SHEET_PATTERN = /^福客2026年1-\d+月业绩$/;
+// 旧测试夹具只有列序，没有完整表头；真实工作簿优先按表头识别。
+const FALLBACK_COLUMN = {
   date: 0,
   grossTotal: 1,
   xicheng: 2,
@@ -101,6 +102,39 @@ function matrix(workbook, sheetName) {
   return XLSX.utils.sheet_to_json(sheet, { header: 1, blankrows: false, defval: null, raw: true });
 }
 
+function normalizeHeader(value) {
+  return String(value ?? '').replace(/\s+/g, '');
+}
+
+function resolveDetailSheetName(workbook) {
+  if (workbook.Sheets[DETAIL_SHEET]) return DETAIL_SHEET;
+  const matched = workbook.SheetNames.find((sheetName) => DETAIL_SHEET_PATTERN.test(sheetName));
+  if (matched) return matched;
+  throw new Error(`工作簿缺少工作表：${DETAIL_SHEET}`);
+}
+
+function buildColumnMap(headerRow = []) {
+  const byHeader = new Map(headerRow.map((value, index) => [normalizeHeader(value), index]));
+  return {
+    ...FALLBACK_COLUMN,
+    date: byHeader.get('日期') ?? FALLBACK_COLUMN.date,
+    grossTotal: byHeader.get('合同签约金额（含税）') ?? FALLBACK_COLUMN.grossTotal,
+    xicheng: byHeader.get('玺承') ?? FALLBACK_COLUMN.xicheng,
+    online: byHeader.get('直营') ?? FALLBACK_COLUMN.online,
+    agent: byHeader.get('代理') ?? FALLBACK_COLUMN.agent,
+    south: byHeader.get('其中线下：华南') ?? FALLBACK_COLUMN.south,
+    east: byHeader.get('其中线下：华东') ?? FALLBACK_COLUMN.east,
+    nantang: byHeader.get('南棠渠道') ?? FALLBACK_COLUMN.nantang,
+    special: byHeader.get('特殊渠道') ?? FALLBACK_COLUMN.special,
+    xichengRefund: byHeader.get('玺承退款') ?? FALLBACK_COLUMN.xichengRefund,
+    onlineRefund: byHeader.get('直营退款') ?? FALLBACK_COLUMN.onlineRefund,
+    agentRefund: byHeader.get('代理退款') ?? FALLBACK_COLUMN.agentRefund,
+    offlineRefund: byHeader.get('线下直营退款'),
+    nantangRefund: byHeader.get('南棠退款'),
+    netTotal: byHeader.get('实际营收') ?? FALLBACK_COLUMN.netTotal,
+  };
+}
+
 function hashRow(row) {
   return createHash('sha256').update(JSON.stringify([
     row.year_month,
@@ -139,10 +173,10 @@ function addChannelFact(rows, args) {
 
 // 结构行不挂 dim_channel，唯一键 (year_month, record_level, scope_channel_id) 对 structure 恒取 0，
 // 因此同一个月只能落一条；同时出现玺承和特殊渠道时必须显式失败，不能静默互相覆盖。
-function structureFacts(common, row) {
+function structureFacts(common, row, columnMap) {
   const candidates = [
-    { name: '玺承', gross: row[COLUMN.xicheng], refund: row[COLUMN.xichengRefund] },
-    { name: '特殊渠道', gross: row[COLUMN.special], refund: 0 },
+    { name: '玺承', gross: row[columnMap.xicheng], refund: row[columnMap.xichengRefund] },
+    { name: '特殊渠道', gross: row[columnMap.special], refund: 0 },
   ].filter((candidate) => numberValue(candidate.gross));
   if (candidates.length > 1) {
     throw new Error(`${common.month} 同时存在${candidates.map((candidate) => `「${candidate.name}」`).join('和')}结构金额；月度事实每月只支持一条结构行`);
@@ -156,30 +190,44 @@ function structureFacts(common, row) {
   }));
 }
 
-function detailedMonthFacts(row, rowIndex, fileName) {
-  const month = yearMonth(row[COLUMN.date]);
-  if (!month || !numberValue(row[COLUMN.netTotal])) return [];
-  const common = { month, fileName, sheet: DETAIL_SHEET, row: rowIndex + 1 };
+function proportionalRefund(totalRefund, partGross, totalGross) {
+  const refund = Math.abs(numberValue(totalRefund));
+  const gross = numberValue(partGross);
+  const base = numberValue(totalGross);
+  if (!refund || !gross || !base) return 0;
+  return Math.round((refund * gross / base) * 100) / 100;
+}
+
+function detailedMonthFacts(row, rowIndex, fileName, sheetName, columnMap) {
+  const month = yearMonth(row[columnMap.date]);
+  if (!month || !numberValue(row[columnMap.netTotal])) return [];
+  const offlineGross = numberValue(row[columnMap.south]) + numberValue(row[columnMap.east]);
+  const southOfflineRefund = proportionalRefund(row[columnMap.offlineRefund], row[columnMap.south], offlineGross);
+  const eastOfflineRefund = proportionalRefund(row[columnMap.offlineRefund], row[columnMap.east], offlineGross);
+  const agentRefund = Math.abs(numberValue(row[columnMap.agentRefund]))
+    + Math.abs(numberValue(row[columnMap.nantangRefund]));
+  const common = { month, fileName, sheet: sheetName, row: rowIndex + 1 };
   const rows = [fact({
     ...common,
     level: 'total',
-    gross: row[COLUMN.grossTotal],
-    // 玺承退款计入月度总退款，净额与工作簿「实际营收」列一致。
-    refund: Math.abs(numberValue(row[COLUMN.xichengRefund]))
-      + Math.abs(numberValue(row[COLUMN.onlineRefund]))
-      + Math.abs(numberValue(row[COLUMN.agentRefund])),
+    gross: row[columnMap.grossTotal],
+    refund: Math.abs(numberValue(row[columnMap.xichengRefund]))
+      + Math.abs(numberValue(row[columnMap.onlineRefund]))
+      + agentRefund
+      + Math.abs(numberValue(row[columnMap.offlineRefund])),
   })];
-  addChannelFact(rows, { ...common, channelKey: 'online', sourceName: '直营', gross: row[COLUMN.online], refund: row[COLUMN.onlineRefund] });
+  common.sheet = sheetName;
+  addChannelFact(rows, { ...common, channelKey: 'online', sourceName: '直营', gross: row[columnMap.online], refund: row[columnMap.onlineRefund] });
   addChannelFact(rows, {
     ...common,
     channelKey: 'agent',
     sourceName: '代理（含南棠）',
-    gross: numberValue(row[COLUMN.agent]) + numberValue(row[COLUMN.nantang]),
-    refund: row[COLUMN.agentRefund],
+    gross: numberValue(row[columnMap.agent]) + numberValue(row[columnMap.nantang]),
+    refund: agentRefund,
   });
-  addChannelFact(rows, { ...common, channelKey: 'south', sourceName: '其中线下：华南', gross: row[COLUMN.south] });
-  addChannelFact(rows, { ...common, channelKey: 'east', sourceName: '其中线下：华东', gross: row[COLUMN.east] });
-  return [...rows, ...structureFacts(common, row)];
+  addChannelFact(rows, { ...common, channelKey: 'south', sourceName: '其中线下：华南', gross: row[columnMap.south], refund: southOfflineRefund });
+  addChannelFact(rows, { ...common, channelKey: 'east', sourceName: '其中线下：华东', gross: row[columnMap.east], refund: eastOfflineRefund });
+  return [...rows, ...structureFacts(common, row, columnMap)];
 }
 
 function summarize(facts) {
@@ -198,8 +246,10 @@ function summarize(facts) {
 
 export function parseCompanyRevenueWorkbook(buffer, fileName = 'company-revenue.xlsx') {
   const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: false, cellFormula: true });
-  const detailed = matrix(workbook, DETAIL_SHEET);
-  return summarize(detailed.slice(2).flatMap((row, index) => detailedMonthFacts(row, index + 2, fileName)));
+  const detailSheetName = resolveDetailSheetName(workbook);
+  const detailed = matrix(workbook, detailSheetName);
+  const columnMap = buildColumnMap(detailed[1]);
+  return summarize(detailed.slice(2).flatMap((row, index) => detailedMonthFacts(row, index + 2, fileName, detailSheetName, columnMap)));
 }
 
 // 只导入工作簿里的部分月份；未选中的月份在库中原样保留。
