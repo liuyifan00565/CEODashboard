@@ -4,8 +4,6 @@ import { readFileSync } from 'node:fs';
 
 import {
   CHANNELS,
-  CHANNEL_MAINTENANCE_GROUPS,
-  CHANNEL_MAINTENANCE_SOURCES,
   COST_TREND,
   COST_MAINTENANCE_CHANNELS,
   COST_MAINTENANCE_ROWS,
@@ -82,11 +80,11 @@ test('defines overview, compute, delivery, CRM pipeline and current customers on
 test('groups the complete data maintenance responsibility map', () => {
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.name),
-    ['数据更新看板', '组织与人员', '渠道维护', '目标与预期', '成本维护', '试用数据导入', '正式交付维护']
+    ['数据更新看板', '组织与人员', '目标与预期', '成本维护', '试用数据导入', '正式交付维护']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.key),
-    ['update-monitor-maintenance', 'org-maintenance', 'channel-maintenance', 'target-maintenance', 'cost-maintenance', 'presale-trial-maintenance', 'delivery-maintenance']
+    ['update-monitor-maintenance', 'org-maintenance', 'target-maintenance', 'cost-maintenance', 'presale-trial-maintenance', 'delivery-maintenance']
   );
   // 扁平化：不再有细碎小组，全部走"数据维护"兜底分组。
   assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
@@ -111,13 +109,11 @@ test('keeps metadata for every maintenance screen', () => {
   assert.equal(getMaintenancePageMeta('target-maintenance').title, '目标与预期');
   assert.equal(getMaintenancePageMeta('cost-maintenance').title, '成本维护');
   assert.equal(getMaintenancePageMeta('org-maintenance').title, '组织与人员');
-  assert.equal(getMaintenancePageMeta('channel-maintenance').title, '渠道维护');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '试用数据导入');
   assert.equal(getMaintenancePageMeta('delivery-maintenance').title, '正式交付维护');
   assert.equal(getMaintenancePageMeta('target-maintenance').scope, '历史目标 / CRM 当前目标');
   assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '渠道投入 / 人力 / 收入调整');
   assert.equal(getMaintenancePageMeta('org-maintenance').scope, '部门 / 人员编码 / 业务角色');
-  assert.equal(getMaintenancePageMeta('channel-maintenance').scope, '卫瓴线索来源字典');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').scope, '按客户名称导入试用 / 行为 / 人员归属');
   assert.equal(getMaintenancePageMeta('unknown').title, '目标与预期');
 });
@@ -173,14 +169,6 @@ test('provides organization maintenance departments and BI users', () => {
   assert.ok(ORG_MAINTENANCE_USERS.every((user) => user.name && user.sourceUserId));
   assert.ok(ORG_MAINTENANCE_USERS.some((user) => user.isSales && user.enabled));
   assert.ok(ORG_MAINTENANCE_USERS.some((user) => !user.enabled));
-});
-
-test('provides channel maintenance groups and source mappings', () => {
-  assert.ok(CHANNEL_MAINTENANCE_GROUPS.some((group) => group.name === '付费流量'));
-  assert.ok(CHANNEL_MAINTENANCE_GROUPS.some((group) => group.parentId));
-  assert.ok(CHANNEL_MAINTENANCE_SOURCES.every((source) => source.code && source.name));
-  assert.ok(CHANNEL_MAINTENANCE_SOURCES.some((source) => source.groupId === 'group_paid_flow'));
-  assert.ok(CHANNEL_MAINTENANCE_SOURCES.some((source) => source.excluded));
 });
 
 test('returns compute dashboard metrics, trend, pie slices, and customer rows from the reference dashboard', () => {

@@ -31,7 +31,6 @@ const maintenanceMenu = [
 const fullMaintenanceMenu = [
   { key: 'update-monitor-maintenance', name: '数据更新看板' },
   { key: 'org-maintenance', name: '组织与人员' },
-  { key: 'channel-maintenance', name: '渠道维护' },
   { key: 'target-maintenance', name: '目标与预期' },
   { key: 'cost-maintenance', name: '成本维护' },
   { key: 'presale-trial-maintenance', name: '试用数据导入' },
@@ -180,7 +179,6 @@ test('自定义角色：逐页勾选，权限位由页面推导', () => {
     ['dashboard-home', 'update-monitor-maintenance', 'target-maintenance', 'cost-maintenance'],
   );
   assert.equal(canOpenMaintenancePage(ceo, 'org-maintenance'), false);
-  assert.equal(canOpenMaintenancePage(ceo, 'channel-maintenance'), false);
   assert.equal(canOpenMaintenancePage(ceo, 'presale-trial-maintenance'), false);
   assert.equal(canOpenMaintenancePage(ceo, 'target-maintenance'), true);
   assert.equal(canOpenMaintenancePage(ceo, 'cost-maintenance'), true);

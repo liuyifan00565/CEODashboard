@@ -465,7 +465,7 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(maintenancePageSource, /'target-maintenance': TargetMaintenancePage/);
   assert.match(maintenancePageSource, /'cost-maintenance': CostMaintenancePage/);
   assert.match(maintenancePageSource, /'org-maintenance': OrgMaintenancePage/);
-  assert.match(maintenancePageSource, /'channel-maintenance': ChannelMaintenancePage/);
+  assert.doesNotMatch(maintenancePageSource, /channel-maintenance|ChannelMaintenancePage/);
   assert.match(maintenancePageSource, /'presale-trial-maintenance': PresaleTrialMaintenancePage/);
   assert.match(maintenancePageSource, /'delivery-maintenance': DeliveryMaintenancePage/);
 });
@@ -689,7 +689,7 @@ test('keeps target maintenance periods in one scrollable table without pinned su
   assert.match(maintenancePageSource, /data-target-phase=\{column\.targetPhase \|\| undefined\}/);
 });
 
-test('builds the org and channel maintenance pages from reference tree and table content', () => {
+test('builds the organization maintenance page without channel maintenance controls', () => {
   assert.match(maintenancePageSource, /case 'org-maintenance': return \{ departments: d\.departments, users: d\.users, performanceYear: d\.performanceYear \};/);
   assert.match(maintenancePageSource, /新增组织/);
   assert.match(maintenancePageSource, /新增人员/);
@@ -702,15 +702,7 @@ test('builds the org and channel maintenance pages from reference tree and table
   assert.match(maintenancePageSource, /交付<\/label>/);
   assert.match(maintenancePageSource, /客户成功<\/label>/);
   assert.match(maintenancePageSource, /业绩来自事实表，只读不可手改/);
-  assert.match(maintenancePageSource, /case 'channel-maintenance': return \{ groups: d\.groups, sources: d\.sources \};/);
-  assert.doesNotMatch(maintenancePageSource, /补齐默认来源/);
-  assert.match(maintenancePageSource, /新增大类/);
-  assert.match(maintenancePageSource, /新增来源/);
-  assert.match(maintenancePageSource, /新增大类名称/);
-  assert.match(maintenancePageSource, /const selectedNewGroup = groups\.find/);
-  assert.match(maintenancePageSource, /setSelectedGroup\(id\);/);
-  assert.match(maintenancePageSource, /const groupId = selectedGroup === 'all' \? \(groups\[0\]\?\.id \|\| ''\) : selectedGroup;/);
-  assert.match(maintenancePageSource, /卫瓴线索来源/);
+  assert.doesNotMatch(maintenancePageSource, /新增大类|新增来源|卫瓴线索来源/);
 });
 
 test('keeps cost maintenance sticky first columns opaque while horizontally scrolling', () => {
@@ -760,8 +752,6 @@ test('uses GlassSelect for maintenance and import dropdown controls', () => {
   assert.doesNotMatch(maintenanceImportDialogSource, /<option[\s>]/);
   assert.match(maintenancePageSource, /const departmentChoices = useMemo\(\(\) => makeSelectOptions\(departments\), \[departments\]\);/);
   assert.match(maintenancePageSource, /aria-label=\{`\$\{user\.name\}所属组织`\} options=\{departmentChoices\}/);
-  assert.match(maintenancePageSource, /const channelGroupChoices = useMemo\(\(\) => makeSelectOptions\(groups, '选择渠道大类'\), \[groups\]\);/);
-  assert.match(maintenancePageSource, /aria-label=\{`\$\{source\.name\}归属渠道`\} options=\{channelGroupChoices\}/);
   assert.match(maintenanceImportDialogSource, /const sheetOptions = useMemo\(/);
   assert.match(maintenanceImportDialogSource, /aria-label="选择工作表" options=\{sheetOptions\}/);
 });

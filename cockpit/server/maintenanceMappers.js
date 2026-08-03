@@ -648,20 +648,3 @@ export function buildDeliverySnapshot({ orders = [], targets = [], engineers = [
     },
   };
 }
-
-export function buildChannelSnapshot({ channels = [], sources = [] } = {}) {
-  const groups = channels.map((c) => ({
-    id: String(c.channel_id),
-    name: c.channel_name,
-    parentId: c.parent_id != null ? String(c.parent_id) : '',
-    enabled: Number(c.is_enabled) === 1,
-  }));
-  const srcs = sources.map((s) => ({
-    code: s.source_code,
-    name: s.source_name,
-    groupId: s.channel_id != null ? String(s.channel_id) : '',
-    enabled: Number(s.is_excluded) !== 1,
-    excluded: Number(s.is_excluded) === 1,
-  }));
-  return { groups, sources: srcs };
-}

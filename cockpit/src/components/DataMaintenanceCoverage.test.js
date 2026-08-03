@@ -12,7 +12,7 @@ const costSource = maintenanceSource.match(
   /const CostMaintenancePage[\s\S]*?(?=const OrgMaintenancePage)/,
 )?.[0] ?? '';
 const orgSource = maintenanceSource.match(
-  /const OrgMaintenancePage[\s\S]*?(?=const ChannelMaintenancePage)/,
+  /const OrgMaintenancePage[\s\S]*?(?=const PAGE_RENDERERS)/,
 )?.[0] ?? '';
 const deliverySource = maintenanceSource.match(
   /const DeliveryMaintenancePage[\s\S]*?(?=function MaintenanceSideNav)/,
@@ -30,9 +30,9 @@ test('maintenance navigation stays flat without one-item micro sections', () => 
   assert.match(sidebarCss, /data-transition-key="maintenance"[\s\S]*?-webkit-line-clamp: 3/);
 });
 
-test('cost maintenance owns cost facts but delegates channel master data', () => {
+test('cost maintenance uses the four fixed business categories', () => {
   assert.doesNotMatch(costSource, /addCostChannel|新增渠道|deleteCostChannel/);
-  assert.match(costSource, /新增、改名或停用渠道请到“渠道维护”/);
+  assert.match(costSource, /线上、代理、华南线下和华东线下是系统固定的四个业务大类/);
   // "收入调整"已更名"退款冲减"并转为只读事实（统一退款统计），成本页不再提供编辑。
   assert.doesNotMatch(costSource, /收入调整/);
   assert.match(costSource, /退款冲减 \{formatWanOrDash\(period\.refund\)\}/);

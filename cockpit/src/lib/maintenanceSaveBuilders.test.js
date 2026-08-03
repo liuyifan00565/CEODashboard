@@ -8,8 +8,6 @@ import {
   buildOrgSaveRows,
   buildDepartmentSaveRows,
   buildDeliverySaveData,
-  buildChannelSaveRows,
-  buildChannelGroupSaveRows,
 } from './maintenanceSaveBuilders.js';
 
 test('annual target preserves filled months and distributes the remainder exactly across blank months', () => {
@@ -140,7 +138,7 @@ test('buildCostSaveRows: independently maintained marketing and delivery labor a
   ]);
 });
 
-test('buildCostSaveRows: 新增渠道成本保留临时 channel_id 交给后端映射', () => {
+test('buildCostSaveRows: 忽略不属于固定数据库大类的临时行', () => {
   const snapshot = {
     ...COST_SNAPSHOT,
     rows: [
@@ -149,11 +147,7 @@ test('buildCostSaveRows: 新增渠道成本保留临时 channel_id 交给后端�
     ],
   };
   const { rows } = buildCostSaveRows(snapshot, { 'new-channel-5|m03|operations': 12 }, 2026);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].channel_id, 'new-channel-5');
-  assert.equal(rows[0].channel_name, '新增渠道 5');
-  assert.equal(rows[0].operations_amount_wan, 12);
-  assert.equal(rows[0].labor_amount_wan, null);
+  assert.deepEqual(rows, []);
 });
 
 test('buildCostSaveRows: editing operations preserves unconfigured labor as null', () => {
@@ -310,44 +304,4 @@ test('buildDeliverySaveData: strips client-only fields and emits only real deliv
       targetOrders: 4,
     }],
   });
-});
-
-const SOURCES = [
-  { code: '1001', name: '百度搜索', groupId: '3001', enabled: true, excluded: false },
-  { code: '9001', name: '新增来源 1', groupId: '3001', enabled: true, excluded: false },
-];
-
-test('buildChannelSaveRows: 映射 sources + deletions 透传 + 过滤空 code', () => {
-  const { rows, deletions } = buildChannelSaveRows(SOURCES, ['9999', '', null]);
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].source_code, '1001');
-  assert.equal(rows[0].source_name, '百度搜索');
-  assert.equal(rows[0].channel_id, '3001');
-  assert.equal(rows[0].is_excluded, 0);
-  assert.equal(rows[1].source_code, '9001'); // 新增来源保留
-  assert.deepEqual(deletions, ['9999']);
-});
-
-test('buildChannelSaveRows: 空 groupId 转 null', () => {
-  const { rows } = buildChannelSaveRows([{ code: 'c1', name: 'n', groupId: '', excluded: true }], []);
-  assert.equal(rows[0].channel_id, null);
-  assert.equal(rows[0].is_excluded, 1);
-});
-
-test('buildChannelSaveRows: 启用=false 会落为 is_excluded=1', () => {
-  const { rows } = buildChannelSaveRows([{ code: 'c2', name: 'n', groupId: '3001', enabled: false, excluded: false }], []);
-  assert.equal(rows[0].is_excluded, 1);
-});
-
-test('buildChannelGroupSaveRows: 只发送新增渠道大类', () => {
-  const out = buildChannelGroupSaveRows([
-    { id: '3001', name: '线上', parentId: '', enabled: true },
-    { id: 'new-channel-1', name: '新增大类 1', parentId: '3001', enabled: true },
-  ]);
-  assert.deepEqual(out, [{
-    channel_id: 'new-channel-1',
-    channel_name: '新增大类 1',
-    parent_id: '3001',
-    is_enabled: 1,
-  }]);
 });

@@ -4,7 +4,6 @@ import {
   buildTargetSnapshot,
   buildCostSnapshot,
   buildOrgSnapshot,
-  buildChannelSnapshot,
   buildDeliverySnapshot,
 } from './maintenanceMappers.js';
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
@@ -234,14 +233,6 @@ export async function readDeliveryMaintenance(connection, year) {
   return buildDeliverySnapshot({ orders, targets, engineers });
 }
 
-async function readChannel(connection) {
-  const [channels, sources] = await Promise.all([
-    queryRows(connection, 'SELECT channel_id, channel_name, parent_id, is_enabled FROM dim_channel WHERE is_enabled = 1'),
-    queryRows(connection, 'SELECT source_id, source_code, source_name, channel_id, is_excluded FROM dim_channel_source'),
-  ]);
-  return buildChannelSnapshot({ channels, sources });
-}
-
 async function readPresaleTrialMaintenance(connection) {
   const [trialRows, behaviorRows, assignmentRows] = await Promise.all([
     queryRows(connection, `
@@ -288,7 +279,6 @@ const READERS = {
   'target-maintenance': (conn, year, now) => readTarget(conn, year, now),
   'cost-maintenance': (conn, year) => readCost(conn, year),
   'org-maintenance': (conn, year) => readOrg(conn, year),
-  'channel-maintenance': (conn) => readChannel(conn),
   'delivery-maintenance': (conn, year) => readDeliveryMaintenance(conn, year),
   'presale-trial-maintenance': (conn) => readPresaleTrialMaintenance(conn),
 };

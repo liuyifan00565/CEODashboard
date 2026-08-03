@@ -1168,7 +1168,6 @@ export const MENU = [
 export const MAINTENANCE_MENU = [
   { key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor' },
   { key: 'org-maintenance', name: '组织与人员', icon: 'accounts' },
-  { key: 'channel-maintenance', name: '渠道维护', icon: 'target' },
   { key: 'target-maintenance', name: '目标与预期', icon: 'target' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
   { key: 'presale-trial-maintenance', name: '试用数据导入', icon: 'delivery' },
@@ -1361,32 +1360,12 @@ export const ORG_MAINTENANCE_USERS = [
   { id: 'u-paused-01', name: '旧账号样本', sourceName: '历史人员', deptId: 'paused-team', isSales: false, enabled: false, sourceUserId: 'wl_archived_01' },
 ];
 
-export const CHANNEL_MAINTENANCE_GROUPS = [
-  { id: 'group_paid_flow', name: '付费流量', parentId: '', enabled: true },
-  { id: 'group_offline', name: '线下获客', parentId: '', enabled: true },
-  { id: 'group_private_domain', name: '私域转介绍', parentId: '', enabled: true },
-  { id: 'group_agent', name: '代理渠道', parentId: '', enabled: true },
-  { id: 'group_paid_search', name: '搜索投放', parentId: 'group_paid_flow', enabled: true },
-  { id: 'group_unattributed', name: '未归因', parentId: '', enabled: false },
-];
-
-export const CHANNEL_MAINTENANCE_SOURCES = [
-  { code: '1001', name: '百度搜索', groupId: 'group_paid_flow', enabled: true, excluded: false },
-  { code: '1002', name: '巨量广告', groupId: 'group_paid_flow', enabled: true, excluded: false },
-  { code: '2001', name: '广州会销', groupId: 'group_offline', enabled: true, excluded: false },
-  { code: '2002', name: '杭州会销', groupId: 'group_offline', enabled: true, excluded: false },
-  { code: '3001', name: '老客转介绍', groupId: 'group_private_domain', enabled: true, excluded: false },
-  { code: '4001', name: '代理商报备', groupId: 'group_agent', enabled: true, excluded: false },
-  { code: '9999', name: '测试来源', groupId: '', enabled: false, excluded: true },
-];
-
 export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
   const meta = {
     'update-monitor-maintenance': { title: '数据更新看板', scope: '数据状态与更新入口', saveText: '按组更新' },
     'target-maintenance': { title: '目标与预期', scope: '历史目标 / CRM 当前目标', saveText: '保存切换前目标' },
     'cost-maintenance': { title: '成本维护', scope: '渠道投入 / 人力 / 收入调整', saveText: '保存成本' },
     'org-maintenance': { title: '组织与人员', scope: '部门 / 人员编码 / 业务角色', saveText: '保存组织' },
-    'channel-maintenance': { title: '渠道维护', scope: '卫瓴线索来源字典', saveText: '保存渠道' },
     'presale-trial-maintenance': { title: '试用数据导入', scope: '按客户名称导入试用 / 行为 / 人员归属', saveText: 'Excel 导入' },
     'delivery-maintenance': { title: '正式交付维护', scope: '交付订单 / 工程师月目标', saveText: '保存交付数据' },
   };

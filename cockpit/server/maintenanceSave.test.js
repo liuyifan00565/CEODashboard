@@ -6,7 +6,6 @@ import {
   saveCost,
   saveLabor,
   saveOrg,
-  saveChannel,
   saveDelivery,
   maintenanceWriteStatus,
 } from './maintenanceSave.js';
@@ -318,7 +317,7 @@ test('saveTarget: parent organization without one channel rejects actual overrid
 });
 
 test('saveCost: 按 (year_month, channel_id) 原子 upsert 运营和人力成本', async () => {
-  const { conn, execs } = makeConn(() => []);
+  const { conn, execs } = makeConn((sql) => sql.includes('FROM dim_channel') ? [{ channel_id: 3001 }] : []);
   const r = await saveCost(conn, [{ channel_id: 3001, year_month: '2026-03', operations_amount_wan: 50, labor_amount_wan: 20 }]);
   assert.equal(r.written, 1);
   const upsert = execs.find((e) => e.sql.startsWith('INSERT INTO biz_channel_cost_monthly'));
@@ -330,51 +329,19 @@ test('saveCost: 按 (year_month, channel_id) 原子 upsert 运营和人力成本
 });
 
 test('saveCost: 仅编辑运营成本时保留尚未配置的人力成本 NULL', async () => {
-  const { conn, execs } = makeConn(() => []);
+  const { conn, execs } = makeConn((sql) => sql.includes('FROM dim_channel') ? [{ channel_id: 3003 }] : []);
   await saveCost(conn, [{ channel_id: 3003, year_month: '2026-07', operations_amount_wan: 18, labor_amount_wan: null }]);
   const upsert = execs.find((entry) => /INSERT INTO biz_channel_cost_monthly/.test(entry.sql));
   assert.deepEqual(upsert.params, ['2026-07', 3003, 180000, null]);
 });
 
-test('saveCost: 新增渠道后映射临时 channel_id 再写成本', async () => {
-  const { conn, execs } = makeConn((sql) => {
-    if (sql === 'SELECT channel_id FROM dim_channel') return [{ channel_id: 3001 }];
-    return [];
-  });
-  const r = await saveCost(
-    conn,
-    [{ channel_id: 'new-channel-5', year_month: '2026-03', operations_amount_wan: 12, labor_amount_wan: 4, refund_amount_wan: 2 }],
-    [{ channel_id: 'new-channel-5', channel_name: '新增渠道 5', parent_id: '', is_enabled: 1 }],
-  );
-  assert.equal(r.written, 2);
-  const channelInsert = execs.find((e) => e.sql.startsWith('INSERT INTO dim_channel '));
-  assert.ok(channelInsert);
-  assert.deepEqual(channelInsert.params, ['新增渠道 5', null, 1]);
-  const costInsert = execs.find((e) => e.sql.startsWith('INSERT INTO biz_channel_cost_monthly'));
-  assert.ok(costInsert);
-  // 传入的 refund_amount_wan 被忽略：退款冲减不再经成本保存落库。
-  assert.deepEqual(costInsert.params, ['2026-03', 3100, 120000, 40000]);
-});
-
-test('saveCost: 删除渠道会停用渠道并清理当前年份成本', async () => {
-  const { conn, execs } = makeConn(() => []);
-  const r = await saveCost(conn, [], [], ['3002'], 2026);
-  assert.equal(r.deleted, 2);
-  const channelUpdate = execs.find((e) => e.sql.startsWith('UPDATE dim_channel SET is_enabled'));
-  assert.ok(channelUpdate);
-  assert.deepEqual(channelUpdate.params, [3002]);
-  const costDelete = execs.find((e) => e.sql.startsWith('DELETE FROM biz_channel_cost_monthly'));
-  assert.ok(costDelete);
-  assert.deepEqual(costDelete.params, [3002, '2026-%']);
-});
-
-test('saveCost: 渠道仍被事实引用时禁止删除', async () => {
-  const { conn, execs } = makeConn((sql) => sql.includes('AS is_referenced') ? [{ is_referenced: 1 }] : []);
-  const result = await saveCost(conn, [], [], ['3002'], 2026);
-  assert.equal(result.deleted, 0);
+test('saveCost: 非固定业务大类 ID 被拒绝且不会新增或停用分类', async () => {
+  const { conn, execs } = makeConn((sql) => sql.includes('FROM dim_channel') ? [{ channel_id: 3001 }] : []);
+  const result = await saveCost(conn, [{ channel_id: 'new-channel-5', year_month: '2026-03', operations_amount_wan: 12, labor_amount_wan: 4 }]);
+  assert.equal(result.written, 0);
   assert.equal(result.skipped, 1);
-  assert.match(result.errors[0].message, /保留历史归因/);
-  assert.equal(execs.some((entry) => /^UPDATE dim_channel|^DELETE FROM biz_channel_cost_monthly/.test(entry.sql)), false);
+  assert.match(result.errors[0].message, /四个固定业务大类/);
+  assert.equal(execs.some((entry) => /^(INSERT INTO|UPDATE|DELETE FROM) dim_channel/.test(entry.sql)), false);
 });
 
 test('saveLabor: 按 (year_month, cost_type) 原子 upsert amount_yuan', async () => {
@@ -940,100 +907,6 @@ test('saveDelivery: 未来交付实绩禁止写入，但未来月份目标仍可
   assert.match(result.errors[0].message, /未来日期不能录入交付实绩/);
   assert.equal(execs.some((entry) => /^(UPDATE|INSERT INTO) fact_delivery_order/.test(entry.sql)), false);
   assert.ok(execs.some((entry) => entry.sql.startsWith('INSERT INTO biz_delivery_target_monthly')));
-});
-
-test('saveChannel: 来源按 source_code 原子 upsert', async () => {
-  const { conn, execs } = makeConn((sql) => {
-    if (sql.includes('SELECT channel_id FROM dim_channel')) return [{ channel_id: 3001 }];
-    return [];
-  });
-  const r = await saveChannel(conn, [{ source_code: '1001', source_name: '百度搜索改', channel_id: '3001', is_excluded: 1 }], []);
-  assert.equal(r.written, 1);
-  const upsert = execs.find((e) => e.sql.startsWith('INSERT INTO dim_channel_source'));
-  assert.ok(upsert);
-  assert.match(upsert.sql, /ON CONFLICT \(source_code\) DO UPDATE SET[\s\S]*source_name = EXCLUDED\.source_name/);
-  assert.deepEqual(upsert.params, ['1001', '百度搜索改', '3001', 1]);
-});
-
-test('saveChannel: 新来源 INSERT 依赖数据库自增 source_id', async () => {
-  const { conn, execs } = makeConn((sql) => {
-    if (sql.includes('SELECT channel_id FROM dim_channel')) return [{ channel_id: 3001 }];
-    return [];
-  });
-  const r = await saveChannel(conn, [{ source_code: '9001', source_name: '新增来源 1', channel_id: '3001', is_excluded: 0 }], []);
-  assert.equal(r.written, 1);
-  const ins = execs.find((e) => e.sql.startsWith('INSERT INTO dim_channel_source'));
-  assert.ok(ins);
-  assert.doesNotMatch(ins.sql, /source_id/);
-  assert.deepEqual(ins.params, ['9001', '新增来源 1', '3001', 0]);
-});
-
-test('saveChannel: 删除走 DELETE WHERE source_code = ?，空/null 跳过', async () => {
-  const { conn, execs } = makeConn(() => []);
-  const r = await saveChannel(conn, [], ['9999', '', null]);
-  const dels = execs.filter((e) => e.sql.startsWith('DELETE'));
-  // '9999' 删除；'' 与 null 被 String(code||'') 规约为空后 continue 跳过
-  assert.equal(dels.length, 1);
-  assert.match(dels[0].sql, /DELETE FROM dim_channel_source WHERE source_code = \?/);
-  assert.equal(dels[0].params[0], '9999');
-  assert.equal(r.deleted, 1);
-});
-
-test('saveChannel: 来源仍被订单事实引用时禁止删除', async () => {
-  const { conn, execs } = makeConn((sql) => sql.includes('AS is_referenced') ? [{ is_referenced: 1 }] : []);
-  const result = await saveChannel(conn, [], ['9999']);
-  assert.equal(result.deleted, 0);
-  assert.equal(result.skipped, 1);
-  assert.match(result.errors[0].message, /保留历史归因/);
-  assert.equal(execs.some((entry) => entry.sql.startsWith('DELETE FROM dim_channel_source')), false);
-});
-
-test('saveChannel: 合成大类 channel_id 被跳过', async () => {
-  const { conn, execs } = makeConn(() => [{ channel_id: 3001 }]); // dim_channel 只含 3001
-  const r = await saveChannel(conn, [{ source_code: '1001', source_name: 'n', channel_id: 'new-channel-1', is_excluded: 0 }], []);
-  assert.equal(r.written, 0);
-  assert.equal(r.skipped, 1);
-  assert.equal(execs.length, 0);
-});
-
-test('saveChannel: 新增渠道大类后映射临时 channel_id 给来源', async () => {
-  const { conn, execs } = makeConn((sql) => {
-    if (sql === 'SELECT channel_id FROM dim_channel') return [{ channel_id: 3001 }];
-    return [];
-  });
-  const r = await saveChannel(
-    conn,
-    [{ source_code: '9002', source_name: '新大类来源', channel_id: 'new-channel-1', is_excluded: 0 }],
-    [],
-    [{ channel_id: 'new-channel-1', channel_name: '新渠道', parent_id: '', is_enabled: 1 }],
-  );
-  assert.equal(r.written, 2);
-  const groupInsert = execs.find((e) => e.sql.startsWith('INSERT INTO dim_channel '));
-  assert.ok(groupInsert);
-  assert.deepEqual(groupInsert.params, ['新渠道', null, 1]);
-  const sourceInsert = execs.find((e) => e.sql.startsWith('INSERT INTO dim_channel_source'));
-  assert.equal(sourceInsert.params[2], '3100');
-});
-
-test('saveChannel: 删除渠道大类会停用渠道并排除解绑来源', async () => {
-  const { conn, execs } = makeConn(() => []);
-  const r = await saveChannel(conn, [], [], [], ['3002']);
-  assert.equal(r.deleted, 3);
-  const sourceUpdate = execs.find((e) => e.sql.startsWith('UPDATE dim_channel_source SET channel_id = NULL'));
-  assert.ok(sourceUpdate);
-  assert.deepEqual(sourceUpdate.params, [3002]);
-  const channelUpdate = execs.find((e) => e.sql.startsWith('UPDATE dim_channel SET is_enabled'));
-  assert.ok(channelUpdate);
-  assert.deepEqual(channelUpdate.params, [3002]);
-});
-
-test('saveChannel: 渠道大类仍被事实引用时禁止停用和解绑来源', async () => {
-  const { conn, execs } = makeConn((sql) => sql.includes('AS is_referenced') ? [{ is_referenced: 1 }] : []);
-  const result = await saveChannel(conn, [], [], [], ['3002']);
-  assert.equal(result.deleted, 0);
-  assert.equal(result.skipped, 1);
-  assert.match(result.errors[0].message, /保留历史归因/);
-  assert.equal(execs.some((entry) => entry.sql.startsWith('UPDATE dim_channel_source')), false);
 });
 
 test('maintenanceWriteStatus: rollback and zero-write errors are non-200', () => {

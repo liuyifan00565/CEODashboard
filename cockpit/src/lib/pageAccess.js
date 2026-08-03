@@ -21,7 +21,6 @@ export const PAGES = Object.freeze([
   { key: 'current-customers', name: '客户概览', group: 'dashboard' },
   { key: 'update-monitor-maintenance', name: '数据更新看板', group: 'maintenance' },
   { key: 'org-maintenance', name: '组织与人员', group: 'maintenance' },
-  { key: 'channel-maintenance', name: '渠道维护', group: 'maintenance' },
   { key: 'target-maintenance', name: '目标与预期', group: 'maintenance' },
   { key: 'cost-maintenance', name: '成本维护', group: 'maintenance' },
   { key: 'presale-trial-maintenance', name: '试用数据导入', group: 'maintenance' },
