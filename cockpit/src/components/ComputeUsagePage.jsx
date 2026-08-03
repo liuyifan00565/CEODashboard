@@ -1598,7 +1598,7 @@ function HealthScorePanel({
             {/* caption 写给读表的人（能点、金额是什么口径）。
                 「用量不足为什么不列」是编辑决策，理由在上面的代码注释里，
                 印在卡上对 CEO 是噪音。 */}
-            <caption>点分类名可筛选并跳转到客户明细</caption>
+            <caption>点击任意行可筛选并跳转到客户明细</caption>
             <thead>
               <tr>
                 <th scope="col">分类</th>
@@ -1611,14 +1611,17 @@ function HealthScorePanel({
               {actionableReasons.rows.map((item) => {
                 const selected = activeReason === item.reason;
                 return (
-                  <tr key={item.reason} className={selected ? 'cpu-hs-reasons__row--active' : undefined}>
+                  <tr
+                    key={item.reason}
+                    className={selected ? 'cpu-hs-reasons__row--active' : undefined}
+                    onClick={() => onSelectReason(item.reason)}
+                  >
                     <th scope="row">
                       <button
                         type="button"
                         className="cpu-hs-reasons__name"
                         aria-pressed={selected}
                         title={item.detail}
-                        onClick={() => onSelectReason(item.reason)}
                       >
                         {item.reason}
                         {/* detail 不进 th 内容：行首是 scope="row" 行头，塞整句进去

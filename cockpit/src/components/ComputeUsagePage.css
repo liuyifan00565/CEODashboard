@@ -2110,6 +2110,11 @@
   text-align: left;
 }
 
+/* 整行响应鼠标点击；分类名仍保留原生 button，继续承接键盘与读屏语义。 */
+.cpu-hs-reasons tbody tr {
+  cursor: pointer;
+}
+
 .cpu-hs-reasons td b {
   color: var(--txt);
   font-weight: 800;

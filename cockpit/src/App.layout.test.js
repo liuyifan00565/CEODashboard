@@ -1280,6 +1280,19 @@ test('second polish pass fixes health-card typography, alignment, layout and a11
   assert.match(computePageSource, /参与打分 <b>\{formatInt\(crossTotal\.count\)\}<\/b> 家/);
 });
 
+test('makes every actionable-reason table row clickable while keeping the category button', () => {
+  assert.match(computePageSource, /<caption>点击任意行可筛选并跳转到客户明细<\/caption>/);
+  assert.match(
+    computePageSource,
+    /<tr[\s\S]*?onClick=\{\(\) => onSelectReason\(item\.reason\)\}[\s\S]*?<button/,
+  );
+  assert.equal(
+    (computePageSource.match(/onClick=\{\(\) => onSelectReason\(item\.reason\)\}/g) ?? []).length,
+    1,
+  );
+  assert.match(computePageCss, /\.cpu-hs-reasons tbody tr \{\s*cursor:\s*pointer;/);
+});
+
 test('moves the whole compute customer ranking table upward', () => {
   const customerTableWrapBlock = cssRuleBody(computePageCss, '.cpu-panel--customers .cpu-table-wrap');
 
