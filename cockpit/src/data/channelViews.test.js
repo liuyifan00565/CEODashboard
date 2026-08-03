@@ -80,11 +80,11 @@ test('defines overview, compute, delivery, CRM pipeline and current customers on
 test('groups the complete data maintenance responsibility map', () => {
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.name),
-    ['数据更新看板', '组织与人员', '目标与预期', '成本维护', '试用数据导入', '正式交付维护']
+    ['数据更新看板', '组织与人员', '业务大类维护', '目标与预期', '成本维护', '试用数据导入', '正式交付维护']
   );
   assert.deepEqual(
     MAINTENANCE_MENU.map((item) => item.key),
-    ['update-monitor-maintenance', 'org-maintenance', 'target-maintenance', 'cost-maintenance', 'presale-trial-maintenance', 'delivery-maintenance']
+    ['update-monitor-maintenance', 'org-maintenance', 'channel-maintenance', 'target-maintenance', 'cost-maintenance', 'presale-trial-maintenance', 'delivery-maintenance']
   );
   // 扁平化：不再有细碎小组，全部走"数据维护"兜底分组。
   assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
@@ -109,10 +109,11 @@ test('keeps metadata for every maintenance screen', () => {
   assert.equal(getMaintenancePageMeta('target-maintenance').title, '目标与预期');
   assert.equal(getMaintenancePageMeta('cost-maintenance').title, '成本维护');
   assert.equal(getMaintenancePageMeta('org-maintenance').title, '组织与人员');
+  assert.equal(getMaintenancePageMeta('channel-maintenance').title, '业务大类维护');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '试用数据导入');
   assert.equal(getMaintenancePageMeta('delivery-maintenance').title, '正式交付维护');
   assert.equal(getMaintenancePageMeta('target-maintenance').scope, '历史目标 / CRM 当前目标');
-  assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '渠道投入 / 人力 / 收入调整');
+  assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '业务大类投入 / 人力 / 收入调整');
   assert.equal(getMaintenancePageMeta('org-maintenance').scope, '部门 / 人员编码 / 业务角色');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').scope, '按客户名称导入试用 / 行为 / 人员归属');
   assert.equal(getMaintenancePageMeta('unknown').title, '目标与预期');
@@ -144,7 +145,7 @@ test('classifies target maintenance progress with gold reserved for 120 percent 
 });
 
 test('provides operations and labor costs on every cost maintenance channel row', () => {
-  assert.ok(COST_MAINTENANCE_CHANNELS.some((channel) => channel.name === '全部渠道'));
+  assert.ok(COST_MAINTENANCE_CHANNELS.some((channel) => channel.name === '全部业务大类'));
   assert.ok(COST_MAINTENANCE_CHANNELS.some((channel) => channel.kind === '大类'));
   assert.ok(COST_MAINTENANCE_ROWS.every((row) => row.periods.m06.operations >= 0));
   assert.ok(COST_MAINTENANCE_ROWS.every((row) => row.periods.m06.labor >= 0));

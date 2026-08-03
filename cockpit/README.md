@@ -303,7 +303,7 @@ FXIAOKE_USER_ID
 
 渠道完成的实际回款来自统一回款视图，渠道投入来自 `biz_channel_cost_monthly`；销售渠道人力、市场部人力和交付部人力共同进入公司总成本。`/api/dashboard-data` 同时返回 `costTrend`，按月输出 `{ yearMonth, label, adCost, laborCost, totalCost, channels }`；单渠道 ROI 只使用该渠道成本，市场/交付人力不强行分摊。版本销售先按 `fact_version_sales_daily` 聚合版本套数和回款，续费数据先按 `fact_renewal_daily.version_id` 聚合后再关联版本销售，避免一对多 JOIN 放大销售金额。开户和积分模块分别读取 `fact_opening_account_daily` 与积分事实表；外部积分 API 定时落库可执行 `npm run sync:compute -- --page-size=500`，重复执行依赖唯一键 upsert 去重。`/api/dashboard-data.deliveryRows` 是正式交付订单/工程师目标聚合；“售前与试用”看板不混用该数据。
 
-数据维护页内保存支持新增组织和渠道大类：前端临时 ID 会在后端先落 `dim_department` / `dim_channel`，再映射给人员或来源；组织保存与目标导入新增销售时会按组织编码自动维护 `dim_staff.channel_key`，渠道来源的“启用”按 `is_excluded` 的反向视图保存。
+数据维护页内保存支持新增组织和业务大类：前端临时 ID 会在后端先落 `dim_department` / `dim_channel`；业务大类页面可以改名、调整上级和启停，但 `channel_key` 稳定键保持只读。组织保存与目标导入新增销售时仍按组织编码维护 `dim_staff.channel_key`；渠道来源维护及其 Excel 导入已经下线。
 
 ## 经营总览口径
 

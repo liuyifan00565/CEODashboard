@@ -310,7 +310,7 @@ export async function persistActual(connection, rows, { now = Date.now() } = {})
       errors.push({
         row: null,
         field: 'department_name',
-        message: `组织无法唯一映射到启用经营渠道，实际回款未导入：${department.name || row.department_name}`,
+        message: `组织无法唯一映射到启用经营大类，实际回款未导入：${department.name || row.department_name}`,
       });
       continue;
     }

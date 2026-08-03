@@ -17,6 +17,7 @@ import {
   distributeAnnualTargetAcrossBlankMonths,
   buildTargetSaveRows,
   buildCostSaveRows,
+  buildBusinessCategorySaveRows,
   buildOrgSaveRows,
   buildDepartmentSaveRows,
   buildDeliverySaveData,
@@ -64,6 +65,7 @@ const MAINTENANCE_TITLE_TEXT = {
   'target-maintenance': '目标与预期',
   'cost-maintenance': '成本维护',
   'org-maintenance': '组织与人员',
+  'channel-maintenance': '业务大类维护',
   'presale-trial-maintenance': '试用数据导入',
   'delivery-maintenance': '正式交付维护',
 };
@@ -71,7 +73,7 @@ const READONLY_MAINTENANCE_PAGES = new Set(['update-monitor-maintenance']);
 const UPDATE_MONITOR_REFRESH_MS = 60 * 60 * 1000;
 const TARGET_REPORTING_DATE_REFRESH_MS = 60 * 1000;
 
-// PAGE_RENDERERS 在文件底部（四个 forwardRef 子页定义之后）声明，避免 const 的 TDZ。
+// PAGE_RENDERERS 在文件底部（各 forwardRef 子页定义之后）声明，避免 const 的 TDZ。
 
 function formatWan(value) {
   return `${Number(value || 0).toLocaleString('zh-CN')} 万`;
@@ -259,6 +261,12 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
         <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存组织'}</button>
       </>
     ),
+    'channel-maintenance': (
+      <>
+        <button className="mnt-btn" type="button" onClick={() => onPageAction('addBusinessCategory')} disabled={saving}>新增大类</button>
+        <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存业务大类'}</button>
+      </>
+    ),
     'presale-trial-maintenance': (
       <>
         <button className="mnt-btn" type="button" onClick={onOpenTemplateDialog} disabled={saving}>下载模板</button>
@@ -295,7 +303,7 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
                 ? <span className="mnt-saving-hint">正在写入数据库…</span>
                 : (importOnly
                     ? <span className="mnt-save-hint">按客户名称幂等写入</span>
-                    : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织、人员与渠道大类也会在保存后落库">页内可保存</span>))
+                    : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织、人员与业务大类也会在保存后落库">页内可保存</span>))
             : <span className="mnt-save-hint">{updateMonitor ? '同步或前往维护' : '不写入数据库'}</span>}
         </div>
       </section>
@@ -707,7 +715,7 @@ const PresaleTrialMaintenancePage = forwardRef(function PresaleTrialMaintenanceP
         meta={`真实主记录 ${Number(summary?.businessTrials || 0).toLocaleString('zh-CN')} 条 · 本地种子 ${Number(summary?.seedTrials || 0).toLocaleString('zh-CN')} 条`}
         className="mnt-main-panel"
       >
-        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；回款、试用转正和退款请在“数据管理”按完整工作簿导入。本页不会创建未来目标或经营预期，系统会校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
+        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；回款、试用转正和退款请在“数据管理”按完整工作簿导入。本页不会创建未来目标或经营预期，系统会校验业务大类、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
         <MatrixShell className="mnt-update-table-wrap">
           <table className="mnt-user-table mnt-update-table">
             <thead><tr><th>数据组</th><th>真实记录数</th><th>最近写入</th><th>数据表</th></tr></thead>
@@ -1414,17 +1422,17 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
 
   return (
     <section className="mnt-layout mnt-layout--cost">
-      <Panel title="渠道范围" meta={`${Math.max(0, channels.length - 1)} 个渠道`} className="mnt-side-panel">
-        <p className="mnt-scope-note">这里只选择成本归属范围；线上、代理、华南线下和华东线下是系统固定的四个业务大类。</p>
+      <Panel title="业务大类范围" meta={`${Math.max(0, channels.length - 1)} 个大类`} className="mnt-side-panel">
+        <p className="mnt-scope-note">这里只选择成本归属范围；业务大类来自“业务大类维护”，名称和启用状态随维护结果更新。</p>
         <MaintenanceSideNav nodes={costNavNodes} activeId={selectedChannel} onSelect={setSelectedChannel} />
       </Panel>
       <div className="mnt-cost-stack">
-        <Panel title="渠道成本维护" meta={<SaveBadge status={status} />} className="mnt-main-panel">
+        <Panel title="业务大类成本维护" meta={<SaveBadge status={status} />} className="mnt-main-panel">
           <MatrixShell>
             <table className="mnt-matrix mnt-matrix--cost">
               <thead>
                 <tr>
-                  <th>渠道</th>
+                  <th>业务大类</th>
                   {MAINTENANCE_PERIOD_COLUMNS.map((column) => <th key={column.key}>{column.label}</th>)}
                 </tr>
               </thead>
@@ -1433,7 +1441,7 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
                   <tr key={row.id} {...getSelectableRowProps(`cost:${row.id}`, selectedCostRow, setSelectedCostRow, row.type === 'group' ? 'mnt-row--summary' : '')}>
                     <td className="mnt-name-cell">
                       <strong>{row.name}</strong>
-                      <span>{row.type === 'group' ? '渠道合计' : '明细渠道'}</span>
+                      <span>{row.type === 'group' ? '大类合计' : '大类明细'}</span>
                     </td>
                     {MAINTENANCE_PERIOD_COLUMNS.map((column) => {
                       const period = row.periods[column.key];
@@ -1735,11 +1743,123 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
   );
 });
 
+const BusinessCategoryMaintenancePage = forwardRef(function BusinessCategoryMaintenancePage({ markDirty, categories: propCategories }, ref) {
+  const [categories, setCategories] = useState(propCategories ?? []);
+  const newCategoryCounterRef = useRef(0);
+
+  useEffect(() => {
+    setCategories(propCategories ?? []);
+  }, [propCategories]);
+
+  function updateCategory(categoryId, patch) {
+    setCategories((current) => current.map((category) => (
+      String(category.id) === String(categoryId) ? { ...category, ...patch } : category
+    )));
+    markDirty();
+  }
+
+  function addBusinessCategory() {
+    newCategoryCounterRef.current += 1;
+    const id = `new-category-${newCategoryCounterRef.current}`;
+    setCategories((current) => [
+      ...current,
+      { id, key: '', name: '', parentId: '', enabled: true },
+    ]);
+    markDirty();
+  }
+
+  function removeNewCategory(categoryId) {
+    setCategories((current) => current
+      .filter((category) => String(category.id) !== String(categoryId))
+      .map((category) => (
+        String(category.parentId) === String(categoryId) ? { ...category, parentId: '' } : category
+      )));
+    markDirty();
+  }
+
+  useImperativeHandle(ref, () => ({
+    collect: () => ({ rows: buildBusinessCategorySaveRows(categories) }),
+    addBusinessCategory,
+  }));
+
+  return (
+    <section className="mnt-layout">
+      <p className="mnt-scope-note mnt-scope-note--page">
+        这里只维护经营统计使用的业务大类，不维护渠道来源。大类稳定标识不可修改；名称、上级关系和启用状态保存后立即生效。
+      </p>
+      <Panel title="业务大类" meta={`${categories.length} 个`}>
+        <MatrixShell className="mnt-matrix-wrap--short">
+          <table className="mnt-user-table mnt-category-table">
+            <thead>
+              <tr>
+                <th>稳定标识</th>
+                <th>大类名称</th>
+                <th>上级大类</th>
+                <th>启用状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categories.map((category) => {
+                const categoryId = String(category.id);
+                const unavailableParentIds = getDescendantIds(categories, categoryId);
+                const parentOptions = makeSelectOptions(
+                  categories.filter((candidate) => !unavailableParentIds.has(String(candidate.id))),
+                  '无上级',
+                );
+                const isNew = categoryId.startsWith('new-category-');
+                return (
+                  <tr key={categoryId}>
+                    <td><code>{category.key || '保存后自动生成'}</code></td>
+                    <td>
+                      <input
+                        className="mnt-control"
+                        value={category.name}
+                        onChange={(event) => updateCategory(categoryId, { name: event.target.value })}
+                        aria-label={`${category.name || '新增大类'}名称`}
+                        maxLength={100}
+                      />
+                    </td>
+                    <td>
+                      <GlassSelect
+                        value={category.parentId || ''}
+                        onChange={(value) => updateCategory(categoryId, { parentId: value })}
+                        aria-label={`${category.name || '新增大类'}上级大类`}
+                        options={parentOptions}
+                      />
+                    </td>
+                    <td>
+                      <label className="mnt-check">
+                        <input
+                          type="checkbox"
+                          checked={!!category.enabled}
+                          onChange={(event) => updateCategory(categoryId, { enabled: event.target.checked })}
+                        />
+                        启用
+                      </label>
+                    </td>
+                    <td>
+                      {isNew
+                        ? <button className="mnt-btn mnt-btn--tiny mnt-btn--danger" type="button" onClick={() => removeNewCategory(categoryId)}>移除</button>
+                        : <span className="mnt-mini-line">使用启用开关停用</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </MatrixShell>
+      </Panel>
+    </section>
+  );
+});
+
 const PAGE_RENDERERS = {
   'update-monitor-maintenance': UpdateMonitorMaintenancePage,
   'target-maintenance': TargetMaintenancePage,
   'cost-maintenance': CostMaintenancePage,
   'org-maintenance': OrgMaintenancePage,
+  'channel-maintenance': BusinessCategoryMaintenancePage,
   'presale-trial-maintenance': PresaleTrialMaintenancePage,
   'delivery-maintenance': DeliveryMaintenancePage,
 };
@@ -1932,6 +2052,7 @@ export default function MaintenancePage({
       case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };
       case 'org-maintenance': return { departments: d.departments, users: d.users, performanceYear: d.performanceYear };
+      case 'channel-maintenance': return { categories: d.categories };
       case 'presale-trial-maintenance': return { summary: d };
       case 'delivery-maintenance': return { summary: d.summary ?? d };
       default: return {};

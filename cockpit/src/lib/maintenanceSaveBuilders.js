@@ -103,7 +103,7 @@ export function buildTargetSaveRows(rows, draft, year) {
 }
 
 /**
- * 成本维护：把同一固定业务大类月份的运营与人力 draft 合并为一条成本行。
+ * 成本维护：把同一业务大类月份的运营与人力 draft 合并为一条成本行。
  * 退款冲减是只读事实（统一退款统计），成本保存不再产出 refund 字段。
  * @returns {{ rows: Array, laborRows: Array }}
  */
@@ -161,6 +161,18 @@ export function buildCostSaveRows(snapshot, draft, year) {
     rows: Array.from(costRowsByKey.values()),
     laborRows: Array.from(laborRowsByKey.values()),
   };
+}
+
+/**
+ * 业务大类维护：稳定键只读，页面只提交名称、上级和启用状态。
+ */
+export function buildBusinessCategorySaveRows(categories) {
+  return (Array.isArray(categories) ? categories : []).map((category) => ({
+    category_id: String(category.id ?? ''),
+    category_name: String(category.name ?? '').trim(),
+    parent_id: category.parentId == null || category.parentId === '' ? null : String(category.parentId),
+    is_enabled: category.enabled ? 1 : 0,
+  }));
 }
 
 /**

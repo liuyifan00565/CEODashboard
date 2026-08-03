@@ -971,6 +971,29 @@
   min-width: 850px;
 }
 
+.mnt-category-table {
+  min-width: 900px;
+}
+
+.mnt-category-table th:nth-child(1),
+.mnt-category-table td:nth-child(1) {
+  width: 170px;
+}
+
+.mnt-category-table th:nth-child(2),
+.mnt-category-table td:nth-child(2),
+.mnt-category-table th:nth-child(3),
+.mnt-category-table td:nth-child(3) {
+  min-width: 220px;
+}
+
+.mnt-category-table th:nth-child(4),
+.mnt-category-table td:nth-child(4),
+.mnt-category-table th:nth-child(5),
+.mnt-category-table td:nth-child(5) {
+  width: 150px;
+}
+
 .mnt-org-user-table {
   min-width: 1420px;
 }

@@ -300,7 +300,7 @@ test('persistActual skips parent organization without one enabled channel', asyn
   assert.equal(result.written, 0);
   assert.equal(result.skipped, 1);
   assert.equal(result.errors[0].field, 'department_name');
-  assert.match(result.errors[0].message, /无法唯一映射到启用经营渠道/);
+  assert.match(result.errors[0].message, /无法唯一映射到启用经营大类/);
   assert.equal(execs.length, 0);
 });
 

@@ -204,7 +204,7 @@ export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
         skipped += 1;
         errors.push({
           field: 'actual',
-          message: `department_id=${departmentId} 无法唯一映射到启用经营渠道，实际完成未保存`,
+          message: `department_id=${departmentId} 无法唯一映射到启用经营大类，实际完成未保存`,
         });
       } else if (writableActualFields.length) {
         const actualValues = {};
@@ -241,24 +241,121 @@ export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
   return { written, skipped, errors };
 }
 
-/** 成本维护：只允许四个固定业务大类，按 (year_month, channel_id) 原子 upsert 运营与人力成本。 */
+function businessCategoryCreatesCycle(categoryId, parentId, parentById) {
+  if (parentId == null) return false;
+  const seen = new Set([String(categoryId)]);
+  let current = String(parentId);
+  while (current) {
+    if (seen.has(current)) return true;
+    seen.add(current);
+    current = parentById.get(current) || '';
+  }
+  return false;
+}
+
+/** 业务大类维护：稳定键不变；支持新增、改名、调整上级和启停，不处理渠道来源。 */
+export async function saveBusinessCategories(connection, rows = []) {
+  let written = 0;
+  let skipped = 0;
+  const errors = [];
+  const existingRows = await queryRows(
+    connection,
+    'SELECT channel_id, channel_key, channel_name, parent_id, is_enabled FROM dim_channel',
+  );
+  const validIds = new Set(existingRows.map((row) => String(row.channel_id)));
+  const parentById = new Map(existingRows.map((row) => [
+    String(row.channel_id),
+    normalizeNullableId(row.parent_id),
+  ]));
+  const tempIdMap = new Map();
+  const invalidTempIds = new Set();
+  const normalizedRows = (Array.isArray(rows) ? rows : []).map((row) => ({
+    rawId: String(row?.category_id ?? row?.id ?? ''),
+    name: String(row?.category_name ?? row?.name ?? '').trim(),
+    rawParentId: normalizeNullableId(row?.parent_id ?? row?.parentId),
+    enabled: normalizeBoolean(row?.is_enabled ?? row?.enabled),
+  }));
+
+  for (const row of normalizedRows.filter((item) => isTempId(item.rawId, 'new-category-'))) {
+    if (!row.name || row.name.length > 100 || row.enabled == null) {
+      skipped += 1;
+      invalidTempIds.add(row.rawId);
+      errors.push({ field: 'category_name|is_enabled', message: `新增业务大类名称为空、超过 100 字或启用状态非法，跳过：${row.rawId}` });
+      continue;
+    }
+    const [insertResult] = await connection.execute(
+      "INSERT INTO dim_channel (channel_key, channel_name, parent_id, is_enabled) VALUES (CONCAT('pending_', REPLACE(gen_random_uuid()::text, '-', '')), ?, NULL, ?)",
+      [row.name, row.enabled],
+    );
+    const categoryId = requiredInsertId(insertResult, 'dim_channel');
+    await connection.execute('UPDATE dim_channel SET channel_key = ? WHERE channel_id = ?', [`category_${categoryId}`, categoryId]);
+    tempIdMap.set(row.rawId, categoryId);
+    validIds.add(categoryId);
+    parentById.set(categoryId, null);
+    written += 1;
+  }
+
+  const candidates = [];
+  for (const row of normalizedRows) {
+    if (invalidTempIds.has(row.rawId)) continue;
+    const isNew = isTempId(row.rawId, 'new-category-');
+    const categoryId = isNew ? tempIdMap.get(row.rawId) : row.rawId;
+    if (!categoryId || !validIds.has(String(categoryId))) {
+      skipped += 1;
+      errors.push({ field: 'category_id', message: `业务大类不存在，跳过：${row.rawId}` });
+      continue;
+    }
+    if (!row.name || row.name.length > 100 || row.enabled == null) {
+      skipped += 1;
+      errors.push({ field: 'category_name|is_enabled', message: `业务大类名称为空、超过 100 字或启用状态非法，跳过：${row.rawId}` });
+      continue;
+    }
+    const parentId = row.rawParentId == null
+      ? null
+      : (tempIdMap.get(row.rawParentId) || row.rawParentId);
+    if (parentId != null && !validIds.has(String(parentId))) {
+      skipped += 1;
+      errors.push({ field: 'parent_id', message: `上级业务大类不存在，跳过：${row.rawParentId}` });
+      continue;
+    }
+    candidates.push({ ...row, categoryId: String(categoryId), parentId, isNew });
+    parentById.set(String(categoryId), parentId == null ? null : String(parentId));
+  }
+
+  for (const row of candidates) {
+    if (businessCategoryCreatesCycle(row.categoryId, row.parentId, parentById)) {
+      skipped += 1;
+      errors.push({ field: 'parent_id', message: `业务大类上级关系形成循环，跳过：${row.name}` });
+      continue;
+    }
+    await connection.execute(
+      'UPDATE dim_channel SET channel_name = ?, parent_id = ?, is_enabled = ? WHERE channel_id = ?',
+      [row.name, row.parentId, row.enabled, row.categoryId],
+    );
+    if (!row.isNew) written += 1;
+  }
+
+  return { written, skipped, deleted: 0, errors };
+}
+
+/** 成本维护：只允许已启用业务大类，按 (year_month, channel_id) 原子 upsert 运营与人力成本。 */
 export async function saveCost(connection, rows) {
   const errors = [];
   const channelRows = await queryRows(connection, `
     SELECT channel_id
     FROM dim_channel
-    WHERE is_enabled = 1 AND channel_key IN ('online', 'agent', 'south', 'east')
+    WHERE is_enabled = 1
   `);
-  const fixedChannelIds = new Set(channelRows.map((row) => String(row.channel_id)));
+  const enabledCategoryIds = new Set(channelRows.map((row) => String(row.channel_id)));
   let written = 0;
   let skipped = 0;
   for (const row of rows) {
     const rawChannelId = normalizeNullableId(row.channel_id);
     const channelId = Number(rawChannelId);
     const yearMonth = String(row.year_month || '');
-    if (!Number.isInteger(channelId) || !fixedChannelIds.has(String(channelId)) || !/^\d{4}-\d{2}$/.test(yearMonth)) {
+    if (!Number.isInteger(channelId) || !enabledCategoryIds.has(String(channelId)) || !/^\d{4}-\d{2}$/.test(yearMonth)) {
       skipped += 1;
-      errors.push({ field: 'channel_id|year_month', message: `仅允许维护四个固定业务大类的合法月份成本，跳过：channel_id=${row.channel_id} year_month=${yearMonth}` });
+      errors.push({ field: 'channel_id|year_month', message: `仅允许维护已启用业务大类的合法月份成本，跳过：channel_id=${row.channel_id} year_month=${yearMonth}` });
       continue;
     }
     const amountYuan = WAN_TO_YUAN(row.operations_amount_wan);
@@ -276,7 +373,7 @@ export async function saveCost(connection, rows) {
   return { written, skipped, deleted: 0, errors };
 }
 
-/** 市场部、交付部人力成本维护；销售部由渠道汇总，只读且不单独写。 */
+/** 市场部、交付部人力成本维护；销售部由业务大类汇总，只读且不单独写。 */
 export async function saveLabor(connection, rows) {
   let written = 0;
   let skipped = 0;
@@ -883,6 +980,7 @@ const SAVERS = {
     };
   },
   'org-maintenance': (conn, body) => saveOrg(conn, body.rows || [], body.departments || []),
+  'channel-maintenance': (conn, body) => saveBusinessCategories(conn, body.rows || []),
   'delivery-maintenance': (conn, body, context) => saveDelivery(conn, {
     orders: body.data?.orders ?? body.orders ?? [],
     targets: body.data?.targets ?? body.targets ?? [],

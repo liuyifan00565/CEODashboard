@@ -465,7 +465,8 @@ test('renders data maintenance as independent pages instead of the dashboard gri
   assert.match(maintenancePageSource, /'target-maintenance': TargetMaintenancePage/);
   assert.match(maintenancePageSource, /'cost-maintenance': CostMaintenancePage/);
   assert.match(maintenancePageSource, /'org-maintenance': OrgMaintenancePage/);
-  assert.doesNotMatch(maintenancePageSource, /channel-maintenance|ChannelMaintenancePage/);
+  assert.match(maintenancePageSource, /'channel-maintenance': BusinessCategoryMaintenancePage/);
+  assert.match(maintenancePageSource, /这里只维护经营统计使用的业务大类，不维护渠道来源/);
   assert.match(maintenancePageSource, /'presale-trial-maintenance': PresaleTrialMaintenancePage/);
   assert.match(maintenancePageSource, /'delivery-maintenance': DeliveryMaintenancePage/);
 });
@@ -640,7 +641,7 @@ test('builds the target and cost maintenance pages from reference matrix content
   assert.match(maintenancePageSource, /年度目标/);
   assert.match(maintenancePageSource, /目标维护/);
   assert.match(maintenancePageSource, /case 'cost-maintenance': return \{ costChannels: d\.channels, costRows: d\.rows, laborRows: d\.laborRows \};/);
-  assert.match(maintenancePageSource, /渠道成本维护/);
+  assert.match(maintenancePageSource, /业务大类成本维护/);
   assert.match(maintenancePageSource, /部门人力成本/);
   assert.match(maintenancePageSource, /交付部人力成本/);
   assert.match(maintenancePageSource, /销售自动汇总 \/ 市场与交付独立填写/);
@@ -689,7 +690,8 @@ test('keeps target maintenance periods in one scrollable table without pinned su
   assert.match(maintenancePageSource, /data-target-phase=\{column\.targetPhase \|\| undefined\}/);
 });
 
-test('builds the organization maintenance page without channel maintenance controls', () => {
+test('builds the organization maintenance page separately from business category controls', () => {
+  const orgPageSource = maintenancePageSource.match(/const OrgMaintenancePage[\s\S]*?(?=const BusinessCategoryMaintenancePage)/)?.[0] ?? '';
   assert.match(maintenancePageSource, /case 'org-maintenance': return \{ departments: d\.departments, users: d\.users, performanceYear: d\.performanceYear \};/);
   assert.match(maintenancePageSource, /新增组织/);
   assert.match(maintenancePageSource, /新增人员/);
@@ -702,7 +704,7 @@ test('builds the organization maintenance page without channel maintenance contr
   assert.match(maintenancePageSource, /交付<\/label>/);
   assert.match(maintenancePageSource, /客户成功<\/label>/);
   assert.match(maintenancePageSource, /业绩来自事实表，只读不可手改/);
-  assert.doesNotMatch(maintenancePageSource, /新增大类|新增来源|卫瓴线索来源/);
+  assert.doesNotMatch(orgPageSource, /新增大类|新增来源|卫瓴线索来源/);
 });
 
 test('keeps cost maintenance sticky first columns opaque while horizontally scrolling', () => {

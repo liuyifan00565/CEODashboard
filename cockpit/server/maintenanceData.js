@@ -172,6 +172,22 @@ async function readCost(connection, year) {
   return buildCostSnapshot({ channels, costs, revenue, labor });
 }
 
+export async function readBusinessCategories(connection) {
+  const rows = await queryRows(
+    connection,
+    'SELECT channel_id, channel_key, channel_name, parent_id, is_enabled FROM dim_channel ORDER BY channel_id',
+  );
+  return {
+    categories: rows.map((row) => ({
+      id: String(row.channel_id),
+      key: row.channel_key || '',
+      name: row.channel_name || '',
+      parentId: row.parent_id == null ? '' : String(row.parent_id),
+      enabled: Number(row.is_enabled) === 1,
+    })),
+  };
+}
+
 async function readOrg(connection, year) {
   const [departments, staff, salesPerformance, deliveryPerformance] = await Promise.all([
     queryRows(connection, 'SELECT department_id, department_code, department_name, parent_id, is_enabled FROM dim_department'),
@@ -279,6 +295,7 @@ const READERS = {
   'target-maintenance': (conn, year, now) => readTarget(conn, year, now),
   'cost-maintenance': (conn, year) => readCost(conn, year),
   'org-maintenance': (conn, year) => readOrg(conn, year),
+  'channel-maintenance': (conn) => readBusinessCategories(conn),
   'delivery-maintenance': (conn, year) => readDeliveryMaintenance(conn, year),
   'presale-trial-maintenance': (conn) => readPresaleTrialMaintenance(conn),
 };

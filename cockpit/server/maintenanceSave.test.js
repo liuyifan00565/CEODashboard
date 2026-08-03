@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   saveTarget,
+  saveBusinessCategories,
   saveCost,
   saveLabor,
   saveOrg,
@@ -12,7 +13,7 @@ import {
 
 /**
  * 假 connection：SELECT 由 selectFn 返回行；写（UPDATE/INSERT/DELETE）记入 execs。
- * queryRows 与写入都走 connection.execute；新增渠道/组织返回固定 insertId 模拟 MySQL 自增。
+ * queryRows 与写入都走 connection.execute；新增业务大类/组织返回固定 insertId 模拟自增主键。
  */
 function makeConn(selectFn) {
   const execs = [];
@@ -309,11 +310,78 @@ test('saveTarget: parent organization without one channel rejects actual overrid
   assert.equal(result.written, 1);
   assert.equal(result.skipped, 1);
   assert.equal(result.errors[0].field, 'actual');
-  assert.match(result.errors[0].message, /无法唯一映射到启用经营渠道/);
+  assert.match(result.errors[0].message, /无法唯一映射到启用经营大类/);
   const targetInsert = execs.find((entry) => entry.sql.startsWith('INSERT INTO biz_target_monthly'));
   assert.ok(targetInsert);
   assert.deepEqual(targetInsert.params, ['2026-03', 1001, null, 1500000]);
   assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override')), false);
+});
+
+test('saveBusinessCategories: existing category can rename, change parent and toggle enabled without changing stable key', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql.includes('SELECT channel_id, channel_key, channel_name, parent_id, is_enabled FROM dim_channel')) {
+      return [
+        { channel_id: 3013, channel_key: 'online', channel_name: '线上', parent_id: null, is_enabled: 1 },
+        { channel_id: 3014, channel_key: 'agent', channel_name: '代理', parent_id: null, is_enabled: 1 },
+      ];
+    }
+    return [];
+  });
+  const result = await saveBusinessCategories(conn, [{
+    category_id: '3014',
+    category_name: '合作业务',
+    parent_id: '3013',
+    is_enabled: 0,
+  }]);
+  assert.equal(result.written, 1);
+  assert.equal(result.skipped, 0);
+  const update = execs.find((entry) => entry.sql.startsWith('UPDATE dim_channel SET channel_name'));
+  assert.deepEqual(update.params, ['合作业务', '3013', 0, '3014']);
+  assert.doesNotMatch(update.sql, /channel_key/);
+});
+
+test('saveBusinessCategories: new category gets an immutable generated key and can reference an existing parent', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql.includes('SELECT channel_id, channel_key, channel_name, parent_id, is_enabled FROM dim_channel')) {
+      return [{ channel_id: 3013, channel_key: 'online', channel_name: '线上', parent_id: null, is_enabled: 1 }];
+    }
+    return [];
+  });
+  const result = await saveBusinessCategories(conn, [{
+    category_id: 'new-category-1',
+    category_name: '新业务',
+    parent_id: '3013',
+    is_enabled: 1,
+  }]);
+  assert.equal(result.written, 1);
+  const insert = execs.find((entry) => entry.sql.startsWith('INSERT INTO dim_channel'));
+  assert.deepEqual(insert.params, ['新业务', 1]);
+  const keyUpdate = execs.find((entry) => entry.sql === 'UPDATE dim_channel SET channel_key = ? WHERE channel_id = ?');
+  assert.deepEqual(keyUpdate.params, ['category_3100', '3100']);
+  const categoryUpdate = execs.find((entry) => entry.sql.startsWith('UPDATE dim_channel SET channel_name'));
+  assert.deepEqual(categoryUpdate.params, ['新业务', '3013', 1, '3100']);
+});
+
+test('saveBusinessCategories: cyclic parent relationship is rejected', async () => {
+  const { conn, execs } = makeConn((sql) => {
+    if (sql.includes('SELECT channel_id, channel_key, channel_name, parent_id, is_enabled FROM dim_channel')) {
+      return [
+        { channel_id: 3013, channel_key: 'online', channel_name: '线上', parent_id: 3014, is_enabled: 1 },
+        { channel_id: 3014, channel_key: 'agent', channel_name: '代理', parent_id: null, is_enabled: 1 },
+      ];
+    }
+    return [];
+  });
+  const result = await saveBusinessCategories(conn, [{
+    category_id: '3014',
+    category_name: '代理',
+    parent_id: '3013',
+    is_enabled: 1,
+  }]);
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 1);
+  assert.match(result.errors[0].message, /形成循环/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('UPDATE dim_channel SET channel_name')), false);
 });
 
 test('saveCost: 按 (year_month, channel_id) 原子 upsert 运营和人力成本', async () => {
@@ -335,12 +403,12 @@ test('saveCost: 仅编辑运营成本时保留尚未配置的人力成本 NULL',
   assert.deepEqual(upsert.params, ['2026-07', 3003, 180000, null]);
 });
 
-test('saveCost: 非固定业务大类 ID 被拒绝且不会新增或停用分类', async () => {
+test('saveCost: 非已启用业务大类 ID 被拒绝且不会新增或停用分类', async () => {
   const { conn, execs } = makeConn((sql) => sql.includes('FROM dim_channel') ? [{ channel_id: 3001 }] : []);
   const result = await saveCost(conn, [{ channel_id: 'new-channel-5', year_month: '2026-03', operations_amount_wan: 12, labor_amount_wan: 4 }]);
   assert.equal(result.written, 0);
   assert.equal(result.skipped, 1);
-  assert.match(result.errors[0].message, /四个固定业务大类/);
+  assert.match(result.errors[0].message, /已启用业务大类/);
   assert.equal(execs.some((entry) => /^(INSERT INTO|UPDATE|DELETE FROM) dim_channel/.test(entry.sql)), false);
 });
 
@@ -353,7 +421,7 @@ test('saveLabor: 按 (year_month, cost_type) 原子 upsert amount_yuan', async (
   assert.deepEqual(upsert.params, ['2026-03', 'marketing', 530000]);
 });
 
-test('saveLabor: 销售部人力由四个渠道汇总，不允许单独落库', async () => {
+test('saveLabor: 销售部人力由业务大类汇总，不允许单独落库', async () => {
   const { conn, execs } = makeConn(() => []);
   const result = await saveLabor(conn, [{ cost_type: 'sales', year_month: '2026-03', amount_wan: 53 }]);
   assert.equal(result.written, 0);

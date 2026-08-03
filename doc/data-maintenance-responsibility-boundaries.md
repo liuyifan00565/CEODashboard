@@ -1,5 +1,5 @@
 <!-- Update time: 2026-08-03 CST | Update content: Make CRM the production revenue and target source from 2026-08 and update maintenance/rebuild boundaries. -->
-<!-- Update time: 2026-08-03 CST | Update content: Retire channel maintenance and keep the four existing business categories as fixed internal classifications. -->
+<!-- Update time: 2026-08-03 CST | Update content: Keep business categories editable in a dedicated maintenance page, while channel-source maintenance and import remain retired. -->
 <!-- Update time: 2026-07-31 CST | Update content: Retire the trial-extension feature — drop the delivery-panel extend action, POST /api/presale-trial-extensions, workbook sheet 33_试用延期, fact_presale_trial_extension and fact_presale_trial.total_extension_days. Trial expiry now has a single source: the imported base expiry date. -->
 <!-- Update time: 2026-07-31 CST | Update content: Keep CRM test data isolated from revenue, make Excel the sole revenue source, and define production update-all as platform API only. -->
 <!-- Update time: 2026-07-31 CST | Update content: Added the deployment recovery boundary and consolidated external API sync controls in All Data Management. -->
@@ -28,8 +28,9 @@
 | --- | --- | --- | --- | --- |
 | 数据维护 → 数据更新看板 | `admin`、`super_admin` | 当前状态 | 检查 17 个数据组；按组启动平台同步、CRM 经营同步，或跳转到既有导入/维护入口 | 不在表格内直接编辑业务数据；2026-08 起 CRM 负责回款与目标 |
 | 数据维护 → 组织与人员 | `admin`、`super_admin` | 当前主数据 | 部门编码、名称、层级、启停；人员编码、姓名、部门、销售/交付/客户成功角色和启停 | 年度销售、交付业绩只读，不允许在主数据页伪造事实 |
+| 数据维护 → 业务大类维护 | `admin`、`super_admin` | 当前主数据 | 经营大类的新增、名称、上级关系和启停；`channel_key` 稳定键只读 | 不维护渠道来源、来源编码、来源归属或 Excel 导入 |
 | 数据维护 → 目标与预期 | `admin`、`super_admin` | 历史 / CRM 当前值 | 回看与维护 2026-08 前目标；只读展示 CRM 当前目标 | 2026-08 起不得手填或 Excel 导入目标 |
-| 数据维护 → 成本维护 | `admin`、`super_admin` | 当前及未来配置 | 四个固定业务大类的运营/人力成本，市场部和交付部人力成本，以及独立的收入调整 | 销售部人力为四个业务大类汇总只读；收入调整不并入成本 |
+| 数据维护 → 成本维护 | `admin`、`super_admin` | 当前及未来配置 | 已启用业务大类的运营/人力成本，市场部和交付部人力成本，以及独立的收入调整 | 销售部人力为业务大类汇总只读；收入调整不并入成本 |
 | 数据维护 → 售前试用生命周期 | `admin`、`super_admin` | 已发生及计划到期日 | 试用主记录、行为和人员归属导入 | 不等于正式交付，不写交付订单或工程师目标 |
 | 数据维护 → 正式交付维护 | `admin`、`super_admin` | 已发生交付 / 月度计划 | 正式交付订单、工程师月目标；已有交付编码保持只读稳定 | 实绩不能晚于北京时间今天，不维护售前试用生命周期 |
 | 系统管理 → 全量数据管理 → 完整工作簿导入 | `super_admin` / 勾了该页的自定义账号 | 系统快照 | 人员、产品版本及 15 类事实、目标和成本的原子恢复 | 组织、渠道、渠道来源只读引用；不覆盖外部积分事实或开户受保护切片 |
@@ -39,7 +40,7 @@
 
 ### 已下线的入口
 
-- **数据维护 → 渠道维护**：2026-08-03 随页面删除，维护数据读取、保存和 Excel 导入能力一并关闭。系统继续保留 `online`（线上）、`agent`（代理）、`south`（华南线下）、`east`（华东线下）四个固定内部业务大类，供既有成本、目标、经营和售前逻辑分类使用；不再提供渠道或线索来源的页面增删改。
+- **渠道来源维护**：2026-08-03 随原组合页面拆分后下线，来源读取、保存和 Excel 导入能力保持关闭；业务大类改由独立页面维护。
 - **数据维护 → 客户数据导入（客户业务工作簿）**：2026-07-30 随页面删除，接口 `POST /api/admin/customer-workbook/import` 一并移除。回款、试用转正和退款改由超级管理员的完整业务工作簿覆盖导入维护。
 - **系统管理 → 日数据修正**：2026-07-30 随页面删除，接口 `/api/maintenance/daily-data*` 与过期修正清理定时器一并移除。日级原始事实纠错改为重新导入对应工作簿。
 
@@ -51,7 +52,7 @@
 
 人员从一个部门调到另一个部门后，历史经营事实优先使用事实行已经保存的渠道/部门归属，仅在事实没有归属时才回退人员当前部门。调岗不会反向改写历史部门业绩。
 
-成本维护已覆盖三层口径：四个固定业务大类的运营成本和销售人力，以及独立的市场部/交付部人力。销售部人力由四类人力求和并保持只读；退款字段在页面统一称为“收入调整”，它影响净回款但不属于运营或人力成本。
+成本维护已覆盖三层口径：当前已启用业务大类的运营成本和销售人力，以及独立的市场部/交付部人力。销售部人力由各业务大类人力求和并保持只读；退款字段在页面统一称为“收入调整”，它影响净回款但不属于运营或人力成本。
 
 ## 系统级操作的关系
 

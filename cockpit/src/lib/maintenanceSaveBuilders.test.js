@@ -5,6 +5,7 @@ import {
   distributeAnnualTargetAcrossBlankMonths,
   buildTargetSaveRows,
   buildCostSaveRows,
+  buildBusinessCategorySaveRows,
   buildOrgSaveRows,
   buildDepartmentSaveRows,
   buildDeliverySaveData,
@@ -138,7 +139,7 @@ test('buildCostSaveRows: independently maintained marketing and delivery labor a
   ]);
 });
 
-test('buildCostSaveRows: 忽略不属于固定数据库大类的临时行', () => {
+test('buildCostSaveRows: 忽略尚未落库的临时大类行', () => {
   const snapshot = {
     ...COST_SNAPSHOT,
     rows: [
@@ -148,6 +149,16 @@ test('buildCostSaveRows: 忽略不属于固定数据库大类的临时行', () =
   };
   const { rows } = buildCostSaveRows(snapshot, { 'new-channel-5|m03|operations': 12 }, 2026);
   assert.deepEqual(rows, []);
+});
+
+test('buildBusinessCategorySaveRows: 稳定键只读并提交名称、上级与启用状态', () => {
+  assert.deepEqual(buildBusinessCategorySaveRows([
+    { id: '3013', key: 'online', name: '线上业务', parentId: '', enabled: true },
+    { id: 'new-category-1', key: '', name: ' 新大类 ', parentId: '3013', enabled: false },
+  ]), [
+    { category_id: '3013', category_name: '线上业务', parent_id: null, is_enabled: 1 },
+    { category_id: 'new-category-1', category_name: '新大类', parent_id: '3013', is_enabled: 0 },
+  ]);
 });
 
 test('buildCostSaveRows: editing operations preserves unconfigured labor as null', () => {

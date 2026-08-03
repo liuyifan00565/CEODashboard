@@ -1168,6 +1168,7 @@ export const MENU = [
 export const MAINTENANCE_MENU = [
   { key: 'update-monitor-maintenance', name: '数据更新看板', icon: 'monitor' },
   { key: 'org-maintenance', name: '组织与人员', icon: 'accounts' },
+  { key: 'channel-maintenance', name: '业务大类维护', icon: 'accounts' },
   { key: 'target-maintenance', name: '目标与预期', icon: 'target' },
   { key: 'cost-maintenance', name: '成本维护', icon: 'cost' },
   { key: 'presale-trial-maintenance', name: '试用数据导入', icon: 'delivery' },
@@ -1313,13 +1314,13 @@ export const TARGET_MAINTENANCE_ROWS = [
 ];
 
 export const COST_MAINTENANCE_CHANNELS = [
-  { id: 'all', name: '全部渠道', kind: '全部', parentId: '' },
+  { id: 'all', name: '全部业务大类', kind: '全部', parentId: '' },
   { id: 'group_paid_flow', name: '付费流量', kind: '大类', parentId: '' },
   { id: 'online_ads', name: '线上广告', kind: '明细', parentId: 'group_paid_flow' },
   { id: 'group_offline', name: '线下获客', kind: '大类', parentId: '' },
   { id: 'south_events', name: '华南会销', kind: '明细', parentId: 'group_offline' },
   { id: 'east_events', name: '华东会销', kind: '明细', parentId: 'group_offline' },
-  { id: 'group_agent', name: '代理渠道', kind: '大类', parentId: '' },
+  { id: 'group_agent', name: '代理', kind: '大类', parentId: '' },
   { id: 'agent_rebate', name: '代理返点', kind: '明细', parentId: 'group_agent' },
 ];
 
@@ -1336,7 +1337,7 @@ const SALES_LABOR_BY_MONTH = MAINTENANCE_MONTH_KEYS.map((monthKey) => COST_MAINT
   .reduce((sum, row) => sum + Number(row.periods[monthKey]?.labor || 0), 0));
 
 export const LABOR_COST_MAINTENANCE_ROWS = [
-  { id: 'labor-sales', costType: 'sales', name: '销售部人力成本', source: '四个渠道人力成本合计', editable: false, periods: createLaborPeriods(SALES_LABOR_BY_MONTH) },
+  { id: 'labor-sales', costType: 'sales', name: '销售部人力成本', source: '各业务大类人力成本合计', editable: false, periods: createLaborPeriods(SALES_LABOR_BY_MONTH) },
   { id: 'labor-marketing', costType: 'marketing', name: '市场部人力成本', source: '独立维护', editable: true, periods: createLaborPeriods([28, 30, 29, 31, 30, 32, 33, 33, 34, 35, 35, 36]) },
   { id: 'labor-delivery', costType: 'delivery', name: '交付部人力成本', source: '独立维护', editable: true, periods: createLaborPeriods([18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 23, 23]) },
 ];
@@ -1364,8 +1365,9 @@ export function getMaintenancePageMeta(pageKey = 'target-maintenance') {
   const meta = {
     'update-monitor-maintenance': { title: '数据更新看板', scope: '数据状态与更新入口', saveText: '按组更新' },
     'target-maintenance': { title: '目标与预期', scope: '历史目标 / CRM 当前目标', saveText: '保存切换前目标' },
-    'cost-maintenance': { title: '成本维护', scope: '渠道投入 / 人力 / 收入调整', saveText: '保存成本' },
+    'cost-maintenance': { title: '成本维护', scope: '业务大类投入 / 人力 / 收入调整', saveText: '保存成本' },
     'org-maintenance': { title: '组织与人员', scope: '部门 / 人员编码 / 业务角色', saveText: '保存组织' },
+    'channel-maintenance': { title: '业务大类维护', scope: '经营大类 / 上级关系 / 启用状态', saveText: '保存业务大类' },
     'presale-trial-maintenance': { title: '试用数据导入', scope: '按客户名称导入试用 / 行为 / 人员归属', saveText: 'Excel 导入' },
     'delivery-maintenance': { title: '正式交付维护', scope: '交付订单 / 工程师月目标', saveText: '保存交付数据' },
   };
