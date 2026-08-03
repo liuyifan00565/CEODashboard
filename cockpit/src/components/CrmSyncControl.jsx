@@ -47,7 +47,7 @@ export default function CrmSyncControl({ user, completedRunIds, onCompleted }) {
       <div className="mnt-crm-sync__header">
         <div>
           <strong>CRM 数据同步</strong>
-          <p>同步 CRM 测试数据到隔离表，不写入经营收入。</p>
+          <p>同步 CRM 经营数据，并刷新 2026 年 8 月起的回款与目标。</p>
         </div>
         <button
           className="mnt-btn mnt-btn--primary mnt-crm-sync__button"
@@ -67,7 +67,7 @@ export default function CrmSyncControl({ user, completedRunIds, onCompleted }) {
       >
         {starting && <p>正在提交同步任务…</p>}
         {!starting && status === 'idle' && (
-          <p>当前 CRM 数据仅用于联调；经营收入继续以 Excel 导入为唯一来源。</p>
+          <p>CRM 是 2026 年 8 月起的经营回款与目标权威来源。</p>
         )}
         {!starting && running && (
           <>
@@ -97,7 +97,11 @@ export default function CrmSyncControl({ user, completedRunIds, onCompleted }) {
         {!starting && status === 'partial' && (
           <div className="mnt-crm-sync__outcome mnt-crm-sync__outcome--warning">
             <strong>部分同步完成</strong>
-            <span>{failedObjectCount} 个对象失败，共同步 {recordCount.toLocaleString('zh-CN')} 条记录。</span>
+            <span>
+              {failedObjectCount > 0
+                ? `${failedObjectCount} 个对象失败，共同步 ${recordCount.toLocaleString('zh-CN')} 条记录。`
+                : `共同步 ${recordCount.toLocaleString('zh-CN')} 条记录，但经营数据尚未完全就绪。`}
+            </span>
             <span className="mnt-crm-sync__error-summary">{sync?.errorMessage || '部分对象同步失败，请稍后重试。'}</span>
           </div>
         )}
@@ -118,8 +122,8 @@ export default function CrmSyncControl({ user, completedRunIds, onCompleted }) {
 
       <AccessibleDialog
         open={confirmationOpen}
-        title="确认同步 CRM 测试数据"
-        description="将同步 23 类已授权对象到 CRM 测试表，不会更新经营收入。"
+        title="确认同步 CRM 经营数据"
+        description="将同步 23 类已授权对象，并刷新 2026 年 8 月起的经营回款与目标。"
         onClose={closeConfirmation}
         closeLabel="取消 CRM 同步"
         lockClose={starting}

@@ -13,6 +13,7 @@ import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
 import { chinaReportingMonth, chinaToday, isActualMonthDue } from './reportingCutoff.js';
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
 import { supersedeCorrectionsForDatasets } from './dailyDataCorrection.js';
+import { isCrmDashboardMonth } from './crmDashboardSourcePolicy.js';
 
 function isTempId(value, prefix) {
   return String(value || '').startsWith(prefix);
@@ -172,7 +173,17 @@ export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
     }
     const channelId = await resolveDepartmentChannelId(connection, departmentId);
     let rowWritten = false;
-    if (hasOwnValue(row, 'target_amount_wan')) {
+    const targetFields = ['target_amount_wan', 'target_opening_count', 'target_order_count']
+      .filter((field) => hasOwnValue(row, field));
+    const crmTargetOwned = targetFields.length > 0 && isCrmDashboardMonth(yearMonth);
+    if (crmTargetOwned) {
+      skipped += 1;
+      errors.push({
+        field: targetFields.join('|'),
+        message: `${yearMonth} 起经营目标由纷享销客 CRM 统一提供，请在 CRM 中维护后重新同步。`,
+      });
+    }
+    if (!crmTargetOwned && hasOwnValue(row, 'target_amount_wan')) {
       await saveDepartmentTargetAmount(connection, {
         departmentId,
         yearMonth,
@@ -181,7 +192,7 @@ export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
       });
       rowWritten = true;
     }
-    if (hasOwnValue(row, 'target_opening_count')) {
+    if (!crmTargetOwned && hasOwnValue(row, 'target_opening_count')) {
       await saveDepartmentTargetCount(connection, {
         departmentId,
         yearMonth,
@@ -191,7 +202,7 @@ export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
       });
       rowWritten = true;
     }
-    if (hasOwnValue(row, 'target_order_count')) {
+    if (!crmTargetOwned && hasOwnValue(row, 'target_order_count')) {
       await saveDepartmentTargetCount(connection, {
         departmentId,
         yearMonth,

@@ -1,3 +1,4 @@
+<!-- Update time: 2026-08-03 CST | Update content: Reclassify CRM as production business data and make its independent sync publish revenue and targets from the August cutover. -->
 <!-- Update time: 2026-07-31 CST | Update content: Drop the unrendered structureLabel and the redundant updateKind from the group payload; the row button now renders the backend updateLabel instead of re-deriving its text on the client. -->
 <!-- Update time: 2026-07-31 CST | Update content: Treat department labor costs as an optional supplement so an empty supplement table does not erase valid channel-cost status. -->
 <!-- Update time: 2026-07-31 CST | Update content: Retire the trial-extension feature — drop the delivery-panel extend action, POST /api/presale-trial-extensions, workbook sheet 33_试用延期, fact_presale_trial_extension and fact_presale_trial.total_extension_days. Trial expiry now has a single source: the imported base expiry date. -->
@@ -10,9 +11,9 @@
 
 # 数据更新看板数据组设计
 
-更新时间: 2026-07-31 CST
+更新时间: 2026-08-03 CST
 
-更新内容: 按当前 PostgreSQL 结构整理 15 个业务数据组，并为每组提供平台同步、CRM 测试同步或对应维护入口。“更新全部”只执行正式平台 API；CRM 测试数据不进入经营收入，收入唯一权威来源为 Excel 导入。
+更新内容: 按当前 PostgreSQL 结构整理 15 个业务数据组，并为每组提供平台同步、CRM 经营同步或对应维护入口。CRM 单独同步 23 类对象，并发布 2026 年 8 月起的回款与目标。
 
 ## 目标
 
@@ -29,7 +30,7 @@
 - `dim_*`：部门、人员、渠道、版本等维度数据。
 - `import_batch`、`admin_audit_log`、`user_session`、`schema_migrations`：导入、审计、会话和迁移数据。
 
-只有具备明确更新责任的业务表进入更新看板。平台账号维表和 CRM 测试落地表虽然不是经营事实，也作为同步任务的结构成员显示；系统日志、会话、权限、迁移和视图不进入更新看板。
+只有具备明确更新责任的业务表进入更新看板。平台账号维表和 CRM 原始镜像作为同步任务的结构成员显示；CRM 成功同步还负责刷新对应经营事实。系统日志、会话、权限、迁移和视图不进入更新看板。
 
 ## 数据组
 
@@ -38,13 +39,13 @@
 | 日级经营回款 | 3 张经营事实表 · Excel | `v_revenue_gross_canonical` | 全量数据导入 |
 | 公司月度回款 | 事实表 · Excel | `fact_revenue_channel_monthly.year_month` | 全量数据导入 |
 | 回款订单 | 事实表 · Excel | `fact_revenue_order.stat_date` | 全量数据导入 |
-| 目标数据 | 业务表 · 人工维护 | `biz_target_monthly.year_month` | 目标与预期 |
+| 目标数据 | 业务表 · 历史人工 / CRM | `biz_target_monthly.year_month` | 目标与预期（CRM 月份只读） |
 | 渠道及人力成本 | 2 张业务表 · 人工维护 | `biz_channel_cost_monthly.year_month`、`biz_labor_cost_monthly.year_month` | 成本维护 |
 | 版本销售 | 事实表 · Excel | `fact_version_sales_daily.stat_date` | 全量数据导入 |
 | 续费数据 | 事实表 · Excel | `fact_renewal_daily.stat_date` | 全量数据导入 |
 | 积分用量同步 | 3 张事实表 · 平台 API | `fact_compute_usage_daily.stat_date` | 同步平台 |
 | 客户账号与转化识别 | 1 张维度表 + 4 张事实表 · 平台 API | `fact_platform_account_daily.stat_date`、`fact_account_level_daily.stat_date` | 同步平台 |
-| CRM 测试数据 | 3 张测试表 · CRM API | `crm_object_record.synced_at`、`crm_object_schema.captured_at`、`crm_sync_run.finished_at` | 单独同步测试数据 |
+| CRM 经营数据 | 3 张镜像表 + 回款/目标映射 · CRM API | `crm_object_record.synced_at`、`crm_object_schema.captured_at`、`crm_sync_run.finished_at` | 单独同步经营数据 |
 | 交付订单 | 事实表 · Excel | `fact_delivery_order.delivery_date` | 全量数据导入 |
 | 交付目标 | 业务表 · 人工维护 | `biz_delivery_target_monthly.year_month` | 全量数据导入 |
 | 售前试用主记录 | 事实表 · Excel | `fact_presale_trial.updated_at` | 售前试用维护 |
@@ -84,9 +85,9 @@
 
 - 数据组列只显示业务名称，不显示数据库结构、来源或粒度副文案。
 - 沿用现有状态、最新日期/月、记录数和落后天数列。
-- “更新”列使用两个汉字的紧凑操作文案：`导入`、`同步`、`目标`、`成本`、`测试`。API 行直接启动对应任务，Excel/人工行跳转到现有维护页。
+- “更新”列使用两个汉字的紧凑操作文案：`导入`、`同步`、`目标`、`成本`。API 行直接启动对应任务，Excel/人工行跳转到现有维护页。
 - 页首“更新全部正式 API 数据”当前只启动平台完整同步。平台积分、客户账号、账号日级与等级快照和转化识别来自同一个上游任务，因此两个平台数据组共用同一按钮；该任务不写开户日报。
-- CRM 只显示为“CRM 测试数据”，使用独立测试同步按钮，不包含在“更新全部”，同步结果只写 `crm_*` 表。
+- CRM 显示为“CRM 经营数据”，使用独立同步按钮，不包含在平台“更新全部”；仅 23 类对象全部成功后原子刷新 2026-08 起的回款与目标。
 - 保持当前隐藏“数据表”列的界面决定，不恢复底层表名列。
 - 移除旧的大块 CRM 同步面板，只保留行内操作和简短状态反馈；继续复用现有维护页按钮和表格样式。
 

@@ -5,14 +5,13 @@
 import { createHash } from 'node:crypto';
 
 import { queryRows } from './db.js';
+import { CRM_DASHBOARD_CUTOVER_DATE } from './crmDashboardSourcePolicy.js';
 
 /*
- * CRM 成为收入口径来源的起始日期。此前的数据仍以 Excel 导入为准，不参与映射。
- * 暂定 2026-08-01：CRM 于 8 月全公司上线，7 月库内只有配置阶段的测试数据
- * （合计 ¥414,000，仅 1 名销售、归属部门填错），驱动看板会显示成断崖式下跌。
- * 上线后收入完整时改回实际切换日即可，无需改动其它逻辑。
+ * CRM 成为经营回款与目标权威来源的起始日期。此前月份保留既有历史口径；
+ * 2026-08-01 起仅发布 life_status=normal 的 CRM 回款，并拒绝覆盖同月非 CRM 月度事实。
  */
-export const CRM_REVENUE_CUTOVER_DATE = '2026-08-01';
+export const CRM_REVENUE_CUTOVER_DATE = CRM_DASHBOARD_CUTOVER_DATE;
 
 /** CRM 毫秒时间戳 → YYYY-MM-DD。部分日期字段直接是 YYYY-MM-DD 字符串，原样返回。 */
 export function toStatDate(value) {
@@ -179,13 +178,68 @@ async function seedChannelSources(connection) {
 async function loadCrmRecords(connection, apiName) {
   return queryRows(
     connection,
-    'SELECT record_id, payload FROM crm_object_record WHERE object_api_name = ?',
+    `SELECT record_id, payload
+     FROM crm_object_record
+     WHERE object_api_name = ? AND source_absent_at IS NULL`,
     [apiName],
   );
 }
 
+async function assertRevenueOwnershipAvailable(connection, rows, cutoverDate) {
+  const existingOrders = await queryRows(connection, `
+    SELECT order_no
+    FROM fact_revenue_order
+    WHERE COALESCE(source_row_hash, '') NOT LIKE 'crm:PaymentObj:%'
+  `);
+  const existingOrderNos = new Set(existingOrders.map((row) => String(row.order_no)));
+  const conflictingOrder = rows.find((row) => existingOrderNos.has(String(row.orderNo)));
+  if (conflictingOrder) {
+    const error = new Error('CRM 回款单号与现有非 CRM 收入订单冲突；未切换收入来源。');
+    error.code = 'CRM_REVENUE_ORDER_CONFLICT';
+    throw error;
+  }
+
+  const monthlyConflicts = await queryRows(connection, `
+    SELECT year_month
+    FROM fact_revenue_channel_monthly
+    WHERE year_month >= ?
+      AND COALESCE(source_workbook, '') <> 'CRM:纷享销客'
+    LIMIT 1
+  `, [cutoverDate.slice(0, 7)]);
+  if (monthlyConflicts.length) {
+    const error = new Error(
+      `${monthlyConflicts[0].year_month} 已存在非 CRM 公司月度回款；请先对账并清除冲突来源。`,
+    );
+    error.code = 'CRM_REVENUE_MONTH_CONFLICT';
+    throw error;
+  }
+}
+
+function monthsBetween(startMonth, endMonth) {
+  if (!/^\d{4}-\d{2}$/.test(startMonth) || !/^\d{4}-\d{2}$/.test(endMonth) || endMonth < startMonth) {
+    return [];
+  }
+  const result = [];
+  let year = Number(startMonth.slice(0, 4));
+  let month = Number(startMonth.slice(5, 7));
+  const endYear = Number(endMonth.slice(0, 4));
+  const endMonthNumber = Number(endMonth.slice(5, 7));
+  while (year < endYear || (year === endYear && month <= endMonthNumber)) {
+    result.push(`${year}-${String(month).padStart(2, '0')}`);
+    month += 1;
+    if (month === 13) {
+      year += 1;
+      month = 1;
+    }
+  }
+  return result;
+}
+
 /** 读取 crm_object_record，写入 fact_revenue_order。按 order_no 幂等更新。 */
-export async function mapCrmRevenueToOrders(connection, { cutoverDate = CRM_REVENUE_CUTOVER_DATE } = {}) {
+export async function mapCrmRevenueToOrders(connection, {
+  cutoverDate = CRM_REVENUE_CUTOVER_DATE,
+  asOfDate = toStatDate(Date.now()),
+} = {}) {
   const [payments, contracts] = await Promise.all([
     loadCrmRecords(connection, 'PaymentObj'),
     loadCrmRecords(connection, 'SaleContractObj'),
@@ -207,6 +261,15 @@ export async function mapCrmRevenueToOrders(connection, { cutoverDate = CRM_REVE
     payments, contractsById, dimensions, cutoverDate, departmentParents,
   });
 
+  await assertRevenueOwnershipAvailable(connection, rows, cutoverDate);
+  await connection.execute(
+    "DELETE FROM fact_revenue_order WHERE source_row_hash LIKE 'crm:PaymentObj:%'",
+  );
+  await connection.execute(
+    "DELETE FROM fact_revenue_channel_monthly WHERE year_month >= ? AND source_workbook = 'CRM:纷享销客'",
+    [cutoverDate.slice(0, 7)],
+  );
+
   for (const row of rows) {
     await connection.execute(`
       INSERT INTO fact_revenue_order
@@ -226,7 +289,9 @@ export async function mapCrmRevenueToOrders(connection, { cutoverDate = CRM_REVE
         version_id = EXCLUDED.version_id,
         version_name_raw = EXCLUDED.version_name_raw,
         sales_amount_yuan = EXCLUDED.sales_amount_yuan,
-        price_amount_yuan = EXCLUDED.price_amount_yuan
+        price_amount_yuan = EXCLUDED.price_amount_yuan,
+        refund_amount_yuan = 0.00,
+        source_row_hash = EXCLUDED.source_row_hash
     `, [
       row.statDate, row.orderNo, row.customerName, row.customerId, row.staffId, row.salesNameRaw,
       row.channelId, row.channelSourceId, row.channelNameRaw, row.versionId, row.versionNameRaw,
@@ -235,7 +300,15 @@ export async function mapCrmRevenueToOrders(connection, { cutoverDate = CRM_REVE
   }
 
   const refunds = await loadCrmRecords(connection, 'RefundObj');
-  const monthly = await upsertMonthlyTotals(connection, rows, refunds, cutoverDate, dimensions.channels);
+  const authoritativeMonths = monthsBetween(cutoverDate.slice(0, 7), String(asOfDate).slice(0, 7));
+  const monthly = await upsertMonthlyTotals(
+    connection,
+    rows,
+    refunds,
+    cutoverDate,
+    dimensions.channels,
+    authoritativeMonths,
+  );
 
   const total = rows.reduce((sum, row) => sum + row.amount, 0);
   return {
@@ -270,7 +343,14 @@ export function sumRefundsByMonth(refunds, cutoverDate) {
  * 看板的 v_revenue_gross_canonical 对同一年份优先取月度来源，订单级行会被整年屏蔽，
  * 因此 CRM 收入必须同时落到 fact_revenue_channel_monthly 才会在看板上出现。
  */
-async function upsertMonthlyTotals(connection, orderRows, refunds, cutoverDate, channelIndex) {
+async function upsertMonthlyTotals(
+  connection,
+  orderRows,
+  refunds,
+  cutoverDate,
+  channelIndex,
+  authoritativeMonths = [],
+) {
   const grossByMonth = new Map();
   const grossByMonthChannel = new Map();
   for (const row of orderRows) {
@@ -281,6 +361,12 @@ async function upsertMonthlyTotals(connection, orderRows, refunds, cutoverDate, 
     grossByMonthChannel.set(key, (grossByMonthChannel.get(key) ?? 0) + row.amount);
   }
   const refundByMonth = sumRefundsByMonth(refunds, cutoverDate);
+  for (const yearMonth of authoritativeMonths) {
+    if (!grossByMonth.has(yearMonth)) grossByMonth.set(yearMonth, 0);
+  }
+  for (const yearMonth of refundByMonth.keys()) {
+    if (!grossByMonth.has(yearMonth)) grossByMonth.set(yearMonth, 0);
+  }
 
   const writeRow = async (yearMonth, level, channelId, sourceName, gross, refund) => {
     const hash = createHash('sha256')
@@ -295,6 +381,10 @@ async function upsertMonthlyTotals(connection, orderRows, refunds, cutoverDate, 
         gross_amount_yuan = EXCLUDED.gross_amount_yuan,
         refund_amount_yuan = EXCLUDED.refund_amount_yuan,
         source_name_raw = EXCLUDED.source_name_raw,
+        source_workbook = EXCLUDED.source_workbook,
+        source_sheet = EXCLUDED.source_sheet,
+        source_row_no = EXCLUDED.source_row_no,
+        source_row_hash = EXCLUDED.source_row_hash,
         updated_at = CURRENT_TIMESTAMP
     `, [yearMonth, level, channelId, sourceName, gross, refund, 'CRM:纷享销客', 'PaymentObj', hash]);
   };

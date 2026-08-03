@@ -1,3 +1,6 @@
+更新时间: 2026-08-03 CST
+更新内容: 新增 CRM 上游缺失标记与目标来源字段；2026-08 起 CRM 原子发布经营回款与目标，人工目标写入被拒绝。
+
 更新时间: 2026-07-31 CST
 更新内容: 对齐运行库与空卷种子结构。删除孤儿表 `ai_user_profile`（直接建在运行库、无迁移脚本、全仓库零引用）；
           修正 `docker/db-init-pg/ceo_dashboard_full.sql` 里两处与迁移链不一致的残留——移除已被
@@ -72,6 +75,8 @@
 3. `fact_revenue_order.sales_amount_yuan` 是真实订单毛回款，`refund_amount_yuan` 是订单导入退款。
 4. `fact_revenue_daily.recovered_amount_yuan` 是日级毛回款明细。
 5. `fact_revenue_monthly_override.recovered_amount_yuan` 是目标维护录入的部门月度毛回款覆盖值。
+
+从 2026-08 起，`biz_target_monthly.source_system='crm'` 标识纷享销客目标，`source_row_hash` 记录参与汇总的目标记录。CRM 发布前会清除该月及之后的旧目标；页面保存和 Excel 导入不得写入 CRM 权威月份。`crm_object_record.source_absent_at` 保留全量查询中已不再出现记录的审计状态，经营映射只读取当前仍存在的记录。
 6. `biz_channel_cost_monthly.refund_amount_yuan` 是可空的人工退款覆盖：非 `NULL` 时优先（包括明确 `0`），`NULL` 时回退已选收入事实中的退款。
 7. 净实际回款 = 统一毛回款 - 统一退款。
 8. 运营成本和人力成本不从实际回款中扣减，只参与总成本和费比。
@@ -98,7 +103,7 @@
 - `v_revenue_gross_canonical`：按自然年选择唯一毛回款源。该年存在有效公司月度分摊时，整年只使用公司月度源；否则该年存在 `stat_date` 非空的真实订单时，整年只使用订单 `sales_amount_yuan`；否则使用日报与有效部门月度覆盖。
 - `v_revenue_refund_canonical`：按“月 + 渠道”优先读取成本表中非 `NULL` 的人工退款；成本行存在但退款为 `NULL` 仍回退当前自然年已选收入源。公司月度源使用分摊退款，订单源按月渠道聚合退款，日报源没有导入退款兜底。
 
-目标维护、成本维护和经营总览只能从 `v_revenue_gross_canonical` 读取毛回款，并从 `v_revenue_refund_canonical` 读取退款；看板和公司合计的目标聚合读取 `v_target_monthly_effective`，目标维护部门输入行读取 `biz_target_monthly` 的原始部门记录。目标维护的金额、开户数、订单数均按组织树汇总并可独立保存；但公司月度或真实订单一旦成为该自然年权威源，实际完成覆盖在页面、保存接口和 Excel 导入三层均禁止写入，避免“保存成功但看板不变”。实际完成的保存和导入还必须满足 `year_month <= D-1 所属报告月`，未来月份只允许维护目标计划。人员级目标不再导入、查询或展示；迁移会删除历史人员目标行，并从数据库删除废弃的 `fact_sales_member_monthly`，运行时、初始化和清除链路均不再引用它。
+目标维护、成本维护和经营总览只能从 `v_revenue_gross_canonical` 读取毛回款，并从 `v_revenue_refund_canonical` 读取退款；看板和公司合计的目标聚合读取 `v_target_monthly_effective`，目标维护部门输入行读取 `biz_target_monthly` 的原始部门记录。2026-08 前目标仍可按历史维护口径保存；2026-08 起页面和 Excel 均拒绝目标写入，只接受 CRM 同步。公司月度或真实订单一旦成为该自然年权威源，实际完成覆盖同样禁止写入，避免“保存成功但看板不变”。人员级目标不再导入、查询或展示；废弃的 `fact_sales_member_monthly` 已从数据库与运行时删除。
 
 公司月度和真实订单事实表都保留自身退款用于导入审计与未维护月份兜底；两类收入导入不再写入 `biz_channel_cost_monthly`，因此不会覆盖人工退款。成本维护即使填写为 `0` 也表示明确覆盖，不能回退到导入退款。首次迁移会把旧结构中无法区分语义的默认零值转成 `NULL`；迁移版本登记后重复执行不会清除新录入的明确零值。
 

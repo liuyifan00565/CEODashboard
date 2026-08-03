@@ -457,6 +457,8 @@ CREATE TABLE public.biz_target_monthly (
     target_amount_yuan numeric(18,2) DEFAULT 0.00 NOT NULL,
     target_opening_count integer DEFAULT 0 NOT NULL,
     target_order_count integer DEFAULT 0 NOT NULL,
+    source_system text DEFAULT 'manual'::text NOT NULL,
+    source_row_hash text,
     department_target_scope_id bigint GENERATED ALWAYS AS (
 CASE
     WHEN (staff_id IS NULL) THEN department_id
@@ -2234,6 +2236,7 @@ COPY public.schema_migrations (version, description, applied_at) FROM stdin;
 20260731_drop_trial_extension	20260731_drop_trial_extension.sql	2026-07-31 12:30:00
 20260731_compute_health_daily	20260731_compute_health_daily.sql	2026-07-31 12:00:00
 20260731_presale_conversion_identity_channels	补齐六月成交客户别名；售前显式渠道优先于平台销售代称	2026-07-31 11:30:00
+20260803_crm_authoritative_dashboard_source	CRM 作为 2026-08 起经营回款与目标权威来源	2026-08-03 12:00:00
 20260731_drop_ai_user_profile	20260731_drop_ai_user_profile.sql	2026-07-31 12:00:00
 \.
 
@@ -4283,11 +4286,18 @@ CREATE TABLE IF NOT EXISTS public.crm_object_record (
     crm_modified_at timestamp without time zone,
     payload jsonb NOT NULL,
     synced_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    source_absent_at timestamp without time zone,
     PRIMARY KEY (object_api_name, record_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_crm_object_record_modified
     ON public.crm_object_record (object_api_name, crm_modified_at);
+
+CREATE INDEX IF NOT EXISTS idx_crm_object_record_source_presence
+    ON public.crm_object_record (object_api_name, source_absent_at);
+
+CREATE INDEX IF NOT EXISTS idx_biz_target_monthly_source
+    ON public.biz_target_monthly (source_system, year_month);
 
 CREATE TABLE IF NOT EXISTS public.crm_object_schema (
     object_api_name text NOT NULL,

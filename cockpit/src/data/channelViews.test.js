@@ -114,7 +114,7 @@ test('keeps metadata for every maintenance screen', () => {
   assert.equal(getMaintenancePageMeta('channel-maintenance').title, '渠道维护');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '试用数据导入');
   assert.equal(getMaintenancePageMeta('delivery-maintenance').title, '正式交付维护');
-  assert.equal(getMaintenancePageMeta('target-maintenance').scope, '所有部门 / 未来月份');
+  assert.equal(getMaintenancePageMeta('target-maintenance').scope, '历史目标 / CRM 当前目标');
   assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '渠道投入 / 人力 / 收入调整');
   assert.equal(getMaintenancePageMeta('org-maintenance').scope, '部门 / 人员编码 / 业务角色');
   assert.equal(getMaintenancePageMeta('channel-maintenance').scope, '卫瓴线索来源字典');

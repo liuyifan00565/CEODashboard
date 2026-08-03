@@ -463,11 +463,14 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
       onRefreshMonitor?.();
       const status = completedSync?.status;
       if (status === 'success') {
-        setPlatformSyncState({ status: 'success', message: 'CRM 测试数据同步完成；测试数据未写入经营收入。' });
+        setPlatformSyncState({ status: 'success', message: 'CRM 经营数据同步完成；回款与目标已按权威来源刷新。' });
       } else if (status === 'partial') {
-        setPlatformSyncState({ status: 'partial', message: 'CRM 测试数据部分同步完成；测试数据未写入经营收入。' });
+        setPlatformSyncState({
+          status: 'partial',
+          message: completedSync?.errorMessage || 'CRM 经营数据部分同步完成；请检查失败对象后重试。',
+        });
       } else {
-        setPlatformSyncState({ status: 'error', message: completedSync?.errorMessage || 'CRM 测试数据同步失败。' });
+        setPlatformSyncState({ status: 'error', message: completedSync?.errorMessage || 'CRM 经营数据同步失败。' });
       }
     },
   });
@@ -486,7 +489,7 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
     activeCrmSyncRef.current = false;
     setPlatformSyncState({
       status: 'error',
-      message: crmSync.error.message || 'CRM 测试数据同步失败。',
+      message: crmSync.error.message || 'CRM 经营数据同步失败。',
     });
   }, [crmSync.error]);
 
@@ -526,7 +529,7 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
       }
       setPlatformSyncState({
         status: 'success',
-        message: '全部正式 API 数据已更新。CRM 测试数据未包含，也未写入经营收入。',
+        message: '全部平台 API 数据已更新。CRM 经营数据需使用本行的独立同步，以原子方式刷新回款与目标。',
       });
     } catch (error) {
       setPlatformSyncState({ status: 'error', message: error.message || '平台同步失败。' });
@@ -575,7 +578,7 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
         className="mnt-main-panel"
       >
         <div className="mnt-update-actions">
-          <p>“更新全部”只同步正式平台 API 数据。CRM 当前为测试数据，需单独同步，且不会进入经营收入；Excel 仍是收入唯一来源。</p>
+          <p>“更新全部”同步平台 API 数据。CRM 经营数据需单独同步，并负责 2026 年 8 月起的回款与目标。</p>
           <div>
             <button className="mnt-btn" type="button" onClick={onRefreshMonitor}>刷新状态</button>
             <button
@@ -672,18 +675,18 @@ const UpdateMonitorMaintenancePage = forwardRef(function UpdateMonitorMaintenanc
       </Panel>
       <AccessibleDialog
         open={crmSync.confirmationOpen}
-        title="确认同步 CRM 测试数据"
-        description="将同步 23 类已授权对象到 CRM 测试表，不会更新经营收入。"
+        title="确认同步 CRM 经营数据"
+        description="将同步 23 类已授权对象，并刷新 2026 年 8 月起的经营回款与目标。"
         onClose={crmSync.closeConfirmation}
         closeLabel="取消 CRM 同步"
         lockClose={crmSync.starting}
         className="adm-dialog__panel--narrow"
       >
         <div className="mnt-update-confirm-body">
-          <p>同步由后台继续执行，运行期间无法重复发起。Excel 仍是收入唯一来源。</p>
+          <p>同步由后台继续执行，运行期间无法重复发起；回款与目标会在同一事务中刷新。</p>
           {crmSync.error && (
             <p className="mnt-update-feedback mnt-update-feedback--error">
-              {crmSync.error.message || 'CRM 测试数据同步失败。'}
+              {crmSync.error.message || 'CRM 经营数据同步失败。'}
             </p>
           )}
         </div>
@@ -1088,6 +1091,7 @@ function TargetPeriodCell({ row, column, onEdit, onAnnualEdit, targetDraft }) {
   const future = column.targetPhase === 'future';
   const annual = column.key === 'year';
   const editable = row.type === 'department' && (column.month || annual)
+    && !column.targetCrmOwned
     && row.id !== 'summary-all' && row.id !== 'summary-company-public';
   const targetValue = annual
     ? COST_MONTH_KEYS.reduce((sum, monthKey) => {
@@ -1104,7 +1108,9 @@ function TargetPeriodCell({ row, column, onEdit, onAnnualEdit, targetDraft }) {
       className={`mnt-period-cell ${editable ? 'mnt-period-cell--editable' : 'mnt-period-cell--readonly'}${future ? ' mnt-period-cell--future' : ''}`}
       data-target-editable={editable ? 'true' : 'false'}
       data-target-phase={column.targetPhase || undefined}
-      title={future
+      title={column.targetCrmOwned
+        ? '2026 年 8 月起目标由纷享销客 CRM 维护；请在 CRM 修改后重新同步'
+        : future
         ? (editable ? '未来月份只维护目标预期；实际数据在业务发生后由事实数据形成' : '未来目标汇总，不可直接填写')
         : (editable ? '可填写目标和实际完成' : '汇总数据，不可直接填写')}
     >
@@ -1156,7 +1162,9 @@ function TargetPeriodCell({ row, column, onEdit, onAnnualEdit, targetDraft }) {
         )}
       </div>
       <div className="mnt-target-progress-slot">
-        {future ? <span className="mnt-future-cell-note">未来预期</span> : <ProgressLine period={period} />}
+        {column.targetCrmOwned
+          ? <span className="mnt-future-cell-note">CRM 目标</span>
+          : future ? <span className="mnt-future-cell-note">未来预期</span> : <ProgressLine period={period} />}
       </div>
     </td>
   );
@@ -1248,7 +1256,7 @@ const TargetMaintenancePage = forwardRef(function TargetMaintenancePage({ markDi
             <span>业务管理员规划范围</span>
             <strong>{futurePlanningWindow}</strong>
           </div>
-          <p><strong>未来目标不会由存量业务数据导入自动生成。</strong>请在这里维护回款目标与未来回款预期；未来月份只维护目标预期；实际数据在业务发生后由事实数据形成。</p>
+          <p><strong>2026 年 8 月起目标由纷享销客 CRM 统一维护。</strong>请在 CRM 修改目标后运行 CRM 经营数据同步；本页只保留切换前历史目标维护。</p>
         </div>
         <MatrixShell className="mnt-matrix-wrap--target">
           <div className="mnt-target-matrix">

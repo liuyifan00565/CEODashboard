@@ -21,8 +21,8 @@ async function main() {
 
   const result = await executeCrmSync({
     objects,
-    // The CRM currently contains test data; CLI syncs must remain landing-only.
-    skipMapping: true,
+    // CRM owns dashboard revenue and targets from the production cutover.
+    skipMapping: false,
   });
   console.log(JSON.stringify(result, null, 2));
   if (result.status === 'partial' || result.status === 'failed') process.exitCode = 1;

@@ -5,7 +5,7 @@ const targetMaintenance = { updateTarget: 'target-maintenance', updateLabel: '�
 const costMaintenance = { updateTarget: 'cost-maintenance', updateLabel: '成本' };
 const presaleMaintenance = { updateTarget: 'presale-trial-maintenance', updateLabel: '导入' };
 const platformSync = { syncKey: 'platform', updateLabel: '同步' };
-const crmTestSync = { syncKey: 'crm_test', updateLabel: '测试' };
+const crmSync = { syncKey: 'crm', updateLabel: '同步' };
 
 const DATA_GROUPS = [
   { key: 'revenue', name: '日级经营回款', type: 'daily', canonicalRevenue: true, sources: [{ table: 'fact_revenue_daily', dateColumn: 'stat_date' }], relatedTables: ['fact_revenue_monthly_override', 'fact_customer_refund'], ...adminDataImport },
@@ -32,11 +32,11 @@ const DATA_GROUPS = [
     'fact_current_customer_deal',
     'fact_opening_account_daily',
   ], ...platformSync },
-  { key: 'crmTest', name: 'CRM 测试数据', type: 'freshness', sources: [
+  { key: 'crmTest', name: 'CRM 经营数据', type: 'freshness', sources: [
     { table: 'crm_object_record', dateColumn: 'synced_at' },
     { table: 'crm_object_schema', dateColumn: 'captured_at' },
     { table: 'crm_sync_run', dateColumn: 'finished_at' },
-  ], ...crmTestSync },
+  ], ...crmSync },
   { key: 'delivery', name: '交付订单', type: 'daily', sources: [{ table: 'fact_delivery_order', dateColumn: 'delivery_date' }], ...adminDataImport },
   { key: 'deliveryTarget', name: '交付目标', type: 'monthly', sources: [{ table: 'biz_delivery_target_monthly', dateColumn: 'year_month' }], ...adminDataImport },
   { key: 'presaleTrial', name: '售前试用主记录', type: 'freshness', sources: [{ table: 'fact_presale_trial', dateColumn: 'updated_at', seedFilter: "data_origin <> 'local_seed'" }], ...presaleMaintenance },

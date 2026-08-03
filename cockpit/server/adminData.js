@@ -35,6 +35,10 @@ import { buildDepartmentChannelKeyMap } from './departmentChannel.js';
 import { createDbConnection, queryRows } from './db.js';
 import { readJsonBody, sendJson } from './maintenanceImport.js';
 import { chinaReportingMonth } from './reportingCutoff.js';
+import {
+  CRM_DASHBOARD_CUTOVER_DATE,
+  CRM_DASHBOARD_CUTOVER_MONTH,
+} from './crmDashboardSourcePolicy.js';
 
 export const CLEAR_CONFIRMATION_TEXT = ADMIN_DATA_CLEAR_CONFIRMATION;
 export const CLEAR_ALL_CONFIRMATION_TEXT = '清空全部业务数据';
@@ -114,8 +118,16 @@ const IMPORT_REPLACE_LABELS = Object.freeze({
 
 const IMPORT_REPLACE_FILTERS = Object.freeze({
   fact_revenue_order: Object.freeze({
-    where: 'source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL',
+    where: "(source_sheet IS NULL OR source_sheet <> ? OR import_batch_id IS NOT NULL) AND COALESCE(source_row_hash, '') NOT LIKE 'crm:PaymentObj:%'",
     params: Object.freeze([CUSTOMER_WORKBOOK_PAYMENT_SHEET]),
+  }),
+  fact_revenue_channel_monthly: Object.freeze({
+    where: "COALESCE(source_workbook, '') <> 'CRM:纷享销客'",
+    params: Object.freeze([]),
+  }),
+  biz_target_monthly: Object.freeze({
+    where: "COALESCE(source_system, 'manual') <> 'crm'",
+    params: Object.freeze([]),
   }),
   fact_presale_trial_assignment: Object.freeze({
     where: 'trial_id IN (SELECT trial_id FROM fact_presale_trial WHERE data_origin <> ?)',
@@ -1004,8 +1016,33 @@ async function insertComputeOpeningBackfill(connection, rows) {
   }
 }
 
+function assertAdminImportRespectsCrmOwnership(sheets) {
+  const conflicts = [
+    ...sheets['10_组织目标']
+      .filter((row) => String(row.year_month) >= CRM_DASHBOARD_CUTOVER_MONTH)
+      .map((row) => ({ sheet: '10_组织目标', row: row.__rowNumber, value: row.year_month })),
+    ...sheets['20_公司月回款']
+      .filter((row) => String(row.year_month) >= CRM_DASHBOARD_CUTOVER_MONTH)
+      .map((row) => ({ sheet: '20_公司月回款', row: row.__rowNumber, value: row.year_month })),
+    ...sheets['21_自营订单']
+      .filter((row) => String(row.stat_date).slice(0, 10) >= CRM_DASHBOARD_CUTOVER_DATE)
+      .map((row) => ({ sheet: '21_自营订单', row: row.__rowNumber, value: row.stat_date })),
+    ...sheets['22_回款日报']
+      .filter((row) => String(row.stat_date).slice(0, 10) >= CRM_DASHBOARD_CUTOVER_DATE)
+      .map((row) => ({ sheet: '22_回款日报', row: row.__rowNumber, value: row.stat_date })),
+  ];
+  if (!conflicts.length) return;
+  throw new AdminDataOperationError(
+    '完整工作簿包含 2026-08 起由 CRM 管理的回款或目标，已拒绝覆盖 CRM 权威数据。',
+    'CRM_DASHBOARD_SOURCE_OWNED',
+    409,
+    { conflicts },
+  );
+}
+
 export async function persistValidatedAdminData(connection, parsed, { fileName, protectedRefs } = {}) {
   const { sheets } = parsed;
+  assertAdminImportRespectsCrmOwnership(sheets);
   const refs = await upsertImportManagedData(connection, sheets, protectedRefs);
   for (const table of IMPORT_REPLACE_TABLES) {
     const filter = importReplaceFilter(table);
