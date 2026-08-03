@@ -1,3 +1,5 @@
+// 更新时间: 2026-08-03 CST
+// 更新内容: 修复日度算力用量趋势 tooltip 仍按旧序列名取值而错误显示 0 万。
 // 更新时间: 2026-07-31 CST
 // 更新内容: 客户派生 KPI 等全量客户同步完成后一次展示，避免部分数据逐页跳动。
 // 更新时间: 2026-07-31 CST
@@ -850,7 +852,7 @@ function buildTrendOption({ trend, tokens }) {
         const bucket = buckets[params[0]?.dataIndex] ?? null;
         return [
           tooltipHeader(`${bucket?.range || params[0]?.axisValue || ''} 算力用量`),
-          tooltipRow({ color: usageColor, label: '积分用量', value: formatWan(params.find((item) => item.seriesName === '积分用量')?.value || 0) }),
+          tooltipRow({ color: usageColor, label: '积分用量', value: formatWan(params.find((item) => item.seriesName === '算力用量')?.value || 0) }),
         ].join('');
       },
     },

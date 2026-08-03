@@ -205,6 +205,8 @@ test('keeps only compute usage in the compute trend chart with clear non-fluores
   assert.match(computePageSource, /itemGap:\s*22/);
   assert.match(computePageSource, /textStyle:\s*\{[\s\S]*?color:\s*txt,[\s\S]*?fontSize:\s*18,[\s\S]*?fontWeight:\s*850,[\s\S]*?textShadowColor:\s*usePlainChartText \? 'transparent' : 'rgba\(0,0,0,\.55\)',[\s\S]*?textShadowBlur:\s*usePlainChartText \? 0 : 8,[\s\S]*?\}/);
   assert.match(computePageSource, /name:\s*'算力用量'[\s\S]*?type:\s*'bar'/);
+  assert.match(usageTrendSource, /label:\s*'积分用量',\s*value:\s*formatWan\(params\.find\(\(item\) => item\.seriesName === '算力用量'\)\?\.value \|\| 0\)/);
+  assert.doesNotMatch(usageTrendSource, /seriesName === '积分用量'/);
   assert.match(usageTrendSource, /type:\s*'line'[\s\S]*?smooth:\s*true[\s\S]*?symbol:\s*'circle'[\s\S]*?symbolSize:\s*7/);
   assert.match(computePageSource, /const usagePeakLineColor = tokens\.semanticGoal;/);
   assert.match(computePageSource, /const usagePeakLabelColor = tokens\.chartText;/);
