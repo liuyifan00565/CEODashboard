@@ -1,3 +1,4 @@
+<!-- Update time: 2026-08-03 CST | Update content: Added the separate CRM sales-pipeline page and documented its inventory-based lead/opportunity metrics and data-quality limits. -->
 <!-- Update time: 2026-08-03 CST | Update content: Set Fxiaoke CRM as the authoritative revenue and target source from 2026-08, with no manual or Excel target fallback after cutover. -->
 <!-- Update time: 2026-07-31 CST | Update content: 目标维护只展示月度金额，移除财务对账和待归属入口；所有部门可填写月度目标，全年目标保留已填月份并只向空白月份分配余额。 -->
 <!-- Update time: 2026-07-29 CST | Update content: 首页两张开户卡改为「新增试用版」「新增正式版」；开户口径由积分看板 new_customer_num 换成账号维表 opened_at 逐日汇总，并按版本拆成三组存入 fact_opening_account_daily；卡内改显示户数增减，sparkline 改为补零后的近 15 个自然日。 -->
@@ -105,6 +106,8 @@
 - 续费二级粒度：`fact_renewal_daily` 分别按截至 D-1 的当月、当年聚合；日卡严格取 D-1，前日对比严格取 D-2，不再让 D0/未来的 `MAX(stat_date)` 抢占日卡。后端为每个渠道/版本固定补齐 `day/month/year` 三个对象，某粒度没有真实事实时该对象为 0 值；前端不再在缺失年/日粒度时回退复用月度数据。
 
 ## 其他模块
+
+- CRM 销售管道：`GET /api/crm-pipeline` 直接读取 `crm_object_record` 中当前仍存在的 `LeadsObj`、`NewOpportunityObj` 与客户名称关联所需的 `AccountObj`。默认 KPI 与图表只计 `life_status=normal`；进行中商机取 `sales_status=1`，已赢单取 `sales_status=2`。已知管道金额只汇总已填写 `amount` 的进行中商机并返回金额完整度，缺失值不按 0 元补齐。线索和商机缺少已验证的逐条转换关联，因此不计算推测性转化率。完整字段映射见 [`crm-sales-pipeline-dashboard.md`](crm-sales-pipeline-dashboard.md)。
 
 - 渠道费用：`biz_channel_cost_monthly.operations_amount_yuan` 兼容存储 all-inclusive `费用`；`server/importAllInclusiveFees.js` 读取 `福客2026费用（5-6月）.xlsx` 中每月 `费用` 行，`线上自营` 映射线上，`南棠 + 云栖代理 + 犀牛代理 + 其他代理` 合并代理，`线下-华南` 映射华南线下，`线下-杭州` 映射华东线下。该工作簿的 `费用` 已包含运营和人工，因此导入时把同月同渠道 `labor_amount_yuan` 写为 `0`，避免费比分母重复叠加。
 - 旧人力字段仍保留兼容：`biz_channel_cost_monthly.labor_amount_yuan` 非 `NULL` 时继续进入 `totalCost = operationsCost + laborCost`；未使用 all-inclusive 工作簿的月份仍可按旧维护逻辑由渠道人力或 `biz_labor_cost_monthly` 兜底（当月全部启用渠道都完成配置后按渠道求和，否则回退历史 `cost_type=sales`）。市场部 `marketing` 与交付部 `delivery` 人力始终独立读取并计入公司人力和总成本，不分摊到销售渠道 ROI。5-6 月费用导入后，前端费比展示统一显示“费用”，不再拆成“运营 + 人力”。

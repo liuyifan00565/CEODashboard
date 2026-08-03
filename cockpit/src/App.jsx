@@ -69,6 +69,7 @@ const CUSTOMER_SYNC_PAGE_SIZE = 200;
 // AIAnalysisWidget 常驻侧栏、启动即加载，无需预取。
 const loadComputeUsagePageChunk = () => import('./components/ComputeUsagePage');
 const loadCurrentCustomersPageChunk = () => import('./components/CurrentCustomersPage');
+const loadCrmPipelinePageChunk = () => import('./components/CrmPipelinePage');
 const loadDeliveryPanelChunk = () => import('./components/DeliveryPanel');
 const loadMaintenancePageChunk = () => import('./components/MaintenancePage');
 const loadAdminDataPageChunk = () => import('./components/AdminDataPage');
@@ -76,6 +77,7 @@ const loadAdminAccountsPageChunk = () => import('./components/AdminAccountsPage'
 const AIAnalysisWidget = lazy(() => import('./components/AIAnalysisWidget'));
 const ComputeUsagePage = lazy(loadComputeUsagePageChunk);
 const CurrentCustomersPage = lazy(loadCurrentCustomersPageChunk);
+const CrmPipelinePage = lazy(loadCrmPipelinePageChunk);
 const DeliveryPanel = lazy(loadDeliveryPanelChunk);
 const MaintenancePage = lazy(loadMaintenancePageChunk);
 const AdminDataPage = lazy(loadAdminDataPageChunk);
@@ -139,6 +141,7 @@ export default function App() {
   const isMaintenancePage = maintenanceMode;
   const isComputePage = activeMenu === 'compute';
   const isCurrentCustomersPage = activeMenu === 'current-customers';
+  const isCrmPipelinePage = activeMenu === 'crm-pipeline';
   const isDeliveryPage = activeMenu === 'delivery';
   const activeChannelKey = getDashboardChannelKey(activeMenu);
   const sidebarBrandMeta = formatBusinessAsOfDate(analysisMeta.businessAsOfDate)
@@ -280,6 +283,7 @@ export default function App() {
     if (dashboardDataState.status !== 'ready') return;
     loadComputeUsagePageChunk();
     loadCurrentCustomersPageChunk();
+    loadCrmPipelinePageChunk();
     loadDeliveryPanelChunk();
     loadMaintenancePageChunk();
   }, [dashboardDataState.status]);
@@ -716,6 +720,8 @@ export default function App() {
                 </main>
               ) : isCurrentCustomersPage ? (
                 <CurrentCustomersPage />
+              ) : isCrmPipelinePage ? (
+                <CrmPipelinePage />
               ) : isComputePage ? (
                 <ComputeUsagePage
                   searchTerm={searchTerm}

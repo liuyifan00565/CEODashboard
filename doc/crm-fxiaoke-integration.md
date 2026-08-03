@@ -1,3 +1,4 @@
+<!-- Update time: 2026-08-03 CST | Update content: Added the page-scoped CRM sales-pipeline dashboard for current leads and opportunities, with explicit amount coverage and no inferred conversion rate. -->
 <!-- Update time: 2026-08-03 CST | Update content: Treat CRM as real production data and make it the authoritative dashboard revenue and target source from 2026-08-01, with atomic publication, source-conflict checks, and source-absence tracking. -->
 <!-- Update time: 2026-07-31 CST | Update content: Previous test-only policy, superseded by the 2026-08-03 production-source decision. -->
 <!-- Update time: 2026-07-31 CST | Update content: Added the CRM rebuild control to System Management > All Data Management and documented its deployment-recovery role. -->
@@ -10,6 +11,8 @@
 # 纷享销客 CRM 集成
 
 CRM 数据链路：纷享销客 OpenAPI → `crm_*` 原始镜像 → 经营回款与目标映射。CRM 数据是生产业务数据；从 **2026-08-01** 起，CRM 是经营看板回款与目标的唯一权威来源。此前月份保留既有 Excel/维护历史口径，不做追溯重写。
+
+同一原始镜像还驱动“销售管道”页面：`LeadsObj` 与 `NewOpportunityObj` 用于线索/商机结构、阶段、来源、负责人和明细分析，`AccountObj` 用于解析商机客户名称。完整指标口径见 [`crm-sales-pipeline-dashboard.md`](crm-sales-pipeline-dashboard.md)。
 
 ## 认证方式：采用旧版传参
 

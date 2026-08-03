@@ -17,6 +17,7 @@ export const PAGES = Object.freeze([
   { key: 'overview', name: '经营总览', group: 'dashboard' },
   { key: 'compute', name: '积分用量', group: 'dashboard' },
   { key: 'delivery', name: '试用转化', group: 'dashboard' },
+  { key: 'crm-pipeline', name: '销售管道', group: 'dashboard' },
   { key: 'current-customers', name: '客户概览', group: 'dashboard' },
   { key: 'update-monitor-maintenance', name: '数据更新看板', group: 'maintenance' },
   { key: 'org-maintenance', name: '组织与人员', group: 'maintenance' },
@@ -108,4 +109,3 @@ export function resolveVisiblePages(role, pageKeys) {
   if (pageKeys == null) return [...(ROLE_PAGE_PRESETS[role] ?? [])];
   return normalizePageKeys(pageKeys);
 }
-

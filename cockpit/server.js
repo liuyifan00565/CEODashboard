@@ -66,11 +66,13 @@ import {
   handleCurrentCustomerSyncRequest,
 } from './server/currentCustomerSyncScheduler.js';
 import { handleCrmSyncStartRequest, handleCrmSyncStatusRequest } from './server/crmSyncApi.js';
+import { handleCrmPipelineRequest } from './server/crmPipeline.js';
 
 // 角色权限之上再叠一层页面门禁：账号在账户管理里没有勾选该页面时，对应接口一律 403。
 const requireAdminAccountsPage = requirePageAccess('admin-accounts', requireAccountManagement);
 const requireAdminDataImportPage = requirePageAccess('admin-data', requireBulkImportAccess);
 const requireAdminDataClearPage = requirePageAccess('admin-data', requireClearDataAccess);
+const requireCrmPipelinePage = requirePageAccess('crm-pipeline', requireAuth);
 
 const __filename = fileURLToPath(import.meta.url);
 const projectRoot = path.dirname(__filename);
@@ -160,6 +162,16 @@ const server = http.createServer((req, res) => {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       }
       res.end(JSON.stringify({ error: `售前试用数据接口异常：${err.message}` }));
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/crm-pipeline' && req.method === 'GET') {
+    requireCrmPipelinePage(handleCrmPipelineRequest)(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: `CRM 销售管道接口异常：${err.message}` }));
     });
     return;
   }

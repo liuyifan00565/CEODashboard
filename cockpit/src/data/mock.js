@@ -1159,6 +1159,7 @@ export const MENU = [
   { key: 'overview', name: '经营总览', channelKey: 'all' },
   { key: 'compute', name: '积分用量', channelKey: 'all' },
   { key: 'delivery', name: '试用转化', channelKey: 'all', icon: 'delivery' },
+  { key: 'crm-pipeline', name: '销售管道', channelKey: 'all', icon: 'target' },
   { key: 'current-customers', name: '客户概览', channelKey: 'all', icon: 'accounts' },
 ];
 
