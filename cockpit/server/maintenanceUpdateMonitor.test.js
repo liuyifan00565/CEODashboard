@@ -38,7 +38,7 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
     { key: 'renewal', name: '续费数据' },
     { key: 'computeSync', name: '积分用量同步' },
     { key: 'platformAccounts', name: '客户账号与转化识别' },
-    { key: 'crmTest', name: 'CRM 测试数据' },
+    { key: 'crmTest', name: 'CRM 经营数据' },
     { key: 'delivery', name: '交付订单' },
     { key: 'deliveryTarget', name: '交付目标' },
     { key: 'presaleTrial', name: '售前试用主记录' },
@@ -56,7 +56,7 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
   assert.equal(calledTables.has('fact_sales_member_monthly'), false);
   assert.deepEqual(
     [...new Set(snapshot.groups.map((group) => group.updateLabel))].sort(),
-    ['同步', '导入', '成本', '测试', '目标'].sort(),
+    ['同步', '导入', '成本', '目标'].sort(),
   );
   assert.equal(snapshot.groups.every((group) => [...group.updateLabel].length === 2), true);
   assert.deepEqual(
@@ -78,8 +78,8 @@ test('buildUpdateMonitorSnapshot follows the live-schema business and presale he
     },
     {
       updateTarget: '',
-      updateLabel: '测试',
-      syncKey: 'crm_test',
+      updateLabel: '同步',
+      syncKey: 'crm',
     },
   );
 });

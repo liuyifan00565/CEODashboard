@@ -73,6 +73,8 @@ CREATE TABLE biz_target_monthly (
   target_amount_yuan numeric(18,2) NOT NULL DEFAULT 0.00,
   target_opening_count integer NOT NULL DEFAULT 0,
   target_order_count integer NOT NULL DEFAULT 0,
+  source_system text NOT NULL DEFAULT 'manual',
+  source_row_hash text DEFAULT NULL,
   department_target_scope_id bigint GENERATED ALWAYS AS (CASE WHEN staff_id IS NULL THEN department_id ELSE NULL END) STORED,
   PRIMARY KEY (target_id),
   CONSTRAINT biz_target_monthly_uq_target_month_department UNIQUE (year_month, department_target_scope_id)

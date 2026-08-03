@@ -16,9 +16,9 @@ test('renders the CRM sync control only for the exact super-admin role', () => {
 
 test('opens an accessible confirmation for the fixed server-side CRM scope', () => {
   assert.match(controlSource, /<button[\s\S]*?onClick=\{openConfirmation\}[\s\S]*?>[\s\S]*?从 CRM 同步/);
-  assert.match(controlSource, /<AccessibleDialog[\s\S]*?open=\{confirmationOpen\}[\s\S]*?title="确认同步 CRM 测试数据"/);
-  assert.match(controlSource, /将同步 23 类已授权对象到 CRM 测试表，不会更新经营收入。/);
-  assert.match(controlSource, /经营收入继续以 Excel 导入为唯一来源/);
+  assert.match(controlSource, /<AccessibleDialog[\s\S]*?open=\{confirmationOpen\}[\s\S]*?title="确认同步 CRM 经营数据"/);
+  assert.match(controlSource, /将同步 23 类已授权对象，并刷新 2026 年 8 月起的经营回款与目标。/);
+  assert.match(controlSource, /CRM 是 2026 年 8 月起的经营回款与目标权威来源/);
   assert.match(controlSource, /onClick=\{closeConfirmation\}[\s\S]*?>取消<\/button>/);
   assert.match(controlSource, /onClick=\{confirmStart\}[\s\S]*?>[\s\S]*?确认同步/);
   assert.doesNotMatch(controlSource, /startCrmSync|fetchCrmSyncStatus|credentials|object selection/);

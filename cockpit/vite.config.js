@@ -8,6 +8,7 @@ import { handleComputeDataRequest, handleComputeCustomersRequest } from './serve
 import { handleComputeSyncRequest, startComputeSyncScheduler } from './server/computeSyncScheduler.js'
 import { handleCurrentCustomerSyncRequest } from './server/currentCustomerSyncScheduler.js'
 import { handleCrmSyncStartRequest, handleCrmSyncStatusRequest } from './server/crmSyncApi.js'
+import { handleCrmPipelineRequest } from './server/crmPipeline.js'
 import { handleDashboardDataRequest } from './server/dashboardData.js'
 import { handleMaintenanceImportRequest } from './server/maintenanceImport.js'
 import { handleMaintenanceDataRequest } from './server/maintenanceData.js'
@@ -130,6 +131,19 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
             }
             res.end(JSON.stringify({ error: `售前试用数据接口异常：${err.message}` }))
+          })
+        })
+        server.middlewares.use('/api/crm-pipeline', (req, res) => {
+          if (req.method !== 'GET') {
+            res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+            return
+          }
+          requirePageAccess('crm-pipeline', requireAuth)(handleCrmPipelineRequest)(req, res).catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+            }
+            res.end(JSON.stringify({ error: `CRM 销售管道接口异常：${err.message}` }))
           })
         })
         // 必须排在 /api/current-customers 之前：connect 按前缀顺序匹配，

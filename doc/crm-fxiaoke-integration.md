@@ -1,4 +1,7 @@
-<!-- Update time: 2026-07-31 CST | Update content: Mark CRM as test-only, disable all revenue mapping entrypoints, keep Excel as the sole revenue source, and remove the large sync block from Data Update. -->
+<!-- Update time: 2026-08-03 CST | Update content: Fixed the Beijing-timezone date caliber for payment dates and mirrored timestamps, mapped 黄俊伟代理部 (1034) to the agent channel, and recorded the live CRM data reality behind the empty August figures. -->
+<!-- Update time: 2026-08-03 CST | Update content: Added the page-scoped CRM sales-pipeline dashboard for current leads and opportunities, with explicit amount coverage and no inferred conversion rate. -->
+<!-- Update time: 2026-08-03 CST | Update content: Treat CRM as real production data and make it the authoritative dashboard revenue and target source from 2026-08-01, with atomic publication, source-conflict checks, and source-absence tracking. -->
+<!-- Update time: 2026-07-31 CST | Update content: Previous test-only policy, superseded by the 2026-08-03 production-source decision. -->
 <!-- Update time: 2026-07-31 CST | Update content: Added the CRM rebuild control to System Management > All Data Management and documented its deployment-recovery role. -->
 <!-- Update time: 2026-07-27 CST | Update content: Added the super-admin manual-sync operator flow, required/optional server configuration, status meanings, polling/concurrency behavior, and safe troubleshooting. -->
 <!-- Update time: 2026-07-24 CST | Update content: Documented manual-sync lifecycle, 30-minute orphan protection, and CLI skip-mapping behavior. -->
@@ -8,7 +11,9 @@
 
 # 纷享销客 CRM 集成
 
-CRM 数据落库链路：纷享销客 OpenAPI → `crm_*` 测试表。CRM 当前仍在测试，库内 CRM 数据视为假数据，不参与经营看板；收入数据唯一权威来源是 Excel 导入。未来正式切换必须经过单独代码与数据验收，不能只改日期或环境变量就启用。
+CRM 数据链路：纷享销客 OpenAPI → `crm_*` 原始镜像 → 经营回款与目标映射。CRM 数据是生产业务数据；从 **2026-08-01** 起，CRM 是经营看板回款与目标的唯一权威来源。此前月份保留既有 Excel/维护历史口径，不做追溯重写。
+
+同一原始镜像还驱动“销售管道”页面：`LeadsObj` 与 `NewOpportunityObj` 用于线索/商机结构、阶段、来源、负责人和明细分析，`AccountObj` 用于解析商机客户名称。完整指标口径见 [`crm-sales-pipeline-dashboard.md`](crm-sales-pipeline-dashboard.md)。
 
 ## 认证方式：采用旧版传参
 
@@ -50,15 +55,15 @@ CRM 数据落库链路：纷享销客 OpenAPI → `crm_*` 测试表。CRM 当前
 
 ## 落库结构
 
-CRM 数据只落到独立的 `crm_*` 测试表并保留原始 JSON。网页和 CLI 入口均固定跳过收入映射，不写 `fact_revenue_order`、`fact_revenue_channel_monthly` 或其它经营收入表。
+CRM 原始数据先落到独立的 `crm_*` 镜像表并保留 JSON；23 类对象全部成功后，再在同一业务事务中刷新 2026-08 起的 `fact_revenue_order`、`fact_revenue_channel_monthly` 与 `biz_target_monthly`。任一对象同步为 `partial` 时不发布新的经营快照。
 
 | 表 | 用途 |
 | --- | --- |
 | `crm_sync_run` | 每次同步的批次记录：状态、对象数、记录数、失败原因 |
-| `crm_object_record` | 对象记录，主键 `(object_api_name, record_id)`，`payload` 以 JSONB 原样保留 |
+| `crm_object_record` | 对象记录，主键 `(object_api_name, record_id)`，`payload` 以 JSONB 原样保留；`source_absent_at` 标记全量查询中已消失的上游记录 |
 | `crm_object_schema` | 对象字段结构快照（字段名、标签、类型、是否自定义、选项），用于上线前后做字段差异比对 |
 
-`payload` 保留原始 JSON 的原因：CRM 在 8 月上线前仍在配置，字段会继续调整，原样保留可避免字段变更导致丢数，字段映射可后置。
+`payload` 保留原始 JSON，便于字段变更追溯和重新映射。同步是全量查询：本次仍返回的记录会清空 `source_absent_at`，已不再返回的记录保留在镜像中并标记时间；经营映射只读取 `source_absent_at IS NULL` 的当前记录。
 
 字段命名约定：`__c` 自定义字段，`__r` 关联/枚举的显示值，`__l` 人员标签，`__relation_ids` 关联记录ID。
 
@@ -78,7 +83,7 @@ CRM 数据只落到独立的 `crm_*` 测试表并保留原始 JSON。网页和 C
 
 ### 网页手动同步
 
-主要入口位于 **系统管理 → 全量数据管理 → 部署后从外部 API 重建**。数据更新看板不再展示独立的大块 CRM 面板，只在“CRM 测试数据”行提供紧凑测试同步按钮。两个入口复用同一个任务和状态，不会启动两套同步。按钮只对角色严格等于 `super_admin` 的账号显示，接口也执行同样的严格角色校验；`ceo`、`admin`、`employee` 等其他角色均不能查看或调用。确认文案明确说明固定同步 23 类测试对象、只写 `crm_*` 表且不影响收入。
+主要入口位于 **系统管理 → 全量数据管理 → 部署后从外部 API 重建**。数据更新看板在“CRM 经营数据”行提供同步按钮。两个入口复用同一个任务和状态，不会启动两套同步。按钮只对角色严格等于 `super_admin` 的账号显示，接口也执行同样的严格角色校验；`ceo`、`admin`、`employee` 等其他角色均不能调用。确认文案明确说明同步 23 类授权对象，并刷新 2026 年 8 月起的回款与目标。
 
 任务由服务端后台执行，离开页面不会取消。页面每 2 秒查询一次状态，刷新或重新进入“数据更新监控”后会恢复当前批次及最近结果。运行中再次发起时接口返回 `409` 和当前批次，页面接管该批次继续展示进度，不会启动第二个任务。`success` 与 `partial` 结束后，页面会同时刷新更新监控和经营看板数据。
 
@@ -87,8 +92,8 @@ CRM 数据只落到独立的 `crm_*` 测试表并保留原始 JSON。网页和 C
 | 状态 | 含义与操作 |
 | --- | --- |
 | `running` | 后台仍在同步测试对象；等待页面轮询更新，不要重复发起。 |
-| `success` | 23 类测试对象同步完成；页面刷新测试数据状态。 |
-| `partial` | 批次完成，但至少一个对象因授权或接口问题失败；已成功的测试对象和记录仍保留。 |
+| `success` | 23 类对象同步完成，经营回款与目标原子刷新。 |
+| `partial` | 至少一个对象失败；已成功的原始镜像记录保留，但本批次不发布经营回款与目标。 |
 | `failed` | 批次已经预留，但对象同步未能完成；排查后重新发起。 |
 | `interrupted` | 服务进程中断后留下的运行批次已被超时保护标记为中断；确认没有旧任务仍在执行后重新发起。 |
 
@@ -103,6 +108,8 @@ FXIAOKE_PERMANENT_CODE
 FXIAOKE_USER_ID
 ```
 
+`FXIAOKE_TARGET_GOAL_RULE_ID` 可选：当 CRM 只有一个有效部门目标规则时可自动识别；存在多个规则时必须配置经营回款目标规则 ID，否则同步明确失败，不猜测目标口径。
+
 `FXIAOKE_DOMAIN` 可选，未配置时默认使用 `open.fxiaoke.com`。所有 CRM 环境键都禁止使用 `VITE_` 前缀，也禁止提交到 Git。若配置缺失，启动请求会在预留批次前返回安全的 `503` 错误，数据库不会因此新增一个 `failed` 批次；先在服务端补齐上述四项并重启 Node 服务，不要把值粘贴到浏览器。若结果为 `partial`，根据脱敏后的对象失败摘要检查纷享销客自建应用的对象级 `data/query` 授权以及“CRM对象通用接口 → 对象描述接口”授权；只补缺失授权后重新同步，不要扩大到写入类权限。
 
 ### CLI
@@ -116,22 +123,35 @@ npm run sync:crm -- --objects=AccountObj,ProductObj # 只同步指定对象
 
 单个对象失败不中断整体，失败原因写入 `crm_sync_run.error_message`，退出码为 1。
 
-网页手动同步固定使用 `DEFAULT_CRM_OBJECTS`；CLI 可用 `--objects` 缩小测试范围。两个入口都在代码中固定 `skipMapping: true`，不存在可由浏览器、命令参数或部署环境开启的收入映射开关。对象同步结束后写入 `success` / `partial` / `failed` 和 `finished_at`。
+网页手动同步固定使用 `DEFAULT_CRM_OBJECTS`；CLI 可用 `--objects` 缩小诊断范围。正式入口固定发布 CRM 经营映射；回款与目标在业务写锁和数据库事务内共同提交，任一映射失败则共同回滚。对象同步结束后写入 `success` / `partial` / `failed` 和 `finished_at`。
 
 并发与重启保护：进程内已有任务时始终拒绝重复启动；服务重启后，数据库中未结束且启动未满 30 分钟的 `running` 批次继续阻止新任务。达到 30 分钟后，服务会在同一数据库事务内把所有遗留 `running` 批次标记为 `interrupted`，再创建新批次，既避免立即重复拉取，也避免状态永久卡在运行中。
 
-## 收入口径设计（当前禁用）
+## 收入口径（2026-08-01 起生效）
 
-以下映射逻辑仅保留为未来设计参考，当前所有生产入口均禁用。CRM 测试数据曾试映射后已回滚；收入始终由 Excel 导入维护。正式启用前必须验证真实 CRM 数据完整性、归属、金额和退款口径，再通过显式代码变更开放，不采用自动日期切换。
+2026-08-01 之前保留现有历史口径；该日及之后由 CRM 同步重建。发布前检查同月非 CRM 月度事实和订单号冲突，发现冲突则整批失败，不覆盖其它来源。每次成功发布会先移除旧 CRM 派生行再按当前有效状态重建，避免回款作废后旧收入残留。
 
 - **以回款确认收入**：收入行来自 `PaymentObj`，不使用合同签约额。已签约但未回款的合同不计入收入。
 - **金额取含税** `PaymentObj.amount`。注意 `payment_amount` 恒为 `0.00`，不可使用；销售合同侧则相反，金额在自定义字段 `amount__c`，标准字段 `amount` 多为空。
 - **仅计 `life_status = normal`**：作废（`invalid`）与审批中（`under_review`）的回款不计入。
 - **归因取自关联销售合同**：通过 `PaymentObj.contract_number__c` 关联 `SaleContractObj`，带出产品版本 `product_version__c__r`、渠道来源 `customer_source__c__r`、客户 `customer_name__c__r`、负责人 `owner__r.name`、合同类型 `contract_type__c__r`。合同缺失时仍按回款金额入账，归因留空。
+- **日期按北京时区归月**：`payment_time` 等纯日期字段在 CRM 里存的是北京时间零点（即 UTC 前一天 16:00）。直接按 UTC 取日期会让所有回款早一天，**每月 1 号的回款还会被算进上个月**。`toStatDate` 先加 8 小时偏移再取日期，与 `computeUsageSync`、`platformAccountSync` 等其它同步的北京时区口径一致。`crm_object_record.crm_created_at` / `crm_modified_at` 同样按北京时区落库，销售管道页展示的日期才不会跨天错位。
 - **维度未命中不丢数**：产品版本可命中 `dim_product_version`；`dim_channel_source` 当前为空、`dim_staff` 存的是渠道商而非员工，命中不了的一律写入 `*_name_raw` 原始名称列。
 - 幂等键为 `fact_revenue_order.order_no`（取回款单号），`source_row_hash` 记为 `crm:PaymentObj:<记录ID>`。
 
-2026-07 试映射结果（已回滚）：7 条、合计 ¥414,000，其中 ¥264,400 属华东、¥149,600 归属部门填错。
+2026-07 历史对账快照：当时 7 条、合计 ¥414,000，其中 ¥264,400 属华东、¥149,600 的归属部门填写错误。该快照不进入 2026-08 起的生产切换范围。
+
+同步会为切换月到当前月写入 CRM 权威月度合计；当月没有 `normal` 回款时也显式写 0，防止其它来源静默回退。合同金额不是收入，只有 `PaymentObj` 的有效回款进入看板。
+
+## 目标口径（2026-08-01 起生效）
+
+- 目标来自 `GoalValueObj`，只读取 `life_status=normal`、`goal_type=1`（部门）且仍在全量源中的记录。
+- 读取 `fiscal_year` 与 12 个 `*_value` 月字段；2026-08 之前的历史目标不改写。
+- CRM 部门沿部门树归入线上、华南、华东、代理四个经营组织；同一年度父子部门都有目标时只采用最高层已配置目标，避免重复。
+- 同步发布时先清除 2026-08 起的原目标，再写 CRM 目标；CRM 返回 0 条目标时，看板明确得到空目标，不回退到人工或 Excel。
+- 对象同步成功但没有 2026-08 起可映射目标时，本次回款仍发布，任务状态显示“部分同步完成”并明确提示目标尚未就绪，避免把空目标误报为绿色成功。
+- 页面保存与 Excel 目标导入从 2026-08 起被拒绝，要求回 CRM 维护后重新同步。
+- 多个目标规则同时存在时必须配置 `FXIAOKE_TARGET_GOAL_RULE_ID`；不允许按顺序猜测。
 
 ### 必须同时写月度合计行
 
@@ -149,12 +169,30 @@ npm run sync:crm -- --objects=AccountObj,ProductObj # 只同步指定对象
 | 华南销售组 (1006) | `south` 华南线下 |
 | 华东销售组 (1007) | `east` 华东线下 |
 | 渠道部 (1008) | `agent` 代理 |
+| 黄俊伟代理部 (1034) | `agent` 代理 |
+
+黄俊伟代理部挂在线下营销中心 (1001) 下，与渠道部**平级**而不在其子树里，沿 `parent_id` 上溯落不到 1008。它是业务上明确的代理团队（当前持有 CRM 里唯一一份已签约合同），因此在 `DEPARTMENT_CHANNEL_ROOTS` 里显式补一条代理归并，属于明确的口径决定而非按名称猜测。若后续在 CRM 里把它改挂到渠道部下，这一条可以删掉。
 
 未落到上述任一子树的部门（如业务运营部、售前解决方案部、全国新业务营销部）保持未映射，并在同步结果的 `unmappedDepartments` 中列出，不做猜测归并。
 
 **渠道行只在归属完整时写入**：`v_revenue_company_monthly_allocated` 会把合计行金额按渠道行比例重新分摊，若只有部分收入能归到渠道，剩余部分会被并进已有渠道，导致该渠道被虚增（实测：华东实际 ¥264,400，写入后看板显示 ¥414,000）。因此当月渠道行之和不等于合计时，只写合计行。
 
 `dim_channel_source` 由 `AccountObj.account_source` 的 16 个选项种入（`source_code` 形如 `crm-account-source-1`），与渠道是不同维度：客户来源回答线索从哪来（京麦/抖音/小红书…），部门回答由哪个团队成交。
+
+## 切换后的数据现状（2026-08-03 实测）
+
+直连 CRM API 全量核对了 23 类对象。**切换已按计划生效，但当前经营数字确实是空的，这是如实反映而不是故障**：
+
+- `PaymentObj` 共 12 条，11 条 `invalid`，唯一 `normal` 的一条是 ¥16,800、回款日 2026-07-20，早于切换日。**2026-08 的 CRM 回款为 0**，同步会按口径显式写 0，看板当月收入为空。
+- `GoalValueObj` 返回 0 条，**目标为空**，与下方待办中的权限缺口一致。
+- `SaleContractObj` 共 17 条：12 条 `invalid`、1 条 `ineffective`、3 条 `under_review`、仅 1 条 `normal`（2026-07-3001，¥16,800，归属黄俊伟代理部）。8 月两份合同仍在审批中。11 条由「系统管理员」创建且客户填成本公司，是 7 月的试运行数据。
+- `RefundObj` 7 条全部 `invalid`。
+
+因此 2026 年 8 月看板显示 0 收入、空目标是当前 CRM 的真实状态：销售尚未在 CRM 里录入有效回款，财务也未配置目标。这一现状按「如实显示 0」处理，不回退到 Excel 或人工口径。
+
+对比之下，销售管道侧数据是真实可用的：客户 704、联系人 209、线索 131、商机 55，来源与阶段分布完整。注意两点边界——线索 131 条中 122 条属线上销售部（线下团队基本不录线索），商机 55 条中仅 15 条填了金额且 `close_date` / `expected_close_date` 全为空，因此不做加权预测与预计成交时间分析。文档 `crm-sales-pipeline-dashboard.md` 的口径与此一致。
+
+上文 2026-07 的历史对账快照（7 条 / ¥414,000）在 CRM 里已被全部作废，仅作为当时的记录保留，不再能从 API 复现。
 
 ## 字段参考文档
 
@@ -167,7 +205,7 @@ npm run sync:crm -- --objects=AccountObj,ProductObj # 只同步指定对象
 - 费用明细 `FeeDetailObj` 已授权但返回 `-2 system error`，是对象本身未启用，补授权无用。
 - 老商机 `OpportunityObj`、合同 `ContractObj` 未授权，且本项目不需要（分别由 `NewOpportunityObj`、`SaleContractObj` 取代），无需处理。
 - 供应商 `SupplierObj` 授权已撤销，同步列表中已移除；现有库内本就没有对应用途。
-- 目标规则 `GoalRuleObj` 返回 `50009 没有目标规则配置对象[查看列表]操作的功能权限`——这是**调用身份（尤娜）在 CRM 里的功能权限不足**，不是接口授权问题，需在角色权限里调整，与「精准指定接口」无关。
+- 当前 `GoalValueObj` 返回 0 条记录；`GoalRuleObj` 返回 `50009 没有目标规则配置对象[查看列表]操作的功能权限`。因此切换后的目标当前会显示为空。需给调用身份补“目标值/目标规则查看列表”功能权限并在 CRM 配置真实目标；这是上游业务准备项，不允许用旧目标静默兜底。
 - 交付（`ProjectObj` / `ProjectStageObj` / `ProjectTaskObj`）与工单（`CasesObj`）仍是纷享预设配置，未按本公司交付流程定制，且暂无数据。
 - 合同的 `signing_subject__c` 有 6 个签约主体，现有库内无对应维度。
 - 日常订正与月度覆盖（`business_daily_change_*`、`fact_revenue_monthly_override`）暂时保留。切换日之后的订正会与下次同步的 CRM 结果冲突，后续计划移除该能力。

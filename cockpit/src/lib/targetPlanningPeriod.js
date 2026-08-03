@@ -12,6 +12,13 @@ function selectedYearNumber(selectedYear) {
   return Number.isInteger(year) ? year : 0;
 }
 
+export const CRM_TARGET_CUTOVER_MONTH = '2026-08';
+
+function isCrmOwnedPeriod(year, month) {
+  return year > 0 && month > 0
+    && `${year}-${String(month).padStart(2, '0')}` >= CRM_TARGET_CUTOVER_MONTH;
+}
+
 const SUMMARY_MONTHS = Object.freeze({
   q1: [1, 2, 3],
   q2: [4, 5, 6],
@@ -45,6 +52,7 @@ export function buildTargetPlanningColumns(periodColumns = [], { selectedYear, r
         ...column,
         targetPhase: column?.month ? 'happened' : 'summary',
         targetCurrentMonth: false,
+        targetCrmOwned: column?.month ? isCrmOwnedPeriod(selected, column.month) : false,
       };
     }
 
@@ -54,6 +62,7 @@ export function buildTargetPlanningColumns(periodColumns = [], { selectedYear, r
         ...column,
         targetPhase: summaryMonths ? phaseForMonths(summaryMonths, selected, reporting) : 'summary',
         targetCurrentMonth: false,
+        targetCrmOwned: Boolean(summaryMonths?.some((month) => isCrmOwnedPeriod(selected, month))),
       };
     }
 
@@ -68,6 +77,7 @@ export function buildTargetPlanningColumns(periodColumns = [], { selectedYear, r
       ...column,
       targetPhase,
       targetCurrentMonth: targetPhase === 'current',
+      targetCrmOwned: isCrmOwnedPeriod(selected, column.month),
     };
   });
 }

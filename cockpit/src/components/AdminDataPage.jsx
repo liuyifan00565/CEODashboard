@@ -408,7 +408,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
 
       <div className="adm-responsibility-note adm-responsibility-note--super" role="note">
         <strong>系统级恢复边界</strong>
-        <span>完整工作簿会覆盖模板承载的数据，也会恢复“10_组织目标”中明确填写的未来目标，但不会从回款、客户或订单事实推导目标。未来计划由业务管理员在“目标与预期”维护。</span>
+        <span>完整工作簿会覆盖模板承载的数据，但只恢复“10_组织目标”中 2026 年 8 月前的历史目标，也不会从回款、客户或订单事实推导目标。切换后的经营目标由 CRM 同步。</span>
       </div>
 
       {(canSyncCompute || user?.role === 'super_admin') && (
@@ -423,7 +423,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
           <div className="adm-data-boundary" role="note" aria-label="部署数据边界">
             <div>
               <strong>可部署后同步</strong>
-              <p>积分汇总与日趋势、平台账号和客户资料、账号日级与等级快照、开户衍生数据、试用转正式识别；CRM 的 23 类授权对象当前仅同步到隔离测试表。</p>
+              <p>积分汇总与日趋势、平台账号和客户资料、账号日级与等级快照、开户衍生数据、试用转正式识别；CRM 的 23 类授权对象同步后刷新 2026 年 8 月起的回款与目标。</p>
             </div>
             <div>
               <strong>必须随恢复包保留</strong>
@@ -528,7 +528,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
             </summary>
             <div className="adm-danger-operations__body">
               <p className="adm-danger-operations__warning">
-                日常原始事实错误请重新导入对应工作簿，未来目标请在“目标与预期”维护。灾备恢复和永久清空都可能造成大范围数据丢失，请先核对实时影响。
+                日常原始事实错误请重新导入对应工作簿；2026 年 8 月起的经营回款与目标请在 CRM 维护后重新同步。灾备恢复和永久清空都可能造成大范围数据丢失，请先核对实时影响。
               </p>
               <AdminDataRollbackSection onDataChanged={onDataChanged} />
               <section className="adm-surface adm-danger-zone" aria-labelledby="admin-clear-all-title">
@@ -586,7 +586,7 @@ export default function AdminDataPage({ user, onDataChanged, onComputeSyncComple
             </div>
           ))}
         </dl>
-        <p className="adm-rollback-warning" role="note">人员或产品版本未出现在工作簿中时会被停用；未来目标与成本也不能由存量事实自动恢复。确认后还会继续检查待覆盖的历史日级修正记录；若两类风险同时存在，必须依次完成两次确认，最终请求会同时携带两枚状态令牌。</p>
+        <p className="adm-rollback-warning" role="note">人员或产品版本未出现在工作簿中时会被停用；未来成本不能由存量事实自动恢复，2026 年 8 月起的经营目标只由 CRM 同步。确认后还会继续检查待覆盖的历史日级修正记录；若两类风险同时存在，必须依次完成两次确认，最终请求会同时携带两枚状态令牌。</p>
         <footer className="adm-dialog__actions">
           <button className="adm-btn" type="button" onClick={() => setReplaceDataConfirmOpen(false)} disabled={status === 'importing'}>取消</button>
           <button className="adm-btn adm-btn--danger" type="button" onClick={() => handleImport({ confirmReplaceData: true })} disabled={status === 'importing'} data-autofocus>{status === 'importing' ? '导入中…' : '确认逐表覆盖并继续'}</button>

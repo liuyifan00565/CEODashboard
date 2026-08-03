@@ -65,14 +65,14 @@ test('combines version rows using aggregated recovery baselines', () => {
   );
 });
 
-test('defines overview, compute, delivery and current customers on the main nav', () => {
+test('defines overview, compute, delivery, CRM pipeline and current customers on the main nav', () => {
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '积分用量', '试用转化', '客户概览']
+    ['经营总览', '积分用量', '试用转化', '销售管道', '客户概览']
   );
   assert.deepEqual(
     MENU.map((item) => getDashboardChannelKey(item.key)),
-    ['all', 'all', 'all', 'all']
+    ['all', 'all', 'all', 'all', 'all']
   );
   // 客户概览页已于 2026-07-29 下线，主看板导航不再有该页。
   assert.equal(MENU.some((item) => item.key === 'customers'), false);
@@ -92,7 +92,7 @@ test('groups the complete data maintenance responsibility map', () => {
   assert.ok(MAINTENANCE_MENU.every((item) => item.section === undefined));
   assert.deepEqual(
     MENU.map((item) => item.name),
-    ['经营总览', '积分用量', '试用转化', '客户概览']
+    ['经营总览', '积分用量', '试用转化', '销售管道', '客户概览']
   );
 });
 
@@ -114,7 +114,7 @@ test('keeps metadata for every maintenance screen', () => {
   assert.equal(getMaintenancePageMeta('channel-maintenance').title, '渠道维护');
   assert.equal(getMaintenancePageMeta('presale-trial-maintenance').title, '试用数据导入');
   assert.equal(getMaintenancePageMeta('delivery-maintenance').title, '正式交付维护');
-  assert.equal(getMaintenancePageMeta('target-maintenance').scope, '所有部门 / 未来月份');
+  assert.equal(getMaintenancePageMeta('target-maintenance').scope, '历史目标 / CRM 当前目标');
   assert.equal(getMaintenancePageMeta('cost-maintenance').scope, '渠道投入 / 人力 / 收入调整');
   assert.equal(getMaintenancePageMeta('org-maintenance').scope, '部门 / 人员编码 / 业务角色');
   assert.equal(getMaintenancePageMeta('channel-maintenance').scope, '卫瓴线索来源字典');

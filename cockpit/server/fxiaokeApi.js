@@ -22,6 +22,7 @@ export function fxiaokeConfigFromEnv() {
     appSecret: process.env.FXIAOKE_APP_SECRET || '',
     permanentCode: process.env.FXIAOKE_PERMANENT_CODE || '',
     currentOpenUserId: process.env.FXIAOKE_USER_ID || '',
+    targetGoalRuleId: process.env.FXIAOKE_TARGET_GOAL_RULE_ID || '',
   };
 }
 

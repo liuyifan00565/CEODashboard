@@ -53,8 +53,8 @@ test('target maintenance removes reconciliation and pending-attribution sections
   assert.match(source, /row\.type === 'department' && row\.id !== 'summary-unassigned'/);
 });
 
-test('every real department month has a blank target input and the pill is centered close to the actual row', () => {
-  assert.match(source, /const editable = row\.type === 'department' && \(column\.month \|\| annual\)\s*&& row\.id !== 'summary-all' && row\.id !== 'summary-company-public';/);
+test('every pre-cutover department month has a target input and the pill is centered close to the actual row', () => {
+  assert.match(source, /const editable = row\.type === 'department' && \(column\.month \|\| annual\)\s*&& !column\.targetCrmOwned\s*&& row\.id !== 'summary-all' && row\.id !== 'summary-company-public';/);
   assert.doesNotMatch(source, /deptIdsWithChildren/);
   assert.match(source, /value=\{displayValue\}/);
   assert.match(source, /placeholder="填写"/);
@@ -73,10 +73,11 @@ test('annual target input preserves filled months and allocates only the blank m
   assert.match(source, /保留已填写月份，并把剩余全年目标平均分配到空白月份/);
 });
 
-test('future target months are presented as expectations without editable actual facts', () => {
-  assert.match(source, /未来目标不会由存量业务数据导入自动生成/);
+test('CRM-owned target months are readonly and identify CRM as the source', () => {
+  assert.match(source, /2026 年 8 月起目标由纷享销客 CRM 维护/);
+  assert.match(source, /!column\.targetCrmOwned/);
   assert.match(source, /column\.targetPhase === 'future'/);
-  assert.match(source, /未来预期/);
+  assert.match(source, /CRM 目标/);
   assert.match(source, /futurePlanningWindow/);
-  assert.match(source, /未来月份只维护目标预期；实际数据在业务发生后由事实数据形成/);
+  assert.match(source, /请在 CRM 修改后重新同步/);
 });

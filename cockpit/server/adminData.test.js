@@ -102,7 +102,7 @@ function nonEmptyImportWorkbook(grossAmount = 1) {
   return workbookFromMatrices(matrices);
 }
 
-function partialPlanImportWorkbook() {
+function partialPlanImportWorkbook({ targetMonth = '2026-08' } = {}) {
   const matrices = validMatrices();
   matrices['01_组织'].push(rowFor('01_组织', {
     department_code: 'root', department_name: '总部', sort_order: 1, is_enabled: 1,
@@ -111,7 +111,7 @@ function partialPlanImportWorkbook() {
     channel_key: 'online', channel_name: '线上', is_enabled: 1,
   }));
   matrices['10_组织目标'].push(rowFor('10_组织目标', {
-    year_month: '2026-08', department_code: 'root', target_amount_yuan: 100,
+    year_month: targetMonth, department_code: 'root', target_amount_yuan: 100,
     target_opening_count: 1, target_order_count: 2,
   }));
   matrices['12_渠道成本'].push(rowFor('12_渠道成本', {
@@ -1128,7 +1128,7 @@ test('non-empty partial plan sheets still require confirmation before replacing 
       ],
     },
   });
-  const workbook = partialPlanImportWorkbook();
+  const workbook = partialPlanImportWorkbook({ targetMonth: '2026-07' });
   const gateway = mockDailyCorrectionGateway();
   let confirmationToken = '';
   await assert.rejects(
@@ -1145,7 +1145,7 @@ test('non-empty partial plan sheets still require confirmation before replacing 
         && error.details?.replaceDataImpact?.existingRows === 5
         && error.details?.replaceDataImpact?.futureRows === 3
         && error.details?.replaceDataImpact?.incomingRows === 3
-        && error.details?.replaceDataImpact?.incomingFutureRows === 3
+        && error.details?.replaceDataImpact?.incomingFutureRows === 2
         && targetImpact?.existingRows === 3
         && targetImpact?.incomingRows === 1;
     },
@@ -1162,7 +1162,26 @@ test('non-empty partial plan sheets still require confirmation before replacing 
   assert.equal(result.ok, true);
   assert.equal(result.replaceDataConfirmed, true);
   assert.equal(result.replaceDataImpact.incomingRows, 3);
-  assert.equal(connection.calls.some((call) => call.sql === 'DELETE FROM biz_target_monthly'), true);
+  assert.equal(connection.calls.some((call) => (
+    call.sql.startsWith('DELETE FROM biz_target_monthly')
+      && call.sql.includes("COALESCE(source_system, 'manual') <> 'crm'")
+  )), true);
+});
+
+test('full import rejects CRM-owned target months before replacement writes', async () => {
+  const connection = mockConnection();
+  const workbook = partialPlanImportWorkbook();
+  await assert.rejects(
+    importAdminDataWorkbook(workbook, {
+      actorUserId: 7,
+      connectionFactory: async () => connection,
+      dailyCorrectionGateway: mockDailyCorrectionGateway(),
+      now: Date.parse('2026-07-20T04:00:00.000Z'),
+    }),
+    (error) => error.code === 'CRM_DASHBOARD_SOURCE_OWNED'
+      && error.details?.conflicts?.some((item) => item.sheet === '10_组织目标' && item.value === '2026-08'),
+  );
+  assert.equal(connection.calls.some((call) => call.sql.startsWith('DELETE FROM')), false);
 });
 
 test('import replace confirmation token expires when a same-sized plan changes', async () => {

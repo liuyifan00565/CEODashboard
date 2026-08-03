@@ -10,7 +10,7 @@ test('presents the deploy-time boundary between API-rebuildable and packaged dat
   assert.match(pageSource, /可部署后同步/);
   assert.match(pageSource, /必须随恢复包保留/);
   assert.match(pageSource, /售前生命周期和历史转化日期/);
-  assert.match(pageSource, /CRM 的 23 类授权对象当前仅同步到隔离测试表/);
+  assert.match(pageSource, /CRM 的 23 类授权对象同步后刷新 2026 年 8 月起的回款与目标/);
   assert.match(pageSource, /全部经营回款与订单/);
 });
 

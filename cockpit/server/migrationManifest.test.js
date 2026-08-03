@@ -86,6 +86,7 @@ test('manifest includes compute, runtime, maintenance, presale, account, and cus
     '20260728_current_customer_snapshot',
     '20260728_sales_roster_channels',
     '20260731_presale_conversion_identity_channels',
+    '20260803_crm_authoritative_dashboard_source',
     '20260720_daily_data_correction',
     '20260721_drop_dead_tables',
     '20260721_drop_legacy_compute_tables',

@@ -19,6 +19,10 @@ test('current reporting year separates happened, current and future planning mon
     'happened', 'happened', 'happened', 'happened', 'happened', 'happened',
     'current', 'future', 'future', 'future', 'future', 'future',
   ]);
+  assert.deepEqual(columns.map((column) => column.targetCrmOwned), [
+    false, false, false, false, false, false, false,
+    true, true, true, true, true,
+  ]);
   assert.equal(describeFuturePlanningWindow(columns, 2026), '2026年8月—12月');
 });
 
@@ -33,8 +37,10 @@ test('future year treats all months as future expectations and historical year h
   });
 
   assert.equal(future.every((column) => column.targetPhase === 'future'), true);
+  assert.equal(future.every((column) => column.targetCrmOwned), true);
   assert.equal(describeFuturePlanningWindow(future, 2027), '2027年全年');
   assert.equal(history.every((column) => column.targetPhase === 'happened'), true);
+  assert.equal(history.every((column) => !column.targetCrmOwned), true);
   assert.equal(describeFuturePlanningWindow(history, 2025), '暂无未来月份');
 });
 
@@ -57,6 +63,7 @@ test('future-only quarter and full-year summaries inherit the expectation phase'
   assert.equal(currentYear.find((column) => column.key === 'q3').targetPhase, 'summary');
   assert.equal(currentYear.find((column) => column.key === 'q4').targetPhase, 'future');
   assert.equal(currentYear.find((column) => column.key === 'year').targetPhase, 'summary');
+  assert.equal(currentYear.find((column) => column.key === 'year').targetCrmOwned, true);
   assert.equal(futureYear.find((column) => column.key === 'year').targetPhase, 'future');
 });
 

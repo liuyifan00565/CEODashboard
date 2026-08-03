@@ -182,6 +182,7 @@ test('configured start returns a running HTTP-independent status after initializ
     recordCount: 0,
     errorMessage: null,
     revenue: null,
+    targets: null,
   });
   const insert = deps.dbs[0].calls.find((call) => call.type === 'execute' && /^INSERT INTO crm_sync_run/.test(call.sql));
   assert.deepEqual(insert.params.slice(0, 4), [42, DEFAULT_CRM_OBJECTS.length, 0, 0]);
@@ -227,7 +228,7 @@ test('missing CRM config reports only missing environment key names', async () =
   });
 });
 
-test('web service syncs exactly DEFAULT_CRM_OBJECTS without mapping test data into revenue', async () => {
+test('web service syncs exactly DEFAULT_CRM_OBJECTS and does not publish a partial source snapshot', async () => {
   const events = [];
   const done = deferred();
   const deps = dependencies({
@@ -333,8 +334,9 @@ test('success persists a JSON-safe summary without raw CRM records or credential
   );
   const persisted = JSON.parse(finalUpdate.params[3]);
   assert.deepEqual(persisted, {
-    objects: [{ apiName: DEFAULT_CRM_OBJECTS[0], fields: 3, records: 1, error: null }],
+    objects: [{ apiName: DEFAULT_CRM_OBJECTS[0], fields: 3, records: 1, sourceAbsent: 0, error: null }],
     revenue: result.revenue,
+    targets: null,
   });
   assert.equal(JSON.stringify(persisted).includes('secret-record'), false);
   assert.equal(JSON.stringify(persisted).includes('token-that-must-not-be-persisted'), false);
@@ -357,8 +359,24 @@ test('partial results persist the same JSON-safe summary shape', async () => {
     (call) => call.type === 'execute' && /^UPDATE crm_sync_run/.test(call.sql) && /result =/.test(call.sql),
   );
   assert.deepEqual(JSON.parse(finalUpdate.params[3]).objects, [
-    { apiName: DEFAULT_CRM_OBJECTS[0], fields: 0, records: 0, error: 'not authorized' },
+    { apiName: DEFAULT_CRM_OBJECTS[0], fields: 0, records: 0, sourceAbsent: 0, error: 'not authorized' },
   ]);
+});
+
+test('a successful object sync reports partial readiness when CRM has no mappable targets', async () => {
+  const deps = dependencies({
+    mapDashboardSources: async () => ({
+      revenue: { mapped: 0, skipped: [], unmappedDepartments: [] },
+      targets: { mapped: 0, skipped: [], sourceRecordCount: 0, goalRuleId: null },
+    }),
+  });
+
+  const result = await executeCrmSync({ actorUserId: 5 }, deps);
+
+  assert.equal(result.status, 'partial');
+  assert.equal(result.failedObjectCount, 0);
+  assert.equal(result.targets.insertedCount, 0);
+  assert.match(result.errorMessage, /CRM 未返回 2026 年 8 月起可映射的部门目标/);
 });
 
 test('raw-record markers in object errors are replaced before persistence and browser status', async () => {
@@ -451,6 +469,7 @@ test('getStatus returns the latest persisted run when no task is active', async 
     recordCount: 700,
     errorMessage: 'two objects failed',
     revenue: { insertedCount: 6, skippedCount: 2, unmappedDepartmentCount: 1 },
+    targets: null,
   });
   assert.equal(db.closed, true);
 });

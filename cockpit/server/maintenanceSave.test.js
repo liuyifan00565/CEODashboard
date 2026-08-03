@@ -264,7 +264,7 @@ test('saveTarget: authoritative company source rejects actual override but still
   assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override')), false);
 });
 
-test('saveTarget: future actual is rejected while future target plan remains writable', async () => {
+test('saveTarget: CRM-owned future target and not-yet-due actual are both rejected', async () => {
   const { conn, execs } = makeConn((sql) => {
     if (sql.includes('FROM dim_department WHERE department_id')) return [{ department_id: 1002, is_enabled: 1 }];
     if (sql === 'SELECT department_id, department_code, parent_id FROM dim_department') {
@@ -283,10 +283,11 @@ test('saveTarget: future actual is rejected while future target plan remains wri
     actual_amount_wan: 88.5,
   }], { now: Date.parse('2026-07-17T04:00:00.000Z') });
 
-  assert.equal(result.written, 1);
-  assert.equal(result.skipped, 1);
-  assert.match(result.errors[0].message, /D-1 报告月 2026-07/);
-  assert.ok(execs.some((entry) => entry.sql.startsWith('INSERT INTO biz_target_monthly')));
+  assert.equal(result.written, 0);
+  assert.equal(result.skipped, 2);
+  assert.match(result.errors[0].message, /CRM 统一提供/);
+  assert.match(result.errors[1].message, /D-1 报告月 2026-07/);
+  assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO biz_target_monthly')), false);
   assert.equal(execs.some((entry) => entry.sql.startsWith('INSERT INTO fact_revenue_monthly_override')), false);
 });
 

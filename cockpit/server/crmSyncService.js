@@ -3,7 +3,7 @@ import {
   createFxiaokeSession,
   fxiaokeConfigFromEnv,
 } from './fxiaokeApi.js';
-import { mapCrmRevenueToOrders } from './fxiaokeRevenueMapping.js';
+import { mapCrmDashboardSources } from './fxiaokeDashboardMapping.js';
 import { DEFAULT_CRM_OBJECTS, syncFxiaokeObjects } from './fxiaokeSync.js';
 
 /** After a restart, keep a persisted running row protected for 30 minutes before treating it as orphaned. */
@@ -57,11 +57,15 @@ function validateConfig(config) {
 }
 
 function resolveDependencies(dependencies = {}) {
+  const mapDashboardSources = dependencies.mapDashboardSources
+    ?? (dependencies.mapRevenue
+      ? async (connection) => ({ revenue: await dependencies.mapRevenue(connection), targets: null })
+      : mapCrmDashboardSources);
   return {
     createConnection: dependencies.createConnection ?? createDbConnection,
     createSession: dependencies.createSession ?? createFxiaokeSession,
     syncObjects: dependencies.syncObjects ?? syncFxiaokeObjects,
-    mapRevenue: dependencies.mapRevenue ?? mapCrmRevenueToOrders,
+    mapDashboardSources,
     getConfig: dependencies.getConfig ?? fxiaokeConfigFromEnv,
     now: dependencies.now ?? (() => new Date()),
   };
@@ -143,12 +147,24 @@ function normalizeRevenue(result) {
   };
 }
 
+function normalizeTargets(result) {
+  if (result == null) return null;
+  const skipped = result.skippedCount ?? result.skipped ?? 0;
+  return {
+    insertedCount: normalizedCount(result.insertedCount ?? result.mapped),
+    skippedCount: normalizedCount(Array.isArray(skipped) ? skipped.length : skipped),
+    sourceRecordCount: normalizedCount(result.sourceRecordCount),
+    goalRuleConfigured: Boolean(result.goalRuleId),
+  };
+}
+
 function summarizeObjects(results, sensitiveValues = []) {
   if (!Array.isArray(results)) return [];
   return results.map((item) => ({
     apiName: String(item?.apiName ?? ''),
     fields: normalizedCount(item?.fields),
     records: normalizedCount(item?.records),
+    sourceAbsent: normalizedCount(item?.sourceAbsent),
     error: item?.error == null
       ? null
       : sanitizeErrorMessage(item.error, sensitiveValues, 'CRM object sync failed.'),
@@ -169,6 +185,7 @@ function idleStatus() {
     recordCount: 0,
     errorMessage: null,
     revenue: null,
+    targets: null,
   };
 }
 
@@ -191,6 +208,7 @@ function normalizePersistedStatus(row, sensitiveValues = []) {
       ? null
       : sanitizeErrorMessage(row.error_message, sensitiveValues),
     revenue: normalizeRevenue(result?.revenue),
+    targets: normalizeTargets(result?.targets),
   };
 }
 
@@ -198,6 +216,7 @@ function copyStatus(status) {
   return {
     ...status,
     revenue: status.revenue ? { ...status.revenue } : null,
+    targets: status.targets ? { ...status.targets } : null,
   };
 }
 
@@ -279,6 +298,7 @@ async function finalizeRun(connection, status, objectSummary) {
   const summary = {
     objects: objectSummary,
     revenue: status.revenue,
+    targets: status.targets,
   };
   await connection.execute(`
     UPDATE crm_sync_run
@@ -312,6 +332,7 @@ function progressStatus(base, progress) {
     recordCount: normalizedCount(progress?.recordCount),
     errorMessage: null,
     revenue: null,
+    targets: null,
   };
 }
 
@@ -353,10 +374,16 @@ export async function executeCrmSync(options = {}, dependencies = {}) {
     const inferredFailedCount = objectSummary.filter((item) => item.error).length;
     const completedObjectCount = latestStatus?.completedObjectCount || objectSummary.length;
     const failedObjectCount = latestStatus?.failedObjectCount || inferredFailedCount;
-    const rawRevenue = skipMapping ? null : await deps.mapRevenue(connection);
-    const revenue = normalizeRevenue(rawRevenue);
+    const mappedSources = skipMapping || syncResult?.status === 'partial'
+      ? { revenue: null, targets: null }
+      : await deps.mapDashboardSources(connection, {
+        targetGoalRuleId: config.targetGoalRuleId || null,
+      });
+    const revenue = normalizeRevenue(mappedSources.revenue);
+    const targets = normalizeTargets(mappedSources.targets);
     const finishedAt = deps.now().toISOString();
-    const status = syncResult?.status === 'partial' ? 'partial' : 'success';
+    const targetSourceUnavailable = targets != null && targets.insertedCount === 0;
+    const status = syncResult?.status === 'partial' || targetSourceUnavailable ? 'partial' : 'success';
     const objectErrorMessage = objectSummary
       .filter((item) => item.error)
       .map((item) => `${item.apiName}: ${item.error}`)
@@ -370,10 +397,13 @@ export async function executeCrmSync(options = {}, dependencies = {}) {
       failedObjectCount,
       currentObject: null,
       recordCount: normalizedCount(syncResult?.recordCount ?? latestStatus?.recordCount),
-      errorMessage: status === 'partial' && objectErrorMessage
+      errorMessage: objectErrorMessage
         ? sanitizeErrorMessage(objectErrorMessage, sensitiveValues)
-        : null,
+        : targetSourceUnavailable
+          ? 'CRM 未返回 2026 年 8 月起可映射的部门目标；回款已刷新，目标保持为空。'
+          : null,
       revenue,
+      targets,
     };
 
     await finalizeRun(connection, terminalStatus, objectSummary);
@@ -396,6 +426,7 @@ export async function executeCrmSync(options = {}, dependencies = {}) {
         collectSensitiveValues(config, session),
       ),
       revenue: null,
+      targets: null,
     };
     if (connection && failedStatus.runId != null) {
       try {
@@ -439,9 +470,8 @@ export function createCrmSyncService(dependencies = {}) {
         const task = executeCrmSync({
           actorUserId: actorUserId ?? null,
           objects: DEFAULT_CRM_OBJECTS,
-          // CRM is still a test dataset. Revenue remains Excel-owned until a
-          // separate production cutover explicitly changes this server path.
-          skipMapping: true,
+          // CRM is the authoritative dashboard source from the configured cutover.
+          skipMapping: false,
           config,
           initialStatus: runningStatus,
           onProgress: async (status) => {

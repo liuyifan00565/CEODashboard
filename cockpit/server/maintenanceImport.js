@@ -13,6 +13,7 @@ import {
 import { getRevenueActualWritePolicy } from './revenueActualWritePolicy.js';
 import { chinaReportingMonth, chinaToday, isActualMonthDue } from './reportingCutoff.js';
 import { invalidateDailyDatasetPreviews } from './dailyDataCorrectionState.js';
+import { isCrmDashboardMonth } from './crmDashboardSourcePolicy.js';
 
 export function readJsonBody(req, limitBytes = 5 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -208,6 +209,15 @@ export async function persistTarget(connection, rows) {
   const errors = [];
 
   for (const row of rows) {
+    if (isCrmDashboardMonth(row.target_month)) {
+      skipped += 1;
+      errors.push({
+        row: null,
+        field: 'target_month',
+        message: `${row.target_month} 起经营目标由纷享销客 CRM 统一提供，请在 CRM 中维护后重新同步。`,
+      });
+      continue;
+    }
     const department = await resolveDepartmentByName(connection, String(row.department_name || '').trim());
     if (!department) {
       skipped += 1;

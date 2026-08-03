@@ -100,11 +100,11 @@ test('requires an independent state-bound confirmation for every replaced Excel 
 
 test('explains how full import, permanent clear, daily correction and future targets relate', () => {
   assert.match(adminDataSource, /完整工作簿会覆盖模板承载的数据/);
-  assert.match(adminDataSource, /“10_组织目标”中明确填写的未来目标/);
+  assert.match(adminDataSource, /“10_组织目标”中 2026 年 8 月前的历史目标/);
   assert.match(adminDataSource, /不会从回款、客户或订单事实推导目标/);
   assert.match(adminDataSource, /组织、渠道和渠道来源 Sheet 仅校验已有编码/);
   assert.match(adminDataSource, /日常原始事实错误请重新导入对应工作簿/);
-  assert.match(adminDataSource, /未来目标请在“目标与预期”维护/);
+  assert.match(adminDataSource, /2026 年 8 月起的经营回款与目标请在 CRM 维护后重新同步/);
   assert.match(adminDataSource, /永久清空都可能造成大范围数据丢失/);
   assert.match(adminDataSource, /外部同步积分事实/);
 });

@@ -1,4 +1,6 @@
 <!-- Update time: 2026-08-03 CST | Update content: 积分首包与经营总览并行预加载；全量客户健康数据按每页最多 10,000 条读取，当前客户规模只执行一次 180 天聚合，健康分仅在全量完成后计算一次；积分组件后台常驻预渲染，菜单切换不再卸载并重建健康面板和图表。 -->
+<!-- Update time: 2026-08-03 CST | Update content: Added the separate CRM sales-pipeline page and documented its inventory-based lead/opportunity metrics and data-quality limits. -->
+<!-- Update time: 2026-08-03 CST | Update content: Set Fxiaoke CRM as the authoritative revenue and target source from 2026-08, with no manual or Excel target fallback after cutover. -->
 <!-- Update time: 2026-07-31 CST | Update content: 目标维护只展示月度金额，移除财务对账和待归属入口；所有部门可填写月度目标，全年目标保留已填月份并只向空白月份分配余额。 -->
 <!-- Update time: 2026-07-29 CST | Update content: 首页两张开户卡改为「新增试用版」「新增正式版」；开户口径由积分看板 new_customer_num 换成账号维表 opened_at 逐日汇总，并按版本拆成三组存入 fact_opening_account_daily；卡内改显示户数增减，sparkline 改为补零后的近 15 个自然日。 -->
 <!-- Update time: 2026-07-29 CST | Update content: 公司月度回款停止按渠道占比摊回；渠道行只保留自己的收入与退款，结构行金额和无渠道退款进入「未归属」行，只计入公司合计与退款合计，不影响渠道费比。 -->
@@ -71,12 +73,12 @@
 
 ## 经营目标与回款
 
-- 目标维护页只跟踪部门月度回款金额与月度目标：所有真实部门（包括有下级的父部门）在 12 个月份均可直接填写目标，未设置的 0 值显示为空白填写框。「全年」目标也提供填写框；录入全年总额时保留已有非零月目标，只把剩余金额按 0.01 万精度平均分配到空白月份，尾差依月份顺序补齐，因此最终仍保存为 12 条月度目标，不新增年度事实。该页不再展示「财务对账」、「待归属」行或「处理待归属」入口，也不要求月度总额与日级明细对平；日级金额仅用于经营首页的下钻明细。
+- 目标维护页只跟踪部门月度回款金额与月度目标：2026-07 及以前的历史月份仍按既有维护口径回看；2026-08 起目标由纷享销客 CRM 独占，页面保存与 Excel 目标导入均拒绝写入，需在 CRM 修改后重新同步。CRM 同步按部门树汇总 `GoalValueObj` 月字段并写入 `biz_target_monthly.source_system='crm'`；0 条目标表示上游尚未配置，不回退旧目标。
 
 - 自营收入真实明细：`scripts/create_self_operated_revenue_tables.sql` 创建 `fact_revenue_order`。`server/importSelfOperatedRevenue.js` 读取月表中的日期、销售、客户、企微群、福客系统负责人、版本、订单号、销售实际业绩、价格、退款、备注和其他说明，并以 `1-4月` 汇总表的同序行补齐线索来源。图片备注公式无法转成可搜索文本，保留来源工作表和行号供回查。
 - 5 月 Book1/Book2 订单明细：`server/importMayOrderDetails.js` 只导入 `2026-05` 非 `试用/试用版` 行，保留来源工作簿、工作表和行号；Book1 归入 `代理`，Book2 默认归入 `线上`/`华南线下`，但行内明确标记 `代理` 的记录归入 `代理`。该脚本固定为“增量”模式，不按月份或文件删除、替换现有订单；同订单号只允许更新此前由 `may-order-details` 批次写入的 Book1/Book2 行，客户工作簿、网页修正、自营月表和无法确认来源的行均拒绝覆盖。空工作簿、重复或缺失订单号会在写入前整批拒绝。成功写入与 `revenue_order` 对应记录、旧手工删除记录及受影响年度 `revenue_daily` 的预览失效/撤销失效在同一事务完成。该明细用于人员下钻和人员排行，不填补公司月度权威总额与明细之间的缺口。
 - 6 月订单明细：`server/importJuneBusinessDetails.js` 导入 `Book3.xlsx` 中去重后的代理订单，并用 `6月提成核算-回款明细（最终定版）.xlsx` 的 `销售回款表明细` 导入线上、华南线下和华东线下订单；其中 `渠道/南棠` 行已在 Book3 中覆盖，不重复导入。`购买类型=试用` 或零金额 `试用版` 行不写入收入；`试用转正式` 且有 `需计算回款` 的行属于正式回款，继续写入订单。两个正式订单来源必须分别非空，提成工作簿的回款、试用转正式、退款 Sheet 也必须通过必需表头校验；空试用/退款结果不会隐式清旧数据。旧库若未具备非空订单号、稳定 UID、导入批次列和全局订单号唯一索引，也会在锁和事务之前拒绝。缺号使用来源行稳定键，空号重复行先按原始业务键去重；批内重复、其他来源占号和并发唯一键冲突均整批回滚。旧数据只按 `june-business-details` 批次和固定来源白名单替换，网页修正同号行显式接管，客户工作簿和未知来源不得覆盖；完成后同事务使涉及订单及修改前后年份的日数据撤销失效，所有 BIGINT 关系键以十进制字符串传递。该明细仍只服务人员/订单下钻，不补齐公司月度权威总额与明细之间的缺口，也不写任何积分表。
-- 公司级月度业绩：`scripts/create_revenue_monthly_tables.sql` 创建 `fact_revenue_channel_monthly`。同一业务年份存在可分配的公司月度记录时，`total` 是公司毛回款权威值；`v_revenue_company_monthly_allocated` 不再把 total 按渠道占比放大摊回，各 `channel` 行只保留自己的收入和退款，`total` 与渠道行之和的差额进入 `channel_id IS NULL` 的「未归属」行。不与订单或日报再次相加。
+- 公司级月度业绩：`scripts/create_revenue_monthly_tables.sql` 创建 `fact_revenue_channel_monthly`。2026-08 起 CRM 以 `PaymentObj.amount` 且 `life_status=normal` 的回款为收入，按月写 `source_workbook='CRM:纷享销客'` 的 `total`；无有效回款也显式写 0。同步发现同月非 CRM 月度事实或订单号冲突时整体失败，不覆盖其它来源。同一业务年份存在可分配的公司月度记录时，`total` 是公司毛回款权威值；各 `channel` 行只保留自己的收入和退款，差额进入 `channel_id IS NULL` 的「未归属」行。
 - 未归属行承接结构行金额（玺承、特殊渠道）和没有渠道归属的退款（玺承退款）。它只进入公司月度/年度合计与退款合计，不出现在任何经营渠道、渠道费比、渠道 ROI 或人员下钻中；因此各渠道回款之和不再等于月度合计，这是预期结果。恒等式为：渠道行金额 + 未归属行金额 = `total` 行金额。
 - 本月回款、年度累计回款、月趋势实际值：统一先读取 `v_revenue_gross_canonical` 的毛回款，再减 `v_revenue_refund_canonical`。来源按自然年依次选择公司月度、真实订单、日报/维护覆盖；公司月度启用时只统计具备完整渠道拆分的月份，不用只有线上范围的订单补齐公司总额。
 - `/api/dashboard-data` 同时返回 `kpi.monthRefund` 和 `kpi.yearRefund`，月度和年度主卡在回款大数字右侧分别显示本月退款金额、年度累计退款金额。
@@ -84,9 +86,9 @@
 - 人员业绩不再读取废弃的人员月汇总表。当订单级真实表启用时，即使同时存在公司月度事实，`salesMemberRows` 仍按订单 `staff_id` 汇总本月/年度实际回款；人员目标不再导入、查询或展示。没有人员订单时人员下钻显示空状态。
 - 历史订单的组织归属优先使用事实行保存的渠道，事实渠道缺失时才回退人员当前渠道/部门。因此人员调岗只改变后续事实默认归属，不会把历史业绩移动到新部门。
 - 本月目标、年度目标和月趋势目标使用 `biz_target_monthly.target_amount_yuan`，仅取 `staff_id IS NULL` 的部门级目标；本次公司业绩工作簿不导入目标。
-- 未来回款、开户和订单目标属于业务管理员明确维护的经营计划。客户工作簿和售前存量/专项导入只写不晚于北京时间今天且已经发生的事实，明天及未来事实在任何数据库写入前整批拒绝；未来到期计划可以保留，但不得提前派生终态。它们不得根据历史趋势、客户存量或导入月份自动新增或修改 `biz_target_monthly`。系统级完整工作簿是唯一可以恢复明确计划快照的入口：数据库已有组织目标、渠道成本或人力成本时，必须先确认现有与工作簿传入行数及未来月份影响；不完整 Sheet 会删除遗漏计划，空 Sheet 会清空对应计划。
-- 系统级完整工作簿也执行北京时间 D-1 截止校验：组织实际、公司月回款和日级/订单事实不能以“恢复”名义写入 D0 或未来实际；未来目标、成本和具有计划语义的售前到期字段不受该事实截止限制。
-- 目标维护同时读取并汇总金额、开户数和订单数：目标写入 `biz_target_monthly.target_amount_yuan / target_opening_count / target_order_count`，手工实际写入 `fact_revenue_monthly_override.recovered_amount_yuan / actual_opening_count / order_count`，各字段独立更新，不因只编辑一项而清零其余项。首次建立某组织月度实际覆盖且只提交部分字段时，服务端会在同一事务内锁定该业务键，并从 `v_revenue_gross_canonical` 按组织树聚合当前日报口径补齐未提交字段；没有任何权威来源行时拒绝写入，不能把数据库默认 0 当作业务事实。完成金额还不得低于同月同渠道 `fact_revenue_daily` 中所有 `dim_staff.is_sales = 1` 人员的回款合计；渠道优先取日报归属，缺失时回退人员渠道，页内保存和 Excel 导入共用同一服务端校验。只有能唯一映射到启用经营渠道的组织才能写入实际覆盖值；总部等无单一渠道的父级组织只能维护目标。若该自然年已由公司月度事实或真实订单选为权威回款源，维护页把实际完成显示为只读，保存与 Excel 导入都会拒绝写入注定不被 `v_revenue_gross_canonical` 采用的覆盖值，并提示应修改的权威来源。保存接口与 Excel 导入还会拒绝晚于 D-1 报告月的实际完成，但目标计划仍允许维护未来月份。同一月份存在父、子组织覆盖值时只采用最上层覆盖值；没有权威来源时继续使用日报/手工覆盖。统一视图输出毛回款，不包含运营成本或人力成本。
+- 2026-08 之前的目标属于业务管理员明确维护的历史计划；2026-08 起未来经营目标只允许在 CRM 维护。客户工作簿、售前导入和系统级完整工作簿均不得覆盖 CRM 权威月份，也不得根据历史趋势、客户存量或导入月份自动推导目标。
+- 系统级完整工作簿也执行北京时间 D-1 截止校验：组织实际、公司月回款和日级/订单事实不能以“恢复”名义写入 D0 或未来实际；成本和具有计划语义的售前到期字段不受该事实截止限制。组织目标仅允许恢复 2026-08 CRM 切换前的历史月份，切换后的目标不得通过工作簿写入。
+- 目标维护同时读取部门目标与实际事实：2026-08 前目标可维护，2026-08 起目标输入为只读 CRM 值；手工实际覆盖仍受权威回款源与 D-1 截止校验。CRM 目标同一月份存在父、子部门记录时只采用最高层配置，避免重复汇总；统一收入视图输出毛回款，不包含运营或人力成本。
 
 - 数据更新看板以所选年份计算要求日：当前报告年要求精确到 D-1，历史年要求到 12 月 31 日，未来年标记为未到统计期。D0/未来日事实不会算作“已更新”，而是单列为“超前数据异常”；月度目标、成本和交付目标检查要求月是否真实存在，不能再由预填的未来月份 `MAX(year_month)` 掩盖缺数。经营回款监控读取 `v_revenue_gross_canonical` 并显示 `source_kind`，同时反查日报、订单、公司月度和手工覆盖中的超前实际行。
 - 渠道目标：`biz_target_monthly.channel_id` 直接关联 `dim_channel` 按渠道汇总，仅取 `staff_id IS NULL` 的部门级目标。
@@ -105,6 +107,8 @@
 - 续费二级粒度：`fact_renewal_daily` 分别按截至 D-1 的当月、当年聚合；日卡严格取 D-1，前日对比严格取 D-2，不再让 D0/未来的 `MAX(stat_date)` 抢占日卡。后端为每个渠道/版本固定补齐 `day/month/year` 三个对象，某粒度没有真实事实时该对象为 0 值；前端不再在缺失年/日粒度时回退复用月度数据。
 
 ## 其他模块
+
+- CRM 销售管道：`GET /api/crm-pipeline` 直接读取 `crm_object_record` 中当前仍存在的 `LeadsObj`、`NewOpportunityObj` 与客户名称关联所需的 `AccountObj`。默认 KPI 与图表只计 `life_status=normal`；进行中商机取 `sales_status=1`，已赢单取 `sales_status=2`。已知管道金额只汇总已填写 `amount` 的进行中商机并返回金额完整度，缺失值不按 0 元补齐。线索和商机缺少已验证的逐条转换关联，因此不计算推测性转化率。完整字段映射见 [`crm-sales-pipeline-dashboard.md`](crm-sales-pipeline-dashboard.md)。
 
 - 渠道费用：`biz_channel_cost_monthly.operations_amount_yuan` 兼容存储 all-inclusive `费用`；`server/importAllInclusiveFees.js` 读取 `福客2026费用（5-6月）.xlsx` 中每月 `费用` 行，`线上自营` 映射线上，`南棠 + 云栖代理 + 犀牛代理 + 其他代理` 合并代理，`线下-华南` 映射华南线下，`线下-杭州` 映射华东线下。该工作簿的 `费用` 已包含运营和人工，因此导入时把同月同渠道 `labor_amount_yuan` 写为 `0`，避免费比分母重复叠加。
 - 旧人力字段仍保留兼容：`biz_channel_cost_monthly.labor_amount_yuan` 非 `NULL` 时继续进入 `totalCost = operationsCost + laborCost`；未使用 all-inclusive 工作簿的月份仍可按旧维护逻辑由渠道人力或 `biz_labor_cost_monthly` 兜底（当月全部启用渠道都完成配置后按渠道求和，否则回退历史 `cost_type=sales`）。市场部 `marketing` 与交付部 `delivery` 人力始终独立读取并计入公司人力和总成本，不分摊到销售渠道 ROI。5-6 月费用导入后，前端费比展示统一显示“费用”，不再拆成“运营 + 人力”。

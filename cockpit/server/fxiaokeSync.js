@@ -1,9 +1,13 @@
+// 更新时间: 2026-08-03 CST
+// 更新内容: 修正 toTimestamp 的时区口径。注释一直写的是北京时区，实现却按 UTC 落库，
+//          crm_created_at / crm_modified_at 整体早 8 小时，销售管道页展示的日期会跨天错位。
 // 更新时间: 2026-07-23 15:40:00 CST
 // 更新内容: 新增纷享销客 CRM 落库逻辑：对象字段结构与记录写入 crm_* 表，按 (对象, 记录ID) 幂等更新。
 
 import { describeObject, queryObjectRecords } from './fxiaokeApi.js';
 
 const ERROR_MESSAGE_MAX_LENGTH = 300;
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 function safeSyncErrorMessage(error, session) {
   let message = String(error?.message ?? 'CRM object sync failed.').replace(/\s+/g, ' ').trim();
@@ -65,7 +69,7 @@ export const DEFAULT_CRM_OBJECTS = Object.freeze([
 function toTimestamp(value) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return new Date(numeric).toISOString().slice(0, 19).replace('T', ' ');
+  return new Date(numeric + BEIJING_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ');
 }
 
 function textValue(value) {
@@ -109,8 +113,8 @@ async function upsertRecords(connection, apiName, records) {
     await connection.execute(`
       INSERT INTO crm_object_record
         (object_api_name, record_id, name, owner_id, owner_name, own_department_id,
-         life_status, is_deleted, crm_created_at, crm_modified_at, payload, synced_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+         life_status, is_deleted, crm_created_at, crm_modified_at, payload, synced_at, source_absent_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, NULL)
       ON CONFLICT (object_api_name, record_id) DO UPDATE SET
         name = EXCLUDED.name,
         owner_id = EXCLUDED.owner_id,
@@ -121,7 +125,8 @@ async function upsertRecords(connection, apiName, records) {
         crm_created_at = EXCLUDED.crm_created_at,
         crm_modified_at = EXCLUDED.crm_modified_at,
         payload = EXCLUDED.payload,
-        synced_at = CURRENT_TIMESTAMP
+        synced_at = CURRENT_TIMESTAMP,
+        source_absent_at = NULL
     `, [
       apiName,
       recordId,
@@ -138,6 +143,21 @@ async function upsertRecords(connection, apiName, records) {
     count += 1;
   }
   return count;
+}
+
+async function markSourceAbsentRecords(connection, apiName, records) {
+  const recordIds = records.map((record) => textValue(record?._id)).filter(Boolean);
+  const exclusion = recordIds.length
+    ? `AND record_id NOT IN (${recordIds.map(() => '?').join(', ')})`
+    : '';
+  const result = await connection.execute(`
+    UPDATE crm_object_record
+    SET source_absent_at = CURRENT_TIMESTAMP
+    WHERE object_api_name = ?
+      AND source_absent_at IS NULL
+      ${exclusion}
+  `, [apiName, ...recordIds]);
+  return Number(result?.[0]?.affectedRows ?? 0);
 }
 
 /**
@@ -167,11 +187,12 @@ export async function syncFxiaokeObjects(
   let recordCount = 0;
 
   for (const apiName of objects) {
-    const result = { apiName, fields: 0, records: 0, error: null };
+    const result = { apiName, fields: 0, records: 0, sourceAbsent: 0, error: null };
     try {
       result.fields = await upsertSchema(connection, apiName, await describeObject(session, apiName));
       const { records } = await queryObjectRecords(session, apiName);
       result.records = await upsertRecords(connection, apiName, records);
+      result.sourceAbsent = await markSourceAbsentRecords(connection, apiName, records);
       recordCount += result.records;
     } catch (error) {
       result.error = safeSyncErrorMessage(error, session);

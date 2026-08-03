@@ -1834,9 +1834,9 @@ test('uses sales filters followed directly by year month day in the KPI modal', 
   assert.doesNotMatch(kpiModalSource, /value:\s*'all',\s*label:\s*'全部'/);
 });
 
-test('target maintenance exposes a target input for every real department month', () => {
+test('target maintenance exposes inputs only for pre-cutover department months', () => {
   assert.match(maintenancePageSource, /function TargetPeriodCell\(\{ row, column, onEdit, onAnnualEdit, targetDraft \}\)/);
-  assert.match(maintenancePageSource, /const editable = row\.type === 'department' && \(column\.month \|\| annual\)\s*&& row\.id !== 'summary-all' && row\.id !== 'summary-company-public';/);
+  assert.match(maintenancePageSource, /const editable = row\.type === 'department' && \(column\.month \|\| annual\)\s*&& !column\.targetCrmOwned\s*&& row\.id !== 'summary-all' && row\.id !== 'summary-company-public';/);
   assert.doesNotMatch(maintenancePageSource, /deptIdsWithChildren/);
   assert.match(maintenancePageSource, /onAnnualEdit=\{handleAnnualEdit\}/);
   assert.match(maintenancePageSource, /targetDraft=\{targetDraft\}/);
