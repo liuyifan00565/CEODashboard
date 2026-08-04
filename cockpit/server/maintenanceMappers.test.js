@@ -5,7 +5,6 @@ import {
   buildTargetSnapshot,
   buildCostSnapshot,
   buildOrgSnapshot,
-  buildChannelSnapshot,
   buildDeliverySnapshot,
 } from './maintenanceMappers.js';
 
@@ -443,28 +442,4 @@ test('buildDeliverySnapshot maps formal delivery facts and targets to the mainte
     targets: [{ deliveryTargetId: '7001', yearMonth: '2026-07', engineerId: '2101', engineerName: '陈晨', targetOrders: 16 }],
     engineers: [{ staffId: '2101', staffName: '陈晨' }],
   });
-});
-
-test('buildChannelSnapshot maps groups and source enabled state', () => {
-  const channels = [
-    { channel_id: 3001, channel_name: '线上', parent_id: null, is_enabled: 1 },
-    { channel_id: 3002, channel_name: '线上子类', parent_id: 3001, is_enabled: 1 },
-  ];
-  const sources = [
-    { source_id: 7001, source_code: '1001', source_name: '百度搜索', channel_id: 3001, is_excluded: 0 },
-    { source_id: 7099, source_code: '9999', source_name: '测试', channel_id: null, is_excluded: 1 },
-  ];
-  const { groups, sources: srcs } = buildChannelSnapshot({ channels, sources });
-  assert.equal(groups[0].id, '3001');
-  assert.equal(groups[0].parentId, '');
-  assert.equal(groups[1].parentId, '3001');
-
-  const s1 = srcs.find((s) => s.code === '1001');
-  assert.equal(s1.groupId, '3001');
-  assert.equal(s1.enabled, true);
-  assert.equal(s1.excluded, false);
-
-  const s2 = srcs.find((s) => s.code === '9999');
-  assert.equal(s2.enabled, false);
-  assert.equal(s2.excluded, true);
 });

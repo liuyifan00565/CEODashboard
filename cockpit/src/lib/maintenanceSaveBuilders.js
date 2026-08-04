@@ -103,7 +103,7 @@ export function buildTargetSaveRows(rows, draft, year) {
 }
 
 /**
- * 成本维护：把同一渠道月份的运营与人力 draft 合并为一条渠道成本行。
+ * 成本维护：把同一业务大类月份的运营与人力 draft 合并为一条成本行。
  * 退款冲减是只读事实（统一退款统计），成本保存不再产出 refund 字段。
  * @returns {{ rows: Array, laborRows: Array }}
  */
@@ -111,7 +111,7 @@ export function buildCostSaveRows(snapshot, draft, year) {
   const rows = Array.isArray(snapshot?.rows) ? snapshot.rows : [];
   const departmentLaborRows = Array.isArray(snapshot?.laborRows) ? snapshot.laborRows : [];
   const channelRows = new Map(
-    rows.filter((r) => r && r.type === 'channel' && r.id != null).map((r) => [String(r.id), r]),
+    rows.filter((r) => r && r.type === 'channel' && /^\d+$/.test(String(r.id))).map((r) => [String(r.id), r]),
   );
 
   const costRowsByKey = new Map();
@@ -161,6 +161,18 @@ export function buildCostSaveRows(snapshot, draft, year) {
     rows: Array.from(costRowsByKey.values()),
     laborRows: Array.from(laborRowsByKey.values()),
   };
+}
+
+/**
+ * 业务大类维护：稳定键只读，页面只提交名称、上级和启用状态。
+ */
+export function buildBusinessCategorySaveRows(categories) {
+  return (Array.isArray(categories) ? categories : []).map((category) => ({
+    category_id: String(category.id ?? ''),
+    category_name: String(category.name ?? '').trim(),
+    parent_id: category.parentId == null || category.parentId === '' ? null : String(category.parentId),
+    is_enabled: category.enabled ? 1 : 0,
+  }));
 }
 
 /**
@@ -256,35 +268,4 @@ export function buildDeliverySaveData(orders, targets) {
       targetOrders: Math.max(0, Math.trunc(Number(row.targetOrders) || 0)),
     })),
   };
-}
-
-/**
- * 渠道维护：把本地新增渠道大类（new-channel-*）转成后端可落库行。
- * @returns {Array<{channel_id, channel_name, parent_id, is_enabled}>}
- */
-export function buildChannelGroupSaveRows(groups) {
-  return (Array.isArray(groups) ? groups : [])
-    .filter((group) => group && String(group.id || '').startsWith('new-channel-'))
-    .map((group) => ({
-      channel_id: String(group.id),
-      channel_name: String(group.name ?? ''),
-      parent_id: group.parentId == null || group.parentId === '' ? null : String(group.parentId),
-      is_enabled: group.enabled == null ? 1 : (group.enabled ? 1 : 0),
-    }));
-}
-
-/**
- * 渠道维护：从受控 sources state 映射成保存行 + 删除列表。
- * @param {Array} sources 当前 sources 本地 state（含新增/编辑后的最新值）
- * @param {string[]} deletedCodes 待删除的 source_code 列表
- * @returns {{ rows: Array<{source_code, source_name, channel_id, is_excluded}>, deletions: string[] }}
- */
-export function buildChannelSaveRows(sources, deletedCodes) {
-  const rows = (Array.isArray(sources) ? sources : []).map((s) => ({
-    source_code: String(s.code ?? ''),
-    source_name: String(s.name ?? ''),
-    channel_id: s.groupId == null || s.groupId === '' ? null : String(s.groupId),
-    is_excluded: s.excluded || s.enabled === false ? 1 : 0,
-  }));
-  return { rows, deletions: Array.isArray(deletedCodes) ? deletedCodes.filter(Boolean) : [] };
 }

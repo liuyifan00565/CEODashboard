@@ -17,11 +17,10 @@ import {
   distributeAnnualTargetAcrossBlankMonths,
   buildTargetSaveRows,
   buildCostSaveRows,
+  buildBusinessCategorySaveRows,
   buildOrgSaveRows,
   buildDepartmentSaveRows,
   buildDeliverySaveData,
-  buildChannelSaveRows,
-  buildChannelGroupSaveRows,
 } from '../lib/maintenanceSaveBuilders.js';
 import MaintenanceImportDialog from './MaintenanceImportDialog.jsx';
 import GlassSelect from './GlassSelect.jsx';
@@ -66,7 +65,7 @@ const MAINTENANCE_TITLE_TEXT = {
   'target-maintenance': '目标与预期',
   'cost-maintenance': '成本维护',
   'org-maintenance': '组织与人员',
-  'channel-maintenance': '渠道维护',
+  'channel-maintenance': '业务大类维护',
   'presale-trial-maintenance': '试用数据导入',
   'delivery-maintenance': '正式交付维护',
 };
@@ -74,7 +73,7 @@ const READONLY_MAINTENANCE_PAGES = new Set(['update-monitor-maintenance']);
 const UPDATE_MONITOR_REFRESH_MS = 60 * 60 * 1000;
 const TARGET_REPORTING_DATE_REFRESH_MS = 60 * 1000;
 
-// PAGE_RENDERERS 在文件底部（四个 forwardRef 子页定义之后）声明，避免 const 的 TDZ。
+// PAGE_RENDERERS 在文件底部（各 forwardRef 子页定义之后）声明，避免 const 的 TDZ。
 
 function formatWan(value) {
   return `${Number(value || 0).toLocaleString('zh-CN')} 万`;
@@ -264,11 +263,8 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
     ),
     'channel-maintenance': (
       <>
-        <button className="mnt-btn" type="button" onClick={onDownloadTemplate} disabled={saving}>下载模板</button>
-        <button className="mnt-btn" type="button" onClick={onImport} disabled={saving}>Excel导入</button>
-        <button className="mnt-btn" type="button" onClick={() => onPageAction('addChannelGroup')} disabled={saving}>新增大类</button>
-        <button className="mnt-btn" type="button" onClick={() => onPageAction('addSource')} disabled={saving}>新增来源</button>
-        <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存渠道'}</button>
+        <button className="mnt-btn" type="button" onClick={() => onPageAction('addBusinessCategory')} disabled={saving}>新增大类</button>
+        <button className="mnt-btn mnt-btn--primary" type="button" onClick={onSave} disabled={saving || !canSave}>{saving ? '保存中…' : '保存业务大类'}</button>
       </>
     ),
     'presale-trial-maintenance': (
@@ -307,7 +303,7 @@ function MaintenanceToolbar({ activePage, status, year, saving, canSave, showWri
                 ? <span className="mnt-saving-hint">正在写入数据库…</span>
                 : (importOnly
                     ? <span className="mnt-save-hint">按客户名称幂等写入</span>
-                    : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织、人员与渠道大类也会在保存后落库">页内可保存</span>))
+                    : <span className="mnt-save-hint" title="页内编辑保存后写入数据库；新增组织、人员与业务大类也会在保存后落库">页内可保存</span>))
             : <span className="mnt-save-hint">{updateMonitor ? '同步或前往维护' : '不写入数据库'}</span>}
         </div>
       </section>
@@ -719,7 +715,7 @@ const PresaleTrialMaintenancePage = forwardRef(function PresaleTrialMaintenanceP
         meta={`真实主记录 ${Number(summary?.businessTrials || 0).toLocaleString('zh-CN')} 条 · 本地种子 ${Number(summary?.seedTrials || 0).toLocaleString('zh-CN')} 条`}
         className="mnt-main-panel"
       >
-        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；回款、试用转正和退款请在“数据管理”按完整工作簿导入。本页不会创建未来目标或经营预期，系统会校验渠道、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
+        <p className="mnt-readonly-note">本页按客户名称导入已经发生的主记录、试用行为和人员归属，试用编码由系统自动生成维护；回款、试用转正和退款请在“数据管理”按完整工作簿导入。本页不会创建未来目标或经营预期，系统会校验业务大类、版本、交付人员与时间范围，且不会覆盖 local_seed。</p>
         <MatrixShell className="mnt-update-table-wrap">
           <table className="mnt-user-table mnt-update-table">
             <thead><tr><th>数据组</th><th>真实记录数</th><th>最近写入</th><th>数据表</th></tr></thead>
@@ -1426,17 +1422,17 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
 
   return (
     <section className="mnt-layout mnt-layout--cost">
-      <Panel title="渠道范围" meta={`${Math.max(0, channels.length - 1)} 个渠道`} className="mnt-side-panel">
-        <p className="mnt-scope-note">这里只选择成本归属范围；新增、改名或停用渠道请到“渠道维护”。</p>
+      <Panel title="业务大类范围" meta={`${Math.max(0, channels.length - 1)} 个大类`} className="mnt-side-panel">
+        <p className="mnt-scope-note">这里只选择成本归属范围；业务大类来自“业务大类维护”，名称和启用状态随维护结果更新。</p>
         <MaintenanceSideNav nodes={costNavNodes} activeId={selectedChannel} onSelect={setSelectedChannel} />
       </Panel>
       <div className="mnt-cost-stack">
-        <Panel title="渠道成本维护" meta={<SaveBadge status={status} />} className="mnt-main-panel">
+        <Panel title="业务大类成本维护" meta={<SaveBadge status={status} />} className="mnt-main-panel">
           <MatrixShell>
             <table className="mnt-matrix mnt-matrix--cost">
               <thead>
                 <tr>
-                  <th>渠道</th>
+                  <th>业务大类</th>
                   {MAINTENANCE_PERIOD_COLUMNS.map((column) => <th key={column.key}>{column.label}</th>)}
                 </tr>
               </thead>
@@ -1445,7 +1441,7 @@ const CostMaintenancePage = forwardRef(function CostMaintenancePage({ markDirty,
                   <tr key={row.id} {...getSelectableRowProps(`cost:${row.id}`, selectedCostRow, setSelectedCostRow, row.type === 'group' ? 'mnt-row--summary' : '')}>
                     <td className="mnt-name-cell">
                       <strong>{row.name}</strong>
-                      <span>{row.type === 'group' ? '渠道合计' : '明细渠道'}</span>
+                      <span>{row.type === 'group' ? '大类合计' : '大类明细'}</span>
                     </td>
                     {MAINTENANCE_PERIOD_COLUMNS.map((column) => {
                       const period = row.periods[column.key];
@@ -1747,212 +1743,109 @@ const OrgMaintenancePage = forwardRef(function OrgMaintenancePage({ markDirty, s
   );
 });
 
-const ChannelMaintenancePage = forwardRef(function ChannelMaintenancePage({ markDirty, status, groups: propGroups, sources: propSources }, ref) {
-  const [groups, setGroups] = useState(propGroups ?? []);
-  const [sources, setSources] = useState(
-    (propSources ?? []).map((s) => ({ ...s, _uid: s.code, _isNew: false })),
-  );
-  const [selectedGroup, setSelectedGroup] = useState('all');
-  const [selectedSourceRow, setSelectedSourceRow] = useState(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState('');
-  const deletedCodesRef = useRef([]);
-  const deletedGroupIdsRef = useRef([]);
-  const newCounterRef = useRef(0);
+const BusinessCategoryMaintenancePage = forwardRef(function BusinessCategoryMaintenancePage({ markDirty, categories: propCategories }, ref) {
+  const [categories, setCategories] = useState(propCategories ?? []);
+  const newCategoryCounterRef = useRef(0);
+
   useEffect(() => {
-    setGroups(propGroups ?? []);
-    setSources((propSources ?? []).map((s) => ({ ...s, _uid: s.code, _isNew: false })));
-    setPendingDeleteId('');
-    deletedCodesRef.current = [];
-    deletedGroupIdsRef.current = [];
-  }, [propGroups, propSources]);
-  const sourceCountByGroup = useMemo(() => {
-    const counts = new Map();
-    sources.forEach((source) => {
-      counts.set(source.groupId, (counts.get(source.groupId) ?? 0) + 1);
-    });
-    return counts;
-  }, [sources]);
-  const channelGroupNavItems = useMemo(() => [
-    { id: 'all', name: '全部渠道大类', parentId: '', count: sources.length, countText: '来源', enabled: true },
-    ...groups.map((group) => ({
-      ...group,
-      parentId: group.parentId || 'all',
-      count: sourceCountByGroup.get(group.id) ?? 0,
-      countText: '来源',
-    })),
-  ], [groups, sourceCountByGroup, sources.length]);
-  const channelGroupNavNodes = useMemo(
-    () => buildMaintenanceNavTree(channelGroupNavItems, { rootId: 'all', countText: '来源' }),
-    [channelGroupNavItems]
-  );
-  const selectedGroupIds = useMemo(
-    () => getDescendantIds(channelGroupNavItems, selectedGroup),
-    [channelGroupNavItems, selectedGroup]
-  );
-  const visibleSources = selectedGroup === 'all'
-    ? sources
-    : sources.filter((source) => selectedGroupIds.has(source.groupId));
-  const channelGroupChoices = useMemo(() => makeSelectOptions(groups, '选择渠道大类'), [groups]);
-  const selectedNewGroup = groups.find((group) => (
-    String(group.id) === String(selectedGroup) && String(group.id).startsWith('new-channel-')
-  ));
+    setCategories(propCategories ?? []);
+  }, [propCategories]);
 
-  useImperativeHandle(ref, () => ({
-    collect: () => {
-      const r = buildChannelSaveRows(sources, deletedCodesRef.current);
-      return { rows: r.rows, groups: buildChannelGroupSaveRows(groups), laborRows: [], deletions: r.deletions, groupDeletions: deletedGroupIdsRef.current };
-    },
-    addChannelGroup: () => addGroup(selectedGroup === 'all' ? '' : selectedGroup),
-    addSource,
-  }));
-
-  function updateGroup(groupId, patch) {
-    setGroups((currentGroups) => currentGroups.map((group) => (
-      String(group.id) === String(groupId) ? { ...group, ...patch } : group
+  function updateCategory(categoryId, patch) {
+    setCategories((current) => current.map((category) => (
+      String(category.id) === String(categoryId) ? { ...category, ...patch } : category
     )));
     markDirty();
   }
 
-  function updateSource(uid, patch) {
-    setSources((currentSources) => currentSources.map((s) => (s._uid === uid ? { ...s, ...patch } : s)));
-    markDirty();
-  }
-
-  function addGroup(parentId = '') {
-    const nextIndex = groups.length + 1;
-    const id = `new-channel-${nextIndex}`;
-    setGroups([
-      ...groups,
-      { id, name: `新增大类 ${nextIndex}`, parentId, enabled: true },
-    ]);
-    setSelectedGroup(id);
-    markDirty();
-  }
-
-  function addSource() {
-    newCounterRef.current += 1;
-    const uid = `new-${newCounterRef.current}`;
-    const groupId = selectedGroup === 'all' ? (groups[0]?.id || '') : selectedGroup;
-    setSources([
-      ...sources,
-      { _uid: uid, _isNew: true, code: String(9000 + newCounterRef.current), name: `新增来源 ${newCounterRef.current}`, groupId, enabled: true, excluded: false },
+  function addBusinessCategory() {
+    newCategoryCounterRef.current += 1;
+    const id = `new-category-${newCategoryCounterRef.current}`;
+    setCategories((current) => [
+      ...current,
+      { id, key: '', name: '', parentId: '', enabled: true },
     ]);
     markDirty();
   }
 
-  function deleteSource(source) {
-    setSources(sources.filter((s) => s._uid !== source._uid));
-    // 仅已落库的来源需要从数据库删除；新增未保存的来源只移除本地行
-    if (!source._isNew && source.code) {
-      deletedCodesRef.current.push(source.code);
-    }
+  function removeNewCategory(categoryId) {
+    setCategories((current) => current
+      .filter((category) => String(category.id) !== String(categoryId))
+      .map((category) => (
+        String(category.parentId) === String(categoryId) ? { ...category, parentId: '' } : category
+      )));
     markDirty();
   }
 
-  function deleteGroup(groupId) {
-    if (groupId === 'all') return;
-    const deleteIds = getDescendantIds(groups, groupId);
-    setGroups(groups.filter((group) => !deleteIds.has(group.id)));
-    setSources(sources.filter((source) => {
-      if (!deleteIds.has(source.groupId)) return true;
-      if (!source._isNew && source.code) deletedCodesRef.current.push(source.code);
-      return false;
-    }));
-    deletedGroupIdsRef.current = Array.from(new Set([
-      ...deletedGroupIdsRef.current,
-      ...Array.from(deleteIds).filter((id) => !String(id).startsWith('new-channel-')),
-    ]));
-    if (deleteIds.has(selectedGroup)) setSelectedGroup('all');
-    markDirty();
-  }
-
-  function renderChannelGroupAction(node) {
-    if (node.id === 'all') return null;
-    return (
-      <ConfirmDeleteAction
-        id={`channel:${node.id}`}
-        pendingId={pendingDeleteId}
-        setPendingId={setPendingDeleteId}
-        onConfirm={() => {
-          deleteGroup(node.id);
-          setPendingDeleteId('');
-        }}
-        title={`删除${node.name}`}
-      />
-    );
-  }
+  useImperativeHandle(ref, () => ({
+    collect: () => ({ rows: buildBusinessCategorySaveRows(categories) }),
+    addBusinessCategory,
+  }));
 
   return (
-    <section className="mnt-layout mnt-layout--channel">
-      <Panel title="渠道大类" meta={`${groups.length} 个大类`} className="mnt-side-panel">
-        <button className="mnt-btn mnt-local-action" type="button" onClick={() => addGroup(selectedGroup === 'all' ? '' : selectedGroup)}>新增大类</button>
-        {selectedNewGroup && (
-          <label className="mnt-channel-group-editor">
-            <span>新增大类名称</span>
-            <input
-              className="mnt-control"
-              value={selectedNewGroup.name}
-              onChange={(e) => updateGroup(selectedNewGroup.id, { name: e.target.value })}
-              aria-label="新增大类名称"
-            />
-          </label>
-        )}
-        <MaintenanceSideNav nodes={channelGroupNavNodes} activeId={selectedGroup} onSelect={setSelectedGroup} renderAction={renderChannelGroupAction} />
-      </Panel>
-      <Panel title="卫瓴线索来源" meta={<SaveBadge status={status} />} className="mnt-main-panel">
-        <button className="mnt-btn mnt-local-action" type="button" onClick={addSource}>新增来源</button>
-        <MatrixShell>
-          <table className="mnt-user-table mnt-source-table">
+    <section className="mnt-layout">
+      <p className="mnt-scope-note mnt-scope-note--page">
+        这里只维护经营统计使用的业务大类，不维护渠道来源。大类稳定标识不可修改；名称、上级关系和启用状态保存后立即生效。
+      </p>
+      <Panel title="业务大类" meta={`${categories.length} 个`}>
+        <MatrixShell className="mnt-matrix-wrap--short">
+          <table className="mnt-user-table mnt-category-table">
             <thead>
               <tr>
-                <th>来源编码</th>
-                <th>来源名称</th>
-                <th>归属渠道大类</th>
-                <th>启用</th>
-                <th>排除</th>
+                <th>稳定标识</th>
+                <th>大类名称</th>
+                <th>上级大类</th>
+                <th>启用状态</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {visibleSources.map((source) => (
-                <tr key={source._uid} {...getSelectableRowProps(`source:${source.code}`, selectedSourceRow, setSelectedSourceRow, source.excluded ? 'mnt-row--muted' : '')}>
-                  <td>
-                    {source._isNew ? (
-                      <input className="mnt-control" value={source.code} onChange={(e) => updateSource(source._uid, { code: e.target.value })} aria-label={`${source.name}来源编码`} />
-                    ) : (
-                      <code>{source.code}</code>
-                    )}
-                  </td>
-                  <td><input className="mnt-control" value={source.name} onChange={(e) => updateSource(source._uid, { name: e.target.value })} aria-label={`${source.name}来源名称`} /></td>
-                  <td>
-                    <GlassSelect className="mnt-control" value={String(source.groupId ?? '')} onChange={(value) => updateSource(source._uid, { groupId: value })} aria-label={`${source.name}归属渠道`} options={channelGroupChoices} />
-                  </td>
-                  <td>
-                    <label className="mnt-check">
-                      <input type="checkbox" checked={!!source.enabled} onChange={(e) => updateSource(source._uid, { enabled: e.target.checked, excluded: !e.target.checked })} />
-                      启用
-                    </label>
-                  </td>
-                  <td>
-                    <label className="mnt-check">
-                      <input type="checkbox" checked={!!source.excluded} onChange={(e) => updateSource(source._uid, { excluded: e.target.checked, enabled: !e.target.checked })} />
-                      排除
-                    </label>
-                  </td>
-                  <td>
-                    <ConfirmDeleteAction
-                      id={`source:${source._uid}`}
-                      pendingId={pendingDeleteId}
-                      setPendingId={setPendingDeleteId}
-                      onConfirm={() => {
-                        deleteSource(source);
-                        setPendingDeleteId('');
-                      }}
-                      title={`删除${source.name}`}
-                    />
-                  </td>
-                </tr>
-              ))}
+              {categories.map((category) => {
+                const categoryId = String(category.id);
+                const unavailableParentIds = getDescendantIds(categories, categoryId);
+                const parentOptions = makeSelectOptions(
+                  categories.filter((candidate) => !unavailableParentIds.has(String(candidate.id))),
+                  '无上级',
+                );
+                const isNew = categoryId.startsWith('new-category-');
+                return (
+                  <tr key={categoryId}>
+                    <td><code>{category.key || '保存后自动生成'}</code></td>
+                    <td>
+                      <input
+                        className="mnt-control"
+                        value={category.name}
+                        onChange={(event) => updateCategory(categoryId, { name: event.target.value })}
+                        aria-label={`${category.name || '新增大类'}名称`}
+                        maxLength={100}
+                      />
+                    </td>
+                    <td>
+                      <GlassSelect
+                        value={category.parentId || ''}
+                        onChange={(value) => updateCategory(categoryId, { parentId: value })}
+                        aria-label={`${category.name || '新增大类'}上级大类`}
+                        options={parentOptions}
+                      />
+                    </td>
+                    <td>
+                      <label className="mnt-check">
+                        <input
+                          type="checkbox"
+                          checked={!!category.enabled}
+                          onChange={(event) => updateCategory(categoryId, { enabled: event.target.checked })}
+                        />
+                        启用
+                      </label>
+                    </td>
+                    <td>
+                      {isNew
+                        ? <button className="mnt-btn mnt-btn--tiny mnt-btn--danger" type="button" onClick={() => removeNewCategory(categoryId)}>移除</button>
+                        : <span className="mnt-mini-line">使用启用开关停用</span>}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </MatrixShell>
@@ -1966,7 +1859,7 @@ const PAGE_RENDERERS = {
   'target-maintenance': TargetMaintenancePage,
   'cost-maintenance': CostMaintenancePage,
   'org-maintenance': OrgMaintenancePage,
-  'channel-maintenance': ChannelMaintenancePage,
+  'channel-maintenance': BusinessCategoryMaintenancePage,
   'presale-trial-maintenance': PresaleTrialMaintenancePage,
   'delivery-maintenance': DeliveryMaintenancePage,
 };
@@ -2159,7 +2052,7 @@ export default function MaintenancePage({
       case 'target-maintenance': return { rows: d.rows, orgTree: d.orgTree, actualWritePolicy: d.actualWritePolicy, reportingDate: d.reportingDate };
       case 'cost-maintenance': return { costChannels: d.channels, costRows: d.rows, laborRows: d.laborRows };
       case 'org-maintenance': return { departments: d.departments, users: d.users, performanceYear: d.performanceYear };
-      case 'channel-maintenance': return { groups: d.groups, sources: d.sources };
+      case 'channel-maintenance': return { categories: d.categories };
       case 'presale-trial-maintenance': return { summary: d };
       case 'delivery-maintenance': return { summary: d.summary ?? d };
       default: return {};

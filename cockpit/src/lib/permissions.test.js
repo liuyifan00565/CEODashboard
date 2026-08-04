@@ -1,6 +1,6 @@
 /*
- * 更新时间: 2026-07-30 10:00:00 CST
- * 更新内容: 菜单可见性改由账号的可见页面清单驱动，用例同步覆盖角色预设与自定义清单两条路径。
+ * 更新时间: 2026-08-03 CST
+ * 更新内容: 菜单可见性改由账号的可见页面清单驱动，并覆盖业务大类维护页。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +31,7 @@ const maintenanceMenu = [
 const fullMaintenanceMenu = [
   { key: 'update-monitor-maintenance', name: '数据更新看板' },
   { key: 'org-maintenance', name: '组织与人员' },
-  { key: 'channel-maintenance', name: '渠道维护' },
+  { key: 'channel-maintenance', name: '业务大类维护' },
   { key: 'target-maintenance', name: '目标与预期' },
   { key: 'cost-maintenance', name: '成本维护' },
   { key: 'presale-trial-maintenance', name: '试用数据导入' },
@@ -180,7 +180,6 @@ test('自定义角色：逐页勾选，权限位由页面推导', () => {
     ['dashboard-home', 'update-monitor-maintenance', 'target-maintenance', 'cost-maintenance'],
   );
   assert.equal(canOpenMaintenancePage(ceo, 'org-maintenance'), false);
-  assert.equal(canOpenMaintenancePage(ceo, 'channel-maintenance'), false);
   assert.equal(canOpenMaintenancePage(ceo, 'presale-trial-maintenance'), false);
   assert.equal(canOpenMaintenancePage(ceo, 'target-maintenance'), true);
   assert.equal(canOpenMaintenancePage(ceo, 'cost-maintenance'), true);

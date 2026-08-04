@@ -310,7 +310,7 @@ export async function persistActual(connection, rows, { now = Date.now() } = {})
       errors.push({
         row: null,
         field: 'department_name',
-        message: `组织无法唯一映射到启用经营渠道，实际回款未导入：${department.name || row.department_name}`,
+        message: `组织无法唯一映射到启用经营大类，实际回款未导入：${department.name || row.department_name}`,
       });
       continue;
     }
@@ -395,38 +395,11 @@ async function persistOrg(connection, rows) {
   return { written, skipped, errors };
 }
 
-async function persistChannel(connection, rows) {
-  let written = 0;
-  let skipped = 0;
-  const errors = [];
-  for (const row of rows) {
-    const channelId = row.channel_name ? await resolveByName(connection, 'dim_channel', 'channel_name', row.channel_name, 'channel_id') : null;
-    if (row.channel_name && !channelId) {
-      skipped += 1;
-      errors.push({ row: null, field: 'channel_name', message: `渠道大类不存在，跳过：${row.channel_name}` });
-      continue;
-    }
-    const excluded = row.is_excluded ? 1 : 0;
-    await connection.execute(
-      `INSERT INTO dim_channel_source (source_code, source_name, channel_id, is_excluded)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT (source_code) DO UPDATE SET
-         source_name = EXCLUDED.source_name,
-         channel_id = EXCLUDED.channel_id,
-         is_excluded = EXCLUDED.is_excluded`,
-      [row.source_code, row.source_name, channelId, excluded],
-    );
-    written += 1;
-  }
-  return { written, skipped, errors };
-}
-
 const PERSISTERS = {
   'target-maintenance': persistTarget,
   'target-actual-import': persistActual,
   'cost-maintenance': persistCost,
   'org-maintenance': persistOrg,
-  'channel-maintenance': persistChannel,
   'presale-trial-maintenance': persistPresaleTrials,
   'presale-trial-behavior-import': persistPresaleBehaviors,
   'presale-trial-assignment-import': persistPresaleAssignments,

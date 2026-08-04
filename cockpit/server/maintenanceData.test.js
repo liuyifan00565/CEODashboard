@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { readDeliveryMaintenance, reportingRangeForYear, reportingYearForNow } from './maintenanceData.js';
+import { readBusinessCategories, readDeliveryMaintenance, reportingRangeForYear, reportingYearForNow } from './maintenanceData.js';
 
 const source = readFileSync(new URL('./maintenanceData.js', import.meta.url), 'utf8');
 
@@ -87,6 +87,27 @@ test('organization maintenance returns read-only yearly sales and delivery fact 
   assert.match(source, /SUM\(order_price_yuan\) AS delivery_value_yuan/);
   assert.match(source, /performanceYear: year/);
   assert.match(source, /'org-maintenance': \(conn, year\) => readOrg\(conn, year\)/);
+});
+
+test('business category maintenance reads categories without loading channel sources', async () => {
+  const calls = [];
+  const connection = {
+    async execute(sql) {
+      calls.push(String(sql));
+      return [[
+        { channel_id: 3013, channel_key: 'online', channel_name: '线上', parent_id: null, is_enabled: 1 },
+        { channel_id: 3014, channel_key: 'agent', channel_name: '代理', parent_id: 3013, is_enabled: 0 },
+      ]];
+    },
+  };
+  const data = await readBusinessCategories(connection);
+  assert.deepEqual(data.categories, [
+    { id: '3013', key: 'online', name: '线上', parentId: '', enabled: true },
+    { id: '3014', key: 'agent', name: '代理', parentId: '3013', enabled: false },
+  ]);
+  assert.match(calls[0], /FROM dim_channel ORDER BY channel_id/);
+  assert.doesNotMatch(calls[0], /dim_channel_source/);
+  assert.match(source, /'channel-maintenance': \(conn\) => readBusinessCategories\(conn\)/);
 });
 
 test('readDeliveryMaintenance returns the fixed page summary contract for one year', async () => {

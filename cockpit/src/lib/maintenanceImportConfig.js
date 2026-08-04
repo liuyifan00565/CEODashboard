@@ -93,20 +93,6 @@ export const MAINTENANCE_IMPORT_CONFIG = {
     notes: '待业务确认：组织树 dim_department 是否需要单独导入（可新增 department-maintenance 条目）。',
   },
 
-  'channel-maintenance': {
-    pageKey: 'channel-maintenance',
-    label: '渠道维护导入',
-    sheetName: null,
-    columns: [
-      { field: 'source_code', header: '来源编码', aliases: ['编码'], required: true, type: 'string', description: '对应 dim_channel_source.source_code' },
-      { field: 'source_name', header: '来源名称', aliases: ['来源'], required: true, type: 'string', description: '对应 dim_channel_source.source_name' },
-      { field: 'channel_name', header: '归属渠道大类', aliases: ['渠道', '渠道大类', '归属渠道'], required: true, type: 'string', description: '对应 dim_channel.channel_name' },
-      { field: 'is_excluded', header: '是否排除', aliases: ['排除'], required: false, type: 'boolean', description: '对应 dim_channel_source.is_excluded' },
-    ],
-    uniqueKey: ['source_code'],
-    notes: '待业务确认：dim_channel_source 当前无 is_enabled 字段，是否参与统计以"是否排除"为准。',
-  },
-
   'presale-trial-maintenance': {
     pageKey: 'presale-trial-maintenance',
     label: '售前试用主记录导入',

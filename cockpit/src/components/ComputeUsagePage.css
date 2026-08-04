@@ -1,3 +1,7 @@
+/* 更新时间: 2026-08-03 CST
+   更新内容: 客户明细移除风险标签、建议动作与整行染色，统一经营判断列的主结论和补充信号样式。 */
+/* 更新时间: 2026-08-03 CST
+   更新内容: 客户转化与续约改为三列大数字与两条汇总分段条，移除状态胶囊并保留下钻。 */
 /* 更新时间: 2026-07-31 CST
    更新内容: 将客户健康分与客户转化续约做成两张同级卡片，三阶段区域用留白和分隔线组织。 */
 /* 更新时间: 2026-07-31 00:10:00 CST
@@ -738,72 +742,12 @@
   background: var(--glass-cell-hover);
 }
 
-.cpu-table-row--risk td {
-  background: rgba(214,83,110,.035);
-}
-
-.cpu-table-row--warn td {
-  background: rgba(224,164,92,.026);
-}
-
 .cpu-table__owner {
   max-width: 300px;
   overflow: hidden;
   color: var(--txt) !important;
   font-weight: 650;
   text-overflow: ellipsis;
-}
-
-.cpu-risk-tags {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 132px;
-}
-
-.cpu-risk-tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 22px;
-  padding: 0 7px;
-  border: 1px solid rgba(255,255,255,.13);
-  border-radius: 5px;
-  background: rgba(255,255,255,.055);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 720;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.cpu-risk-tag--stable {
-  color: #52B788;
-  border-color: rgba(59,174,110,.34);
-  background: rgba(59,174,110,.10);
-}
-
-.cpu-risk-tag--warn {
-  color: #E0A45C;
-  border-color: rgba(224,164,92,.50);
-  background: rgba(224,164,92,.14);
-}
-
-.cpu-risk-tag--risk {
-  color: #D6536E;
-  border-color: rgba(var(--warn-rgb),.52);
-  background: rgba(var(--warn-rgb),.16);
-}
-
-.cpu-risk-tag--idle {
-  color: rgba(210,216,226,.9);
-  border-color: rgba(148,163,184,.24);
-  background: rgba(148,163,184,.08);
-}
-
-.cpu-table__action {
-  color: var(--txt) !important;
-  font-weight: 720;
 }
 
 .cpu-pagination {
@@ -991,30 +935,6 @@
 .cpu-page-jump input:focus {
   border-color: var(--card-hover-border);
   box-shadow: 0 0 0 2px var(--control-hover);
-}
-
-[data-theme="light"] .cpu-risk-tag--stable {
-  color: #15803D;
-  border-color: rgba(21,128,61,.34);
-  background: rgba(var(--good-rgb),.12);
-}
-
-[data-theme="light"] .cpu-risk-tag--warn {
-  color: #8A5A10;
-  border-color: rgba(138,90,16,.44);
-  background: rgba(224,164,92,.18);
-}
-
-[data-theme="light"] .cpu-risk-tag--risk {
-  color: #BE123C;
-  border-color: rgba(190,18,60,.44);
-  background: rgba(var(--warn-rgb),.14);
-}
-
-[data-theme="light"] .cpu-risk-tag--idle {
-  color: #475569;
-  border-color: rgba(71,85,105,.30);
-  background: rgba(71,85,105,.10);
 }
 
 @media (hover: hover) {
@@ -1443,162 +1363,292 @@
 
 /* ---------- 客户转化与续约 ---------- */
 
-/* 三条经营路径属于同一张顶级卡片；内部只靠留白与分隔线组织，不再套子卡。 */
+/* 三条经营路径按平级 KPI 列展开；只保留两条可下钻分段条，不再罗列十一枚状态胶囊。 */
+.cpu-panel--conversion-renewal {
+  gap: 18px;
+}
+
 .cpu-cr {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   min-width: 0;
 }
 
 .cpu-cr__partial {
-  margin: 0 0 10px;
+  grid-column: 1 / -1;
+  margin: 0 0 6px;
   color: var(--warn);
   font-size: 12px;
   font-weight: 700;
 }
 
 .cpu-cr__section {
-  display: grid;
-  grid-template-columns: minmax(245px, .38fr) minmax(0, 1.62fr);
-  align-items: start;
-  gap: 12px 24px;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  padding: 16px 0;
+  min-height: 210px;
+  padding: 10px clamp(22px, 2.35vw, 40px) 2px;
 }
 
-.cpu-cr__section:first-of-type {
-  padding-top: 2px;
+.cpu-cr__section:first-of-type,
+.cpu-cr__partial + .cpu-cr__section {
+  padding-left: 0;
 }
 
 .cpu-cr__section + .cpu-cr__section {
-  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
 }
 
-.cpu-cr__heading {
+.cpu-cr__title {
+  color: var(--txt);
+  font-size: 15px;
+  font-weight: 760;
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+
+.cpu-cr__metric {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-top: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-cr__metric strong {
+  color: var(--txt);
+  font-size: clamp(38px, 3vw, 52px);
+  font-weight: 760;
+  letter-spacing: -.045em;
+  line-height: .92;
+}
+
+.cpu-cr__metric span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cpu-cr__summary {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 5px 7px;
-  min-width: 0;
+  gap: 4px 0;
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.cpu-cr__summary span + span::before {
+  content: '·';
+  margin: 0 7px;
+  color: var(--faint);
+}
+
+.cpu-cr__summary b {
+  color: var(--txt);
+  font-weight: 720;
+}
+
+.cpu-cr__segments {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 11px;
+  margin-top: 18px;
+  overflow: visible;
+  border: 1px solid var(--bar-track-border);
+  border-radius: 999px;
+  background: var(--bar-track);
+}
+
+.cpu-cr__segment {
+  position: relative;
+  flex: var(--cpu-cr-segment-size) 1 0;
+  min-width: 5px;
+  padding: 0;
+  border: 0;
+  background: var(--cpu-cr-segment-color);
+  cursor: pointer;
+  opacity: .84;
+  transition: opacity .16s ease, box-shadow .16s ease;
+}
+
+.cpu-cr__segment:hover {
+  z-index: 2;
+  opacity: 1;
+}
+
+.cpu-cr__segment--edge-start {
+  border-radius: 999px 0 0 999px;
+}
+
+.cpu-cr__segment--edge-end {
+  border-radius: 0 999px 999px 0;
+}
+
+.cpu-cr__segment--edge-start.cpu-cr__segment--edge-end {
+  border-radius: 999px;
+}
+
+.cpu-cr__tooltip {
+  position: absolute;
+  z-index: 8;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  display: grid;
+  gap: 3px;
+  width: max-content;
+  max-width: min(250px, calc(100vw - 48px));
+  padding: 9px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 94%, var(--txt) 6%);
+  color: var(--txt);
+  box-shadow: var(--select-panel-shadow);
+  opacity: 0;
+  pointer-events: none;
+  text-align: left;
+  transform: translate(-50%, 4px);
+  visibility: hidden;
+  white-space: normal;
+  transition: opacity .16s ease, transform .16s ease, visibility .16s ease;
+}
+
+.cpu-cr__tooltip b {
+  font-size: 12px;
+  font-weight: 760;
+  white-space: nowrap;
+}
+
+.cpu-cr__tooltip > span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.cpu-cr__tooltip em {
+  color: var(--faint);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 650;
+}
+
+.cpu-cr__segment--edge-start .cpu-cr__tooltip {
+  left: 0;
+  transform: translateY(4px);
+}
+
+.cpu-cr__segment--tooltip-start .cpu-cr__tooltip {
+  left: 0;
+  transform: translateY(4px);
+}
+
+.cpu-cr__segment--edge-end .cpu-cr__tooltip {
+  right: 0;
+  left: auto;
+  transform: translateY(4px);
+}
+
+.cpu-cr__segment:hover .cpu-cr__tooltip,
+.cpu-cr__segment:focus-visible .cpu-cr__tooltip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  visibility: visible;
+}
+
+.cpu-cr__segment--edge-start:hover .cpu-cr__tooltip,
+.cpu-cr__segment--edge-start:focus-visible .cpu-cr__tooltip,
+.cpu-cr__segment--tooltip-start:hover .cpu-cr__tooltip,
+.cpu-cr__segment--tooltip-start:focus-visible .cpu-cr__tooltip,
+.cpu-cr__segment--edge-end:hover .cpu-cr__tooltip,
+.cpu-cr__segment--edge-end:focus-visible .cpu-cr__tooltip {
+  transform: translateY(0);
+}
+
+.cpu-cr__segment--active {
+  box-shadow: inset 0 0 0 2px var(--txt);
+  opacity: 1;
+}
+
+.cpu-cr__segment:focus-visible {
+  position: relative;
+  z-index: 2;
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--txt), 0 0 0 2px var(--focus-outline);
+}
+
+.cpu-cr__meta,
+.cpu-cr__insight {
+  margin: 14px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-cr__meta {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cpu-cr__insight {
+  color: var(--txt);
+  font-size: 17px;
+  font-weight: 760;
+  line-height: 1.25;
+}
+
+.cpu-cr__insight--good {
+  color: var(--good);
+}
+
+.cpu-cr__scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 8px;
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.cpu-cr__title {
-  color: var(--txt);
-  font-size: 14px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.cpu-hs-bands__secondary b {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.cpu-cr__heading > b {
-  color: var(--txt);
-  font-size: 20px;
-  font-weight: 840;
-  line-height: 1;
-}
-
-.cpu-cr__heading > span:last-child {
-  line-height: 1.5;
-}
-
-.cpu-cr__choices {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-/* 左缘色条只表达好 / 观察 / 风险三种语义，文字承担具体档位身份。 */
-.cpu-cr-choice,
-.cpu-cr-activation {
+.cpu-cr__action {
   display: inline-flex;
-  align-items: baseline;
-  gap: 7px;
-  min-width: 0;
-  padding: 6px 10px 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  align-items: center;
+  align-self: flex-start;
+  gap: 12px;
+  margin-top: auto;
+  padding: 9px 0 1px;
+  border: 0;
   background: transparent;
+  color: var(--muted);
   cursor: pointer;
   font: inherit;
-  white-space: nowrap;
-  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
-}
-
-.cpu-cr-choice {
-  box-shadow: inset 3px 0 0 var(--cpu-choice-tone, var(--line-2));
-}
-
-.cpu-cr-choice--group {
-  margin-left: 14px;
-}
-
-.cpu-cr-choice:hover,
-.cpu-cr-activation:hover {
-  border-color: var(--card-hover-border);
-  background: var(--glass-cell-hover);
-}
-
-.cpu-cr-choice--active,
-.cpu-cr-activation--active {
-  border-color: var(--faint);
-  background: var(--glass-cell-hover);
-}
-
-.cpu-cr-choice:focus-visible,
-.cpu-cr-activation:focus-visible {
-  outline: none;
-  box-shadow: inset 3px 0 0 var(--cpu-choice-tone, var(--line-2)), 0 0 0 2px var(--focus-outline);
-}
-
-.cpu-cr-choice b,
-.cpu-cr-activation b {
-  color: var(--txt);
-  font-size: 15px;
-  font-weight: 820;
-  font-variant-numeric: tabular-nums;
-}
-
-.cpu-cr-choice span,
-.cpu-cr-activation span {
-  color: var(--txt);
   font-size: 13px;
   font-weight: 700;
+  text-align: left;
 }
 
-.cpu-cr-choice em,
-.cpu-cr-activation em {
-  color: var(--muted);
-  font-size: 11px;
+.cpu-cr__action i {
+  font-size: 18px;
   font-style: normal;
-  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transition: transform .18s ease;
 }
 
-.cpu-cr__note {
-  grid-column: 2;
-  margin: -2px 0 0;
-  color: var(--faint);
-  font-size: 11px;
-  line-height: 1.5;
+.cpu-cr__action:hover,
+.cpu-cr__action--active {
+  color: var(--txt);
 }
 
-.cpu-cr-activation {
-  justify-self: start;
-  box-shadow: inset 3px 0 0 var(--line-2);
+.cpu-cr__action:hover i,
+.cpu-cr__action--active i {
+  transform: translateX(4px);
 }
 
-.cpu-cr-activation i {
-  color: var(--muted);
-  font-size: 11px;
-  font-style: normal;
+.cpu-cr__action:focus-visible {
+  outline: none;
+  box-shadow: 0 2px 0 var(--focus-outline);
 }
 
 
@@ -1998,16 +2048,6 @@
   margin-top: 3px;
 }
 
-.cpu-table__renewal-opportunity {
-  display: block;
-  margin-top: 4px;
-  color: var(--txt);
-  font-size: 11px;
-  font-weight: 720;
-  line-height: 1.35;
-  white-space: nowrap;
-}
-
 .cpu-table__markers i {
   padding: 1px 5px;
   border: 1px solid var(--line);
@@ -2110,6 +2150,16 @@
   text-align: left;
 }
 
+/* 整行响应鼠标点击；分类名仍保留原生 button，继续承接键盘与读屏语义。 */
+.cpu-hs-reasons tbody tr {
+  cursor: pointer;
+}
+
+.cpu-hs-reasons tbody th,
+.cpu-hs-reasons tbody td {
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
 .cpu-hs-reasons td b {
   color: var(--txt);
   font-weight: 800;
@@ -2139,13 +2189,26 @@
 
 .cpu-hs-reasons tbody tr:hover th,
 .cpu-hs-reasons tbody tr:hover td {
-  background: var(--glass-cell);
+  background: color-mix(in srgb, var(--glass-cell-hover) 88%, var(--accent-mid) 12%);
 }
 
-/* 选中态与悬停拉开：同为 glass-cell 时按下与扫过不可分辨。 */
+.cpu-hs-reasons tbody tr:hover th:first-child {
+  box-shadow: inset 3px 0 0 var(--accent-mid);
+}
+
+/* 选中态比普通悬停再深一档，保留行首强调线作为稳定落点。 */
 .cpu-hs-reasons__row--active th,
 .cpu-hs-reasons__row--active td {
-  background: var(--glass-cell-hover);
+  background: color-mix(in srgb, var(--glass-cell-hover) 82%, var(--accent-mid) 18%);
+}
+
+.cpu-hs-reasons__row--active th:first-child {
+  box-shadow: inset 3px 0 0 var(--accent-mid);
+}
+
+.cpu-hs-reasons tbody tr.cpu-hs-reasons__row--active:hover th,
+.cpu-hs-reasons tbody tr.cpu-hs-reasons__row--active:hover td {
+  background: color-mix(in srgb, var(--glass-cell-hover) 78%, var(--accent-mid) 22%);
 }
 
 .cpu-hs-reasons__name {
@@ -2183,7 +2246,12 @@
   .cpu-hs-fold > summary::before,
   .cpu-hs-bands__secondary,
   .cpu-hs-focus__details,
-  .cpu-hs-fold__details {
+  .cpu-hs-fold__details,
+  .cpu-hs-reasons tbody th,
+  .cpu-hs-reasons tbody td,
+  .cpu-cr__segment,
+  .cpu-cr__tooltip,
+  .cpu-cr__action i {
     transition: none;
   }
 }
@@ -2225,20 +2293,15 @@
   text-align: center;
 }
 
-.cpu-table__reason {
-  min-width: 200px;
+.cpu-table__judgement {
+  min-width: 240px;
   white-space: nowrap;
 }
 
-.cpu-table__reason-head {
+.cpu-table__judgement-head {
   display: block;
-}
-
-.cpu-table__reason b {
-  margin-left: 6px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
+  color: var(--txt);
+  font-weight: 720;
 }
 
 /* 运营在异常预警页手写的跟进记录——人写的实况，比算法推断准 */
@@ -2254,7 +2317,7 @@
   white-space: nowrap;
 }
 
-.cpu-table__reason em {
+.cpu-table__judgement em {
   display: block;
   margin-top: 2px;
   color: var(--muted);
@@ -2369,13 +2432,24 @@
     grid-template-columns: auto minmax(160px, 1fr) auto;
   }
 
-  .cpu-cr__section {
+  .cpu-cr {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
   }
 
-  .cpu-cr__note {
-    grid-column: 1;
+  .cpu-cr__section,
+  .cpu-cr__section:first-of-type,
+  .cpu-cr__partial + .cpu-cr__section {
+    min-height: 0;
+    padding: 18px 0;
+  }
+
+  .cpu-cr__section + .cpu-cr__section {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .cpu-cr__action {
+    margin-top: 22px;
   }
 }
 
@@ -2398,13 +2472,8 @@
     justify-self: start;
   }
 
-  .cpu-cr-choice--group {
-    margin-left: 0;
-  }
-
-  .cpu-cr-activation {
-    flex-wrap: wrap;
-    white-space: normal;
+  .cpu-cr__metric strong {
+    font-size: 40px;
   }
 }
 

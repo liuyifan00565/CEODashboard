@@ -1,3 +1,4 @@
+<!-- Update time: 2026-08-03 CST | Update content: Split business-category maintenance from channel sources: categories remain editable, while source maintenance and import stay retired. -->
 <!-- Update time: 2026-07-31 CST | Update content: Retire the trial-extension feature — drop the delivery-panel extend action, POST /api/presale-trial-extensions, workbook sheet 33_试用延期, fact_presale_trial_extension and fact_presale_trial.total_extension_days. Trial expiry now has a single source: the imported base expiry date. -->
 <!-- Update time: 2026-07-31 CST | Update content: Retire manual opening data and stop platform synchronization from generating derived trial, official, or other opening facts. -->
 <!-- Update time: 2026-07-30 CST | Update content: Retire the CEO role (the CEO is now a custom-role account); add the custom role whose permission bits are derived from its visible pages. -->
@@ -47,7 +48,7 @@
 
 ## 可见页面
 
-驾驶舱的页面清单是应用侧常量，登记在 `cockpit/src/lib/pageAccess.js`：经营看板 4 页（经营总览、积分用量分析、售前与试用、当前客户）、数据维护 6 页（数据更新看板、组织与人员、渠道维护、目标与预期、成本维护、试用数据导入）、系统管理 2 页（全量数据管理、账户管理）。隐藏入口的页面（当前为「正式交付维护」）不进清单：用户导航不到，也就不需要单独授权；放开入口时同步在这里补一行。
+驾驶舱的页面清单是应用侧常量，登记在 `cockpit/src/lib/pageAccess.js`：经营看板 4 页（经营总览、积分用量分析、售前与试用、当前客户）、数据维护 6 页（数据更新看板、组织与人员、业务大类维护、目标与预期、成本维护、试用数据导入）、系统管理 2 页（全量数据管理、账户管理）。隐藏入口的页面（当前为「正式交付维护」）不进清单：用户导航不到，也就不需要单独授权；放开入口时同步在这里补一行。2026-08-03 起，原渠道维护拆分为“业务大类维护”：继续使用兼容旧权限的技术页面键 `channel-maintenance`，但页面只读取和保存 `dim_channel` 中的大类名称、上级关系和启用状态，并支持新增大类；稳定键保持只读。渠道来源、来源归属和 Excel 导入能力不恢复。
 
 `dim_user.visible_pages` 存逗号分隔的页面键：
 

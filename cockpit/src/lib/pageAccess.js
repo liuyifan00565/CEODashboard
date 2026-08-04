@@ -1,6 +1,6 @@
 /*
- * 更新时间: 2026-07-30 10:00:00 CST
- * 更新内容: 新增按账号配置可见页面的清单与角色预设，替代原来的账号「关联人员」字段。
+ * 更新时间: 2026-08-03 CST
+ * 更新内容: 页面清单恢复业务大类维护；沿用 channel-maintenance 技术键兼容既有账号授权。
  *
  * 这里是「驾驶舱里有哪些页面」的唯一清单，前端菜单、账户管理的页面勾选弹窗和服务端页面门禁
  * 都从这里取值。隐藏页（MAINTENANCE_MENU 里 hidden 的正式交付维护）不进清单：用户navigate
@@ -21,7 +21,7 @@ export const PAGES = Object.freeze([
   { key: 'current-customers', name: '客户概览', group: 'dashboard' },
   { key: 'update-monitor-maintenance', name: '数据更新看板', group: 'maintenance' },
   { key: 'org-maintenance', name: '组织与人员', group: 'maintenance' },
-  { key: 'channel-maintenance', name: '渠道维护', group: 'maintenance' },
+  { key: 'channel-maintenance', name: '业务大类维护', group: 'maintenance' },
   { key: 'target-maintenance', name: '目标与预期', group: 'maintenance' },
   { key: 'cost-maintenance', name: '成本维护', group: 'maintenance' },
   { key: 'presale-trial-maintenance', name: '试用数据导入', group: 'maintenance' },

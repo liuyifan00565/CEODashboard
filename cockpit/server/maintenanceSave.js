@@ -29,54 +29,6 @@ function requiredInsertId(result, tableName) {
   return id;
 }
 
-async function insertChannelGroup(connection, { name, parentId, isEnabled }) {
-  const [result] = await connection.execute(
-    "INSERT INTO dim_channel (channel_key, channel_name, parent_id, is_enabled) VALUES (CONCAT('pending_', REPLACE(gen_random_uuid()::text, '-', '')), ?, ?, ?)",
-    [name, parentId, isEnabled],
-  );
-  const id = requiredInsertId(result, 'dim_channel');
-  await connection.execute('UPDATE dim_channel SET channel_key = ? WHERE channel_id = ?', [`channel_${id}`, id]);
-  return id;
-}
-
-async function saveNewChannelGroups(connection, groups = [], errors = []) {
-  let written = 0;
-  let skipped = 0;
-  const newGroups = (Array.isArray(groups) ? groups : []).filter((group) => isTempId(group?.channel_id, 'new-channel-'));
-  if (!newGroups.length) return { written, skipped, validChannelIds: new Set(), tempChannelIdMap: new Map() };
-  const channelRows = await queryRows(connection, 'SELECT channel_id FROM dim_channel');
-  const validChannelIds = new Set(channelRows.map((c) => String(c.channel_id)));
-  const tempChannelIdMap = new Map();
-
-  for (const group of newGroups) {
-    const tempId = String(group.channel_id || '');
-    if (!isTempId(tempId, 'new-channel-')) continue;
-    const name = String(group.channel_name || '').trim();
-    if (!name) {
-      skipped += 1;
-      errors.push({ field: 'channel_name', message: `新增渠道名称为空，跳过：${tempId}` });
-      continue;
-    }
-    const rawParentId = normalizeNullableId(group.parent_id);
-    const parentId = rawParentId == null ? null : (tempChannelIdMap.get(rawParentId) || rawParentId);
-    if (parentId !== null && !validChannelIds.has(parentId)) {
-      skipped += 1;
-      errors.push({ field: 'parent_id', message: `上级渠道尚未落库（${parentId}），跳过新增渠道：${name}` });
-      continue;
-    }
-    const id = await insertChannelGroup(connection, {
-      name,
-      parentId,
-      isEnabled: group.is_enabled == null ? 1 : (group.is_enabled ? 1 : 0),
-    });
-    validChannelIds.add(String(id));
-    tempChannelIdMap.set(tempId, String(id));
-    written += 1;
-  }
-
-  return { written, skipped, validChannelIds, tempChannelIdMap };
-}
-
 /** 目标维护：按 (year_month, department_id, staff_id IS NULL) 部分列 upsert，仅写 target_amount_yuan。
  *  部门级目标：staff_id 置 NULL，channel_id 由部门解析。部门须存在于 dim_department 且启用。 */
 function hasOwnValue(row, field) {
@@ -252,7 +204,7 @@ export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
         skipped += 1;
         errors.push({
           field: 'actual',
-          message: `department_id=${departmentId} 无法唯一映射到启用经营渠道，实际完成未保存`,
+          message: `department_id=${departmentId} 无法唯一映射到启用经营大类，实际完成未保存`,
         });
       } else if (writableActualFields.length) {
         const actualValues = {};
@@ -289,85 +241,121 @@ export async function saveTarget(connection, rows, { now = Date.now() } = {}) {
   return { written, skipped, errors };
 }
 
-async function deleteCostChannels(connection, deletions = [], year) {
-  let deleted = 0;
+function businessCategoryCreatesCycle(categoryId, parentId, parentById) {
+  if (parentId == null) return false;
+  const seen = new Set([String(categoryId)]);
+  let current = String(parentId);
+  while (current) {
+    if (seen.has(current)) return true;
+    seen.add(current);
+    current = parentById.get(current) || '';
+  }
+  return false;
+}
+
+/** 业务大类维护：稳定键不变；支持新增、改名、调整上级和启停，不处理渠道来源。 */
+export async function saveBusinessCategories(connection, rows = []) {
+  let written = 0;
   let skipped = 0;
   const errors = [];
-  const deleteIds = Array.from(new Set((Array.isArray(deletions) ? deletions : []).filter(Boolean).map((id) => String(id))));
-  const yearText = String(year || '');
-  for (const idText of deleteIds) {
-    const channelId = Number(idText);
-    if (!Number.isInteger(channelId)) {
+  const existingRows = await queryRows(
+    connection,
+    'SELECT channel_id, channel_key, channel_name, parent_id, is_enabled FROM dim_channel',
+  );
+  const validIds = new Set(existingRows.map((row) => String(row.channel_id)));
+  const parentById = new Map(existingRows.map((row) => [
+    String(row.channel_id),
+    normalizeNullableId(row.parent_id),
+  ]));
+  const tempIdMap = new Map();
+  const invalidTempIds = new Set();
+  const normalizedRows = (Array.isArray(rows) ? rows : []).map((row) => ({
+    rawId: String(row?.category_id ?? row?.id ?? ''),
+    name: String(row?.category_name ?? row?.name ?? '').trim(),
+    rawParentId: normalizeNullableId(row?.parent_id ?? row?.parentId),
+    enabled: normalizeBoolean(row?.is_enabled ?? row?.enabled),
+  }));
+
+  for (const row of normalizedRows.filter((item) => isTempId(item.rawId, 'new-category-'))) {
+    if (!row.name || row.name.length > 100 || row.enabled == null) {
       skipped += 1;
-      errors.push({ field: 'channel_id', message: `删除渠道 ID 非法，跳过：${idText}` });
+      invalidTempIds.add(row.rawId);
+      errors.push({ field: 'category_name|is_enabled', message: `新增业务大类名称为空、超过 100 字或启用状态非法，跳过：${row.rawId}` });
       continue;
     }
-    if (await channelHasFactReferences(connection, channelId)) {
-      skipped += 1;
-      errors.push({ field: 'channel_id', message: `渠道仍被经营事实引用，禁止删除并保留历史归因：${idText}` });
-      continue;
-    }
-    const [updateResult] = await connection.execute('UPDATE dim_channel SET is_enabled = 0 WHERE channel_id = ?', [channelId]);
-    deleted += Number(updateResult?.affectedRows || 0);
-    if (/^\d{4}$/.test(yearText)) {
-      const [costResult] = await connection.execute('DELETE FROM biz_channel_cost_monthly WHERE channel_id = ? AND year_month LIKE ?', [channelId, `${yearText}-%`]);
-      deleted += Number(costResult?.affectedRows || 0);
-    }
+    const [insertResult] = await connection.execute(
+      "INSERT INTO dim_channel (channel_key, channel_name, parent_id, is_enabled) VALUES (CONCAT('pending_', REPLACE(gen_random_uuid()::text, '-', '')), ?, NULL, ?)",
+      [row.name, row.enabled],
+    );
+    const categoryId = requiredInsertId(insertResult, 'dim_channel');
+    await connection.execute('UPDATE dim_channel SET channel_key = ? WHERE channel_id = ?', [`category_${categoryId}`, categoryId]);
+    tempIdMap.set(row.rawId, categoryId);
+    validIds.add(categoryId);
+    parentById.set(categoryId, null);
+    written += 1;
   }
-  return { deleted, skipped, errors };
+
+  const candidates = [];
+  for (const row of normalizedRows) {
+    if (invalidTempIds.has(row.rawId)) continue;
+    const isNew = isTempId(row.rawId, 'new-category-');
+    const categoryId = isNew ? tempIdMap.get(row.rawId) : row.rawId;
+    if (!categoryId || !validIds.has(String(categoryId))) {
+      skipped += 1;
+      errors.push({ field: 'category_id', message: `业务大类不存在，跳过：${row.rawId}` });
+      continue;
+    }
+    if (!row.name || row.name.length > 100 || row.enabled == null) {
+      skipped += 1;
+      errors.push({ field: 'category_name|is_enabled', message: `业务大类名称为空、超过 100 字或启用状态非法，跳过：${row.rawId}` });
+      continue;
+    }
+    const parentId = row.rawParentId == null
+      ? null
+      : (tempIdMap.get(row.rawParentId) || row.rawParentId);
+    if (parentId != null && !validIds.has(String(parentId))) {
+      skipped += 1;
+      errors.push({ field: 'parent_id', message: `上级业务大类不存在，跳过：${row.rawParentId}` });
+      continue;
+    }
+    candidates.push({ ...row, categoryId: String(categoryId), parentId, isNew });
+    parentById.set(String(categoryId), parentId == null ? null : String(parentId));
+  }
+
+  for (const row of candidates) {
+    if (businessCategoryCreatesCycle(row.categoryId, row.parentId, parentById)) {
+      skipped += 1;
+      errors.push({ field: 'parent_id', message: `业务大类上级关系形成循环，跳过：${row.name}` });
+      continue;
+    }
+    await connection.execute(
+      'UPDATE dim_channel SET channel_name = ?, parent_id = ?, is_enabled = ? WHERE channel_id = ?',
+      [row.name, row.parentId, row.enabled, row.categoryId],
+    );
+    if (!row.isNew) written += 1;
+  }
+
+  return { written, skipped, deleted: 0, errors };
 }
 
-async function channelHasFactReferences(connection, channelId) {
-  const rows = await queryRows(connection, `
-    SELECT (
-      EXISTS(SELECT 1 FROM fact_opening_account_daily WHERE channel_id = ? LIMIT 1)
-      OR EXISTS(SELECT 1 FROM fact_renewal_daily WHERE channel_id = ? LIMIT 1)
-      OR EXISTS(SELECT 1 FROM fact_revenue_daily WHERE channel_id = ? LIMIT 1)
-      OR EXISTS(SELECT 1 FROM fact_version_sales_daily WHERE channel_id = ? LIMIT 1)
-      OR EXISTS(SELECT 1 FROM fact_revenue_monthly_override WHERE channel_id = ? LIMIT 1)
-      OR EXISTS(SELECT 1 FROM fact_revenue_channel_monthly WHERE channel_id = ? LIMIT 1)
-      OR EXISTS(SELECT 1 FROM fact_revenue_order WHERE channel_id = ? LIMIT 1)
-      OR EXISTS(
-        SELECT 1
-        FROM fact_revenue_order revenue_order
-        JOIN dim_channel_source source ON source.source_id = revenue_order.channel_source_id
-        WHERE source.channel_id = ?
-        LIMIT 1
-      )
-    ) AS is_referenced
-  `, Array(8).fill(channelId));
-  return Number(rows[0]?.is_referenced || 0) === 1;
-}
-
-async function sourceHasFactReferences(connection, sourceCode) {
-  const rows = await queryRows(connection, `
-    SELECT EXISTS(
-      SELECT 1
-      FROM fact_revenue_order revenue_order
-      JOIN dim_channel_source source ON source.source_id = revenue_order.channel_source_id
-      WHERE source.source_code = ?
-      LIMIT 1
-    ) AS is_referenced
-  `, [sourceCode]);
-  return Number(rows[0]?.is_referenced || 0) === 1;
-}
-
-/** 成本维护：可先新增 dim_channel，再按 (year_month, channel_id) 原子 upsert 运营与人力成本，最后处理渠道删除。 */
-export async function saveCost(connection, rows, groups = [], deletions = [], year) {
+/** 成本维护：只允许已启用业务大类，按 (year_month, channel_id) 原子 upsert 运营与人力成本。 */
+export async function saveCost(connection, rows) {
   const errors = [];
-  const channelRes = await saveNewChannelGroups(connection, groups, errors);
-  let written = channelRes.written;
-  let skipped = channelRes.skipped;
-  const deletingIds = new Set((Array.isArray(deletions) ? deletions : []).filter(Boolean).map((id) => String(id)));
+  const channelRows = await queryRows(connection, `
+    SELECT channel_id
+    FROM dim_channel
+    WHERE is_enabled = 1
+  `);
+  const enabledCategoryIds = new Set(channelRows.map((row) => String(row.channel_id)));
+  let written = 0;
+  let skipped = 0;
   for (const row of rows) {
     const rawChannelId = normalizeNullableId(row.channel_id);
-    if (rawChannelId && deletingIds.has(rawChannelId)) continue;
-    const mappedChannelId = rawChannelId == null ? null : (channelRes.tempChannelIdMap.get(rawChannelId) || rawChannelId);
-    const channelId = Number(mappedChannelId);
+    const channelId = Number(rawChannelId);
     const yearMonth = String(row.year_month || '');
-    if (!Number.isInteger(channelId) || !/^\d{4}-\d{2}$/.test(yearMonth)) {
+    if (!Number.isInteger(channelId) || !enabledCategoryIds.has(String(channelId)) || !/^\d{4}-\d{2}$/.test(yearMonth)) {
       skipped += 1;
-      errors.push({ field: 'channel_id|year_month', message: `成本行键非法，跳过：channel_id=${row.channel_id} year_month=${yearMonth}` });
+      errors.push({ field: 'channel_id|year_month', message: `仅允许维护已启用业务大类的合法月份成本，跳过：channel_id=${row.channel_id} year_month=${yearMonth}` });
       continue;
     }
     const amountYuan = WAN_TO_YUAN(row.operations_amount_wan);
@@ -382,11 +370,10 @@ export async function saveCost(connection, rows, groups = [], deletions = [], ye
     );
     written += 1;
   }
-  const deletionRes = await deleteCostChannels(connection, deletions, year);
-  return { written, skipped: skipped + deletionRes.skipped, deleted: deletionRes.deleted, errors: [...errors, ...deletionRes.errors] };
+  return { written, skipped, deleted: 0, errors };
 }
 
-/** 市场部、交付部人力成本维护；销售部由渠道汇总，只读且不单独写。 */
+/** 市场部、交付部人力成本维护；销售部由业务大类汇总，只读且不单独写。 */
 export async function saveLabor(connection, rows) {
   let written = 0;
   let skipped = 0;
@@ -732,111 +719,6 @@ export async function saveOrg(connection, rows, departments = []) {
   return { written, skipped, errors };
 }
 
-async function deleteChannelGroups(connection, groupDeletions = [], errors = []) {
-  let deleted = 0;
-  let skipped = 0;
-  const deleteIds = Array.from(new Set((Array.isArray(groupDeletions) ? groupDeletions : []).filter(Boolean).map((id) => String(id))));
-  for (const idText of deleteIds) {
-    const channelId = Number(idText);
-    if (!Number.isInteger(channelId)) {
-      skipped += 1;
-      errors.push({ field: 'channel_id', message: `删除渠道大类 ID 非法，跳过：${idText}` });
-      continue;
-    }
-    if (await channelHasFactReferences(connection, channelId)) {
-      skipped += 1;
-      errors.push({ field: 'channel_id', message: `渠道大类仍被经营事实引用，禁止删除并保留历史归因：${idText}` });
-      continue;
-    }
-    const [sourceResult] = await connection.execute('UPDATE dim_channel_source SET channel_id = NULL, is_excluded = 1 WHERE channel_id = ?', [channelId]);
-    const [channelResult] = await connection.execute('UPDATE dim_channel SET is_enabled = 0 WHERE channel_id = ?', [channelId]);
-    deleted += Number(sourceResult?.affectedRows || 0) + Number(channelResult?.affectedRows || 0);
-  }
-  return { deleted, skipped };
-}
-
-/** 渠道维护：先新增 dim_channel，再按 source_code upsert dim_channel_source，支持来源删除和渠道大类软删除。 */
-export async function saveChannel(connection, rows, deletions = [], groups = [], groupDeletions = []) {
-  let written = 0;
-  let skipped = 0;
-  let deleted = 0;
-  const errors = [];
-  const channelRows = await queryRows(connection, 'SELECT channel_id FROM dim_channel');
-  const validChannelIds = new Set(channelRows.map((c) => String(c.channel_id)));
-  const tempChannelIdMap = new Map();
-
-  for (const group of groups) {
-    const tempId = String(group.channel_id || '');
-    if (!isTempId(tempId, 'new-channel-')) continue;
-    const name = String(group.channel_name || '').trim();
-    if (!name) {
-      skipped += 1;
-      errors.push({ field: 'channel_name', message: `新增渠道大类名称为空，跳过：${tempId}` });
-      continue;
-    }
-    const rawParentId = normalizeNullableId(group.parent_id);
-    const parentId = rawParentId == null ? null : (tempChannelIdMap.get(rawParentId) || rawParentId);
-    if (parentId !== null && !validChannelIds.has(parentId)) {
-      skipped += 1;
-      errors.push({ field: 'parent_id', message: `上级渠道大类尚未落库（${parentId}），跳过新增大类：${name}` });
-      continue;
-    }
-    const id = await insertChannelGroup(connection, {
-      name,
-      parentId,
-      isEnabled: group.is_enabled == null ? 1 : (group.is_enabled ? 1 : 0),
-    });
-    validChannelIds.add(String(id));
-    tempChannelIdMap.set(tempId, String(id));
-    written += 1;
-  }
-
-  for (const row of rows) {
-    const sourceCode = String(row.source_code || '');
-    if (!sourceCode) {
-      skipped += 1;
-      errors.push({ field: 'source_code', message: '来源编码为空，跳过' });
-      continue;
-    }
-    const rawChannelId = normalizeNullableId(row.channel_id);
-    const channelId = rawChannelId == null ? null : (tempChannelIdMap.get(rawChannelId) || rawChannelId);
-    if (channelId !== null && !validChannelIds.has(channelId)) {
-      skipped += 1;
-      errors.push({ field: 'channel_id', message: `渠道大类尚未落库（${channelId}），跳过该来源：${sourceCode}` });
-      continue;
-    }
-    const excluded = row.is_excluded ? 1 : 0;
-    await connection.execute(
-      `INSERT INTO dim_channel_source (source_code, source_name, channel_id, is_excluded)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT (source_code) DO UPDATE SET
-         source_name = EXCLUDED.source_name,
-         channel_id = EXCLUDED.channel_id,
-         is_excluded = EXCLUDED.is_excluded`,
-      [sourceCode, row.source_name, channelId, excluded],
-    );
-    written += 1;
-  }
-
-  for (const code of deletions) {
-    const sourceCode = String(code || '');
-    if (!sourceCode) continue;
-    if (await sourceHasFactReferences(connection, sourceCode)) {
-      skipped += 1;
-      errors.push({ field: 'source_code', message: `渠道来源仍被收入事实引用，禁止删除并保留历史归因：${sourceCode}` });
-      continue;
-    }
-    const [result] = await connection.execute('DELETE FROM dim_channel_source WHERE source_code = ?', [sourceCode]);
-    deleted += Number(result?.affectedRows || 0);
-  }
-
-  const groupDeleteRes = await deleteChannelGroups(connection, groupDeletions, errors);
-  deleted += groupDeleteRes.deleted;
-  skipped += groupDeleteRes.skipped;
-
-  return { written, skipped, deleted, errors };
-}
-
 function yearMatches(value, year) {
   return String(value || '').startsWith(`${year}-`);
 }
@@ -1088,7 +970,7 @@ export async function saveDelivery(connection, payload = {}, {
 const SAVERS = {
   'target-maintenance': (conn, body) => saveTarget(conn, body.rows || []),
   'cost-maintenance': async (conn, body) => {
-    const costRes = await saveCost(conn, body.rows || [], body.groups || [], body.deletions || [], body.year);
+    const costRes = await saveCost(conn, body.rows || []);
     const laborRes = await saveLabor(conn, body.laborRows || []);
     return {
       written: costRes.written + laborRes.written,
@@ -1098,7 +980,7 @@ const SAVERS = {
     };
   },
   'org-maintenance': (conn, body) => saveOrg(conn, body.rows || [], body.departments || []),
-  'channel-maintenance': (conn, body) => saveChannel(conn, body.rows || [], body.deletions || [], body.groups || [], body.groupDeletions || []),
+  'channel-maintenance': (conn, body) => saveBusinessCategories(conn, body.rows || []),
   'delivery-maintenance': (conn, body, context) => saveDelivery(conn, {
     orders: body.data?.orders ?? body.orders ?? [],
     targets: body.data?.targets ?? body.targets ?? [],

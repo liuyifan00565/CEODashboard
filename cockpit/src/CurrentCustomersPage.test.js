@@ -49,6 +49,13 @@ test('gives each account version a distinct themed badge without coloring other 
   assert.doesNotMatch(pageSource, /cc-balance/);
 });
 
+test('omits linked accounts and phone from the customer table', () => {
+  assert.doesNotMatch(pageSource, /key: 'assignedAccounts'|row\.assignedAccounts|label: '关联账号'/);
+  assert.doesNotMatch(pageSource, /key: 'phone', label: '手机号'|row\.phone/);
+  // 手机号仍可作为搜索条件，底层字段和现有查询能力不因隐藏展示列而改变。
+  assert.match(pageSource, /\{ value: 'phone', label: '手机号' \}/);
+});
+
 test('keeps dropdowns, search input, and compact buttons aligned', () => {
   // 显示列的触发器和其它下拉共用同一条规则，保证高度、圆角、边框完全一致。
   assert.match(pageCss, /\.cc-filters select,\s*\.cc-columns > summary,\s*\.cc-search input\s*\{[\s\S]*?height:\s*32px;[\s\S]*?min-height:\s*32px;/);

@@ -377,8 +377,7 @@
   font-weight: 650;
 }
 
-/* 表头按钮撑满单元格，点哪儿都能排序；表头本身有 padding，按钮不再重复留白，
-   否则可排序列会比不可排序列（关联账号）宽一圈。 */
+/* 表头按钮撑满单元格，点哪儿都能排序；表头本身有 padding，按钮不再重复留白。 */
 .cc-sort {
   display: inline-flex;
   align-items: baseline;
@@ -524,7 +523,6 @@
   color: var(--muted);
 }
 
-.cc-accounts,
 .cc-remark {
   display: block;
   max-width: 220px;

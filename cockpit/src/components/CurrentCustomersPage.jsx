@@ -35,9 +35,6 @@ const LEVEL_OPTIONS = [
   { value: 11, label: '双年版' },
 ];
 
-// 关联账号是数组列，没有有意义的排序口径，服务端白名单里也没有它。
-const UNSORTABLE_COLUMNS = new Set(['assignedAccounts']);
-
 function number(value) {
   return NUMBER_FORMATTER.format(Number(value) || 0);
 }
@@ -144,16 +141,6 @@ const COLUMNS = [
   },
   { key: 'salesOwner', label: '销售负责人', render: (row) => displayText(row.salesOwner) },
   { key: 'successOwner', label: '客成负责人', render: (row) => displayText(row.successOwner) },
-  {
-    key: 'assignedAccounts',
-    label: '关联账号',
-    render: (row) => (
-      <span className="cc-accounts" title={row.assignedAccounts.join('、')}>
-        {row.assignedAccounts.length ? row.assignedAccounts.slice(0, 2).join('、') : '—'}
-        {row.assignedAccounts.length > 2 ? ` +${row.assignedAccounts.length - 2}` : ''}
-      </span>
-    ),
-  },
   { key: 'balance', label: '积分余额', className: 'cc-number', render: (row) => number(row.balance) },
   { key: 'yesterdayUsage', label: '昨日用量', className: 'cc-number', render: (row) => number(row.yesterdayUsage) },
   { key: 'last7DaysUsage', label: '近 7 日用量', className: 'cc-number', render: (row) => number(row.last7DaysUsage) },
@@ -194,7 +181,6 @@ const COLUMNS = [
     },
   },
   { key: 'openedAt', label: '开通时间', render: (row) => displayText(row.openedAt) },
-  { key: 'phone', label: '手机号', render: (row) => displayText(row.phone) },
   {
     key: 'status',
     label: '状态',
@@ -564,8 +550,7 @@ export default function CurrentCustomersPage() {
               <thead>
                 <tr>
                   {shownColumns.map((column) => {
-                    const sortable = !UNSORTABLE_COLUMNS.has(column.key);
-                    const active = sortable && filters.sortField === column.key;
+                    const active = filters.sortField === column.key;
                     return (
                       <th
                         key={column.key}
@@ -573,18 +558,16 @@ export default function CurrentCustomersPage() {
                         title={column.title}
                         aria-sort={active ? (filters.sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
                       >
-                        {sortable ? (
-                          <button
-                            type="button"
-                            className={`cc-sort${active ? ' cc-sort--active' : ''}`}
-                            onClick={() => toggleSort(column.key)}
-                          >
-                            {column.label}
-                            <span className="cc-sort__mark" aria-hidden="true">
-                              {active ? (filters.sortDir === 'asc' ? '↑' : '↓') : ''}
-                            </span>
-                          </button>
-                        ) : column.label}
+                        <button
+                          type="button"
+                          className={`cc-sort${active ? ' cc-sort--active' : ''}`}
+                          onClick={() => toggleSort(column.key)}
+                        >
+                          {column.label}
+                          <span className="cc-sort__mark" aria-hidden="true">
+                            {active ? (filters.sortDir === 'asc' ? '↑' : '↓') : ''}
+                          </span>
+                        </button>
                       </th>
                     );
                   })}
